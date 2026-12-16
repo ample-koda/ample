@@ -1,11 +1,11 @@
 // Twin of src/Ample.Audio/Engine/MacroRenderer.cs and MacroUserData.cs: the macro block (Plaits by Emilie Gillet, MIT) played by notes. Each
 // voice is a whole Plaits voice at 48 kHz in blocks of 12 samples; the windowed-sinc resampler takes the mix to the take's rate. Float32 steps
 // as the C# code, so the same bits.
-import { f, StmRandom } from './macro-stmlib.mjs';
+import { f, StmRandom, viewsOf } from './macro-stmlib.mjs';
 import { Voice, makePatch, makeModulations, HEARD_TRIGGER_DELAY } from './macro-voice.mjs';
 import { BLOCK_SIZE } from './macro-oscillators.mjs';
 import { createEngine } from './macro-engines.mjs';
-import { resample, sourceLength, resampleTable, resampleOne, HALF_WIDTH } from './mutable-resampler.mjs';
+import { resample, sourceLength, resampleTable, HALF_WIDTH, PHASES } from './mutable-resampler.mjs';
 import { exp10 } from './deterministic-math.mjs';
 
 export const MODULE_RATE = 48000;
@@ -224,6 +224,7 @@ export class VoiceRun {
     this.pos = -this.ahead;
     this.tuneShift = f(k.tune / 100); this.octaveShift = f(12 * k.octave);
     this.outBlock = new Int16Array(BLOCK_SIZE); this.auxBlock = new Int16Array(BLOCK_SIZE);
+    this.outViews = viewsOf(this.outBlock); this.auxViews = viewsOf(this.auxBlock);
     this.left = new Float32Array(BLOCK_SIZE); this.right = new Float32Array(BLOCK_SIZE);
   }
 
@@ -251,10 +252,13 @@ export class VoiceRun {
       if (slots[i].on <= pos && pos < slots[i].off) { heard = slots[i]; break; }
     }
     m.level = cv.level != null ? cvAt(cv.level, pos, count, f(0.6)) : heard ? heard.loudness : 0;
-    patch.harmonics = follow(k.harmonicsCurve, pos, rate, k.harmonics);
-    patch.timbre = follow(k.timbreCurve, pos, rate, k.timbre);
-    patch.morph = follow(k.morphCurve, pos, rate, k.morph);
-    const o16 = this.outBlock.subarray(0, count), a16 = this.auxBlock.subarray(0, count);
+    // follow() written out (a number given back from a call that is not inlined is a box, #2744)
+    const at = clamp(Math.floor((Math.max(0, pos) * rate) / MODULE_RATE), 0, 2147483647);
+    const hc = k.harmonicsCurve, tc = k.timbreCurve, mc = k.morphCurve;
+    patch.harmonics = !hc || hc.length === 0 ? k.harmonics : hc[Math.min(at, hc.length - 1)];
+    patch.timbre = !tc || tc.length === 0 ? k.timbre : tc[Math.min(at, tc.length - 1)];
+    patch.morph = !mc || mc.length === 0 ? k.morph : mc[Math.min(at, mc.length - 1)];
+    const o16 = this.outViews[count], a16 = this.auxViews[count];
     this.voice.render(patch, m, o16, a16);
     const scale = (k.mode === 'ping' || k.mode === 'free') && cv.level == null ? f(this.loud / 32768) : f(1 / 32768);
     for (let i = 0; i < count; i++) {
@@ -299,6 +303,14 @@ export function toInt16(channel, gain) {
 
 const RING = 16384, MASK = RING - 1, CHUNK = 256, FILL = 2048;
 
+/** The 16-bit step a reader of 16-bit takes gets from a float sample: the nearest, halves away from zero, within the range (FloatTake.Round). */
+function nearestStep(x) {
+  const v = x * 32768;
+  let t = Math.trunc(v);
+  if (Math.abs(v - t) >= 0.5) t += Math.sign(v);
+  return Math.max(-32768, Math.min(32767, t));
+}
+
 /**
  * The block as a stream (the twin of MacroStream.cs): the voices of renderModule played as far as the output needs, summed in the build's order (voice 0 first),
  * taken to the take's rate by the build's resampler, then the gain and the 16-bit rounding. render(frames) returns the next frames of the take as 16-bit grid
@@ -317,6 +329,8 @@ export class MacroStage {
     this.voiceRight = this.plan.map(() => new Float32Array(RING));
     this.sumLeft = new Float32Array(RING); this.sumRight = new Float32Array(RING);
     this.outLeft = new Int16Array(CHUNK); this.outRight = new Int16Array(CHUNK);
+    this.float = false;   // ample 3: floatLeft and floatRight hold the take's floats, outLeft and outRight their nearest 16-bit steps
+    this.floatLeft = new Float32Array(CHUNK); this.floatRight = new Float32Array(CHUNK);
     this.reset();
   }
 
@@ -373,13 +387,40 @@ export class MacroStage {
       const last = Math.min(this.position + n, this.length) - 1;
       this.fill(Math.floor((last * MODULE_RATE) / this.rate) + HALF_WIDTH + 1);
     }
+    // resampleOne of mutable-resampler.mjs and roundClip16 written out for both channels, the same taps and sums in the same order (#2744: a number given
+    // back from a call that is not inlined is a box)
+    const t = this.table, rate = this.rate, length = this.moduleLength, sl = this.sumLeft, sr = this.sumRight, gain = this.gain, taps = 2 * HALF_WIDTH;
     for (let f = 0; f < n; f++, this.position++) {
       let l = 0, r = 0;
+      this.floatLeft[f] = 0; this.floatRight[f] = 0;
       if (this.position < this.length) {
         const p = this.position;
-        const lf = this.table ? resampleOne(this.table, MODULE_RATE, this.rate, p, this.sumLeft, MASK, this.moduleLength) : this.sumLeft[p & MASK];
-        const rf = this.table ? resampleOne(this.table, MODULE_RATE, this.rate, p, this.sumRight, MASK, this.moduleLength) : this.sumRight[p & MASK];
-        l = roundClip16(lf * this.gain); r = roundClip16(rf * this.gain);
+        let lf = 0, rf = 0;
+        if (!t) { lf = sl[p & MASK]; rf = sr[p & MASK]; } else {
+          const position = p * MODULE_RATE, index = Math.floor(position / rate);
+          const fraction = ((position % rate) / rate) * PHASES;
+          const phase = Math.trunc(fraction), between = fraction - phase;
+          const a = phase * taps, b = Math.min(phase + 1, PHASES) * taps;
+          for (let i = 0; i < taps; i++) {
+            const at = index - HALF_WIDTH + 1 + i;
+            if (at < 0 || at >= length) continue;
+            const w = t[a + i] + ((t[b + i] - t[a + i]) * between);
+            lf += sl[at & MASK] * w;
+            rf += sr[at & MASK] * w;
+          }
+          lf = Math.fround(lf); rf = Math.fround(rf);
+        }
+        const xl = lf * gain, xr = rf * gain;
+        if (this.float) {
+          const fl = Math.fround(xl / 32768), fr = Math.fround(xr / 32768);   // MacroRenderer.FloatSample: no clip, no rounding
+          this.floatLeft[f] = fl; this.floatRight[f] = fr;
+          this.outLeft[f] = nearestStep(fl); this.outRight[f] = nearestStep(fr);
+          continue;
+        }
+        l = Math.trunc(xl); r = Math.trunc(xr);
+        if (Math.abs(xl - l) >= 0.5) l += Math.sign(xl);
+        if (Math.abs(xr - r) >= 0.5) r += Math.sign(xr);
+        l = Math.max(-32768, Math.min(32767, l)); r = Math.max(-32768, Math.min(32767, r));
       }
       this.outLeft[f] = l; this.outRight[f] = r;
     }

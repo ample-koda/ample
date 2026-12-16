@@ -140,12 +140,13 @@ public sealed class RendererVersionPinTests
         string table = string.Join('\n', now.Select(r => $"{r.Type}\t{r.Probe}\t{r.Version}\t{r.Hash}")) + "\n";
         if (Environment.GetEnvironmentVariable("AMPLE_UPDATE_RENDERER_PINS") == "1")
         {
-            File.WriteAllText(PinFile(), table);
+            // the platform the pins were made on (#2519): the arm64 workflow checks them against another processor
+            File.WriteAllText(PinFile(), $"# made on {System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}\n" + table);
             return;
         }
 
         Dictionary<(string, string), (string Version, string Hash)> pinned = File.ReadAllLines(PinFile())
-            .Where(l => l.Length > 0)
+            .Where(l => l.Length > 0 && !l.StartsWith('#'))
             .Select(l => l.Split('\t'))
             .ToDictionary(p => (p[0], p[1]), p => (p[2], p[3]));
         List<string> problems = [];

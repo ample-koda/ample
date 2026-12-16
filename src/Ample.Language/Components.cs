@@ -42,7 +42,8 @@ public sealed record ComponentProperty(
 /// <param name="Signature">The signature, or null.</param>
 /// <param name="StartLine">The 0-based line where the seal block starts.</param>
 /// <param name="EndLine">The 0-based line where it ends.</param>
-public sealed record ComponentSeal(string Payload, string Semantic, string? SignedBy, string? Key, string? Signature, int StartLine, int EndLine);
+/// <param name="Format">The hash format the seal was written in (1 when the seal has no <c>format</c> line).</param>
+public sealed record ComponentSeal(string Payload, string Semantic, string? SignedBy, string? Key, string? Signature, int StartLine, int EndLine, int Format = 1);
 
 /// <summary>That a version should not be used any more, and what to use instead.</summary>
 /// <param name="Message">What the author says.</param>
@@ -109,6 +110,12 @@ public sealed class ComponentDefinition
 
     /// <summary>Gets whether the identity is written in the source (it has to be before the component is sealed and exported).</summary>
     public bool IdWritten { get; init; }
+
+    /// <summary>
+    /// Gets the <c>ample N</c> version of the file (or song) the component was read from: the blocks of its process are read under it,
+    /// so it is part of the semantic hash (hash format 2). Null when it is not known.
+    /// </summary>
+    public int? AmpleVersion { get; init; }
 
     /// <summary>Gets the version.</summary>
     public SemVer Version { get; init; } = new(0, 0, 0, []);
@@ -376,6 +383,7 @@ public static partial class ComponentReader
         List<ComponentReexport> reexports = [];
         List<ComponentIssue> issues = [];
         HashSet<int> blank = [];
+        int ampleVersion = AmpleVersions.OfLines(lines);
         List<ComponentAnnotation> pending = [];
         List<EmbeddedModule> modules = [];
         int pendingStart = -1, moduleEnd = -1, moduleStart = -1, firstOfModule = 0;
@@ -447,7 +455,7 @@ public static partial class ComponentReader
             Match head = atStart ? HeaderPattern().Match(inModule ? code.TrimStart() : code) : Match.Empty;
             if (head.Success)
             {
-                (ComponentDefinition? definition, int end) = ReadComponent(lines, docs, i, pendingStart >= 0 ? pendingStart : i, [.. pending], origin, issues);
+                (ComponentDefinition? definition, int end) = ReadComponent(lines, docs, i, pendingStart >= 0 ? pendingStart : i, [.. pending], origin, issues, ampleVersion);
                 if (definition is not null) definitions.Add(definition);
                 for (int b = pendingStart >= 0 ? pendingStart : i; b <= end; b++) blank.Add(b);
                 pending.Clear();
@@ -481,7 +489,15 @@ public static partial class ComponentReader
         return new ComponentFile(definitions, imports, reexports, issues, blank) { Modules = modules };
     }
 
-    private static (ComponentDefinition? Definition, int End) ReadComponent(IReadOnlyList<string> lines, IReadOnlyDictionary<int, DocComment> docs, int header, int start, List<ComponentAnnotation> attributes, string origin, List<ComponentIssue> issues)
+    private static (ComponentDefinition? Definition, int End) ReadComponent(
+        IReadOnlyList<string> lines,
+        IReadOnlyDictionary<int, DocComment> docs,
+        int header,
+        int start,
+        List<ComponentAnnotation> attributes,
+        string origin,
+        List<ComponentIssue> issues,
+        int ampleVersion)
     {
         // the header runs up to the first brace (it may go over several lines: the name, then "version ...", then the brace)
         int openLine = -1, openCol = -1, depth = 0;
@@ -672,7 +688,16 @@ public static partial class ComponentReader
                         string body = string.Join('\n', BodyLines(lines, i, stmtEnd));
                         string? Field(string key) => Regex.Match(body, @"\b" + key + @"\s+""?([^\s"";]+)""?", RegexOptions.None, TimeSpan.FromSeconds(1)) is { Success: true } fm ? fm.Groups[1].Value : null;
                         string? signedBy = Regex.Match(body, @"\bsigned-by\s+""([^""]*)""", RegexOptions.None, TimeSpan.FromSeconds(1)) is { Success: true } sm ? sm.Groups[1].Value : Field("signed-by");
-                        seal = new ComponentSeal(Field("payload") ?? string.Empty, Field("semantic") ?? string.Empty, signedBy, Field("key") ?? Field("public-key"), Field("signature"), i, stmtEnd);
+                        int sealFormat = int.TryParse(Field("format"), NumberStyles.None, CultureInfo.InvariantCulture, out int declared) ? declared : 1;
+                        seal = new ComponentSeal(
+                            Field("payload") ?? string.Empty,
+                            Field("semantic") ?? string.Empty,
+                            signedBy,
+                            Field("key") ?? Field("public-key"),
+                            Field("signature"),
+                            i,
+                            stmtEnd,
+                            sealFormat);
                         break;
                     }
 
@@ -728,6 +753,7 @@ public static partial class ComponentReader
             HeaderLine = header,
             EndLine = end,
             Text = text.ToString(),
+            AmpleVersion = ampleVersion,
         };
         return (definition, end);
     }

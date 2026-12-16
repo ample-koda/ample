@@ -105,7 +105,7 @@ test('a bitcrusher with a hold and a distortion with its tone filter are not ran
   assert.equal(rangeSafe('bitcrusher', held), false);
   assert.equal(rangeSafe('bitcrusher', { bits: '6' }), true);   // the default hold is 1
   assert.equal(await rangeTakeReason(chain('bitcrusher'), 'fx', 'bitcrusher', 3, notesIn([3]), held), 'whole');
-  const distorted = (a, first) => distortionAudio(a, { drive: '12', tone: '600', mix: '70' }, signal, TEMPO, first);
+  const distorted = (a, first) => distortionAudio(a, { drive: '12', tone: '600', mix: '70' }, signal, TEMPO, first, 3);
   assert.ok(largestDifference(await distorted(rangeOf(song()), FIRST), rangeOf(await distorted(song(), 1))) > 1e-4, 'distortion tone');
   assert.equal(TAIL_EFFECTS.has('distortion') && !RANGE_SAFE.has('distortion'), true);
   assert.equal(await rangeTakeReason(chain('distortion'), 'fx', 'distortion', 3, notesIn([1, 3])), 'tail');

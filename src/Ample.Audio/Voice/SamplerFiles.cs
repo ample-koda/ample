@@ -22,7 +22,7 @@ public static class SamplerFiles
         List<(string Path, string Hash)> files = [];
         try
         {
-            SamplerPatch patch = SynthPatchReader.ReadSampler(block.Name, block.Sections, templateSections);
+            SamplerPatch patch = SynthPatchReader.ReadSampler(block.Name, block.Sections, templateSections, SampleMath.Legacy);   // legacy: only the names of the files are read
             foreach (string name in (patch.Zones ?? []).Select(z => z.File).Concat(patch.Release is { } release ? [release.File] : []).Distinct(StringComparer.Ordinal))
             {
                 string full = EngineFiles.Resolve(projectRoot, name);

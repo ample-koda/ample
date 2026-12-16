@@ -1,9 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { freshServer, launchUrl } from '../../web/tests/support';
+import fs from 'node:fs';
 
 // The tip of a block type in the Remix editor is a card: title, type and version, the category, the first sentence and the ports first;
 // kept under the pointer it grows with the parameters (the ones the block writes marked) and the rest of the description.
 freshServer();
+const MDA_PIANO_PARAMS = JSON.parse(fs.readFileSync(new URL('../../spec/templates/mda-piano.json', import.meta.url), 'utf8')).parameters.length;
 
 const SONG = [
   'composition "card" { ample 1  tempo 100  master-seed 1 }',
@@ -66,7 +68,9 @@ test('the tip of a block type in Remix is a card that grows with the parameters'
   const shown = await tip.locator('.lbt-param').count();
   await tip.locator('.lbt-more').click();
   await expect(tip.locator('.lbt-more'), 'the button goes once the rest is shown').toHaveCount(0);
-  await expect(tip.locator('.lbt-param'), 'every parameter of the type is listed').toHaveCount(shown + 3);
+  // every parameter of the template (16 since the math word of #2697: the card was right, a fixed 15 here went stale)
+  await expect(tip.locator('.lbt-param'), 'every parameter of the type is listed').toHaveCount(MDA_PIANO_PARAMS);
+  expect(shown, 'the grown card showed only part of them first').toBeLessThan(MDA_PIANO_PARAMS);
   await expect(tip, 'the card stays open after the click').toBeVisible();
   await page.screenshot({ path: test.info().outputPath('remix-block-card-grown.png') });
 });
@@ -238,4 +242,52 @@ test('the mda Loudness has a card in Remix with its speed and what the block wri
   await page.mouse.move(box.x + box.width / 2, box.y + 12, { steps: 3 });
   await expect(tip.locator('.lbt-set .lbt-pname')).toHaveText(['loudness', 'link']);
   await expect(tip.locator('.lbt-set .lbt-pvalue')).toHaveText(['20 dB', 'on']);
+});
+
+test('marbles has a card in Remix that gives notes, with what the block writes', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ample.hoverDetailsDelay', '30'));
+  await page.goto(launchUrl().replace('/#token=', '/remix/#token='));
+  await page.waitForSelector('html[data-lite-ready="true"]');
+  const content = page.locator('#lite-editor .cm-content');
+  await content.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText(SONG + '\nmarbles drift at 1 for 1 {\n  model clusters\n  deja-vu 50\n  from c.notes -> notes\n}\n');
+  await expect(content).toContainText('marbles drift');
+  const p = await pointOf(page, 'marbles');
+  expect(p, 'the block type is in the editor').not.toBeNull();
+  await page.mouse.move(p!.x - 40, p!.y + 40);
+  await page.mouse.move(p!.x, p!.y, { steps: 4 });
+  const tip = page.locator('.lite-tip-card');
+  await expect(tip).toBeVisible({ timeout: 10000 });
+  await expect(tip.locator('.lbt-title')).toHaveText('Marbles');
+  await expect(tip.locator('.lbt-badge'), 'it gives notes and no sound').toHaveText('Notes');
+  await expect(tip.locator('.lbt-chip')).toHaveText(['notes · midi', 'notes · midi']);
+  const box = (await tip.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 12, { steps: 3 });
+  await expect(tip.locator('.lbt-set .lbt-pname')).toHaveText(['model', 'deja-vu']);
+  await expect(tip.locator('.lbt-set .lbt-pvalue')).toHaveText(['clusters', '50']);
+});
+
+test('the mda SubSynth has a card in Remix with its type and what the block writes', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ample.hoverDetailsDelay', '30'));
+  await page.goto(launchUrl().replace('/#token=', '/remix/#token='));
+  await page.waitForSelector('html[data-lite-ready="true"]');
+  const content = page.locator('#lite-editor .cm-content');
+  await content.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText(SONG + '\nmda-subsynth sub at 1 for 1 {\n  type oscillator\n  level 60 %\n  from left.audio -> audio\n}\n');
+  await expect(content).toContainText('mda-subsynth sub');
+  const p = await pointOf(page, 'mda-subsynth');
+  expect(p, 'the block type is in the editor').not.toBeNull();
+  await page.mouse.move(p!.x - 40, p!.y + 40);
+  await page.mouse.move(p!.x, p!.y, { steps: 4 });
+  const tip = page.locator('.lite-tip-card');
+  await expect(tip).toBeVisible({ timeout: 10000 });
+  await expect(tip.locator('.lbt-title')).toHaveText('mda SubSynth');
+  await expect(tip.locator('.lbt-badge')).toHaveText('Effect');
+  await expect(tip.locator('.lbt-chip')).toHaveText(['audio', 'audio']);
+  const box = (await tip.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 12, { steps: 3 });
+  await expect(tip.locator('.lbt-set .lbt-pname')).toHaveText(['type', 'level']);
+  await expect(tip.locator('.lbt-set .lbt-pvalue')).toHaveText(['oscillator', '60 %']);
 });

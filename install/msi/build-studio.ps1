@@ -67,6 +67,12 @@ foreach ($need in 'Ample.Serendipity.exe', 'Ample.Serendipity.dll', 'libmp3lame.
   if (-not (Test-Path -LiteralPath (Join-Path $target $need))) { throw "$need is missing from the Studio output '$target'." }
 }
 
+# the plugin glue (CLAP/VST hosts, self-contained x64 and x86) goes in plugin-glue\x64 and plugin-glue\x86 next to the Studio: ForeignPlugins looks there first (AppContext.BaseDirectory)
+& (Join-Path $repo 'tools\build-plugin-glue.ps1') -Out (Join-Path $target 'plugin-glue')
+foreach ($need in 'plugin-glue\x64\ample-plugin-glue.exe', 'plugin-glue\x86\ample-plugin-glue.exe') {
+  if (-not (Test-Path -LiteralPath (Join-Path $target $need))) { throw "$need is missing from the Studio output '$target'." }
+}
+
 # no debug symbols or API docs in the package; the 32-bit LAME dll is never loaded by the x64 Studio
 Get-ChildItem -LiteralPath $target -File -Recurse | Where-Object { $_.Extension -in '.pdb', '.xml' -or $_.Name -eq 'libmp3lame.32.dll' } | Remove-Item -Force
 

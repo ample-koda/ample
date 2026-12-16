@@ -11,7 +11,7 @@ public sealed class ComponentFixtureTests : IDisposable
 
     public ComponentFixtureTests()
     {
-        string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "spec-tests", "components"));
+        string source = Path.GetFullPath(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "components"));
         Directory.CreateDirectory(Path.Combine(folder, "components"));
         File.Copy(Path.Combine(source, "triple-notes.amplet"), Path.Combine(folder, "song.amplet"));
         File.Copy(Path.Combine(source, "components", "triple-notes.amplec"), Path.Combine(folder, "components", "triple-notes.amplec"));

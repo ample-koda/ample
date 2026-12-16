@@ -115,8 +115,7 @@ public sealed class MidiEffectsTests : IDisposable
     [Fact]
     public async Task A_strummed_note_keeps_to_the_meter_and_moves_into_the_next_bar_past_the_bar_line()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec-tests"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         JsonNode table = JsonNode.Parse(File.ReadAllText(Path.Combine(dir ?? throw new DirectoryNotFoundException("spec-tests"), "spec-tests", "strum", "meters.json")))!;
         foreach (JsonNode? c in table["cases"]!.AsArray())
         {
@@ -132,8 +131,7 @@ public sealed class MidiEffectsTests : IDisposable
     public async Task With_ties_join_a_tied_chain_is_one_note_for_the_strum_and_restrike_stays_as_it_was()
     {
         // spec-tests/strum/ties.json, the block cases (web/lib/test/clientside-midi-strum.test.mjs runs the same)
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec-tests"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         string file = Path.Combine(dir ?? throw new DirectoryNotFoundException("spec-tests"), "spec-tests", "strum", "ties.json");
         JsonNode table = JsonNode.Parse(File.ReadAllText(file))!;
         static bool Tied(JsonArray row) => row.Count > 4 && (int)row[4]! == 1;

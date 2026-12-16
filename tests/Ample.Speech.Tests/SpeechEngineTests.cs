@@ -17,8 +17,8 @@ public sealed class SpeechEngineTests
     {
         IReadOnlyList<SpeechPhone> phones = HumanicoFrontEnd.WordToPhones("hello");
         int frames = HumanicoCalibratedVoice.PlanPhones(phones, 1, 1000, CancellationToken.None).Count;
-        double[] fromPhones = HumanicoCalibratedVoice.RenderPhones(phones, 105, 1, 17, 1000, CancellationToken.None);
-        double[] fromWord = HumanicoCalibratedVoice.RenderWord("hello", 105, 1, 17, 1000, CancellationToken.None);
+        double[] fromPhones = HumanicoCalibratedVoice.RenderPhones(phones, 105, 1, 17, 1000, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
+        double[] fromWord = HumanicoCalibratedVoice.RenderWord("hello", 105, 1, 17, 1000, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
 
         Assert.Equal(frames * 50, fromPhones.Length);
         Assert.Equal(fromWord, fromPhones);
@@ -72,7 +72,7 @@ public sealed class SpeechEngineTests
         Assert.Equal(reference.GetProperty("frames").GetInt32(), frames.Count);
         double[] noise = Enumerable.Repeat(reference.GetProperty("noise").GetDouble(), frames.Count * 50).ToArray();
         double[] pitches = Enumerable.Repeat(reference.GetProperty("pitch").GetDouble(), frames.Count).ToArray();
-        double[] samples = HumanicoTargetRenderer.Render(frames, pitches, noise, 100_000, CancellationToken.None);
+        double[] samples = HumanicoTargetRenderer.Render(frames, pitches, noise, 100_000, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
         foreach (System.Text.Json.JsonElement sample in reference.GetProperty("samples").EnumerateArray())
             Assert.InRange(Math.Abs(sample.GetProperty("value").GetDouble() - samples[sample.GetProperty("index").GetInt32()]), 0, 1e-10);
     }
@@ -80,16 +80,16 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Calibrated_voice_renders_real_words_with_deterministic_seeded_audio()
     {
-        double[] hello = HumanicoCalibratedVoice.RenderWord("hello", 105, 1, 17, 1000, CancellationToken.None);
-        double[] repeated = HumanicoCalibratedVoice.RenderWord("hello", 105, 1, 17, 1000, CancellationToken.None);
-        double[] robot = HumanicoCalibratedVoice.RenderWord("robot", 105, 1, 17, 1000, CancellationToken.None);
+        double[] hello = HumanicoCalibratedVoice.RenderWord("hello", 105, 1, 17, 1000, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
+        double[] repeated = HumanicoCalibratedVoice.RenderWord("hello", 105, 1, 17, 1000, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
+        double[] robot = HumanicoCalibratedVoice.RenderWord("robot", 105, 1, 17, 1000, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
 
         Assert.Equal(hello, repeated);
         Assert.NotEqual(hello, robot);
         Assert.Contains(hello, sample => sample != 0);
         Assert.All(hello, sample => Assert.True(double.IsFinite(sample)));
         Assert.Throws<SpeechResourceLimitException>(() =>
-            HumanicoCalibratedVoice.RenderWord("hello", 105, 1, 17, 1, CancellationToken.None));
+            HumanicoCalibratedVoice.RenderWord("hello", 105, 1, 17, 1, Ample.Speech.SpeechMath.Legacy, CancellationToken.None));
     }
 
     [Fact]
@@ -157,12 +157,12 @@ public sealed class SpeechEngineTests
             -1.253054355580383, 1.219117010178688, -1.113222293083276, 0.977751182399026,
             -0.813665757400263];
         double[] noise = Enumerable.Repeat(0.25, 100).ToArray();
-        double[] actual = HumanicoTargetRenderer.Render(frames, [120, 180], noise, 100, CancellationToken.None);
+        double[] actual = HumanicoTargetRenderer.Render(frames, [120, 180], noise, 100, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
 
         for (int i = 0; i < expected.Length; i++)
             Assert.InRange(Math.Abs(expected[i] - actual[50 + i]), 0, 1e-12);
         Assert.Throws<SpeechResourceLimitException>(() =>
-            HumanicoTargetRenderer.Render(frames, [120, 180], noise, 99, CancellationToken.None));
+            HumanicoTargetRenderer.Render(frames, [120, 180], noise, 99, Ample.Speech.SpeechMath.Legacy, CancellationToken.None));
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public sealed class SpeechEngineTests
                 Dictionary<string, double> target = segment.GetProperty("target").EnumerateObject()
                     .ToDictionary(property => property.Name, property => property.Value.GetDouble());
                 HumanicoKlattParameters parameters = HumanicoTargetAdapter.Create(target, 110);
-                double[] output = voice.RenderFrame(parameters, Enumerable.Repeat(0.25, 50).ToArray(), CancellationToken.None);
+                double[] output = voice.RenderFrame(parameters, Enumerable.Repeat(0.25, 50).ToArray(), Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
                 Assert.All(output, value => Assert.True(double.IsFinite(value)));
             }
         }
@@ -260,7 +260,7 @@ public sealed class SpeechEngineTests
     {
         HumanicoKlattVoice voice = new();
         double[] noise = Enumerable.Repeat(0.25, 50).ToArray();
-        voice.RenderFrame(new() { F0 = 120, Voicing = 0.8 }, noise, CancellationToken.None);
+        voice.RenderFrame(new() { F0 = 120, Voicing = 0.8 }, noise, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
         HumanicoKlattParameters nasal = new()
         {
             F0 = 180,
@@ -275,7 +275,7 @@ public sealed class SpeechEngineTests
         double[] expected = [0.601073936072864, -0.983756067403740, 1.187756358653780,
             -1.253054355580383, 1.219117010178688, -1.113222293083276, 0.977751182399026,
             -0.813665757400263];
-        double[] result = voice.RenderFrame(nasal, noise, CancellationToken.None);
+        double[] result = voice.RenderFrame(nasal, noise, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
 
         for (int i = 0; i < expected.Length; i++)
             Assert.InRange(Math.Abs(expected[i] - result[i]), 0, 1e-12);
@@ -296,8 +296,7 @@ public sealed class SpeechEngineTests
         double[] expected = [0.445498272807271, -0.471105817248866, 0.534707910180645,
             -0.524361087981094, 0.449699001942810, -0.347524932593753, 0.260439365334827,
             -0.229571043143837];
-        double[] actual = new HumanicoKlattVoice().RenderFrame(parameters, Enumerable.Repeat(0.25, 8).ToArray(),
-            CancellationToken.None);
+        double[] actual = new HumanicoKlattVoice().RenderFrame(parameters, Enumerable.Repeat(0.25, 8).ToArray(), Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
 
         for (int i = 0; i < expected.Length; i++)
             Assert.InRange(Math.Abs(expected[i] - actual[i]), 0, 1e-12);
@@ -316,10 +315,10 @@ public sealed class SpeechEngineTests
             ParallelAmplitudes = [0.1, 0.2, 0.3, 0.4, 0.5]
         };
         double[] noise = Enumerable.Range(0, 100).Select(i => (i % 7 - 3) / 3d).ToArray();
-        double[] whole = new HumanicoKlattVoice().RenderFrame(parameters, noise, CancellationToken.None);
+        double[] whole = new HumanicoKlattVoice().RenderFrame(parameters, noise, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
         HumanicoKlattVoice splitVoice = new();
-        double[] split = [.. splitVoice.RenderFrame(parameters, noise.AsSpan(0, 50), CancellationToken.None),
-            .. splitVoice.RenderFrame(parameters, noise.AsSpan(50), CancellationToken.None)];
+        double[] split = [.. splitVoice.RenderFrame(parameters, noise.AsSpan(0, 50), Ample.Speech.SpeechMath.Legacy, CancellationToken.None),
+            .. splitVoice.RenderFrame(parameters, noise.AsSpan(50), Ample.Speech.SpeechMath.Legacy, CancellationToken.None)];
 
         Assert.Equal(whole, split);
         Assert.Contains(whole, sample => sample != 0);
@@ -329,16 +328,16 @@ public sealed class SpeechEngineTests
     public void Humanico_voice_silence_and_precancelled_frames_do_not_generate_audio()
     {
         HumanicoKlattVoice voice = new();
-        Assert.All(voice.RenderFrame(new(), new double[50], CancellationToken.None), sample => Assert.Equal(0, sample));
+        Assert.All(voice.RenderFrame(new(), new double[50], Ample.Speech.SpeechMath.Legacy, CancellationToken.None), sample => Assert.Equal(0, sample));
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
-        Assert.Throws<OperationCanceledException>(() => voice.RenderFrame(new(), new double[50], cancellation.Token));
+        Assert.Throws<OperationCanceledException>(() => voice.RenderFrame(new(), new double[50], Ample.Speech.SpeechMath.Legacy, cancellation.Token));
     }
 
     [Fact]
     public void Nasal_antiresonator_cancels_matching_resonator_with_continuous_state()
     {
-        HumanicoResonatorCoefficients coefficients = HumanicoResonatorCoefficients.Create(270, 270, 10_000);
+        HumanicoResonatorCoefficients coefficients = HumanicoResonatorCoefficients.Create(270, 270, 10_000, Ample.Speech.SpeechMath.Legacy);
         HumanicoKlattResonator pole = new();
         HumanicoKlattAntiresonator zero = new();
         double[] input = [1, 0, 0, 0.25, -0.5, 0, 0, 0];
@@ -350,7 +349,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Null_text_is_rejected_as_an_argument_error()
     {
-        SpeechRequest request = new(null!);
+        SpeechRequest request = new(null!) { Maths = Ample.Speech.SpeechMath.Legacy };
 
         Assert.Throws<ArgumentNullException>(() => HumanicoSpeechEngine.Render(request));
     }
@@ -361,8 +360,7 @@ public sealed class SpeechEngineTests
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.Throws<OperationCanceledException>(() => HumanicoFramePlanner.Plan(
-            HumanicoSegmentPlanner.PlanWord("electricity"), 105, 0.1, cancellation.Token));
+        Assert.Throws<OperationCanceledException>(() => HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("electricity"), 105, 0.1, Ample.Speech.SpeechMath.Legacy, cancellation.Token));
     }
 
     [Fact]
@@ -378,7 +376,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Render_is_deterministic_and_returns_word_timing()
     {
-        SpeechRequest request = new("hello robot", Seed: 17) { Engine = "retro" };
+        SpeechRequest request = new("hello robot", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" };
         SpeechResult first = HumanicoSpeechEngine.Render(request);
         SpeechResult second = HumanicoSpeechEngine.Render(request);
 
@@ -391,7 +389,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Natural_duration_plan_uses_phone_frames_instead_of_fixed_word_slots()
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new("hello robot") { Engine = "retro" });
+        SpeechResult result = HumanicoSpeechEngine.Render(new("hello robot") { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" });
 
         Assert.Equal(2, result.Words.Count);
         Assert.Equal(4_050, result.Words[0].EndSample);
@@ -403,26 +401,26 @@ public sealed class SpeechEngineTests
     public void Shared_word_planner_is_the_single_frame_duration_seam()
     {
         Assert.Equal(
-            SpeechPlanner.PlanWord("hello", 105, 1).Select(frame => frame.Symbol),
-            SpeechPlanner.PlanPhones(HumanicoFrontEnd.WordToPhones("hello"), 105, 1).Select(frame => frame.Symbol));
+            SpeechPlanner.PlanWord("hello", 105, 1, Ample.Speech.SpeechMath.Legacy).Select(frame => frame.Symbol),
+            SpeechPlanner.PlanPhones(HumanicoFrontEnd.WordToPhones("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy).Select(frame => frame.Symbol));
     }
 
     [Fact]
     public void Humanico_candidate_is_explicit_and_distinct_from_retro()
     {
-        SpeechResult retro = HumanicoSpeechEngine.Render(new("hello robot", Seed: 17) { Engine = "retro" });
-        SpeechResult humanico = HumanicoSpeechEngine.Render(new SpeechRequest("hello robot", Seed: 17) { Engine = "humanico" });
+        SpeechResult retro = HumanicoSpeechEngine.Render(new("hello robot", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" });
+        SpeechResult humanico = HumanicoSpeechEngine.Render(new SpeechRequest("hello robot", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "humanico" });
 
         Assert.Equal("retro/formant-2", retro.EngineIdentity);
         Assert.Equal("humanico/klatt-candidate-3", humanico.EngineIdentity);
         Assert.NotEqual(retro.Samples, humanico.Samples);
-        Assert.Equal(humanico.Samples, HumanicoSpeechEngine.Render(new SpeechRequest("hello robot", Seed: 17) { Engine = "humanico" }).Samples);
+        Assert.Equal(humanico.Samples, HumanicoSpeechEngine.Render(new SpeechRequest("hello robot", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "humanico" }).Samples);
     }
 
     [Fact]
     public void Empty_humanico_render_keeps_candidate_identity()
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new SpeechRequest("...?!") { Engine = "humanico" });
+        SpeechResult result = HumanicoSpeechEngine.Render(new SpeechRequest("...?!") { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "humanico" });
 
         Assert.Empty(result.Samples);
         Assert.Equal("humanico/klatt-candidate-3", result.EngineIdentity);
@@ -431,7 +429,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Explicit_phonemes_render_without_text_fallback()
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new SpeechRequest(string.Empty) { Engine = "retro", Phonemes = "HH AH0 L OW1" });
+        SpeechResult result = HumanicoSpeechEngine.Render(new SpeechRequest(string.Empty) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro", Phonemes = "HH AH0 L OW1" });
 
         Assert.NotEmpty(result.Samples);
         Assert.Equal("[phonemes]", result.Words.Single().SourceWord);
@@ -440,13 +438,13 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Invalid_explicit_phonemes_are_rejected()
     {
-        Assert.Throws<ArgumentException>(() => HumanicoSpeechEngine.Render(new SpeechRequest(string.Empty) { Engine = "retro", Phonemes = "HH BAD1" }));
+        Assert.Throws<ArgumentException>(() => HumanicoSpeechEngine.Render(new SpeechRequest(string.Empty) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro", Phonemes = "HH BAD1" }));
     }
 
     [Fact]
     public void Unknown_engine_is_rejected()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => HumanicoSpeechEngine.Render(new SpeechRequest("hello") { Engine = "future" }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => HumanicoSpeechEngine.Render(new SpeechRequest("hello") { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "future" }));
     }
 
     [Fact]
@@ -456,7 +454,7 @@ public sealed class SpeechEngineTests
         cancellation.Cancel();
 
         Assert.Throws<OperationCanceledException>(() =>
-            HumanicoSpeechEngine.Render(new SpeechRequest("one two three") { Engine = "retro" }, cancellation.Token));
+            HumanicoSpeechEngine.Render(new SpeechRequest("one two three") { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" }, cancellation.Token));
     }
 
     [Fact]
@@ -469,7 +467,7 @@ public sealed class SpeechEngineTests
         {
             if (progress.Stage == "synthesis" && progress.Completed > 0) cancellation.Cancel();
         })
-        { Engine = "retro" }, cancellation.Token));
+        { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" }, cancellation.Token));
         Assert.Null(result);
     }
 
@@ -479,7 +477,7 @@ public sealed class SpeechEngineTests
     [InlineData(48_000, 19_440)]
     public void Internal_frame_clock_resamples_without_drift(int sampleRate, int expectedSamples)
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new("hello", sampleRate) { Engine = "retro" });
+        SpeechResult result = HumanicoSpeechEngine.Render(new("hello", sampleRate) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" });
 
         Assert.Equal(expectedSamples, result.Samples.Length);
         Assert.Equal(expectedSamples, result.Words[0].EndSample);
@@ -488,8 +486,8 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Full_seed_influences_scaffold_noise()
     {
-        SpeechResult low = HumanicoSpeechEngine.Render(new("hello", Seed: 17) { Engine = "retro" });
-        SpeechResult high = HumanicoSpeechEngine.Render(new("hello", Seed: 4_294_967_313) { Engine = "retro" });
+        SpeechResult low = HumanicoSpeechEngine.Render(new("hello", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" });
+        SpeechResult high = HumanicoSpeechEngine.Render(new("hello", Seed: 4_294_967_313) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" });
 
         Assert.NotEqual(low.Samples, high.Samples);
     }
@@ -507,13 +505,13 @@ public sealed class SpeechEngineTests
     public void Configured_output_budget_rejects_before_buffer_allocation()
     {
         Assert.Throws<SpeechResourceLimitException>(() =>
-            HumanicoSpeechEngine.Render(new("one two", MaxOutputSamples: 100) { Engine = "retro" }));
+            HumanicoSpeechEngine.Render(new("one two", MaxOutputSamples: 100) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" }));
     }
 
     [Fact]
     public void Tokenization_normalizes_punctuation_and_expands_digits()
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new("42, robot…") { Engine = "retro" });
+        SpeechResult result = HumanicoSpeechEngine.Render(new("42, robot…") { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" });
 
         Assert.Equal(["four", "two", "robot"], result.Words.Select(word => word.SourceWord));
     }
@@ -521,14 +519,14 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Rate_below_template_minimum_is_rejected_before_planning()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => HumanicoSpeechEngine.Render(new("hello", Rate: 0.05) { Engine = "retro" }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => HumanicoSpeechEngine.Render(new("hello", Rate: 0.05) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" }));
     }
 
     [Fact]
     public void Configured_work_budget_rejects_internal_buffer_before_synthesis()
     {
         Assert.Throws<SpeechResourceLimitException>(() =>
-            HumanicoSpeechEngine.Render(new("one two", MaxWorkingSamples: 100) { Engine = "retro" }));
+            HumanicoSpeechEngine.Render(new("one two", MaxWorkingSamples: 100) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" }));
     }
 
     [Theory]
@@ -537,7 +535,7 @@ public sealed class SpeechEngineTests
     [InlineData("１２３", "１２３")]
     public void Unicode_digit_policy_never_indexes_ascii_expansion_table(string text, params string[] expected)
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new(text));
+        SpeechResult result = HumanicoSpeechEngine.Render(new(text) { Maths = Ample.Speech.SpeechMath.Legacy });
 
         Assert.Equal(expected, result.Words.Select(word => word.SourceWord));
     }
@@ -574,7 +572,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_frame_planner_uses_fixed_five_millisecond_frames()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy);
 
         Assert.NotEmpty(frames);
         Assert.Equal(Enumerable.Range(0, frames.Count), frames.Select(frame => frame.FrameIndex));
@@ -585,14 +583,14 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_frame_planner_applies_stress_bump_to_the_pitch_contour()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy);
         Assert.Contains(frames.Where(frame => frame.Symbol == "AX"), frame => frame.FundamentalHz > 105);
     }
 
     [Fact]
     public void Humanico_klatt_resonator_matches_the_pinned_coefficient_shape()
     {
-        HumanicoResonatorCoefficients coefficients = HumanicoResonatorCoefficients.Create(500, 60, 10_000);
+        HumanicoResonatorCoefficients coefficients = HumanicoResonatorCoefficients.Create(500, 60, 10_000, Ample.Speech.SpeechMath.Legacy);
         HumanicoKlattResonator first = new();
         HumanicoKlattResonator second = new();
         double[] impulse = [1, 0, 0, 0, 0];
@@ -608,10 +606,10 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_klatt_cascade_is_finite_and_stateful()
     {
-        SpeechFrame frame = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1)
+        SpeechFrame frame = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy)
             .First(item => item.Parameters.Voiced);
         HumanicoKlattCascade cascade = new();
-        double[] response = Enumerable.Range(0, 100).Select(_ => cascade.Process(0.25, frame.Parameters)).ToArray();
+        double[] response = Enumerable.Range(0, 100).Select(_ => cascade.Process(0.25, frame.Parameters, Ample.Speech.SpeechMath.Legacy)).ToArray();
 
         Assert.All(response, value => Assert.True(double.IsFinite(value)));
         Assert.Contains(response, value => Math.Abs(value) > 1e-9);
@@ -621,8 +619,8 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_klatt_source_is_repeatable_and_resets_with_new_state()
     {
-        HumanicoKlattSource first = new();
-        HumanicoKlattSource second = new();
+        HumanicoKlattSource first = new(Ample.Speech.SpeechMath.Legacy);
+        HumanicoKlattSource second = new(Ample.Speech.SpeechMath.Legacy);
         double[] firstRun = Enumerable.Range(0, 300).Select(_ => first.Process(105, 1)).ToArray();
         double[] secondRun = Enumerable.Range(0, 300).Select(_ => second.Process(105, 1)).ToArray();
 
@@ -634,9 +632,9 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_klatt_frame_renderer_is_deterministic_and_bounded()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1);
-        short[] first = HumanicoKlattFrameRenderer.Render(frames);
-        short[] second = HumanicoKlattFrameRenderer.Render(frames);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy);
+        short[] first = HumanicoKlattFrameRenderer.Render(frames, Ample.Speech.SpeechMath.Legacy);
+        short[] second = HumanicoKlattFrameRenderer.Render(frames, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal(first, second);
         Assert.Equal(frames.Count * 50, first.Length);
@@ -648,9 +646,9 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_klatt_frame_renderer_can_fit_the_shared_word_slot()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy);
 
-        short[] fitted = HumanicoKlattFrameRenderer.Render(frames, 160 * 50);
+        short[] fitted = HumanicoKlattFrameRenderer.Render(frames, 160 * 50, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal(8_000, fitted.Length);
         Assert.Contains(fitted, sample => sample != 0);
@@ -659,10 +657,10 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_klatt_frame_renderer_keeps_unvoiced_segments_audible_and_seeded()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("speech"), 105, 1);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("speech"), 105, 1, Ample.Speech.SpeechMath.Legacy);
 
-        short[] first = HumanicoKlattFrameRenderer.Render(frames, 8_000, 17, CancellationToken.None);
-        short[] second = HumanicoKlattFrameRenderer.Render(frames, 8_000, 17, CancellationToken.None);
+        short[] first = HumanicoKlattFrameRenderer.Render(frames, 8_000, 17, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
+        short[] second = HumanicoKlattFrameRenderer.Render(frames, 8_000, 17, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
 
         Assert.Equal(first, second);
         Assert.Contains(first, sample => sample != 0);
@@ -671,8 +669,8 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_klatt_frame_renderer_keeps_voiced_source_present()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("tonight"), 145, 1);
-        short[] samples = HumanicoKlattFrameRenderer.Render(frames, 8_000, 31, CancellationToken.None);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("tonight"), 145, 1, Ample.Speech.SpeechMath.Legacy);
+        short[] samples = HumanicoKlattFrameRenderer.Render(frames, 8_000, 31, Ample.Speech.SpeechMath.Legacy, CancellationToken.None);
 
         Assert.True(samples.Max(sample => Math.Abs((int)sample)) > 100);
     }
@@ -680,7 +678,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_frame_planner_assigns_voiced_formant_parameters()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy);
 
         SpeechFrame vowel = Assert.Single(frames.Where(frame => frame.Symbol == "AH").Take(1));
         Assert.True(vowel.Parameters.Voiced);
@@ -696,16 +694,16 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_frame_synthesizer_is_deterministic_and_cancellable()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy);
 
-        short[] first = HumanicoFrameSynthesizer.Render(frames, 17);
-        short[] second = HumanicoFrameSynthesizer.Render(frames, 17);
+        short[] first = HumanicoFrameSynthesizer.Render(frames, 17, Ample.Speech.SpeechMath.Legacy);
+        short[] second = HumanicoFrameSynthesizer.Render(frames, 17, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal(first, second);
         Assert.Contains(first, sample => sample != 0);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
-        Assert.Throws<OperationCanceledException>(() => HumanicoFrameSynthesizer.Render(frames, 17, cancellation.Token));
+        Assert.Throws<OperationCanceledException>(() => HumanicoFrameSynthesizer.Render(frames, 17, Ample.Speech.SpeechMath.Legacy, cancellation.Token));
     }
 
     [Fact]
@@ -753,7 +751,7 @@ public sealed class SpeechEngineTests
             string[] expectedPhones = [.. item.GetProperty("phones").EnumerateArray().Select(phone => phone.GetString()!)];
             IReadOnlyList<SpeechPhone> phones = HumanicoFrontEnd.WordToPhones(word);
             Assert.Equal(expectedPhones, phones.Select(phone => phone.Stress >= 0 ? $"{phone.Symbol}{phone.Stress}" : phone.Symbol));
-            IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanPhones(phones), 105, 1);
+            IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanPhones(phones), 105, 1, Ample.Speech.SpeechMath.Legacy);
             Assert.Equal(item.GetProperty("frameCountAtRate1").GetInt32(), frames.Count);
         }
     }
@@ -761,7 +759,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Engine_uses_the_explicit_frame_scaffold_identity_and_audible_frame_path()
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new("ample robot", Seed: 17) { Engine = "retro" });
+        SpeechResult result = HumanicoSpeechEngine.Render(new("ample robot", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" });
 
         Assert.Equal("retro/formant-2", result.EngineIdentity);
         Assert.Contains(result.Samples, sample => sample != 0);
@@ -770,12 +768,12 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Frame_synthesizer_uses_formant_parameters_for_vowels()
     {
-        SpeechFrame eh = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1)
+        SpeechFrame eh = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy)
             .First(frame => frame.Symbol == "AH");
-        SpeechFrame aa = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("robot"), 105, 1)
+        SpeechFrame aa = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("robot"), 105, 1, Ample.Speech.SpeechMath.Legacy)
             .First(frame => frame.Symbol == "AA");
 
-        Assert.NotEqual(HumanicoFrameSynthesizer.Render([eh], 17), HumanicoFrameSynthesizer.Render([aa], 17));
+        Assert.NotEqual(HumanicoFrameSynthesizer.Render([eh], 17, Ample.Speech.SpeechMath.Legacy), HumanicoFrameSynthesizer.Render([aa], 17, Ample.Speech.SpeechMath.Legacy));
     }
 
     [Fact]
@@ -796,9 +794,9 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Note_pitch_mapper_uses_reference_note_velocity_and_explicit_saturation()
     {
-        SpeechNotePitch middle = HumanicoNotePitchMapper.Map(new(0, 60, 127, 1, 0));
-        SpeechNotePitch upper = HumanicoNotePitchMapper.Map(new(0, 72, 64, 1, 1));
-        SpeechNotePitch extreme = HumanicoNotePitchMapper.Map(new(0, 127, 100, 1, 2));
+        SpeechNotePitch middle = HumanicoNotePitchMapper.Map(new(0, 60, 127, 1, 0), 60, 105, Ample.Speech.SpeechMath.Legacy);
+        SpeechNotePitch upper = HumanicoNotePitchMapper.Map(new(0, 72, 64, 1, 1), 60, 105, Ample.Speech.SpeechMath.Legacy);
+        SpeechNotePitch extreme = HumanicoNotePitchMapper.Map(new(0, 127, 100, 1, 2), 60, 105, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal(105, middle.FundamentalHz);
         Assert.Equal(1, middle.Amplitude);
@@ -812,9 +810,9 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Frame_parameters_distinguish_fricatives_and_stops()
     {
-        SpeechFrame fricative = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("speech"), 105, 1)
+        SpeechFrame fricative = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("speech"), 105, 1, Ample.Speech.SpeechMath.Legacy)
             .First(frame => frame.Symbol == "S");
-        SpeechFrame stop = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("top"), 105, 1)
+        SpeechFrame stop = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("top"), 105, 1, Ample.Speech.SpeechMath.Legacy)
             .First(frame => frame.Symbol == "T");
 
         Assert.True(fricative.Parameters.NoiseGain > stop.Parameters.NoiseGain);
@@ -825,9 +823,9 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Frame_parameters_use_upstream_voiced_targets_for_sonorants()
     {
-        SpeechFrame nasal = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("ample"), 105, 1)
+        SpeechFrame nasal = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("ample"), 105, 1, Ample.Speech.SpeechMath.Legacy)
             .First(frame => frame.Symbol == "M");
-        SpeechFrame liquid = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("world"), 105, 1)
+        SpeechFrame liquid = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("world"), 105, 1, Ample.Speech.SpeechMath.Legacy)
             .First(frame => frame.Symbol == "L");
 
         Assert.True(nasal.Parameters.Voiced);
@@ -839,8 +837,8 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Musical_phrase_renderer_uses_note_pitch_and_velocity()
     {
-        short[] low = HumanicoMusicalPhraseRenderer.Render(["ample"], [new SpeechNoteEvent(0, 48, 127, 1, 0)], 17);
-        short[] high = HumanicoMusicalPhraseRenderer.Render(["ample"], [new SpeechNoteEvent(0, 72, 64, 1, 0)], 17);
+        short[] low = HumanicoMusicalPhraseRenderer.Render(["ample"], [new SpeechNoteEvent(0, 48, 127, 1, 0)], 17, Ample.Speech.SpeechMath.Legacy);
+        short[] high = HumanicoMusicalPhraseRenderer.Render(["ample"], [new SpeechNoteEvent(0, 72, 64, 1, 0)], 17, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal(low.Length, high.Length);
         Assert.NotEqual(low, high);
@@ -850,19 +848,18 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Frame_synthesizer_keeps_vowel_formants_audible_at_low_fundamental()
     {
-        SpeechFrame eh = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1)
+        SpeechFrame eh = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy)
             .First(frame => frame.Symbol == "AH");
-        short[] samples = HumanicoFrameSynthesizer.Render([eh], 17);
+        short[] samples = HumanicoFrameSynthesizer.Render([eh], 17, Ample.Speech.SpeechMath.Legacy);
 
         Assert.True(samples.Max(sample => Math.Abs((int)sample)) > 500);
-        Assert.NotEqual(samples, HumanicoFrameSynthesizer.Render(
-            [eh with { Parameters = eh.Parameters with { F2Hz = 900 } }], 17));
+        Assert.NotEqual(samples, HumanicoFrameSynthesizer.Render([eh with { Parameters = eh.Parameters with { F2Hz = 900 } }], 17, Ample.Speech.SpeechMath.Legacy));
     }
 
     [Fact]
     public void Frame_planner_carries_segment_positions_for_transition_windows()
     {
-        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1);
+        IReadOnlyList<SpeechFrame> frames = HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord("hello"), 105, 1, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal(0, frames[0].SegmentIndex);
         Assert.Equal(0, frames[0].FrameInSegment);
@@ -872,9 +869,9 @@ public sealed class SpeechEngineTests
     [Fact]
     public void The_default_engine_is_humanico()
     {
-        SpeechResult byDefault = HumanicoSpeechEngine.Render(new("hello robot", Seed: 17));
-        SpeechResult explicitHumanico = HumanicoSpeechEngine.Render(new SpeechRequest("hello robot", Seed: 17) { Engine = "humanico" });
-        SpeechResult retro = HumanicoSpeechEngine.Render(new SpeechRequest("hello robot", Seed: 17) { Engine = "retro" });
+        SpeechResult byDefault = HumanicoSpeechEngine.Render(new("hello robot", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy });
+        SpeechResult explicitHumanico = HumanicoSpeechEngine.Render(new SpeechRequest("hello robot", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "humanico" });
+        SpeechResult retro = HumanicoSpeechEngine.Render(new SpeechRequest("hello robot", Seed: 17) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "retro" });
 
         Assert.Equal("humanico/klatt-candidate-3", byDefault.EngineIdentity);
         Assert.Equal(explicitHumanico.Samples, byDefault.Samples);
@@ -884,7 +881,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_words_are_in_order_and_inside_the_output()
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new("one two three", Seed: 3));
+        SpeechResult result = HumanicoSpeechEngine.Render(new("one two three", Seed: 3) { Maths = Ample.Speech.SpeechMath.Legacy });
 
         Assert.Equal(3, result.Words.Count);
         Assert.All(result.Words, word => Assert.True(word.StartSample < word.EndSample && word.EndSample <= result.Samples.Length));
@@ -895,7 +892,7 @@ public sealed class SpeechEngineTests
     [Fact]
     public void Humanico_speaks_explicit_phonemes()
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new SpeechRequest(string.Empty) { Phonemes = "HH AH0 L OW1" });
+        SpeechResult result = HumanicoSpeechEngine.Render(new SpeechRequest(string.Empty) { Maths = Ample.Speech.SpeechMath.Legacy, Phonemes = "HH AH0 L OW1" });
 
         Assert.Equal("humanico/klatt-candidate-3", result.EngineIdentity);
         Assert.Contains(result.Samples, sample => sample != 0);
@@ -907,7 +904,7 @@ public sealed class SpeechEngineTests
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.Throws<OperationCanceledException>(() => HumanicoSpeechEngine.Render(new("one two three"), cancellation.Token));
+        Assert.Throws<OperationCanceledException>(() => HumanicoSpeechEngine.Render(new("one two three") { Maths = Ample.Speech.SpeechMath.Legacy }, cancellation.Token));
     }
 }
 

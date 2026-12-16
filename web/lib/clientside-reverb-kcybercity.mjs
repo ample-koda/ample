@@ -81,6 +81,8 @@ export const KCYBERCITY_DEFAULTS = [0.5, 1.0, 0.5];
 
 export class KCyberCityModel {
   constructor() {
+    // the frame in (inputs) and out (out), made once: the worklet's per-sample call passes and returns no number and makes no array (#2744)
+    this.inputs = new Float64Array(2); this.out = new Float64Array(2);
     this.clear();
   }
 
@@ -109,6 +111,9 @@ export class KCyberCityModel {
   next(left, right) {
     return this.frame(left, right);
   }
+
+  /** next() with the frame in this.inputs: the two outputs land in this.out (the same array each time). */
+  run() { this.step(); return this.out; }
 
   reset() {
     this.clear();
@@ -349,7 +354,10 @@ export class KCyberCityModel {
     this.fpdR = 3448036410;
   }
 
-  frame(inputSampleL, inputSampleR) {
+  frame(left, right) { this.inputs[0] = left; this.inputs[1] = right; this.step(); return [this.out[0], this.out[1]]; }
+
+  step() {
+      let inputSampleL = this.inputs[0], inputSampleR = this.inputs[1];
       if (Math.abs(inputSampleL)<1.18e-23) inputSampleL = this.fpdL * 1.18e-17;
       if (Math.abs(inputSampleR)<1.18e-23) inputSampleR = this.fpdR * 1.18e-17;
       let drySampleL = inputSampleL;
@@ -789,5 +797,5 @@ export class KCyberCityModel {
       this.fpdR = (this.fpdR ^ (this.fpdR << 13)) >>> 0; this.fpdR = (this.fpdR ^ (this.fpdR >>> 17)) >>> 0; this.fpdR = (this.fpdR ^ (this.fpdR << 5)) >>> 0;
       if (((this.fpdL - this.fpdR) >>> 0) < 1073741824 || ((this.fpdR - this.fpdL) >>> 0) < 1073741824) {
         this.fpdR = (this.fpdR ^ (this.fpdR << 13)) >>> 0; this.fpdR = (this.fpdR ^ (this.fpdR >>> 17)) >>> 0; this.fpdR = (this.fpdR ^ (this.fpdR << 5)) >>> 0;}
-    return [inputSampleL, inputSampleR];
+    this.out[0] = inputSampleL; this.out[1] = inputSampleR;
   }}

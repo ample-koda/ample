@@ -124,3 +124,53 @@ test('the Windows message box is caught in the Studio only (SD3)', () => {
   assert.ok(rule(id).only.test('src/Ample.Serendipity/MainWindow.xaml.cs'));
   assert.ok(!rule(id).only.test('src/Ample.Server/Routes.cs'));
 });
+
+test('a temporary file under a fixed name next to its file is caught, a random or exclusive one is not (#1841, #2546)', () => {
+  const id = 'fixed-temp-name';
+  assert.ok(hit(id, 'string temp = path + ".tmp";'));
+  assert.ok(hit(id, 'File.WriteAllText(file + ".part", json);'));
+  assert.ok(hit(id, 'string temporary = outputPath + ".part";'));
+  assert.ok(hit(id, 'string temp = file + "." + Environment.ProcessId + ".tmp";'));   // the process id is known too
+  assert.ok(hit(id, 'string kept = target + "-tmp";'));
+  assert.ok(hit(id, 'string temp = FilePath + ".tmp";'));
+  assert.ok(!hit(id, 'string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";'));
+  assert.ok(!hit(id, 'string temp = path + "." + Convert.ToHexString(RandomNumberGenerator.GetBytes(6)) + ".tmp";'));
+  assert.ok(!hit(id, 'using FileStream target = AtomicFile.CreateTemp(file, out string part);'));
+  assert.ok(!hit(id, 'if (f.Extension is ".ckp" or ".trn" or ".tmp") yield return f;'));
+  assert.ok(!hit(id, 'if (name.EndsWith(".part", StringComparison.Ordinal)) continue;'));
+  assert.ok(rule(id).skip.test('src/Ample.Audio/IO/AtomicFile.cs') && !rule(id).skip.test('src/Ample.Storage/Takes/StorageService.cs'));
+});
+
+test('a folder or file outside the project taken from a request without ServerPaths is caught (finding 124)', () => {
+  const id = 'server-path-from-request';
+  assert.ok(hit(id, 'string folder = Path.GetFullPath(Str(await Body(c), "folder"));'));
+  assert.ok(hit(id, 'act = new(new Ample.Storage.Backup.BackupStore(Str(b, "target"), s.Clock), rules);'));
+  assert.ok(hit(id, 'new BackupStore( Opt(b, "target") ?? fallback, s.Clock)'));
+  assert.ok(hit(id, 'Archive.Export(s.Root, s.Manifest.Id, s.Manifest.Name, Str(b, "file"), true, s.Clock);'));
+  assert.ok(!hit(id, 'act = new(new Ample.Storage.Backup.BackupStore(ServerPaths.Folder(Str(b, "target"), "backup target"), s.Clock), rules);'));
+  assert.ok(!hit(id, 'string folder = ServerPaths.Folder(Str(await Body(c), "folder"), "project folder");'));
+  assert.ok(!hit(id, 'Archive.Export(s.Root, s.Manifest.Id, s.Manifest.Name, file, true, s.Clock);'));
+  assert.ok(rule(id).only.test('src/Ample.Server/Routes.cs') && !rule(id).only.test('src/Ample.Cli/Program.cs'));
+});
+
+test('an Arguments string made by joining text is caught, also with escaped quotes (#2542)', () => {
+  const id = 'argument-string-with-path';
+  // the old MP3 encoder line: the escaped quote stopped the first form of the rule before {input}
+  const encoder = String.raw`ProcessStartInfo info = new(encoder, $"-y -hide_banner -loglevel error -i \"{input}\" -codec:a libmp3lame \"{output}\"") `
+    + '{ UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };';
+  assert.ok(hit(id, encoder));
+  assert.ok(hit(id, 'ProcessStartInfo info = new(program, $"-i {input}") { UseShellExecute = false };'));
+  assert.ok(hit(id, String.raw`info.Arguments = $"-i \"{input}\"";`));
+  assert.ok(!hit(id, 'ProcessStartInfo info = new(encoder, "-version") { UseShellExecute = false, RedirectStandardOutput = true };'));
+  assert.ok(!hit(id, 'ProcessStartInfo info = new(program) { UseShellExecute = false };'));
+  assert.ok(!hit(id, 'info.ArgumentList.Add(input);'));
+  assert.ok(rule(id).only.test('src/Ample.Server/Routes.cs'));
+});
+
+test('the file of a library asset joined onto its folder is caught, FileInMount is not (finding 127)', () => {
+  const id = 'asset-path-combined';
+  assert.ok(hit(id, 'string full = Path.Combine(m.Path, a.RelPath);'));
+  assert.ok(hit(id, 'string source = Path.Combine(mount.Path, asset.RelPath );'));
+  assert.ok(!hit(id, 'string? full = Library.FileInMount(m, a.RelPath);'));
+  assert.ok(!hit(id, 'string relative = "assets/" + asset.RelPath;'));
+});

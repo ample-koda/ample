@@ -50,8 +50,7 @@ public sealed class DiagnosticKindsTests
     [Fact]
     public void Every_graph_breaking_code_exists_in_the_spec_as_an_error()
     {
-        string root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "global.json"))) root = Path.GetDirectoryName(root)!;
+        string root = global::Ample.Testing.RepoRoot.Folder;
         using JsonDocument spec = JsonDocument.Parse(File.ReadAllText(Path.Combine(root!, "spec", "diagnostics.json")));
         Dictionary<string, string> severities = spec.RootElement.GetProperty("diagnostics").EnumerateArray().ToDictionary(d => d.GetProperty("code").GetString()!, d => d.GetProperty("severity").GetString()!);
 

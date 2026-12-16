@@ -101,6 +101,28 @@
       "min": 0,
       "max": 100,
       "doc": "Dry and wet. 100 % is only the kick, 50 % the sound and the kick at full level, 0 % only the sound."
+    },
+    {
+      "name": "crop",
+      "type": "text",
+      "default": "own",
+      "kind": "choice",
+      "options": [
+        "own",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "math",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
     }
   ],
   "innerGraph": null,

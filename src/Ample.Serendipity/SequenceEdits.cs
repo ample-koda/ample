@@ -482,17 +482,17 @@ public static partial class SequenceEdits
     /// <summary>A copy of a sequence with some lists replaced (the comments and the loop stay).</summary>
     private static SequenceFile With(
         SequenceFile seq, IReadOnlyList<SeqChannel>? channels = null, IReadOnlyList<SeqPattern>? patterns = null, IReadOnlyList<SeqClip>? clips = null) => new()
-    {
-        Channels = channels ?? seq.Channels,
-        Patterns = patterns ?? seq.Patterns,
-        Clips = clips ?? seq.Clips,
-        Sections = seq.Sections,
-        Markers = seq.Markers,
-        Loop = seq.Loop,
-        Intro = seq.Intro,
-        PlaylistNotes = seq.PlaylistNotes,
-        Footer = seq.Footer,
-    };
+        {
+            Channels = channels ?? seq.Channels,
+            Patterns = patterns ?? seq.Patterns,
+            Clips = clips ?? seq.Clips,
+            Sections = seq.Sections,
+            Markers = seq.Markers,
+            Loop = seq.Loop,
+            Intro = seq.Intro,
+            PlaylistNotes = seq.PlaylistNotes,
+            Footer = seq.Footer,
+        };
 
     // the bars of a drum row as written, white space removed; a missing bar repeats from the first one, as the engine reads them
     private static string[] WrittenBars(string? row, int bars)
@@ -515,6 +515,6 @@ public static partial class SequenceEdits
     private static partial Regex UnsafeName();
 
     // (?<!\d): an entry starts at the beginning of a run of digits, not at every digit of it (the same matches, but a long run of digits is read once, not once per digit)
-    [GeneratedRegex(@"(?<!\d)(\d+):([\d.]+):([\d.]+):(\d+):(\d+)",RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?<!\d)(\d+):([\d.]+):([\d.]+):(\d+):(\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NoteEntry();
 }

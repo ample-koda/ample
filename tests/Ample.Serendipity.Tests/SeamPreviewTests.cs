@@ -17,14 +17,13 @@ public sealed class SeamPreviewTests
         return [x];
     }
 
-    [Fact]
+    [RepoFileFact("web/lib/seam-windows.mjs")]   // a packaged Studio has no web folder (#2523: Skipped there, not passed)
     public void The_joins_are_found_as_the_web_finds_them()
     {
         float[][] r = Region((100, 300), (350, 400), (1000, 1005), (2000, 2600));   // a gap of 50 ms is bridged, 5 ms is dropped
         IReadOnlyList<(int From, int To)> mine = SeamPreview.Find(r, Rate);
         Assert.Equal([(100, 400), (2000, 2600)], mine);
         string web = Path.Combine(StudioSession.FindAmpleRoot(), "web", "lib", "seam-windows.mjs");
-        if (!File.Exists(web)) return;
         string script = $"import {{ seamWindows }} from {System.Text.Json.JsonSerializer.Serialize(new Uri(web).AbsoluteUri)};\n"
             + "const x = new Float32Array(5000); for (const [a, b] of [[100,300],[350,400],[1000,1005],[2000,2600]]) for (let i = a; i < b; i++) x[i] = 0.5;\n"
             + "console.log(JSON.stringify(seamWindows([x], 1000).map((w) => [w.from, w.to])));";

@@ -1,3 +1,5 @@
+using Ample.Audio.Engine;
+
 namespace Ample.Audio.Streaming;
 
 /// <summary>
@@ -34,10 +36,11 @@ public sealed class LiveBend
         double wanted = Target;
         frames = Math.Max(1, count);
         ratioStart = ratioEnd;
-        double step = 1 - Math.Exp(-frames / Math.Max(1.0, SmoothSeconds * Math.Max(1, rate)));
+        // a bend from a live key is never a take, so there are no bits of ample 1 or 2 to keep: the engine's own maths (#2515)
+        double step = 1 - EngineMath.Exp(-frames / Math.Max(1.0, SmoothSeconds * Math.Max(1, rate)));
         now += (wanted - now) * step;
         if (Math.Abs(wanted - now) < 1e-4) now = wanted;
-        ratioEnd = now == 0 ? 1 : Math.Pow(2, now / 12);
+        ratioEnd = now == 0 ? 1 : EngineMath.Exp2(now / 12);
         Active = now != 0 || ratioStart != 1;
     }
 

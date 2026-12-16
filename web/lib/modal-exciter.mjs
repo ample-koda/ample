@@ -1,6 +1,6 @@
 // Twin of src/Ample.Audio/Mutable/Elements/ElementsEnvelope.cs, ElementsExciter.cs and ElementsTube.cs (Elements by Emilie Gillet, MIT): the
 // envelope, the bow, blow and strike exciters and the tube of the modal block. Float32 steps as the C# code, so the same bits.
-import { f, Svf, LP, semitonesToRatio, StmRandom } from './macro-stmlib.mjs';
+import { f, Svf, LP, semitonesToRatio, semitonesToRatioCore, STM, StmRandom } from './macro-stmlib.mjs';
 import * as T from './modal-tables.mjs';
 
 export const RISING = 1, FALLING = 2, GATE = 4;
@@ -20,6 +20,17 @@ export function toUint(x) {
   return Math.trunc(x) >>> 0;
 }
 export const clampF = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+// toUint and toInt of CAST[0], the same steps: the live block passes no number into a call (#2744: such a number is a box when V8 does not inline
+// the call); the results it asks for are small integers
+const CAST = new Float64Array(1);
+function toUintCast() { const x = CAST[0]; if (!(x > 0)) return 0; if (x >= 4294967295) return 4294967295; return Math.trunc(x) >>> 0; }
+function toIntCast() {
+  const x = CAST[0];
+  if (Number.isNaN(x)) return 0;
+  if (x >= 2147483647) return 2147483647;
+  if (x <= -2147483648) return -2147483648;
+  return Math.trunc(x);
+}
 
 let samples = null;
 /** Sets smp_sample_data and smp_noise_sample from the bytes of ModalSamples.bin (little-endian int16, the data then the noise). */
@@ -65,7 +76,9 @@ export class Envelope {
     this.shape[0] = 2; this.shape[1] = 1; this.shape[2] = 1;
     this.loopStart = this.loopEnd = 0;
   }
-  process(flags) {
+  process(flags) { this.step(flags); return this.value; }
+  // process without the return (a number given back from a call that is not inlined is a box, #2744): the new value is in this.value
+  step(flags) {
     if (flags & RISING) {
       this.startValue = this.segment === this.segments || this.hardReset ? this.level[0] : this.value;
       this.segment = 0; this.phase = 0;
@@ -84,7 +97,6 @@ export class Envelope {
     const t = interpolate8(table, this.phase);
     this.phase = f(this.phase + phaseIncrement);
     this.value = f(this.startValue + f(f(this.level[this.segment + 1] - this.startValue) * t));
-    return this.value;
   }
 }
 
@@ -131,18 +143,21 @@ export class Exciter {
       this.lp.processBuffer(LP, output, output);
     }
   }
-  randomSample() { return f(f(this.random.getWord()) / 4294967296); }
   granular(output) {
-    const restartPoint = (toUint(f(this.parameter * 32767)) << 17) >>> 0;
-    const phaseIncrement = toUint(f(131072 * semitonesToRatio(f(f(72 * this.timbre) - 60))));
-    const noise = sampleTables().noise, base = toInt(f(this.signature * 8192));
+    CAST[0] = f(this.parameter * 32767);
+    const restartPoint = (toUintCast() << 17) >>> 0;
+    STM[0] = f(f(72 * this.timbre) - 60); semitonesToRatioCore();   // semitonesToRatio on the register
+    CAST[0] = f(131072 * STM[0]);
+    const phaseIncrement = toUintCast();
+    CAST[0] = f(this.signature * 8192);
+    const noise = sampleTables().noise, base = toIntCast();
     let p = this.phase;
     for (let i = 0; i < output.length; i++) {
       const integral = p >>> 17, fractional = f((p & 0x1ffff) / 131072);
       const a = noise[base + integral], b = noise[base + integral + 1];
       output[i] = f(f(a + f(f(b - a) * fractional)) / 32768);
       p = (p + phaseIncrement) >>> 0;
-      if (this.random.getWord() < RESTART_PROBABILITY) p = restartPoint;
+      if ((this.random.nextWord(), this.random.state) < RESTART_PROBABILITY) p = restartPoint;
     }
     this.phase = p;
     this.damping = 0;
@@ -205,7 +220,7 @@ export class Exciter {
   }
   particles(flags, output) {
     if (flags & RISING) {
-      this.particleState = this.randomSample();
+      this.particleState = (this.random.nextFloat(), this.random.float);
       this.particleState = f(1 - f(f(f(0.6) * this.particleState) * this.particleState));
       this.delay = 0;
       this.particleRange = 1;
@@ -215,12 +230,12 @@ export class Exciter {
     const amplitude = pulseAmplitude(this.timbre);
     for (let i = 0; i < output.length; i++) {
       if (this.delay === 0) {
-        let amount = this.randomSample();
+        let amount = (this.random.nextFloat(), this.random.float);
         amount = f(f(1.05) + f(f(0.5 * amount) * amount));
-        if (this.random.getWord() > UP_PROBABILITY) {
+        if ((this.random.nextWord(), this.random.state) > UP_PROBABILITY) {
           this.particleState = f(this.particleState * amount);
           if (this.particleState >= f(this.particleRange + 0.25)) this.particleState = f(this.particleRange + 0.25);
-        } else if (this.random.getWord() < DOWN_PROBABILITY) {
+        } else if ((this.random.nextWord(), this.random.state) < DOWN_PROBABILITY) {
           this.particleState = f(this.particleState / amount);
           if (this.particleState <= f(0.02)) this.particleState = f(0.02);
         }
@@ -240,21 +255,29 @@ export class Exciter {
     const threshold = f(f(0.0001) + f(scale * 0.125));
     if (flags & RISING) this.particleState = 0.5;
     for (let i = 0; i < output.length; i++) {
-      const sample = this.randomSample();
+      const sample = (this.random.nextFloat(), this.random.float);
       if (sample < threshold) this.particleState = -this.particleState;
       output[i] = f(this.particleState + f(f(f(sample - 0.5) - this.particleState) * scale));
     }
   }
   noise(output) {
-    for (let i = 0; i < output.length; i++) output[i] = f(this.randomSample() - 0.5);
+    for (let i = 0; i < output.length; i++) output[i] = f((this.random.nextFloat(), this.random.float) - 0.5);
   }
 }
 
 const TUBE_SIZE = 2048;
 export class Tube {
-  constructor() { this.delayLine = new Float32Array(TUBE_SIZE); this.delayPtr = 0; this.zeroState = 0; this.poleState = 0; }
+  constructor() { this.delayLine = new Float32Array(TUBE_SIZE); this.delayPtr = 0; this.zeroState = 0; this.poleState = 0; this.inputs = new Float64Array(5); }
   init() { this.zeroState = 0; this.poleState = 0; this.delayPtr = 0; }
   process(frequency, envelope, damping, timbre, io, gain) {
+    const i = this.inputs;
+    i[0] = frequency; i[1] = envelope; i[2] = damping; i[3] = timbre; i[4] = gain;
+    this.run(io);
+  }
+  // process with its numbers in this.inputs [frequency, envelope, damping, timbre, gain], so none goes into a call in a box (#2744)
+  run(io) {
+    const inputs = this.inputs, frequency = inputs[0], timbre = inputs[3], gain = inputs[4];
+    let envelope = inputs[1], damping = inputs[2];
     let delay = f(1 / frequency);
     while (delay >= TUBE_SIZE) delay = f(delay * 0.5);
     const delayIntegral = toInt(delay), delayFractional = f(delay - delayIntegral);

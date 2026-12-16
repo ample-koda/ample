@@ -381,9 +381,9 @@ public static class AmpleServer
           "/lib/notes-model.mjs" or "/lib/meter.mjs" or "/lib/file-refs.mjs" or "/lib/log-view.mjs" or "/vendor/codemirror-ample.js" or
           "/lib/listen-session.mjs" or "/lib/listen-cancel.mjs" or "/lib/listen-loop.mjs" or "/lib/listen-segments.mjs" or "/lib/listen-highlight.mjs" or "/lib/listen-remix.mjs"
           or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs" or "/lib/auto-points.mjs" or "/lib/note-curves.mjs" or "/lib/chord-voicings.mjs" or "/lib/drum-grid.mjs"
-          or "/app/value-details.js" or "/lib/tip-place.mjs" or "/lib/preview-tone.mjs"
+          or "/app/value-details.js" or "/lib/tip-place.mjs" or "/lib/quick-fixes.mjs" or "/lib/preview-tone.mjs"
           or "/app/note-view.js" or "/lib/note-view-model.mjs" or "/lib/note-lines.mjs" or "/lib/line-actions.mjs"
-          or "/lib/drum-kit-names.mjs" or "/lib/drum-kits-table.mjs"
+          or "/lib/drum-kit-names.mjs" or "/lib/drum-kits-table.mjs" or "/lib/take-precision.mjs"
           or "/lib/drum-line-actions.mjs" or "/lib/drum-pattern-block.mjs"
             || path.StartsWithSegments("/remix", StringComparison.Ordinal) || path.StartsWithSegments("/api/remix", StringComparison.Ordinal);
     }

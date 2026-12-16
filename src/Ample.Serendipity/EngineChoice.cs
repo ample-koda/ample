@@ -89,7 +89,10 @@ public static class EngineChoice
         AutomationProperties.SetName(place, "Engine place");
         ComboBox models = new()
         {
-            MinWidth = 150, IsEditable = true, Text = model, IsEnabled = place.SelectedIndex > 0,
+            MinWidth = 150,
+            IsEditable = true,
+            Text = model,
+            IsEnabled = place.SelectedIndex > 0,
             ToolTip = "A family (turbo, sft, base, xl-turbo, xl-sft, xl-base) or a model file the servers list",
         };
         models.ItemsSource = Families.Concat(servers?.Models?.Select(m => m.File) ?? []).Distinct(StringComparer.Ordinal).ToArray();

@@ -441,6 +441,27 @@ internal sealed partial class PeqRenderer
             r[i] = stereo ? right[i] : left[i];
         }
 
+        (double[] dl, double[] dr) = RunLinearD(l, r, stereo, bands, outputDb, quality, rate, follow, cancellationToken);
+        short[] ol = Dsp.ToShort(dl);
+        return (ol, stereo ? Dsp.ToShort(dr) : ol);
+    }
+
+    /// <summary><see cref="RunLinear"/> over doubles at the 16-bit scale, nothing rounded or clipped (ample 3).</summary>
+    /// <param name="l">The left channel.</param>
+    /// <param name="r">The right channel (the same values as l when mono).</param>
+    /// <param name="stereo">Whether there are two channels.</param>
+    /// <param name="bands">The bands in order.</param>
+    /// <param name="outputDb">The gain after the bands.</param>
+    /// <param name="quality">low, medium or high.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <param name="follow">Whether bands that move are followed.</param>
+    /// <param name="cancellationToken">Cancels.</param>
+    /// <returns>The channels.</returns>
+    internal static (double[] Left, double[] Right) RunLinearD(
+        double[] l, double[] r, bool stereo, IReadOnlyList<BandTwo> bands, double outputDb, string quality, int rate, bool follow = false,
+        CancellationToken cancellationToken = default)
+    {
+
         List<BandTwo> forL = [.. bands.Where(b => b.Stereo is "stereo" or "left")], forR = [.. bands.Where(b => b.Stereo is "stereo" or "right")];
         List<BandTwo> forM = [.. bands.Where(b => b.Stereo == "mid")], forS = [.. bands.Where(b => b.Stereo == "side")];
         if (!stereo)
@@ -493,8 +514,7 @@ internal sealed partial class PeqRenderer
             }
         }
 
-        short[] ol = Dsp.ToShort(l);
-        return (ol, stereo ? Dsp.ToShort(r) : ol);
+        return (l, r);
     }
 
     // how many filters the linear mode makes at one grid point: one per part that has bands (left, right, mid, side)
@@ -504,8 +524,24 @@ internal sealed partial class PeqRenderer
     }.Count(x => x);
 
     // peq 2.0: the flat parameters of bands 1 to 6 and the sections of bands 1 to 8
-    private static IReadOnlyList<RenderOutput> ProcessTwo(RenderRequest r, short[] left, short[] right, int rate, bool stereo, CancellationToken cancellationToken)
+    private static IReadOnlyList<RenderOutput> ProcessTwo(RenderRequest r, short[] left, short[] right, int rate, bool stereo, CancellationToken cancellationToken) =>
+        ProcessTwoD(r, [.. left.Select(v => (double)v)], [.. (stereo ? right : left).Select(v => (double)v)], rate, stereo, false, cancellationToken);
+
+    // the 2.0 form over doubles at the 16-bit scale: the 16-bit take rounds at the end (as before), the float take (ample 3) does not
+    private static IReadOnlyList<RenderOutput> ProcessTwoD(RenderRequest r, double[] left, double[] right, int rate, bool stereo, bool floatOut, CancellationToken cancellationToken)
     {
+        IReadOnlyList<RenderOutput> Done(double[] dl, double[] dr)
+        {
+            if (!floatOut)
+            {
+                short[] sl = Dsp.ToShort(dl);
+                return Out(Encode(sl, stereo ? Dsp.ToShort(dr) : sl, rate, stereo));
+            }
+
+            float[] fl = [.. dl.Select(v => (float)(v / 32768.0))];
+            return Out(EncodeFloat(fl, stereo ? [.. dr.Select(v => (float)(v / 32768.0))] : fl, rate, stereo));
+        }
+
         PeqPatch patch = SynthPatchReader.ReadPeq(r.Block.Name, r.Block.Sections, r.Template.Sections);
         List<BandTwo> bands = BandsOf(
             r.Block.Name, patch, name => Text(r, name), (text, min, max) => CurveReader.PerSample(text, r.SamplesPerBar, rate, r.FirstBar, left.Length, min, max));
@@ -528,12 +564,12 @@ internal sealed partial class PeqRenderer
                 }
             }
 
-            (short[] ll, short[] lr) = RunLinear(left, right, stereo, bands, patch.OutputGainDb, patch.Quality, rate, patch.FollowCurves, cancellationToken);
-            return Out(Encode(ll, lr, rate, stereo));
+            (double[] ll, double[] lr) = RunLinearD(left, right, stereo, bands, patch.OutputGainDb, patch.Quality, rate, patch.FollowCurves, cancellationToken);
+            return Done(ll, lr);
         }
 
-        if (bands.Count == 0 && patch.OutputGainDb == 0) return Out(Encode(left, right, rate, stereo));
-        (short[] l, short[] rr) = RunTwo(left, right, stereo, bands, patch.OutputGainDb, rate);
-        return Out(Encode(l, rr, rate, stereo));
+        if (bands.Count == 0 && patch.OutputGainDb == 0) return Done(left, right);
+        RunTwoD(left, right, stereo, bands, patch.OutputGainDb, rate);
+        return Done(left, right);
     }
 }

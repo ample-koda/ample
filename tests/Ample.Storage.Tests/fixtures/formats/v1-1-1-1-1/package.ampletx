@@ -1,0 +1,10 @@
+#AMPLETX 1
+#kind full
+#manifest {"project":"format sample","packageFormat":1,"kind":"full","entries":[{"path":"song.amplet","role":"source","encoding":"text","sha256":"8104bf1c5e62dea0e07c996f4734afb9161a1a724934d078e04ccde91647494e","size":59,"mediaType":"text/plain","originalName":"song.amplet","originalPath":"song.amplet","trailingNewline":true,"bodyBytes":60},{"path":"samples/hit.bin","role":"derived","encoding":"base64","sha256":"5e62a906ba05040729ff6e2b3e3f7d744671a3c64f375cc2159b29483ed29bc1","size":8,"mediaType":"application/octet-stream","originalName":"hit.bin","originalPath":"samples/hit.bin","trailingNewline":false,"bodyBytes":13}]}
+#entry {"path":"song.amplet","role":"source","encoding":"text","sha256":"8104bf1c5e62dea0e07c996f4734afb9161a1a724934d078e04ccde91647494e","size":59,"mediaType":"text/plain","originalName":"song.amplet","originalPath":"song.amplet","trailingNewline":true,"bodyBytes":60}
+|composition "sample" { ample 3  tempo 100  master-seed 7 }
+#end
+#entry {"path":"samples/hit.bin","role":"derived","encoding":"base64","sha256":"5e62a906ba05040729ff6e2b3e3f7d744671a3c64f375cc2159b29483ed29bc1","size":8,"mediaType":"application/octet-stream","originalName":"hit.bin","originalPath":"samples/hit.bin","trailingNewline":false,"bodyBytes":13}
+AAECA/r7/P0=
+#end
+#endpackage

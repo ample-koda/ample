@@ -110,7 +110,9 @@ public sealed class MidiEventsWindow : Window
         ComboBox kind = new()
         {
             ItemsSource = (string[])["all kinds", .. lines.Select(l => l.Kind).Distinct().Order(StringComparer.Ordinal)],
-            SelectedIndex = 0, Margin = new Thickness(10, 10, 10, 4), HorizontalAlignment = HorizontalAlignment.Left,
+            SelectedIndex = 0,
+            Margin = new Thickness(10, 10, 10, 4),
+            HorizontalAlignment = HorizontalAlignment.Left,
         };
         AutomationProperties.SetName(kind, "Kind of event");
         ListView list = new() { Margin = new Thickness(10, 0, 10, 10) };

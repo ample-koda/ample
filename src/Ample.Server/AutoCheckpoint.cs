@@ -34,18 +34,34 @@ internal sealed partial class AutoCheckpoint : IDisposable
         }
     }
 
+    /// <summary>A seam for tests (null in production): runs after the file was written and before the saved text is noted (#2728). A test acts on its own document only.</summary>
+    internal static Action<DocSession>? AfterSaveWrite { get; set; }
+
     /// <summary>Saves a song. With the setting on: a checkpoint of the files as they are on disk (only when they differ from the last one), the save, and a checkpoint named after what changed.</summary>
     internal async Task SaveAsync(DocSession d, string reason, bool suppressCheckpoint, CancellationToken cancellationToken)
     {
         bool on = Read(session.Root).Enabled && !suppressCheckpoint;
-        string text = d.Text, before = d.Saved;
+        string text, before;
+        lock (d)   // the two together: a write is either in both or in neither (#2728)
+        {
+            text = d.Text;
+            before = d.Saved;
+        }
+
         if (on)
         {
             await session.History.CheckpointAsync("Before " + reason.ToLowerInvariant() + " of " + d.Path, cancellationToken).ConfigureAwait(false);
         }
 
         await session.Bus.ExecuteAsync(new WriteFileCommand(d.Path, text), cancellationToken).ConfigureAwait(false);
-        d.Saved = text;
+        AfterSaveWrite?.Invoke(d);
+        lock (d)
+        {
+            // the file now holds the text that was read; a write that came in during the save stays unsaved (the text differs from Saved).
+            // Where another writer set Saved meanwhile (the disk sync, the answer to a conflict), its value is newer than ours: it stays.
+            if (string.Equals(d.Saved, before, StringComparison.Ordinal)) d.Saved = text;
+        }
+
         if (on)
         {
             await session.History.CheckpointAsync(NameOf(reason, d.Path, before, text), cancellationToken).ConfigureAwait(false);
@@ -103,6 +119,26 @@ internal sealed partial class AutoCheckpoint : IDisposable
     [GeneratedRegex(@"^[A-Za-z0-9_-]+ ([A-Za-z0-9_-]+)(?: (?:stable|pinned|live)(?:@[\d.]+)?)?(?= (?:at|bake|lock|refresh|disabled|freeze)(?![\w-])| *\{)", RegexOptions.CultureInvariant)]
     private static partial Regex BlockHeader();
 
+    /// <summary>A seam for tests (null in production): runs right before the version of a saved song is raised (#2728). A test acts on its own document only.</summary>
+    internal static Action<DocSession>? BeforeVersionBump { get; set; }
+
+    /// <summary>Saves every song with unsaved changes (an autosave), raises its version and tells the other tabs.</summary>
+    internal async Task CheckpointDirtySongsAsync()
+    {
+        foreach (DocSession d in session.DirtySongs())
+        {
+            await SaveAsync(d, "Autosave", false, CancellationToken.None).ConfigureAwait(false);
+            int version;
+            lock (d)   // the version changes only under the lock of the document, as in every route (#2728); the bump tells the tabs that the saved text changed
+            {
+                BeforeVersionBump?.Invoke(d);
+                version = ++d.Version;
+            }
+
+            session.Events.Publish("doc.changed", new { d.Path, Version = version });
+        }
+    }
+
     private async Task TickAsync()
     {
         if (!await gate.WaitAsync(0).ConfigureAwait(false))
@@ -119,12 +155,7 @@ internal sealed partial class AutoCheckpoint : IDisposable
             }
 
             lastRun = DateTimeOffset.UtcNow;
-            foreach (DocSession d in session.DirtySongs())
-            {
-                await SaveAsync(d, "Autosave", false, CancellationToken.None).ConfigureAwait(false);
-                d.Version++;
-                session.Events.Publish("doc.changed", new { d.Path, d.Version });
-            }
+            await CheckpointDirtySongsAsync().ConfigureAwait(false);
 
             // the other editable files (components, lyrics, sequences, text) are protected like the songs
             foreach (string path in session.Texts.Dirty())

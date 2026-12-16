@@ -1,4 +1,5 @@
 import { barBeats } from './meter.mjs';
+import { floatAll } from './float-all.mjs';
 
 export function bassWorkingSetBytes(frames) { return frames * 8; }
 
@@ -15,7 +16,7 @@ export async function renderBassChannels(notes, sampleRate, firstBar, bars, samp
       signal?.addEventListener('abort', abort, { once: true });
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(new Float32Array(data.channel));
       worker.onerror = (event) => reject(new Error(event.message || 'The local bass preview failed.'));
-      worker.postMessage({ notes, sampleRate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), gain: String(params?.gain ?? '') });
+      worker.postMessage({ notes, sampleRate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), gain: String(params?.gain ?? ''), floatAll: floatAll() });
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

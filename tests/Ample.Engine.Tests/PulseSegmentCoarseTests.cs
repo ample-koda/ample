@@ -117,7 +117,7 @@ public sealed class PulseSegmentCoarseTests(ITestOutputHelper output)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
         FourBarsOnDisk(rig.Bank, "k");
-        string id = rig.Bank.FindSegment("k", 2 * Bar, 3 * Bar)!.DataId;
+        string id = rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("k"), 2 * Bar, 3 * Bar)!.DataId;
         string hex = id["sha256:".Length..];
         File.Delete(Path.Combine(rig.ProjectRoot, ".ample", "data", hex[..2], hex));
         SegmentStore fresh = Store(Reopen(rig));
@@ -155,7 +155,7 @@ public sealed class PulseSegmentCoarseTests(ITestOutputHelper output)
         Assert.True(store.TryRead("whole", 0, 4 * Bar, got));
         AssertSame(audio, got);
         Assert.False(store.TryRead("b1", Bar, 2 * Bar, [new short[Bar], new short[Bar]]));   // the part is gone
-        Assert.Null(rig.Bank.FindSegment("b1", Bar, 2 * Bar));
+        Assert.Null(rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("b1"), Bar, 2 * Bar));
         Assert.False(store.Coarsen("whole", 0, 4 * Bar, keys, 1));   // already held
         short[][] again = Slice(audio, 0, 4 * Bar);
         Assert.True(Store(Reopen(rig)).TryGet("whole", 2 * Bar, 3 * Bar, out short[][] slice));

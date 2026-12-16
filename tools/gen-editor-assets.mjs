@@ -108,6 +108,12 @@ Object.assign(snippets, {
       '$0',
     ],
   },
+  // tail: a block that runs past its last note on purpose (a ring-out); AMP2049 counts it and for auto adds it
+  'Tail: ring out past the notes': {
+    prefix: ['tail'],
+    description: 'This block runs on past its last note on purpose (a ring-out): bars, beats, s or ms',
+    body: ['tail ${1|1bar,2beats,500ms|}', '$0'],
+  },
 });
 
 const outputs = [

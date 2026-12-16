@@ -1,0 +1,15 @@
+composition "x" { ample 2  tempo 120  master-seed 1 }
+
+midi-clip melody {
+  notes 1:0:4:60:100 2:0:4:62:100
+}
+
+synth play at 1 for 3 {
+  tail 3st
+  wave sine
+  from melody.notes -> notes
+}
+
+master out {
+  from play.audio -> audio
+}

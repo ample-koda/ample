@@ -6,11 +6,13 @@ import { ask, el, toast } from './ui.js';
 import { api } from './api.js';
 import { S, edit, flat, notify, readOnly, select } from './store.js';
 import { play, stop as stopPlayback } from './player.js';
-import { applyOffset, cutBefore, encodeWav, findOnset, joinChunks, levelOf, normalize, peaksOf, takeFileName, trim } from '../lib/recorder-model.mjs';
+import { applyOffset, cutBefore, encodeRecording, encodeWav, findOnset, joinChunks, levelOf, normalizeBoth, peaksOf, takeFileName, trim } from '../lib/recorder-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
 
 // every chunk carries the frame of the audio clock it starts at, so a recording can be cut at an exact frame (the downbeat of the song)
-const WORKLET = 'class Tap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage({frame:currentFrame,data:c.slice(0)});return true}}registerProcessor("ample-tap",Tap)';
+const WORKLET = 'class Tap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0],d=i[0]&&i[0][1];'
+  + 'if(c)this.port.postMessage({frame:currentFrame,data:c.slice(0),right:d?d.slice(0):null});return true}}'
+  + 'registerProcessor("ample-tap",Tap)';
 
 let session = null;   // the open recorder: { stream, context, chunks, takes, ... }
 
@@ -21,6 +23,7 @@ export async function openRecorder(options = {}) {
   if (session) return;
   const tempo = options.tempo || Number(S.doc?.project?.tempo) || 120;
   const takes = [];
+  let rightChunks = [];   // the right channel of every chunk (null for a mono input)
   let current = null, recording = false, chunks = [], context = null, stream = null, source = null, node = null, rate = 48000, playing = null, firstFrame = -1;
   const dialog = el('dialog', { className: 'recorder', 'aria-label': 'Record from the microphone' });
   const device = el('select', { 'aria-label': 'Input device' });
@@ -36,17 +39,21 @@ export async function openRecorder(options = {}) {
   const endRange = el('input', { type: 'range', min: 0, max: 1000, value: 1000, 'aria-label': 'Trim end' });
   const offset = el('input', { type: 'number', value: 0, step: 5, style: 'width:70px', 'aria-label': 'Latency in milliseconds' });
   const normalise = el('input', { type: 'checkbox', id: 'rec-norm' });
+  const format = el('select', { 'aria-label': 'File format' }, [['float', '32 bit float'], ['24', '24 bit'], ['16', '16 bit']].map(([value, text]) => el('option', { value, textContent: text })));
   const listen = el('button', { textContent: '▶ Listen', disabled: true });
   const use = el('button', { className: 'primary', textContent: options.useLabel || 'Use in project', disabled: true });
   const melody = options.onUse ? null : el('button', { textContent: 'Find melody', title: 'Find the melody in this recording (a hum, a sung line) and add it as a midi-clip with notes', disabled: true });
   const calibrate = el('button', { textContent: 'Calibrate latency', title: 'Plays a click through the speakers and listens for it with the microphone; put the microphone near the speaker' });
   const close = el('button', { textContent: 'Close' });
 
-  const processed = (take) => {
-    let out = trim(take.samples, startRange.value / 1000, endRange.value / 1000);
-    out = applyOffset(out, Number(offset.value) || 0, take.rate);
-    return normalise.checked ? normalize(out) : out;
+  // both channels cut, shifted and normalised the same way; the second is null for a mono take
+  const processedBoth = (take) => {
+    const cut = (samples) => applyOffset(trim(samples, startRange.value / 1000, endRange.value / 1000), Number(offset.value) || 0, take.rate);
+    const left = cut(take.samples), right = take.right ? cut(take.right) : null;
+    return normalise.checked ? normalizeBoth(left, right) : [left, right];
   };
+  const processed = (take) => processedBoth(take)[0];
+  const bytesOf = (take) => { const [left, right] = processedBoth(take); return encodeRecording(left, right, take.rate, format.value); };
   const draw = () => {
     const g = canvas.getContext('2d');
     g.clearRect(0, 0, canvas.width, canvas.height);
@@ -78,7 +85,8 @@ export async function openRecorder(options = {}) {
     recordButton.disabled = true;
     stream?.getTracks().forEach((t) => t.stop());
     context?.close();
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: raw.checked, noiseSuppression: raw.checked, autoGainControl: raw.checked, channelCount: 1 } });
+    const processing = { echoCancellation: raw.checked, noiseSuppression: raw.checked, autoGainControl: raw.checked };
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, ...processing, channelCount: { ideal: 2 } } });
     context = new AudioContext();
     rate = context.sampleRate;
     await context.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
@@ -87,7 +95,7 @@ export async function openRecorder(options = {}) {
     node.port.onmessage = (event) => {
       const { frame, data } = event.data;
       meter.firstChild.style.width = `${Math.round(levelOf(data) * 100)}%`;
-      if (recording) { if (!chunks.length) firstFrame = frame; chunks.push(data); }
+      if (recording) { if (!chunks.length) firstFrame = frame; chunks.push(data); rightChunks.push(event.data.right); }
     };
     source.connect(node);
     const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
@@ -101,22 +109,23 @@ export async function openRecorder(options = {}) {
     stopPlayback();
     if (chunks.length) {
       const samples = cutBefore(joinChunks(chunks), firstFrame, startFrame);   // the take starts at the downbeat of the song, the count-in is cut away
+      const right = rightChunks.every(Boolean) && rightChunks.length ? cutBefore(joinChunks(rightChunks), firstFrame, startFrame) : null;
       if (samples.length) {
-        const take = { samples, rate };
+        const take = { samples, right, rate };
         takes.push(take);
         current = take;
         listen.disabled = use.disabled = false; if (melody) melody.disabled = false;
         renderList(); draw();
       }
     }
-    chunks = [];
+    chunks = []; rightChunks = [];
   };
   recordButton.onclick = async () => {
     if (recording) { finish(); return; }
     if (!stream) return;
     await context.resume();
     // everything is collected from now on and cut at the downbeat when the take is made: the clicks are scheduled on the audio clock, and the first bar of the song starts at the frame after the fourth click
-    chunks = []; firstFrame = -1; startFrame = Number.MAX_SAFE_INTEGER; recording = true;   // stopping during the count-in leaves an empty take, which is dropped
+    chunks = []; rightChunks = []; firstFrame = -1; startFrame = Number.MAX_SAFE_INTEGER; recording = true;   // stopping during the count-in leaves an empty take, which is dropped
     recordButton.textContent = '■ Stop';
     const beat = 60 / tempo;
     let downbeat;
@@ -136,8 +145,10 @@ export async function openRecorder(options = {}) {
     if (!current) return;
     if (playing) { playing.stop(); playing = null; return; }
     const data = processed(current);
-    const buffer = context.createBuffer(1, data.length, current.rate);
+    const [, rightData] = processedBoth(current);
+    const buffer = context.createBuffer(rightData ? 2 : 1, data.length, current.rate);
     buffer.copyToChannel(data, 0);
+    if (rightData) buffer.copyToChannel(rightData, 1);
     playing = context.createBufferSource();
     playing.buffer = buffer;
     playing.connect(playbackOutput(context));
@@ -188,12 +199,12 @@ export async function openRecorder(options = {}) {
     if (!current) return;
     use.disabled = true;
     if (options.onUse) {
-      try { await options.onUse(encodeWav(processed(current), current.rate)); shutdown(); } catch (e) { toast(e.message || String(e)); use.disabled = false; }
+      try { await options.onUse(bytesOf(current)); shutdown(); } catch (e) { toast(e.message || String(e)); use.disabled = false; }
       return;
     }
     try {
       const number = (S.nextRecording = (S.nextRecording || 0) + 1);
-      const file = new File([encodeWav(processed(current), current.rate)], takeFileName(number), { type: 'audio/wav' });
+      const file = new File([bytesOf(current)], takeFileName(number), { type: 'audio/wav' });
       // started from a folder of the project: the take is saved in that folder and nothing is added to the song
       if (typeof options.folder === 'string') {
         const saved = await api.uploadProject(file, options.folder, 'rename', () => {});
@@ -224,7 +235,8 @@ export async function openRecorder(options = {}) {
     el('div', { className: 'row' }, [recordButton, status]),
     list, canvas,
     el('div', { className: 'row' }, [el('label', {}, ['start ', startRange]), el('label', {}, ['end ', endRange])]),
-    el('div', { className: 'row' }, [el('label', {}, ['latency ms ', offset]), calibrate, el('label', {}, [normalise, ' normalise']), listen, ...(melody ? [melody] : []), use, close]),
+    el('div', { className: 'row' }, [el('label', {}, ['latency ms ', offset]), calibrate, el('label', {}, [normalise, ' normalise']),
+      el('label', {}, ['format ', format]), listen, ...(melody ? [melody] : []), use, close]),
   );
   document.body.append(dialog);
   dialog.showModal();

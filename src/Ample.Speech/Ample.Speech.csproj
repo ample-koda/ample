@@ -15,6 +15,9 @@
     <EmbeddedResource Include="Flite\Cg\Data\*.bin" LogicalName="Ample.Speech.Flite.Cg.Data.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../Ample.Math/Ample.Math.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Ample.Speech.Tests" />
     <InternalsVisibleTo Include="Ample.Speech.Flite.Tests" />
   </ItemGroup>

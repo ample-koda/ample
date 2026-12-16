@@ -258,6 +258,28 @@ public sealed class SamplePackDoctorTests : IDisposable
     }
 
     [Fact]
+    public void The_licence_kind_shows_as_one_short_label_in_the_list_the_info_and_the_json()
+    {
+        string home = Path.Combine(Path.GetTempPath(), "ample-no-such-home");
+        Assert.Equal("CC0", SamplePacks.Find("unruly-drums")!.LicenseLabel);
+        Assert.Equal("Free to use", SamplePacks.Find("tr-808")!.LicenseLabel);
+        Assert.Equal("Credit needed", SamplePacks.Find("naked-drums")!.LicenseLabel);
+        Assert.All(SamplePacks.Catalog, p => Assert.Equal(p.Tier == "licensed", p.LicenseKind == "credit"));
+        StringWriter table = new();
+        SamplePacks.Available(table, home, false);
+        Assert.Matches(@"tr-808\s+free\s+Free to use", table.ToString());
+        Assert.Matches(@"unruly-drums\s+free\s+CC0", table.ToString());
+        StringWriter info = new();
+        SamplePacks.Info(info, home, "tr-808");
+        Assert.Contains("Licence: Free to use", info.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ABSOLUTELY FREE!", info.ToString(), StringComparison.Ordinal);
+        StringWriter json = new();
+        SamplePacks.Available(json, home, true);
+        Assert.Contains("\"licenseKind\": \"free\"", json.ToString(), StringComparison.Ordinal);
+        Assert.Contains("\"licenseLabel\": \"Free to use\"", json.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_missing_pack_is_a_note_with_a_download_and_an_installed_one_is_ok_with_a_removal()
     {
         SamplePack here = Pack("here"), missing = Pack("missing", "licensed");

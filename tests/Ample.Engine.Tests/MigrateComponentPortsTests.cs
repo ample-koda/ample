@@ -6,7 +6,7 @@ namespace Ample.Core.Tests;
 /// <summary>ample migrate renames the old port names of connections that come from a component instance (a block whose type is a component), which the song alone does not declare.</summary>
 public sealed class MigrateComponentPortsTests
 {
-    private static string Repo => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+    private static string Repo => global::Ample.Testing.RepoRoot.Folder;
 
     [Fact]
     public void Old_port_names_after_a_component_instance_are_renamed_when_the_components_are_known()
@@ -50,8 +50,8 @@ public sealed class MigrateComponentPortsTests
             static string Two(string text) => text.Replace("{ ample 1  ", "{ ample 2  ", StringComparison.Ordinal)
                 .Replace(humanize, "humanize(timing=12ms, velocity=8, seed=6, ties=restrike)", StringComparison.Ordinal)
                 .Replace("\nmaster out {\n", "\nmaster out {\n  tail off\n", StringComparison.Ordinal);
-            Assert.Equal(Two(old), AmpleMigration.Plan(old, EngineRig.Spec).Text);
-            Assert.Equal(Two(current), AmpleMigration.Plan(old, EngineRig.Spec, null, imported).Text);
+            Assert.Equal(Two(old), AmpleMigration.Plan(old, EngineRig.Spec, to: 2).Text);
+            Assert.Equal(Two(current), AmpleMigration.Plan(old, EngineRig.Spec, null, imported, to: 2).Text);
         }
         finally
         {

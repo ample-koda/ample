@@ -8,13 +8,7 @@ public sealed class AiProposalFilesTests
 {
     private static string AmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json")))
-        {
-            dir = Path.GetDirectoryName(dir);
-        }
-
-        return dir ?? throw new InvalidOperationException("AMPLE root not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static async Task<(ProjectSession Session, string Folder)> OpenAsync()
@@ -182,7 +176,7 @@ public sealed class AiProposalFilesTests
             {
                 Directory.CreateDirectory(Path.Combine(folder, "components"));
                 await File.WriteAllTextAsync(Path.Combine(folder, "components", "fx.amplec"), "saved text");
-                session.Texts.Set("components/fx.amplec", "unsaved text");
+                session.Texts.Set("components/fx.amplec", "unsaved text", session.Texts.Get("components/fx.amplec").Version);
                 AiTask fromWorkingCopy = TaskFor("song.amplet");   // captured from the working copy: nothing changed since
                 fromWorkingCopy.Baseline["components/fx.amplec"] = "unsaved text";
                 fromWorkingCopy.Changes.Add(new AiChange { Path = "components/fx.amplec", Before = "unsaved text", After = "proposed text" });
@@ -213,7 +207,7 @@ public sealed class AiProposalFilesTests
             {
                 Directory.CreateDirectory(Path.Combine(folder, "components"));
                 await File.WriteAllTextAsync(Path.Combine(folder, "components", "fx.amplec"), "saved text");
-                session.Texts.Set("components/fx.amplec", "unsaved text");
+                session.Texts.Set("components/fx.amplec", "unsaved text", session.Texts.Get("components/fx.amplec").Version);
 
                 session.ForgetDoc("components/fx.amplec");
 

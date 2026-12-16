@@ -44,6 +44,24 @@ public partial class App : Application
             // the one allowed Windows message box: when the theme or the main window is what broke, a themed box could fail too
             MessageBox.Show(ex.Exception.Message, Product.Title + ": something went wrong (it is in errors.log)");   // security-ok: crash fallback, the one Windows message box
         };
+        // a task nobody awaits that fails is written to the same log once it is collected (a Pulse start threw unseen for days, 2026-12-13); no message: it is late
+        TaskScheduler.UnobservedTaskException += (_, ex) =>
+        {
+            try
+            {
+                string folder = Path.GetDirectoryName(StudioSettings.DefaultPath)!;
+                Directory.CreateDirectory(folder);
+                File.AppendAllText(Path.Combine(folder, "errors.log"), DateTime.Now.ToString("s") + " unobserved task: " + ex.Exception + Environment.NewLine + Environment.NewLine);
+            }
+#pragma warning disable CA1031 // the finalizer thread: whatever the log write throws must not end the Studio
+            catch (Exception)
+            {
+                // the log cannot be written: nothing more to do here
+            }
+#pragma warning restore CA1031
+
+            ex.SetObserved();
+        };
         // --selftest <project folder> <out.wav>: opens (or makes) the project, builds its song and writes the master, without a window (for a check by a script)
         if (e.Args.Length == 3 && e.Args[0] == "--selftest")
         {
@@ -98,7 +116,7 @@ public partial class App : Application
 
         base.OnStartup(e);
         // before any window or view: they read the colours once; a picture run (--shot) may name the theme with AMPLE_STUDIO_SHOT_THEME=dark or neon
-        string? shotTheme = e.Args.Length >= 2 && e.Args[0] == "--shot" ? Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_THEME") : null;
+        string? shotTheme = ShotWindows.IsShot(e.Args) ? Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_THEME") : null;
         using (StartupTrace.Phase("theme (settings read + theme apply)")) StudioTheme.Apply(Resources, shotTheme ?? StudioSettings.Load(StudioSettings.DefaultPath).Appearance.Theme);
         StartupTrace.WatchDispatcher(Dispatcher);
         MainWindow window;
@@ -106,21 +124,22 @@ public partial class App : Application
         UiTestLayout.StartIfRequested(this);
         // --shot <png> [project folder]: draws the window into a picture once the board is shown, and ends (to look at a change without a person)
         if (e.Args.Length >= 2 && e.Args[0] == "--shot") window.ShotWhenReady(e.Args[1], e.Args.Length >= 3 ? e.Args[2] : null, e.Args.Length >= 4 ? e.Args[3] : null);
-        if (e.Args.Length >= 2 && e.Args[0] == "--shot" && (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_PULSE") is { Length: > 0 }
-            || Environment.GetEnvironmentVariable("AMPLE_STUDIO_DEMO_PERFORM") is { Length: > 0 }))
+        // every picture run: its window lies beside the screens and never takes the focus (it took the focus from the owner's work; a click of a person ended a run)
+        if (ShotWindows.IsShot(e.Args))
         {
-            // the Pulse measurement runs a minute: its window lies beside the screens and never takes the focus (a click of a person ended a run)
-            window.ShowActivated = false;
-            window.ShowInTaskbar = false;
-            window.WindowStartupLocation = WindowStartupLocation.Manual;
-            window.Left = SystemParameters.VirtualScreenLeft - 4000;
-            window.Top = SystemParameters.VirtualScreenTop;
+            // the owner may watch a demo (AMPLE_STUDIO_DEMO_VISIBLE=1): its windows stay where they are put, they are still never activated
+            shotRules = ShotWindows.Start(e.Args[1], aside: Environment.GetEnvironmentVariable("AMPLE_STUDIO_DEMO_VISIBLE") != "1");
+            ShotWindows.OffScreen(window);
+            shotQuiet = ShotWindows.HoldActivation();   // also the dialogs and editors a picture opens: no window of this thread is activated
         }
 
         using (StartupTrace.Phase("Show()")) window.Show();
         StartupTrace.Mark("window shown (Show returned)");
         UiTestLayout.HoldAfterShowIfRequested(this);
     }
+
+    private IDisposable? shotQuiet;   // held for the whole picture run
+    private IDisposable? shotRules;   // the same
 
     private static async Task<int> SelfTestAsync(string folder, string wavPath)
     {

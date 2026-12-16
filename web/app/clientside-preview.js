@@ -1,8 +1,10 @@
 // Hybrid preview: evaluate mix-family blocks locally and ask the server only for upstream blocks without a local renderer.
 import { laneRole } from '../lib/clientside-lane.mjs';
+import { floatExport } from '../lib/float-export.mjs';
 import { api, getToken } from './api.js';
 import { soloInPlan } from '../lib/live-chain-model.mjs';
 import { flat, S, build, notify, stopBuild, logProject } from './store.js';
+import { nodeBarBeats } from '../lib/midi-meter.mjs';
 import { evaluate as evaluateNotePipeline, isExpression as isNotePipeline } from '../lib/note-pipeline.mjs';
 import { playTransient } from './player.js';
 import { toast } from './ui.js';
@@ -15,6 +17,7 @@ import { panAudio } from '../lib/clientside-pan.mjs';
 import { widthAudio } from '../lib/clientside-width.mjs';
 import { tremoloAudio } from '../lib/clientside-tremolo.mjs';
 import { ringmodAudio, ringmodNeedsServer } from '../lib/clientside-ringmod.mjs';
+import { roundingOf } from '../lib/rounding.mjs';
 import { clickAudio } from '../lib/clientside-click.mjs';
 import { controlledParams } from '../lib/clientside-controls.mjs';
 import { looksLikeExpression, parseExpression } from '../lib/control-expression.mjs';
@@ -35,6 +38,7 @@ import { orbitkickAudio } from '../lib/clientside-orbitkick.mjs';
 import { leslieAudio } from '../lib/clientside-mda-leslie.mjs';
 import { tapeAudio } from '../lib/clientside-tape.mjs';
 import { loudnessAudio } from '../lib/clientside-mda-loudness.mjs';
+import { subsynthAudio } from '../lib/clientside-mda-subsynth.mjs';
 import { loadMacroTables, macroAudio, macroCost, macroPreviewProblem } from '../lib/clientside-macro.mjs';
 import { loadModalSamples, modalAudio, modalCost, modalPreviewProblem } from '../lib/clientside-modal.mjs';
 import { loadEPianoWaves, ePianoAudio, ePianoCost } from '../lib/clientside-mda-epiano.mjs';
@@ -60,8 +64,8 @@ import { BUILD_RATE, convolutionWorkingSetBytes, mapConvolutionImpulse, processC
 import { processScratchChannels, scratchWorkingSetBytes } from '../lib/clientside-scratch.mjs';
 import { rewindAudio } from '../lib/clientside-rewind.mjs';
 import { autotuneAudio, melodyOf } from '../lib/clientside-autotune.mjs';
-import { clipBendCurve, pitchWorkingSetBytes, processPitchChannels } from '../lib/clientside-pitch.mjs';
-import { bendChannels } from '../lib/clientside-autotune.mjs';
+import { pitchWorkingSetBytes, processPitchChannels } from '../lib/clientside-pitch.mjs';
+import { bendTake, clipBends } from '../lib/pitch-bend.mjs';
 import { renderLlamaRange, LLAMA_PRE_ROLL_BARS } from '../lib/clientside-delay-llama.mjs';
 import { processStretchChannels, stretchWorkingSetBytes } from '../lib/clientside-stretch.mjs';
 import { processReverbChannels, reverbWorkingSetBytes } from '../lib/clientside-reverb.mjs';
@@ -83,13 +87,18 @@ import { quantizeMidiEvents } from '../lib/clientside-midi-quantize.mjs';
 import { humanizeMidiEvents } from '../lib/clientside-midi-humanize.mjs';
 import { strumMidiEvents } from '../lib/clientside-midi-strum.mjs';
 import { arpeggiateMidiEvents } from '../lib/clientside-midi-arpeggiator.mjs';
+import { marblesMidiEvents } from '../lib/clientside-midi-marbles.mjs';
 import { midiSourceEvents } from '../lib/clientside-midi-source.mjs';
 import { ambienceWorkingSetBytes, processAmbienceChannels } from '../lib/clientside-ambience.mjs';
 import { keepsStereo } from '../lib/voice-sampler.mjs';
 import { builtinDrumSongSupported, drumWorkingSetBytes, renderBuiltinDrumChannels } from '../lib/clientside-drums.mjs';
 import { resolveDrums } from './drum-folders.js';
-import { blockVersion, playParams, songFloatTakes, songVersion } from '../lib/drum-grid.mjs';
-import { playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
+import { blockVersion, playParams, songVersion } from '../lib/drum-grid.mjs';
+import { floatAll, keepFloatMode, setFloatForBlock } from '../lib/float-all.mjs';
+import { blockMode, floatModeOf, makesFloat } from '../lib/take-precision.mjs';
+import { mathIsExact, playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
+import { sampleMath } from '../lib/sample-math.mjs';
+
 import { drumSong, onlyVoiceSections } from './drum-song.js';
 import { guitarSampleNotes, renderGuitarChannels } from '../lib/clientside-guitar.mjs';
 import { pitchedSampleNotes, pitchedSampleWorkingSetBytes, renderPitchedSamples } from '../lib/clientside-pitched-samples.mjs';
@@ -97,6 +106,9 @@ import { barBeats } from '../lib/meter.mjs';
 import { clipNoteEvents, hasTiedNotes, midiFileMeterProblem, noteSourceProblem } from '../lib/preview-note-sources.mjs';
 import { PREVIEW_RATE } from '../lib/preview-rate.mjs';
 import { blockOrigin, cutTakeToRange, rangeTakeReason } from '../lib/range-take.mjs';
+
+// the maths of a block as the build plays it (#2707): its math line, else the word its song's version gives it (the steps write it into an ample 2 block)
+const playedMath = (node) => sampleMath(mathIsExact(playedParams(node, {}, songVersion(S.doc?.project))));
 
 let controller = null;
 let running = false;
@@ -109,6 +121,15 @@ const progressListeners = new Set();
 /** Called when a block of the preview starts or finishes or a phase begins; notify() would redraw the whole page each time. */
 export const subscribePreviewProgress = (f) => { progressListeners.add(f); return () => progressListeners.delete(f); };
 export function cancelClientPreview() { controller?.abort(); if (running && S.build.running) stopBuild(); }
+
+let lastMix = null;
+
+/** The last client mix as a WAV file with the chosen export options ({ depth: 16|24|32, limiter, dither }); null when there is none. See web/lib/float-export.mjs. */
+export function exportClientMix(options = {}) {
+  if (!lastMix) return null;
+  const bytes = floatExport(lastMix.channels.map((c) => Float32Array.from(c)), lastMix.sampleRate, { depth: options.depth ?? 24, limiter: options.limiter ?? true, dither: options.dither ?? true });
+  return new Blob([bytes], { type: 'audio/wav' });
+}
 
 function encodeWav(audio) {
   const channels = audio.channels.length, frames = audio.channels[0].length, bytes = new ArrayBuffer(44 + frames * channels * 2), view = new DataView(bytes);
@@ -277,7 +298,7 @@ async function fetchMidiSourceNotes(node, signal, cache) {
   const response = await fetch(`/api/midi/notes?${query}`, { headers: { 'X-Ample-Token': getToken() }, signal });
   if (!response.ok) { cache.set(node.id, null); return null; }
   const data = await response.json();
-  const events = midiSourceEvents(data, node.parts, Number(node.params.bars) || 8);
+  const events = midiSourceEvents(data, node.parts, Number(node.params.bars) || 8, nodeBarBeats(node, S.doc?.project));   // MidiMeter
   const result = events && events.length <= 20000 ? events : null;
   cache.set(node.id, result);
   return result;
@@ -416,7 +437,7 @@ export async function previewPitchedSampleSet(node, context, signal, range, tota
   const activeNotes = activeBars ? notes.filter((note) => activeBars.has(note.bar)) : notes;
   // a curve on the gain of a piano: the notes are played at the default gain and the curve scales the take of the range (GainCurve.cs)
   const gain = gainCurvePlan(mode, node.params, { samplesPerBar, rate: sampleRate, firstBar, length: bars * samplesPerBar });
-  const [channel] = gain.apply([await renderPitchedSamples(samples, activeNotes, mode, gain.params.gain, sampleRate, firstBar, bars, samplesPerBar, signal, joined)]);
+  const [channel] = gain.apply([await renderPitchedSamples(samples, activeNotes, mode, gain.params.gain, sampleRate, firstBar, bars, samplesPerBar, signal, joined, playedMath(node))]);
   return { sampleRate, channels: node.params.channels === 'stereo' ? [channel, channel.slice()] : [channel] };
 }
 
@@ -441,7 +462,9 @@ async function runClientPreview() {
   const whole = flat(), graph = { ...whole, links: regionLinksAsAudio(whole.nodes, renderLinksAsAudio(whole.nodes, whole.links)) };   // a region or a render link into an effect is read as its audio input (issue 79)
   // an ample 1 song plays its blocks as the build reads them (AmpleVersions.ForBuild; the drum steps are applied where drums are played)
   const version = songVersion(S.doc?.project), upgraded = (node) => {
-    const params = stepParams(node.tpl, node.params, { sections: Boolean(node.hasSections), version: blockVersion(node, version) });   // a module block: its file's version
+    // a module block: its file's version; a distortion with a saturation model is left as it is
+    const model = node.saturationModel ?? null;
+    const params = stepParams(node.tpl, node.params, { sections: Boolean(node.hasSections), version: blockVersion(node, version), model });
     return params === node.params ? node : { ...node, params };
   };
   const nodes = new Map(graph.nodes.map((node) => [node.id, upgraded(node)])), memo = new Map(), audioCache = new Map();
@@ -532,6 +555,10 @@ async function runClientPreview() {
         const seed = node.params.enabled === 'off' || node.params.pattern !== 'random' ? '0' : await effectiveSeed(node.id, controller.signal);
         notes = arpeggiateMidiEvents({ notes }, playedParams(node, {}, songVersion(S.doc?.project)), seed, barBeats()).notes;
         localMidiTransforms.add(node.id);
+      } else if (node.tpl === 'marbles') {
+        const seed = node.params.enabled === 'off' ? '0' : await effectiveSeed(node.id, controller.signal);
+        notes = marblesMidiEvents({ notes }, playedParams(node, {}, songVersion(S.doc?.project)), seed, barBeats()).notes;
+        localMidiTransforms.add(node.id);
       } else if (node.tpl !== 'midi-clip') { midiResults.set(node.id, null); return null; }
       midiResults.set(node.id, notes);
       return notes;
@@ -541,19 +568,28 @@ async function runClientPreview() {
     const withBend = (id, output, result) => {
       if (!result?.channels?.length) return result;
       const link = flat().links.find((item) => item.to === id && item.type === 'midi' && !item.disabled), clip = link && nodes.get(link.from);
-      if (!clip || clip.tpl !== 'midi-clip' || !/auto\(|;bend=/.test(`${clip.params.bend ?? ''} ${clip.params.notes ?? ''}`)) return result;
+      if (!clip || clip.tpl !== 'midi-clip' || !clipBends(clip.params)) return result;
       const key = `${id}:${output || ''}`;
       if (bent.get(key)?.from === result) return bent.get(key).audio;
-      const curve = clipBendCurve(clip.params, result.sampleRate, Number(S.doc?.project?.tempo) || 92, S.range?.firstBar || 1, result.channels[0].length);
-      const audio = curve ? { ...result, channels: bendChannels(result.channels, result.sampleRate, (position) => curve[Math.min(curve.length - 1, Math.max(0, Math.round(position)))], false) } : result;
+      // PitchBend.Apply of the build (pitch-bend.mjs, the step the song twins check against the vectors): the take as 16 bits, each sample read at its own bend
+      const audio = bendTake(result, clip.params, barSamples(result.sampleRate), S.range?.firstBar || 1, playedMath(nodes.get(id)));
       bent.set(key, { from: result, audio });
       return audio;
     };
+    /** The block's own mode (takes 16 / takes float over the song's): 'none', 'legacy' or 'all'. */
+    const modeOfBlock = (node) => blockMode(floatModeOf(S.doc?.project), node?.params?.takes);
     const resolve = async (id, output) => {
       const node = nodes.get(id);
       const fresh = !!node && !isDisabled(node) && !memo.has(`${id}:${output || ''}`) && !progress.done.has(id);
       if (fresh) { progress.active.push(id); touch(); }
-      try { const taken = withBend(id, output, await resolveNode(id, output)); globalThis.__previewTap?.(id, output, taken); return taken; }   // __previewTap: measuring hook (tools/live-capture/preview-blocks.mjs)
+      // a block sets its own float mode: the caller's is put back when this one is done (also on a memo hit), so its own DSP runs with its own mode
+      try {
+        return await keepFloatMode(async () => {
+          const taken = withBend(id, output, await resolveNode(id, output));
+          globalThis.__previewTap?.(id, output, taken);   // __previewTap: measuring hook (tools/live-capture/preview-blocks.mjs)
+          return taken;
+        });
+      }
       finally { if (fresh) { progress.active.splice(progress.active.lastIndexOf(id), 1); progress.done.add(id); touch(); } }
     };
     const rangeFirst = () => S.range?.firstBar || 1, rangeBars = () => S.range?.bars || totalBars;
@@ -665,6 +701,7 @@ async function runClientPreview() {
       controller.signal.throwIfAborted();
       await prepareSteered(id);
       const node = nodes.get(id);
+      setFloatForBlock(floatModeOf(S.doc?.project), node?.params?.takes);   // ample 3: the cores of this block leave their 16-bit steps out
       if (!node || isDisabled(node)) return null;
       const key = `${id}:${output || ''}`;
       if (memo.has(key)) return memo.get(key);
@@ -804,7 +841,7 @@ async function runClientPreview() {
           memo.set(key, audio);
           return audio;
         }
-        const result = volumeAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, songFloatTakes(S.doc?.project));
+        const result = volumeAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, modeOfBlock(node) !== 'none');
         memo.set(key, result);
         return result;
       }
@@ -883,6 +920,15 @@ async function runClientPreview() {
         memo.set(key, result);
         return result;
       }
+      if (node.tpl === 'mda-subsynth') {
+        // the engine's sub-octave generator sample for sample (mda-subsynth-core.mjs); in a range it is a tail effect (range-take.mjs)
+        const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
+        const source = link ? await resolve(link.from, link.outName) : null;
+        if (!source) { memo.set(key, null); return null; }
+        const result = await subsynthAudio(source, node.params, controller.signal);
+        memo.set(key, result);
+        return result;
+      }
       if (node.tpl === 'mda-leslie') {
         // the engine's rotating speaker sample for sample (mda-leslie-core.mjs); in a range it is a tail effect (range-take.mjs)
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
@@ -946,7 +992,7 @@ async function runClientPreview() {
         const saturation = node.hasSections ? sectionOptions(node) : null;
         const result = saturation && saturationPatch(node.params, saturation).knobs
           ? await saturationAudio(source, node.params, controller.signal, saturation)
-          : await distortionAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1);
+          : await distortionAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, blockVersion(node, version));
         memo.set(key, result);
         return result;
       }
@@ -959,6 +1005,12 @@ async function runClientPreview() {
         return result;
       }
       if (node.tpl === 'eq') {
+        // a legacy eq or filter (written, or pinned at 1.0) counts in whole 16-bit steps; the twin counts in floats, so it comes from the build (#2625)
+        if (roundingOf(node) === 'legacy') {
+          const audio = await buildAudio(serverNode(node), context, controller.signal, audioCache, serverSources);
+          memo.set(key, audio);
+          return audio;
+        }
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
@@ -969,6 +1021,12 @@ async function runClientPreview() {
         return result;
       }
       if (node.tpl === 'filter') {
+        // a legacy eq or filter (written, or pinned at 1.0) counts in whole 16-bit steps; the twin counts in floats, so it comes from the build (#2625)
+        if (roundingOf(node) === 'legacy') {
+          const audio = await buildAudio(serverNode(node), context, controller.signal, audioCache, serverSources);
+          memo.set(key, audio);
+          return audio;
+        }
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
@@ -1067,7 +1125,7 @@ async function runClientPreview() {
           memo.set(key, audio);
           return audio;
         }
-        const result = { sampleRate: source.sampleRate, channels: await processDenoiseChannels(source.channels, source.sampleRate, node.params, controller.signal) };
+        const result = { sampleRate: source.sampleRate, channels: await processDenoiseChannels(source.channels, source.sampleRate, node.params, playedMath(node), controller.signal) };
         memo.set(key, result);
         return result;
       }
@@ -1130,7 +1188,7 @@ async function runClientPreview() {
           const impulse = await fetchConvolutionImpulse(node.id, node.params, context, source.sampleRate, controller.signal);
           if (convolutionWorkingSetBytes(source.channels[0].length, source.channels.length, impulse.length) > 128 * 1024 * 1024) throw new Error('local convolution exceeds the worker memory budget');
           const timing = { tempo: Number(S.doc?.project?.tempo) || 120, firstBar: S.range?.firstBar || 1 };   // a curve on mix or level is read from there
-          const channels = await processConvolutionChannels(source.channels, impulse, node.params, source.sampleRate, controller.signal, timing);
+          const channels = await processConvolutionChannels(source.channels, impulse, node.params, source.sampleRate, playedMath(node), controller.signal, timing);
           const result = { sampleRate: source.sampleRate, channels };
           memo.set(key, result);
           return result;
@@ -1201,7 +1259,7 @@ async function runClientPreview() {
             melody = melodyOf(notes, { firstBar: S.range?.firstBar || 1, samplesPerBar, beatsPerBar });
           }
 
-          const result = autotuneAudio(source, node.params, { tempo, beatsPerBar, melody, firstBar: S.range?.firstBar || 1 });
+          const result = autotuneAudio(source, { ...node.params, math: playedParams(node, {}, songVersion(S.doc?.project)).math }, { tempo, beatsPerBar, melody, firstBar: S.range?.firstBar || 1 });
           for (const port of ['out', 'audio']) memo.set(`${id}:${port}`, result);
           return result;
         } catch (error) {
@@ -1219,7 +1277,10 @@ async function runClientPreview() {
         try {
           const method = String(node.params.method || 'wsola').toLowerCase();
           if (pitchWorkingSetBytes(source.channels[0].length, source.channels.length, method) > 128 * 1024 * 1024) throw new Error('local pitch preview exceeds the worker memory budget');
-          const channels = await processPitchChannels(source.channels, source.sampleRate, node.params, controller.signal, { tempo: Number(S.doc?.project?.tempo) || 92, firstBar: S.range?.firstBar || 1 });
+          // the maths of the block as the build plays it (#2707): an ample 2 block reads the legacy word
+          const pitchParams = { ...node.params, math: playedParams(node, {}, songVersion(S.doc?.project)).math };
+          const timing = { tempo: Number(S.doc?.project?.tempo) || 92, firstBar: S.range?.firstBar || 1 };
+          const channels = await processPitchChannels(source.channels, source.sampleRate, pitchParams, controller.signal, timing);
           const result = { sampleRate: source.sampleRate, channels };
           memo.set(key, result);
           return result;
@@ -1269,7 +1330,7 @@ async function runClientPreview() {
         const plan = sequence.trim() ? sequencePreviewPlan(sequence, node.params.lanes, planFirst, bars + firstBar - planFirst) : null;
         if (plan && plan.channels.every(({ channel }) => ['square', 'saw', 'triangle'].includes(channel.settings.wave || (channel.type === 'bass' ? 'saw' : channel.type === 'piano' ? 'triangle' : 'square'))) && sequencerWorkingSetBytes(bars * samplesPerBar, plan.lanes.length) <= 128 * 1024 * 1024) {
           try {
-            const result = await renderSequenceChannels(plan, node.params, sampleRate, firstBar, bars, samplesPerBar, controller.signal);
+            const result = await renderSequenceChannels(plan, node.params, sampleRate, firstBar, bars, samplesPerBar, controller.signal, playedMath(node));
             for (const [port, audio] of Object.entries(result)) memo.set(`${id}:${port}`, audio);
             localApproximationSources.add(node.id);
             return result[output] || null;
@@ -1297,7 +1358,8 @@ async function runClientPreview() {
               const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, sampleRate = 44100;
               const samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000));
               checkPreviewCost(llamaCost(node.params, sampleRate, firstBar, bars, samplesPerBar));
-              const sung = renderLlamaRange(notes, node.params, sampleRate, firstBar, bars, samplesPerBar, 1, LLAMA_PRE_ROLL_BARS);
+              const sung = renderLlamaRange(notes, node.params, sampleRate, firstBar, bars, samplesPerBar, 1, LLAMA_PRE_ROLL_BARS,
+                blockVersion(node, songVersion(S.doc?.project)));
               const audio = { sampleRate, channels: [sung.left, sung.right] };
               localApproximationSources.add(node.id);
               memo.set(key, audio);
@@ -1561,7 +1623,7 @@ async function runClientPreview() {
               checkPreviewCost(modal ? modalCost(job) : macroCost(job));
               const data = await (modal ? loadModalSamples : loadMacroTables)(getToken(), fetch, controller.signal);
               const seed = await effectiveSeed(node.id, controller.signal);
-              const audio = await (modal ? modalAudio : macroAudio)({ ...job, seed }, data, controller.signal);
+              const audio = await (modal ? modalAudio : macroAudio)({ ...job, seed, float: floatAll() }, data, controller.signal);
               localExactSources.add(node.id);
               memo.set(key, audio);
               return audio;
@@ -1582,7 +1644,7 @@ async function runClientPreview() {
             const sampleRate = 44100, samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000));
             const notes = given && !restrikesTies(node, songVersion(S.doc?.project)) ? joinTiedNotes(given, samplesPerBar, barBeats()) : given;   // ample 2 joins tied pieces
             if (notes && notes.length <= 20000 && pianoWorkingSetBytes(bars * samplesPerBar) <= 128 * 1024 * 1024) {
-              const channel = await renderPianoChannels(notes, sampleRate, firstBar, bars, samplesPerBar, controller.signal, node.params);
+              const channel = await renderPianoChannels(notes, sampleRate, firstBar, bars, samplesPerBar, controller.signal, node.params, playedMath(node));
               localApproximationSources.add(node.id);
               const audio = { sampleRate, channels: [channel] };
               memo.set(key, audio);
@@ -1673,7 +1735,7 @@ async function runClientPreview() {
       if (inputs.length > 1) await sameRate(inputs);
       let result;
       if (node.tpl === 'send') {
-        const pair = await sendAudioBuffers(inputs, node.params, controller.signal);
+        const pair = await sendAudioBuffers(inputs, { ...node.params, floatTakes: makesFloat('send', false, modeOfBlock(node)) }, controller.signal);
         result = { through: pair.through, send: pair.send };
       } else if (node.tpl === 'mixer' || node.tpl === 'bus') {
         const muted = node.tpl === 'bus' && (node.params.mute === 'on' || soloBus && node.params.solo !== 'on');
@@ -1681,13 +1743,13 @@ async function runClientPreview() {
         const timing = { samplesPerBar: Math.floor(barBeats() * 60 * mixRate * 1000 / tempoMilli), firstBar: S.range?.firstBar || 1 };   // a curve on the bus gain
         const frames = tailMaster ? (totalBars + tailBars(mixRate, timing.samplesPerBar)) * timing.samplesPerBar : 0;   // the song and the tail bars
         result = { mix: await mixAudioBuffers(inputs, { ...node.params, mute: muted, busGain: node.tpl === 'bus' ? node.params.gain : '0', timing, frames,
-          floatTakes: songFloatTakes(S.doc?.project) }, controller.signal) };   // takes float: the float mix of the build
+          floatTakes: modeOfBlock(node) !== 'none' }, controller.signal) };   // takes float: the float mix of the build
       } else {
         const source = inputs.find((item) => item.index === 0)?.audio;
         if (!source) throw new Error(`Master “${id}” has no enabled mix input.`);
         const tempo = Number(S.doc?.project?.tempo) || 120;
         // takes float: the float limiter and one dithered rounding, keyed by the frame of the song (the first bar of the range)
-        const params = { ...(S.range ? { ...node.params, slice_from: '', slice_to: '' } : node.params), floatTakes: songFloatTakes(S.doc?.project),
+        const params = { ...(S.range ? { ...node.params, slice_from: '', slice_to: '' } : node.params), floatTakes: modeOfBlock(node) !== 'none',
           firstBar: S.range?.firstBar || 1, tailEnd: tailMaster?.id === id ? totalBars * barFrames(source.sampleRate, tempo) : undefined };
         result = { master: await masterAudioBuffer(source, params, tempo, controller.signal) };
       }
@@ -1704,6 +1766,7 @@ async function runClientPreview() {
     controller.signal.throwIfAborted();
     if (changedSince(captured, S.path, S.doc?.text, S.range)) throw new Error(CHANGED_MESSAGE);
     progress.phase = 'starting playback'; touch();
+    lastMix = result;
     const wav = encodeWav(result);
     if (planKey) lastPreview = { key: planKey, blob: wav };
     await playTransient(wav);

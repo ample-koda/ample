@@ -5,9 +5,11 @@ public static class HumanicoFrameSynthesizer
     private const int SampleRate = 10_000;
     private const int SamplesPerFrame = 50;
 
-    public static short[] Render(IReadOnlyList<SpeechFrame> frames, ulong seed, CancellationToken cancellationToken = default)
+    /// <summary>The retro formant voice; <paramref name="maths"/> is the block's (#2519): its sines, powers and the Gaussian of the formants.</summary>
+    public static short[] Render(IReadOnlyList<SpeechFrame> frames, ulong seed, ISpeechMath maths, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(frames);
+        ArgumentNullException.ThrowIfNull(maths);
         if (frames.Count > int.MaxValue / SamplesPerFrame) throw new SpeechResourceLimitException("The frame plan is too large.");
         short[] samples = new short[checked(frames.Count * SamplesPerFrame)];
         var random = new SplitMix64(seed);
@@ -22,7 +24,7 @@ public static class HumanicoFrameSynthesizer
             for (int sampleIndex = 0; sampleIndex < SamplesPerFrame; sampleIndex++)
             {
                 double t = (double)sampleIndex / SampleRate;
-                double voiced = parameters.Voiced ? FormantVoice(frame with { Parameters = parameters }, t) * parameters.SourceGain : 0;
+                double voiced = parameters.Voiced ? FormantVoice(frame with { Parameters = parameters }, t, maths) * parameters.SourceGain : 0;
                 double noise = (random.NextUnit() * 2 - 1) * parameters.NoiseGain * 0.025;
                 samples[frameIndex * SamplesPerFrame + sampleIndex] = (short)Math.Clamp(
                     Math.Round((voiced + noise) * short.MaxValue, MidpointRounding.ToEven), short.MinValue, short.MaxValue);
@@ -40,33 +42,33 @@ public static class HumanicoFrameSynthesizer
             from.F3Hz + (to.F3Hz - from.F3Hz) * amount, from.NoiseGain + (to.NoiseGain - from.NoiseGain) * amount,
             true, from.SourceGain + (to.SourceGain - from.SourceGain) * amount);
 
-    private static double FormantVoice(SpeechFrame frame, double time)
+    private static double FormantVoice(SpeechFrame frame, double time, ISpeechMath maths)
     {
         double value = 0;
         for (int harmonic = 1; harmonic <= 12; harmonic++)
         {
             double frequency = frame.FundamentalHz * harmonic;
-            double weight = FormantWeight(frequency, frame.Parameters.F1Hz)
-                + FormantWeight(frequency, frame.Parameters.F2Hz) * 0.75
-                + FormantWeight(frequency, frame.Parameters.F3Hz) * 0.5;
-            double carrier = Math.Sin(2 * Math.PI * frequency * time);
-            double glottal = Math.Sign(carrier) * Math.Pow(Math.Abs(carrier), 0.65);
+            double weight = FormantWeight(frequency, frame.Parameters.F1Hz, maths)
+                + FormantWeight(frequency, frame.Parameters.F2Hz, maths) * 0.75
+                + FormantWeight(frequency, frame.Parameters.F3Hz, maths) * 0.5;
+            double carrier = maths.Sin(2 * Math.PI * frequency * time);
+            double glottal = Math.Sign(carrier) * maths.Pow(Math.Abs(carrier), 0.65);
             value += (carrier * 0.35 + glottal * 0.65) * weight / harmonic;
         }
 
-        double pulse = 0.45 + 0.55 * Math.Max(0, Math.Sin(2 * Math.PI * frame.FundamentalHz * time));
-        value += pulse * (Math.Sin(2 * Math.PI * frame.Parameters.F1Hz * time) * 0.22
-            + Math.Sin(2 * Math.PI * frame.Parameters.F2Hz * time) * 0.12
-            + Math.Sin(2 * Math.PI * frame.Parameters.F3Hz * time) * 0.07);
+        double pulse = 0.45 + 0.55 * Math.Max(0, maths.Sin(2 * Math.PI * frame.FundamentalHz * time));
+        value += pulse * (maths.Sin(2 * Math.PI * frame.Parameters.F1Hz * time) * 0.22
+            + maths.Sin(2 * Math.PI * frame.Parameters.F2Hz * time) * 0.12
+            + maths.Sin(2 * Math.PI * frame.Parameters.F3Hz * time) * 0.07);
 
         return value * 0.055;
     }
 
-    private static double FormantWeight(double frequency, double formant)
+    private static double FormantWeight(double frequency, double formant, ISpeechMath maths)
     {
         if (formant <= 0) return 0;
         double normalized = (frequency - formant) / (formant * 0.18);
-        return Math.Exp(-0.5 * normalized * normalized);
+        return maths.Exp(-0.5 * normalized * normalized);
     }
 
     private struct SplitMix64(ulong state)

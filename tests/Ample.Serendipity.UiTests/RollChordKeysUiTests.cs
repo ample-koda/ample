@@ -1,6 +1,5 @@
 using System.IO;
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 
@@ -47,14 +46,11 @@ public sealed class RollChordKeysUiTests
             ?? throw new TimeoutException("no piano roll" + studio.Dump());
     }
 
-    // the roll takes the focus, the Studio must be in front, then the keys go (held keys first)
+    // the roll takes the focus, then the keys go (held keys first), each after the check of the window in front
     private static void Keys(StudioApp studio, AutomationElement roll, VirtualKeyShort key, params VirtualKeyShort[] held)
     {
-        roll.Focus();
-        if (!studio.BringToFront()) throw new InvalidOperationException("the Studio is not the window in front: no key is sent");
-        if (held.Length == 0) Keyboard.Type(key);
-        else Keyboard.TypeSimultaneously([.. held, key]);
-        Wait.UntilInputIsProcessed();
+        studio.FocusForKeys(roll);
+        studio.Keys([.. held, key]);
     }
 
     private static string Saved(StudioApp studio)
@@ -79,7 +75,7 @@ public sealed class RollChordKeysUiTests
         Assert.Equal(before, Saved(studio));
     }
 
-    [UiFact(Skip = "Simulated Alt keys are not reliably handled on the VM (Alt+Up reached the focused roll unhandled); RollChordCommandTests and RollKeysTests cover it")]
+    [RealInputUiFact(Skip = "Simulated Alt keys are not reliably handled on the VM (Alt+Up reached the focused roll unhandled); RollChordCommandTests and RollKeysTests cover it")]
     public void The_chord_keys_change_the_clip_and_one_Undo_takes_each_back()
     {
         using StudioApp studio = Prepared();
@@ -90,7 +86,7 @@ public sealed class RollChordKeysUiTests
         // RollChordCommandTests runs the command
     }
 
-    [UiFact(Skip = "Simulated Alt keys are not reliably handled on the VM (Alt+Up reached the focused roll unhandled); RollChordCommandTests and RollKeysTests cover it")]
+    [RealInputUiFact(Skip = "Simulated Alt keys are not reliably handled on the VM (Alt+Up reached the focused roll unhandled); RollChordCommandTests and RollKeysTests cover it")]
     public void The_read_only_roll_of_a_pipeline_refuses_a_chord_key()
     {
         using StudioApp studio = Prepared();

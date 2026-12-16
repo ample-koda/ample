@@ -29,7 +29,16 @@ internal static class ProjectExports
         public int Files { get; set; }
         public int FileCount { get; set; }
         public double Seconds { get; set; }
+
+        /// <summary>Gets or sets the options of a float export (plan/float-ample4 step 2): depth 16, 24 or 32 (float), limiter, dither.</summary>
+        public ExportChoice Choice { get; set; } = new(24, true, true);
     }
+
+    /// <summary>What the person chose for the sound of a WAV export.</summary>
+    /// <param name="Depth">16, 24 or 32 (32-bit float).</param>
+    /// <param name="Limiter">Whether the master limiter runs; only 32 bit may turn it off.</param>
+    /// <param name="Dither">Whether the last rounding adds TPDF dither.</param>
+    internal sealed record ExportChoice(int Depth, bool Limiter, bool Dither);
 
     private static readonly ConcurrentDictionary<string, Job> Jobs = new(StringComparer.Ordinal);
     private static readonly string[] AudioExtensions = [".wav", ".mp3", ".flac", ".ogg", ".aif", ".aiff", ".m4a", ".aac"];
@@ -44,13 +53,16 @@ internal static class ProjectExports
         return full;
     }
 
-    public static object Start(string root, string relative, string format)
+    public static object Start(string root, string relative, string format, ExportChoice? choice = null)
     {
         string source = Source(root, relative);
         bool folder = Directory.Exists(source);
         if (folder ? format != "zip" : format is not ("wav" or "mp3" or "flac") || !AudioExtensions.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase))
             throw new AmpleException("AMP5285", "Folders export as ZIP; audio exports as WAV, MP3 or FLAC.");
         Job job = new(root, source, format);
+        ExportChoice chosen = choice ?? new ExportChoice(24, true, true);
+        int depth = chosen.Depth is 16 or 32 ? chosen.Depth : 24;
+        job.Choice = new ExportChoice(depth, depth != 32 || chosen.Limiter, chosen.Dither);
         Directory.CreateDirectory(job.Temp);
         Jobs[job.Id] = job;
         _ = Task.Run(() => RunAsync(job));
@@ -145,9 +157,25 @@ internal static class ProjectExports
         lock (job.Sync) job.Step = "Finalizing ZIP";
     }
 
+    private static bool TryFloatExport(Job job)
+    {
+        byte[] bytes = File.ReadAllBytes(job.Source);
+        if (!Ample.Audio.Engine.FloatTake.Is(bytes)) return false;
+        lock (job.Sync) job.Step = "Converting audio";
+        job.Cancel.Token.ThrowIfCancellationRequested();
+        // the ceiling is the master default of the project (-1 dB); the take is the float mix itself
+        byte[] wav = Ample.Audio.Engine.FloatExport.Render(bytes, -100, job.Choice.Limiter, (Ample.Audio.Engine.ExportDepth)job.Choice.Depth, job.Choice.Dither, 0, 0);
+        File.WriteAllBytes(job.Output, wav);
+        lock (job.Sync) job.Bytes = wav.Length;
+        return true;
+    }
+
     private static async Task ConvertAsync(Job job)
     {
-        ProcessStartInfo info = new(Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } exe ? exe : "ffmpeg") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        // a float WAV exported as WAV goes through FloatExport (real 24 bit, 32-bit float, limiter and dither as chosen)
+        if (job.Format == "wav" && TryFloatExport(job)) return;
+        // the program by the one rule of the server (#2542); the job's cancel already kills the run with its children (the registration below)
+        ProcessStartInfo info = new(Ample.Plugins.Ffmpeg.Program()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         string codec = job.Format switch { "mp3" => "libmp3lame", "flac" => "flac", _ => "pcm_s24le" };
         string[] convertArguments =
         [

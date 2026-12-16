@@ -28,7 +28,7 @@ public static class SoundFontAsset
     {
         Sf2Bank bank;
         try { bank = Sf2Reader.Read(path); }
-        catch (Sf2FormatException ex) { throw new AmpleException("AMP5311", ex.Message); }
+        catch (Sf2FormatException ex) { throw new AmpleException("AMP5311", ex.Message, ex); }
         HashSet<int> programs = [.. bank.Presets.Where(p => p.Bank == 0).Select(p => p.Program)];
         if (Enumerable.Range(0, 128).Any(p => !programs.Contains(p)) || !bank.Presets.Any(p => p.Bank == 128 && p.Program == 0))
             throw new AmpleException("AMP5311", "The SoundFont does not provide all 128 GM programs and bank-128 percussion program 0.");

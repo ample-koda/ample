@@ -16,12 +16,7 @@ internal sealed class EngineRig : IDisposable
     {
         static string? FindSpecRoot(string? root)
         {
-            while (root is not null && !Directory.Exists(Path.Combine(root, "spec")))
-            {
-                root = Path.GetDirectoryName(root);
-            }
-
-            return root;
+            return root is null ? null : global::Ample.Testing.RepoRoot.Find(root);
         }
 
         string root = FindSpecRoot(AppContext.BaseDirectory)
@@ -168,11 +163,7 @@ public sealed class EngineTests
         Assert.Equal(4 * 88200, samples.Length);
         Assert.True(AudioMeter.PeakDbfs(samples) < 0 && AudioMeter.PeakDbfs(samples) > -40);
 
-        string root = Environment.GetEnvironmentVariable("AMPLE_REPO_ROOT") ?? AppContext.BaseDirectory;
-        while (!Directory.Exists(Path.Combine(root, "spec-tests")))
-        {
-            root = Path.GetDirectoryName(root)!;
-        }
+        string root = Environment.GetEnvironmentVariable("AMPLE_REPO_ROOT") ?? global::Ample.Testing.RepoRoot.Folder;
 
         string golden = Path.Combine(root, "spec-tests", "engine", "hello-master.sha256");
         if (!File.Exists(golden))
@@ -196,7 +187,7 @@ public sealed class EngineTests
         Assert.Equal("ff51a3a57fa7f6a907491aae88d5263571f6b13ea798951de89d74bcee2e6117", rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(two))));
         string floats = EngineRig.Hello.Replace("{ ample 1  ", "{ ample 2  takes float  ", StringComparison.Ordinal);
         Assert.Equal("6e2f6ea652358a1fa143025858985c09485ef2b53ac5726837fb4f41deb1d113", rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(floats))));
-        string migrated = AmpleMigration.Plan(EngineRig.Hello, EngineRig.Spec).Text;
+        string migrated = AmpleMigration.Plan(EngineRig.Hello, EngineRig.Spec, to: 2).Text;
         Assert.Contains("  kit ample-legacy-v0.1.32\n", migrated, StringComparison.Ordinal);
         Assert.Equal("6463dcf80174755c6d7f7eded3ce60c81ea4f719ad93f57aeb10937dc55f25a0", rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(migrated))));
         string migratedFloat = migrated.Replace("{ ample 2  ", "{ ample 2  takes float  ", StringComparison.Ordinal);

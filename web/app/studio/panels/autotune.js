@@ -8,13 +8,16 @@
 
 import { getContext } from '../../../lib/audio-engine.mjs';
 import { el, showMenu } from '../../ui.js';
-import { S } from '../../store.js';
+import { S, flat } from '../../store.js';
 import { barMilliseconds } from '../../../lib/meter.mjs';
 import { registerStudioPanel } from './registry.js';
 import { auditionLabel } from './helpers.js';
 import { onPlayer, stop as stopSong } from '../../player.js';
 import { applyCorrections, autotuneSettings, corrections, detectPitch, formatFixes, mergeRuns, noteName, noteNumber, noteRuns, parseFixes } from '../../../lib/clientside-autotune.mjs';
 import { knob } from '../knob.js';
+import { mathIsExact, playedParams } from '../../../lib/ample-steps.mjs';
+import { songVersion } from '../../../lib/drum-grid.mjs';
+import { sampleMath } from '../../../lib/sample-math.mjs';
 import { selector } from '../selector.js';
 
 const KEYS = 44;
@@ -47,6 +50,8 @@ function autotunePanel(context) {
   let audioDirty = true, audioTimer = 0, height = 320, noVoice = false;   // noVoice: nothing to draw yet, so the graph stays a small strip
   let duration = 0, rate = 0, allChannels = [], tunedChannels = [], track = null, correction = null, runs = [], fixes = [], scrubTo = null, frame = 0, scale = [], width = 640;
   let view = views.get(context.block) || null;
+  // the maths of this block as the build plays it (#2707): its math line, else the word of its song's version
+  const M = sampleMath(mathIsExact(playedParams(flat().nodes.find((n) => n.id === context.block) || { tpl: 'autotune' }, context.params, songVersion(S.doc?.project))));
   const tempo = Number(context.tempo) || Number(S.doc?.project?.tempo) || 120;
 
   const here = () => {
@@ -62,7 +67,7 @@ function autotunePanel(context) {
   // the tuned sound is worked out here, when it is played (turning a knob only redraws the curve)
   const ensureAudio = () => {
     if (!audioDirty || !track) return;
-    try { tunedChannels = applyCorrections(allChannels, rate, track, correction, clean(context.params.method) || 'spectral'); } catch { tunedChannels = allChannels; }
+    try { tunedChannels = applyCorrections(allChannels, rate, track, correction, clean(context.params.method) || 'spectral', M); } catch { tunedChannels = allChannels; }
     audioDirty = false;
   };
   const startLive = (from) => {
@@ -176,7 +181,7 @@ function autotunePanel(context) {
     scale = settings.scale;
     keyOut.textContent = `Key: ${settings.key}${clean(context.params.key) === 'auto' || !clean(context.params.key) ? ' (found)' : ''}`;
     let target;
-    ({ target, correction } = corrections(track, settings, [], fixes.map((f) => ({ ...f, from: Math.round(f.from * rate), to: Math.round(f.to * rate) }))));
+    ({ target, correction } = corrections(track, settings, [], fixes.map((f) => ({ ...f, from: Math.round(f.from * rate), to: Math.round(f.to * rate) })), M));
     // the notes as they are heard: a piece shorter than 80 ms joins the note next to it
     runs = mergeRuns(noteRuns(track, target, rate));
     canvas.dataset.runs = JSON.stringify(runs.map((r) => [round(r.from), round(r.to), r.note]));
@@ -307,7 +312,7 @@ function autotunePanel(context) {
     duration = buffer.duration; rate = buffer.sampleRate;
     allChannels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) => buffer.getChannelData(i));
     const mono = allChannels.length > 1 ? allChannels[0].map((v, i) => (v + allChannels[1][i]) / 2) : allChannels[0];
-    track = tracks.get(buffer) || detectPitch(mono, rate);
+    track = tracks.get(buffer) || detectPitch(mono, rate, M);
     tracks.set(buffer, track);
     if (!view || view.t1 > duration + 0.01) fit(); else remember();
     fixes = read();

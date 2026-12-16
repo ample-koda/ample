@@ -58,7 +58,7 @@ public sealed class FuseKnobTreeTests(ITestOutputHelper output)
             float[] buffer = new float[2 * 441];
             for (int k = 0; k < 100; k++) voice.Render(buffer, 441);
             Ample.Language.BlockNode node = session.ParseForPlay(song.Replace("feedback 60 %", "feedback 85 %", StringComparison.Ordinal)).Blocks.First(b => b.Name == "echo");
-            Assert.True(voice.Turn(node, FuseParameters.Of(node, session.Spec), "auto"), "the turn did not reach the block");
+            Assert.True(voice.Turn(node, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(parsed)), "auto"), "the turn did not reach the block");
             float peak = 0;
             for (int k = 0; k < 5; k++)
             {
@@ -72,7 +72,7 @@ public sealed class FuseKnobTreeTests(ITestOutputHelper output)
 
             // a mixer level that is dragged: the value is not in the text yet, and it is heard all the same
             Ample.Language.BlockNode mixer = session.ParseForPlay(song).Blocks.First(b => b.Name == "mix");
-            Assert.True(voice.Turn(mixer, FuseParameters.Of(mixer, session.Spec, [("mutes", "on")]), "auto"), "the turn did not reach the mixer");
+            Assert.True(voice.Turn(mixer, FuseParameters.Of(mixer, session.Spec, [("mutes", "on")], Ample.Language.AmpleVersions.Of(parsed)), "auto"), "the turn did not reach the mixer");
             float after = 0;
             for (int k = 0; k < 20; k++)
             {
@@ -93,11 +93,6 @@ public sealed class FuseKnobTreeTests(ITestOutputHelper output)
 
     private static string RepoRoot()
     {
-        for (DirectoryInfo? d = new(AppContext.BaseDirectory); d is not null; d = d.Parent)
-        {
-            if (File.Exists(Path.Combine(d.FullName, "Ample.sln"))) return d.FullName;
-        }
-
-        throw new InvalidOperationException("no repository root");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

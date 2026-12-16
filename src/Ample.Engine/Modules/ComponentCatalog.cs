@@ -144,10 +144,28 @@ public static class ComponentCatalog
     /// <returns>The component and its graph.</returns>
     public static (ComponentDefinition Definition, AudioGraph Graph) GraphOf(ModuleService service, string songText, SpecData spec, string block, IReadOnlyDictionary<string, string>? overrides = null)
     {
+        (ComponentDefinition def, AudioGraph graph, _) = GraphWithVersionOf(service, songText, spec, block, overrides);
+        return (def, graph);
+    }
+
+    /// <summary>
+    /// <see cref="GraphOf"/> with the ample version of the file the component was written in (its blocks are read as that version, as the build does
+    /// through the expander's BlockVersions), or null for a component of the song itself (the song's version). The component files are read once for both.
+    /// </summary>
+    /// <param name="service">The module service of the project.</param>
+    /// <param name="songText">The song text.</param>
+    /// <param name="spec">The language data.</param>
+    /// <param name="block">The instance.</param>
+    /// <param name="overrides">Values for properties that are not written in the song yet (a knob that is being moved), or null.</param>
+    /// <returns>The component, its graph and the version of its file.</returns>
+    public static (ComponentDefinition Definition, AudioGraph Graph, int? FileVersion) GraphWithVersionOf(
+        ModuleService service, string songText, SpecData spec, string block, IReadOnlyDictionary<string, string>? overrides = null)
+    {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(songText);
         ArgumentNullException.ThrowIfNull(spec);
-        (IReadOnlyList<ComponentDefinition> imported, _) = service.ComponentsForEditors(songText, spec);
+        ComponentRegistryResult registry = service.Components(songText, spec);
+        (IReadOnlyList<ComponentDefinition> imported, _) = ModuleService.ComponentsForEditors(songText, spec, registry);
         AmpleDocument doc = Parser.Parse(songText, spec, new ParseOptions { Components = imported, RequireProjectLine = false });
         BlockNode node = doc.Blocks.FirstOrDefault(b => b.Name == block) ?? throw new AmpleException("AMP5722", $"There is no block \"{block}\".");
         List<ComponentDefinition> family = [.. imported.Concat(doc.Components).Where(d => d.Name == node.Type)];
@@ -157,7 +175,8 @@ public static class ComponentCatalog
         foreach (ComponentProperty p in def.Properties) values[p.Name] = (node.Parameters.LastOrDefault(x => x.Name == p.Name)?.Value ?? p.Default ?? string.Empty).Trim().Trim('"');
         // values that are not written in the song yet (a knob that is being moved): the graph the song would have with them
         if (overrides is not null) foreach ((string name, string value) in overrides) if (def.Properties.Any(p => p.Name == name)) values[name] = value.Trim().Trim('"');
-        return (def, AudioGraphBuilder.Build(def, doc.Spec ?? spec, values, doc.Project?.Tempo ?? 120, [.. imported, .. doc.Components]));
+        ComponentSource? source = registry.Sources.FirstOrDefault(s => s.Definitions.Contains(def));
+        return (def, AudioGraphBuilder.Build(def, doc.Spec ?? spec, values, doc.Project?.Tempo ?? 120, [.. imported, .. doc.Components]), source is null ? null : AmpleVersions.OfFile(source.Text));
     }
 
     private static string KindOf(ComponentDefinition d)
@@ -183,7 +202,7 @@ public static class ComponentCatalog
         ComponentRegistryResult registry = service.Components(songText, spec);
         List<ComponentDefinition> all = [.. own.Components, .. imported];
         AudioGraph? Graph(ComponentDefinition d) => d.IsAudio ? AudioGraphBuilder.Build(d, spec, new Dictionary<string, string>(StringComparer.Ordinal), 120, all) : null;
-        IReadOnlyList<string> Deps(ComponentDefinition d)
+        Func<IReadOnlyList<string>> Deps(ComponentDefinition d)
         {
             string origin = own.Components.Contains(d) ? "song" : registry.Sources.FirstOrDefault(s => s.Definitions.Contains(d))?.Origin ?? "song";
             if (!documents.TryGetValue(origin, out AmpleDocument? doc))
@@ -192,7 +211,7 @@ public static class ComponentCatalog
                 documents[origin] = doc = source is null ? own : Parser.Parse(source.Text, spec, new ParseOptions { RequireProjectLine = false });
             }
 
-            return ComponentHashing.DependenciesOf(d, spec, () => doc.HelperTable.ClosureHashes(string.Join('\n', d.ProcessBody)), all);
+            return () => ComponentHashing.DependenciesOf(d, spec, () => doc.HelperTable.ClosureHashes(string.Join('\n', d.ProcessBody)), all);
         }
 
         List<ComponentListing> listings = [];

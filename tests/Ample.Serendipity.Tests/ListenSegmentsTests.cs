@@ -38,11 +38,10 @@ public sealed class ListenSegmentsTests
         Assert.Equal([(0d, 3d)], cut.Segments);
     }
 
-    [Fact]
+    [RepoFileFact("web/lib/listen-segments.mjs")]   // a packaged Studio has no web folder (#2523: Skipped there, not passed)
     public void The_parts_are_the_ones_the_web_hears()
     {
         string web = Path.Combine(StudioSession.FindAmpleRoot(), "web", "lib", "listen-segments.mjs");
-        if (!File.Exists(web)) return;
         string script = $"import {{ silentWindows, playSegments }} from {System.Text.Json.JsonSerializer.Serialize(new Uri(web).AbsoluteUri)};\n"
             + "const x = new Float32Array(10000); for (let i = 1000; i < 2000; i++) x[i] = 0.5; for (let i = 6000; i < 6500; i++) x[i] = 0.5;\n"
             + "const w = silentWindows([x], 1000); const out = [];\n"

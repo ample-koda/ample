@@ -8,11 +8,7 @@ public sealed class AiBuildDetailsTests
     [Fact]
     public void A_block_that_did_not_build_comes_with_its_message_a_hint_what_feeds_it_and_its_text()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json")))
-        {
-            dir = Path.GetDirectoryName(dir);
-        }
+        string? dir = global::Ample.Testing.RepoRoot.Folder;
 
         string root = dir ?? throw new InvalidOperationException("AMPLE root not found.");
         string spec = Path.Combine(root, "spec");

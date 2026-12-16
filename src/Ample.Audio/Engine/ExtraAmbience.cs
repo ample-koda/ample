@@ -17,7 +17,10 @@ internal sealed class AmbienceRenderer : IBlockRenderer
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
         IFrameSource take = AmbienceTake.Of(r, cancellationToken);
-        byte[] audio = FrameSources.Encode(take, r.SampleRate, cancellationToken);
+        // ample 3: the sum of the crossfaded stretches as a float, no rounding and no clip (the recording itself is read as 16 bits)
+        byte[] audio = InstrumentOut.Floats(BlockType, r) && take is IFloatFrameSource floating
+            ? FrameSources.EncodeFloat(floating, r.SampleRate, cancellationToken)
+            : FrameSources.Encode(take, r.SampleRate, cancellationToken);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", audio), new RenderOutput("out", audio)]);
     }
 }
@@ -26,7 +29,7 @@ internal sealed class AmbienceRenderer : IBlockRenderer
 /// The take of an ambience block as a function of the frame (W23): the stretches are drawn once (where each starts in the take, where in the recording and
 /// how long), and a frame is the sum of the one or two stretches under it, added in the order Build added them (a sum of doubles depends on its order).
 /// </summary>
-internal sealed class AmbienceTake : IFrameSource
+internal sealed class AmbienceTake : IFloatFrameSource
 {
     private readonly short[] left;
     private readonly short[] right;
@@ -34,11 +37,13 @@ internal sealed class AmbienceTake : IFrameSource
     private readonly int[] begin;
     private readonly int[] lengths;
     private readonly int fade;
+    private readonly SampleMath math;   // the maths of the fades: the block's math word (#2515)
     private readonly long offset;
     private readonly long need;
 
-    private AmbienceTake(short[] left, short[] right, bool stereo, long[] at, int[] begin, int[] lengths, int fade, long offset, long need, long total)
+    private AmbienceTake(short[] left, short[] right, bool stereo, long[] at, int[] begin, int[] lengths, int fade, long offset, long need, long total, SampleMath math)
     {
+        this.math = math;
         this.left = left;
         this.right = right;
         Channels = stereo ? 2 : 1;
@@ -142,7 +147,22 @@ internal sealed class AmbienceTake : IFrameSource
             written = at + length;
         }
 
-        return new AmbienceTake(sl, sr, stereo, [.. starts], [.. begins], [.. lengths], fade, offset, need, total);
+        return new AmbienceTake(sl, sr, stereo, [.. starts], [.. begins], [.. lengths], fade, offset, need, total, SampleMath.Of(r));
+    }
+
+    /// <inheritdoc />
+    public float FloatAt(long frame, int channel)
+    {
+        long g = offset + frame;
+        if (frame < 0 || frame >= Length || g < 0 || g >= need) return 0;
+        short[] source = channel == 0 || Channels == 1 ? left : right;
+        int found = Array.BinarySearch(at, g);
+        int last = found >= 0 ? found : ~found - 1;
+        if (last < 0) return 0;
+        double sum = 0;
+        if (last > 0) sum = Add(sum, last - 1, g, source);
+        sum = Add(sum, last, g, source);
+        return (float)(sum / 32768.0);
     }
 
     /// <inheritdoc />
@@ -169,10 +189,10 @@ internal sealed class AmbienceTake : IFrameSource
         double gain = 1;
         if (k > 0 && i < fade)
         {
-            gain = Math.Sin(Math.PI / 2 * i / fade);
+            gain = math.Sin(Math.PI / 2 * i / fade);
         }
 
-        double tail = length - i <= fade ? Math.Cos(Math.PI / 2 * (fade - (length - i)) / fade) : 1;
+        double tail = length - i <= fade ? math.Cos(Math.PI / 2 * (fade - (length - i)) / fade) : 1;
         double g2 = gain * tail;
         return sum + (source[begin[k] + i] * g2);
     }

@@ -52,7 +52,7 @@ public sealed class DrumStepTests
         string song = Song(1, OldGrid, "ample-legacy-v0.1.32");
         short[] played = await Render(BuiltPattern(song));
         Assert.Equal(await Render(OneCharacterPerStep(OldGrid)), played);
-        string migrated = AmpleMigration.Plan(song, EngineRig.Spec).Text;
+        string migrated = AmpleMigration.Plan(song, EngineRig.Spec, to: 2).Text;
         Assert.Contains("ample 2", migrated, StringComparison.Ordinal);
         Assert.Equal(played, await Render(BuiltPattern(migrated)));
         Assert.NotEqual(played, await Render(OldGrid));   // read as ample 2, x7 is one step and the rhythm moves

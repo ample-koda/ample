@@ -42,9 +42,16 @@ test('the cost grows with the notes, is nothing for an off block, and its number
   // eight held voices for 10 s of audio: the measured seconds per second stay under the estimate (block + 8 voices, without the margin)
   const k = knobsOf('chiff-organ', () => null);
   const held = Array.from({ length: 8 }, (_, i) => ({ start: 0, held: 441000, pitch: 48 + (3 * i), velocity: 100 }));
-  const engine = new DX10Engine(k, held, rate), out = new Float32Array(441000);
-  const t0 = performance.now();
-  engine.render(out, 441000);
-  const perSecond = (performance.now() - t0) / 1000 / 10;
+  const out = new Float32Array(441000);
+  // the CPU time of the process, not the wall clock (#2756): a busy machine takes the core away but does not make the render cost more; the best of three
+  // runs leaves out a garbage collection that falls inside one. About 0.013 s per s alone against the limit of 0.064 (0.0682 s per s on the wall clock under a load of 12 failed it).
+  const cpuSeconds = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1e6; };
+  let perSecond = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const engine = new DX10Engine(k, held, rate);   // a new engine each time: the held voices start again
+    const c0 = cpuSeconds();
+    engine.render(out, 441000);
+    perSecond = Math.min(perSecond, (cpuSeconds() - c0) / 10);
+  }
   assert.ok(perSecond < (DX10_COSTS.block + (8 * DX10_COSTS.voice)) * 2, `8 voices: ${perSecond.toFixed(4)} s per s`);
 });

@@ -25,7 +25,26 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         }
     }
 
-    private static bool CanRun => DotnetRuntimeInstall.Supported() && !Environment.IsPrivilegedProcess;
+    /// <summary>The reason an install test cannot run here (#2523: these returned early and were reported as passed), or null.</summary>
+    private static string? Missing(bool loadedByAnotherProcess) =>
+        !DotnetRuntimeInstall.Supported() ? "the runtime pack is made for Windows x64 only"
+        : Environment.IsPrivilegedProcess ? "the installer refuses an elevated process (run the tests without admin rights)"
+        : loadedByAnotherProcess && !LoadedBundle.Possible() ? "PowerShell 7 (pwsh) is not installed here: it loads the bundle in another process"
+        : null;
+
+    /// <summary>An install test: Skipped with the reason where the runtime pack cannot be installed.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class RuntimeFactAttribute(bool loadedByAnotherProcess = false) : FactAttribute
+    {
+        public override string? Skip { get => base.Skip ?? Missing(loadedByAnotherProcess); set => base.Skip = value; }
+    }
+
+    /// <summary>An install theory: Skipped with the reason where the runtime pack cannot be installed.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class RuntimeTheoryAttribute(bool loadedByAnotherProcess = false) : TheoryAttribute
+    {
+        public override string? Skip { get => base.Skip ?? Missing(loadedByAnotherProcess); set => base.Skip = value; }
+    }
 
     private static string Sha(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
 
@@ -78,10 +97,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
     /// <summary>Staging or moved-aside folders next to the bundle (the bundle itself is named exactly runtime).</summary>
     private string[] Leftovers() => [.. Directory.GetDirectories(Programs).Where(d => Path.GetFileName(d).StartsWith("runtime.", StringComparison.Ordinal))];
 
-    [Fact]
+    [RuntimeFact]
     public async Task A_good_bundle_listed_in_a_verified_manifest_is_installed_and_leaves_no_staging_folder()
     {
-        if (!CanRun) return;
         (int code, string text) = await Run(Release(GoodEntries()));
         Assert.Equal(0, code);
         Assert.Contains("Installed the runtime bundle", text, StringComparison.Ordinal);
@@ -90,44 +108,40 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Empty(Leftovers());
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task A_zip_that_also_holds_the_folders_above_the_files_as_a_zip_tool_writes_them_is_accepted()
     {
-        if (!CanRun) return;
         string[] folders = ["host/", "host/fxr/", "host/fxr/9.0.19/", "shared/", "shared/Microsoft.NETCore.App/", "shared/Microsoft.NETCore.App/9.0.19/", "shared/Microsoft.WindowsDesktop.App/"];
         (int code, _) = await Run(Release([.. folders, .. GoodEntries()]));
         Assert.Equal(0, code);
         Assert.True(File.Exists(Path.Combine(Into, "bundle.json")));
     }
 
-    [Theory]
+    [RuntimeTheory]
     [InlineData("host/evil.dll")]
     [InlineData("shared/evil.dll")]
     [InlineData("shared/Microsoft.NETCore.App/evil.dll")]
     [InlineData("host/fxr/evil.dll")]
     public async Task A_file_right_in_a_folder_above_the_version_folders_is_refused(string bad)
     {
-        if (!CanRun) return;
         (int code, string text) = await Run(Release([.. GoodEntries(), bad]));
         Assert.Equal(1, code);
         Assert.Contains("not part of the bundle", text, StringComparison.Ordinal);
         Assert.False(Directory.Exists(Into));
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task A_manifest_that_is_not_signed_by_a_release_key_installs_nothing()
     {
-        if (!CanRun) return;
         (int code, string text) = await Run(Release(GoodEntries()), verify: _ => throw new AmpleException("AMP5601", "no valid signature"));
         Assert.Equal(1, code);
         Assert.Contains("not signed by an AMPLE release key", text, StringComparison.Ordinal);
         Assert.False(Directory.Exists(Into));
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task A_zip_that_does_not_match_the_sha_256_of_the_manifest_installs_nothing()
     {
-        if (!CanRun) return;
         (int code, string text) = await Run(Release(GoodEntries(), shaOverride: new string('0', 64)));
         Assert.Equal(1, code);
         Assert.Contains("does not match the manifest", text, StringComparison.Ordinal);
@@ -135,17 +149,16 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Empty(Leftovers());
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task A_bundle_that_the_manifest_does_not_list_installs_nothing()
     {
-        if (!CanRun) return;
         (int code, string text) = await Run(Release(GoodEntries(), list: false));
         Assert.Equal(1, code);
         Assert.Contains("is not listed in the release manifest", text, StringComparison.Ordinal);
         Assert.False(Directory.Exists(Into));
     }
 
-    [Theory]
+    [RuntimeTheory]
     [InlineData("../evil.dll")]
     [InlineData("shared/../../evil.dll")]
     [InlineData("/etc/evil.dll")]
@@ -156,7 +169,6 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
     [InlineData("host/fxr/8.0.1/hostfxr.dll")]
     public async Task A_zip_with_a_path_outside_the_bundle_is_refused_whole_and_leaves_nothing(string bad)
     {
-        if (!CanRun) return;
         (int code, string text) = await Run(Release([.. GoodEntries(), bad]));
         Assert.Equal(1, code);
         Assert.Contains("Nothing was installed", text, StringComparison.Ordinal);
@@ -165,36 +177,33 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.False(File.Exists(Path.Combine(folder, "evil.dll")));
     }
 
-    [Theory]
+    [RuntimeTheory]
     [InlineData("host/fxr/9.0.19/hostfxr.dll")]
     [InlineData("shared/Microsoft.NETCore.App/9.0.19/hostpolicy.dll")]
     [InlineData("shared/Microsoft.WindowsDesktop.App/9.0.19/PresentationFramework.dll")]
     [InlineData("bundle.json")]
     public async Task A_zip_without_a_file_the_host_needs_is_refused(string missing)
     {
-        if (!CanRun) return;
         (int code, string text) = await Run(Release(GoodEntries().Where(e => e != missing)));
         Assert.Equal(1, code);
         Assert.Contains("does not hold the expected bundle", text, StringComparison.Ordinal);
         Assert.False(Directory.Exists(Into));
     }
 
-    [Theory]
+    [RuntimeTheory]
     [InlineData("runtime-x")]
     [InlineData("other")]
     public async Task The_bundle_goes_only_into_a_folder_named_runtime(string leaf)
     {
-        if (!CanRun) return;
         (int code, string text) = await Run(Release(GoodEntries()), into: Path.Combine(Programs, leaf));
         Assert.Equal(2, code);
         Assert.Contains("named 'runtime'", text, StringComparison.Ordinal);
         Assert.False(Directory.Exists(Path.Combine(Programs, leaf)));
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task Remove_deletes_a_bundle_and_nothing_else()
     {
-        if (!CanRun) return;
         (int code, _) = await Run(Release(GoodEntries()));
         Assert.Equal(0, code);
         File.WriteAllText(Path.Combine(Programs, "keep.txt"), "keep");
@@ -220,10 +229,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(Programs, "other")));
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task Remove_of_a_bundle_in_use_changes_nothing()
     {
-        if (!CanRun) return;
         (int code, _) = await Run(Release(GoodEntries()));
         Assert.Equal(0, code);
         string held = Path.Combine(Into, "host", "fxr", "9.0.19", "hostfxr.dll");
@@ -235,10 +243,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Empty(Leftovers());
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task An_older_bundle_is_replaced_whole_and_a_bundle_in_use_stops_the_replace_and_stays_as_it_was()
     {
-        if (!CanRun) return;
         string release = Release(GoodEntries());
         Directory.CreateDirectory(Path.Combine(Into, "host", "fxr", "9.0.1"));
         File.WriteAllText(Path.Combine(Into, "host", "fxr", "9.0.1", "hostfxr.dll"), "old");
@@ -315,10 +322,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         }
     }
 
-    [Fact]
+    [RuntimeFact(loadedByAnotherProcess: true)]
     public void Remove_of_a_bundle_whose_dll_a_running_program_has_loaded_refuses_without_a_stack_trace_and_changes_nothing()
     {
-        if (!CanRun || !LoadedBundle.Possible()) return;
         string work = Path.Combine(folder, "work");
         Directory.CreateDirectory(work);
         using LoadedBundle running = new(Into, work);
@@ -332,10 +338,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Empty(Leftovers());
     }
 
-    [Fact]
+    [RuntimeFact(loadedByAnotherProcess: true)]
     public async Task An_update_over_a_bundle_whose_dll_a_running_program_has_loaded_refuses_and_leaves_the_old_bundle_complete()
     {
-        if (!CanRun || !LoadedBundle.Possible()) return;
         string release = Release(GoodEntries());
         string work = Path.Combine(folder, "work");
         Directory.CreateDirectory(work);
@@ -349,10 +354,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Empty(Leftovers());
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task Folders_that_an_earlier_run_left_behind_are_cleaned_up_by_the_next_install_and_remove()
     {
-        if (!CanRun) return;
         Directory.CreateDirectory(Programs);
         string[] stale = ["runtime.installing-2000000000", "runtime.old-2000000000", "runtime.removing-2000000000"];
         foreach (string name in stale) File.WriteAllText(Directory.CreateDirectory(Path.Combine(Programs, name)).FullName + Path.DirectorySeparatorChar + "x.txt", "x");
@@ -367,10 +371,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Equal(["runtime.other"], Leftovers().Select(Path.GetFileName));
     }
 
-    [Fact]
+    [RuntimeFact]
     public async Task When_the_new_bundle_cannot_be_put_in_place_the_old_one_is_put_back()
     {
-        if (!CanRun) return;
         string release = Release(GoodEntries());
         string oldFile = Path.Combine(Into, "host", "fxr", "9.0.1", "hostfxr.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(oldFile)!);
@@ -390,10 +393,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         }
     }
 
-    [Fact]
+    [RuntimeFact]
     public void A_moved_aside_bundle_without_a_bundle_in_place_is_put_back_and_not_deleted()
     {
-        if (!CanRun) return;
         string aside = Path.Combine(Programs, "runtime.old-2000000000");
         Bundle(aside, "{}");
         DotnetRuntimeInstall.CleanLeftovers(Programs);
@@ -407,10 +409,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.True(File.Exists(Path.Combine(Into, "bundle.json")));
     }
 
-    [Fact]
+    [RuntimeFact]
     public void Every_moved_aside_bundle_is_kept_while_none_can_be_put_back()
     {
-        if (!CanRun) return;
         string older = Path.Combine(Programs, "runtime.old-2000000001"), newer = Path.Combine(Programs, "runtime.old-2000000002");
         Bundle(older, "older");
         Bundle(newer, "newer");
@@ -433,10 +434,9 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Empty(Leftovers());
     }
 
-    [Fact]
+    [RuntimeFact]
     public void An_incomplete_moved_aside_bundle_is_never_put_in_place()
     {
-        if (!CanRun) return;
         string older = Path.Combine(Programs, "runtime.old-2000000001"), broken = Path.Combine(Programs, "runtime.old-2000000002");
         Bundle(older, "older");
         Directory.CreateDirectory(broken);

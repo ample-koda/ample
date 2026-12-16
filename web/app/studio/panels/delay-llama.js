@@ -11,7 +11,7 @@ import { onPlayer, peaksOf, stop as stopSong } from '../../player.js';
 import { knob } from '../knob.js';
 import { selector } from '../selector.js';
 import { auraOf, createLlama, SCHEMES } from '../../llama-art.js';
-import { llamaCurve, llamaNotes, llamaSettings, renderLlama } from '../../../lib/clientside-delay-llama.mjs';
+import { llamaCurve, llamaNotes, llamaSettings as settingsOf, llamaVersion, renderLlama } from '../../../lib/clientside-delay-llama.mjs';
 import { llamaLive, llamaTweaks, tweakLlama } from '../../llama-live.js';
 import { createVirtualKeyboard } from '../../virtual-keyboard.js';
 import { midiActive, midiCan, midiNames, onMidiNote, onMidiState, restoreMidi, toggleMidi } from '../../midi-hub.js';
@@ -34,6 +34,8 @@ const remembered = (key, fallback) => { try { return localStorage.getItem(key) |
 const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage can be unavailable */ } };
 
 function delayLlamaPanel(context) {
+  // the limit of a llama without a limit line follows the version its block is read as (a block from a module file: that file's), as the build
+  const llamaSettings = (params) => settingsOf(params, llamaVersion(flat().nodes.find((n) => n.id === context.block), S.doc?.project));
   const root = el('section', { className: 'studio-effect-panel studio-llama-panel', 'aria-label': 'Delay Llama' });
   const showLlama = clean(context.params.character) !== 'off';
   let scheme = remembered('ample.llama.scheme', 'trans'), pose = remembered('ample.llama.pose', 'sit');

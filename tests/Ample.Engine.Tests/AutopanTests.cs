@@ -184,7 +184,7 @@ public sealed class AutopanTests : IDisposable
         (short[] l, short[] r) = Noise(3 * Odd);
         StereoBuffer build = await RenderAsync(Values(settings), StereoWav.Encode(new StereoBuffer(l, r), Rate), 4, 3, Odd);
         Dictionary<string, string> map = Values(settings);
-        IStreamingEffect twin = StreamingEffects.Create("tremolo", n => map.GetValueOrDefault(n) ?? string.Empty, Rate, 2, timing: new StreamTiming(4, Odd, Rate, Rate))
+        IStreamingEffect twin = StreamingEffects.Create("tremolo", n => map.GetValueOrDefault(n) ?? string.Empty, Rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(4, Odd, Rate, Rate))
             ?? throw new InvalidOperationException("no twin");
         int[] frames = new int[l.Length * 2];
         for (int i = 0; i < l.Length; i++) (frames[2 * i], frames[(2 * i) + 1]) = (l[i], r[i]);
@@ -207,6 +207,6 @@ public sealed class AutopanTests : IDisposable
     {
         Dictionary<string, string> map = Values("mode=autopan;depth=50;rate=2");
         map[name] = "auto(1:10, 2:30)";
-        Assert.Null(StreamingEffects.Create("tremolo", n => map.GetValueOrDefault(n) ?? string.Empty, Rate, 2, timing: new StreamTiming(1, Rate, Rate, Rate)));
+        Assert.Null(StreamingEffects.Create("tremolo", n => map.GetValueOrDefault(n) ?? string.Empty, Rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(1, Rate, Rate, Rate)));
     }
 }

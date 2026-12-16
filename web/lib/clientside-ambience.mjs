@@ -1,5 +1,8 @@
 import { roundEven } from './fixed-math.mjs';
 import { secondsOf } from './loop-place.mjs';
+import { sampleMath } from './sample-math.mjs';
+import { mathIsExact } from './ample-steps.mjs';
+import { floatAll } from './float-all.mjs';
 export function ambienceWorkingSetBytes(inputFrames, outputFrames, channels, offset) {
   return (inputFrames * channels * 4) + (Math.max(0, offset) + outputFrames) * channels * 8 + (outputFrames * channels * 4);
 }
@@ -14,6 +17,7 @@ export function processAmbienceBuffer(inputChannels, params, seedValue, sampleRa
   const available = to - from;
   if (available < 256) throw new Error('The ambience source needs at least 256 samples after cropping.');
   const fade = clamp(Math.trunc(value(params.crossfade, 3) * rate), 64, Math.floor(available / 3));
+  const M = sampleMath(mathIsExact(params));   // #2515: the engine's maths in ample 3, the platform's in 1 and 2
   const segment = clamp(Math.trunc(value(params.segment, 12) * rate), fade * 2, available), variation = clamp(value(params.variation, 40), 0, 90) / 100;
   const mask = (1n << 64n) - 1n;
   let state = BigInt.asUintN(64, BigInt(seedValue)) || 0x2545F4914F6CDD1Dn;
@@ -35,8 +39,8 @@ export function processAmbienceBuffer(inputChannels, params, seedValue, sampleRa
     const at = first ? 0 : written - fade;
     for (let i = 0; i < length && at + i < need; i++) {
       if ((i & 0x3FFF) === 0) signal?.throwIfAborted();
-      const gain = !first && i < fade ? Math.sin(Math.PI / 2 * i / fade) : 1;
-      const tail = length - i <= fade ? Math.cos(Math.PI / 2 * (fade - (length - i)) / fade) : 1;
+      const gain = !first && i < fade ? M.sin(Math.PI / 2 * i / fade) : 1;
+      const tail = length - i <= fade ? M.cos(Math.PI / 2 * (fade - (length - i)) / fade) : 1;
       const g = gain * tail, sourceIndex = begin + i;
       for (let channel = 0; channel < channels; channel++) accumulators[channel][at + i] += pcm(inputChannels[channel][sourceIndex]) * g;
     }
@@ -46,7 +50,9 @@ export function processAmbienceBuffer(inputChannels, params, seedValue, sampleRa
   for (let frame = 0; frame < frames - visibleOffset; frame++) {
     if ((frame & 0x3FFF) === 0) signal?.throwIfAborted();
     for (let channel = 0; channel < channels; channel++) {
-      const sample = clamp(roundEven(accumulators[channel][outputStart + frame]), -32768, 32767);
+      const sum = accumulators[channel][outputStart + frame];
+      if (floatAll()) { outputs[channel][visibleOffset + frame] = Math.fround(sum / 32768); continue; }   // ample 3: no rounding, no clip (AmbienceTake.FloatAt)
+      const sample = clamp(roundEven(sum), -32768, 32767);
       outputs[channel][visibleOffset + frame] = sample / 32768;
     }
   }
@@ -65,7 +71,7 @@ export async function processAmbienceChannels(inputChannels, params, seed, sampl
       worker.onerror = (event) => reject(new Error(event.message || 'The local ambience preview failed.'));
       const channels = inputChannels.map((channel) => channel.slice());
       const transfers = channels.map((channel) => channel.buffer);
-      worker.postMessage({ channels: transfers, params, seed: String(seed), sampleRate, outputFrames, offset }, transfers);
+      worker.postMessage({ channels: transfers, params, seed: String(seed), sampleRate, outputFrames, offset, floatAll: floatAll() }, transfers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

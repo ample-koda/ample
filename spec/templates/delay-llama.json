@@ -207,6 +207,17 @@
       "doc": "Keeps the voice from jumping out: what gets louder than about -10 dBFS (a low note, an open mouth, three llamas in unison) is turned down, slowly, and never turned up. 0% is off, 100% holds everything to that level. Use gain for the overall level. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
+      "name": "limit",
+      "type": "text",
+      "default": "clean",
+      "kind": "choice",
+      "options": [
+        "clean",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "The end of the voice. clean: a peak that would pass -0.5 dBFS turns the voice down for a moment, so the waveform keeps its shape (the default from ample 3). ample-legacy-v0.2.2: the soft knee of ample 1 and 2, which bends every peak above -1.9 dBFS and is heard as distortion on loud notes. A block without the line plays the reading of its song's version."
+    },
+    {
       "name": "gain",
       "type": "text",
       "follows": "sample",
@@ -232,6 +243,6 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Delay Llama\" { ample 2  tempo 84  master-seed 20261025 }\n\nmidi-clip chant at 1 for 4 {\n  bars 4\n  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104 3:0:4:60:100 4:0:2:57:92 4:2:2:55:90\n}\n\ndelay-llama llama {\n  vowel auto(1:100, 3:30, 5:0)\n  mouth auto(1:15, 3:85, 5:40)\n  voice 40\n  glide 120 ms\n  echo 0%\n  gain -4 dB\n  from chant.notes -> notes\n}\n\nmaster output {\n  tail off\n  from llama.audio -> audio\n}\n",
+  "example": "composition \"Delay Llama\" { ample 3  tempo 84  master-seed 20261025 }\n\nmidi-clip chant at 1 for 4 {\n  bars 4\n  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104 3:0:4:60:100 4:0:2:57:92 4:2:2:55:90\n}\n\ndelay-llama llama {\n  vowel auto(1:100, 3:30, 5:0)\n  mouth auto(1:15, 3:85, 5:40)\n  voice 40\n  glide 120 ms\n  echo 0%\n  gain -4 dB\n  from chant.notes -> notes\n}\n\nmaster output {\n  tail off\n  from llama.audio -> audio\n}\n",
   "soundSource": true
 }

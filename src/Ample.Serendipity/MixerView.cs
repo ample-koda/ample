@@ -609,7 +609,7 @@ public sealed class MixerView : FrameworkElement, ICancelDrag
         // E6: the value label of a dragged knob or fader sits right of the pointer, so it reaches into the next strip: drawn after every strip, on top
         if (drag != Drag.None && dragged is not null) DrawDragValue(dc, dpi);
 
-        if (IsKeyboardFocused && keyboardUsed && chosen < 0) dc.DrawRectangle(null, ChosenPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));
+        if (ShotFocus.Shows(this) && keyboardUsed && chosen < 0) dc.DrawRectangle(null, ChosenPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));
     }
 
     // keyboard: Tab, Shift+Tab, Left and Right choose a strip (Tab past the last one leaves the mixer); Up and Down move the fader of the chosen strip by 1 dB

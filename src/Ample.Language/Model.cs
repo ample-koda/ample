@@ -146,6 +146,9 @@ public sealed class BlockNode
     /// A header copy shares them (they are read-only after the parse).</summary>
     public List<SectionNode> Sections { get; init; } = [];
 
+    /// <summary>Gets or sets the bytes a <c>state</c> line of this block names, as the base64url characters of the blob in the song, or null.</summary>
+    public string? Blob { get; set; }
+
     /// <summary>Gets the observation options of a component instance (<c>logging.level trace</c>), apart from the parameters.</summary>
     public List<BlockDirective> Directives { get; } = [];
 
@@ -187,6 +190,7 @@ public sealed class BlockNode
         Class = Class,
         Version = Version,
         Freeze = Freeze,
+        Blob = Blob,
         Line = Line,
         CloseLine = CloseLine,
         Skipped = Skipped,
@@ -255,6 +259,12 @@ public sealed record ProjectInfo(string Name, double Tempo, ulong MasterSeed, in
     /// <summary>Gets the length of a bar in quarter notes: 4 for 4/4, 3 for 3/4 or 6/8, 5 for 5/4, 3.5 for 7/8.</summary>
     public double BeatsPerBar => 4.0 * MeterNumerator / MeterDenominator;
 
+    /// <summary>
+    /// Gets a value indicating whether every block with a float path keeps float takes (ample 3 without <c>takes 16</c> and without the legacy word).
+    /// <see cref="FloatTakes"/> is true then too, so the four blocks of ample 2 stay float.
+    /// </summary>
+    public bool FloatAll { get; init; }
+
     /// <summary>Gets what the song says about strict (<c>strict on</c> or <c>strict off</c>), or null when it says nothing (the project decides).</summary>
     public bool? Strict { get; init; }
 }
@@ -269,7 +279,19 @@ public sealed class AmpleDocument
     public IReadOnlyList<string> Lines { get; init; } = [];
 
     /// <summary>Gets the project line, or null.</summary>
-    public ProjectInfo? Project { get; init; }
+    public ProjectInfo? Project { get => project; init => project = value; }
+
+    private ProjectInfo? project;
+
+    /// <summary>A copy of this document with another project line (the text stays as it is): an import-amplet block plays a song at this song's tempo.</summary>
+    /// <param name="line">The project line of the copy.</param>
+    /// <returns>The copy.</returns>
+    public AmpleDocument WithProject(ProjectInfo line)
+    {
+        AmpleDocument copy = (AmpleDocument)MemberwiseClone();
+        copy.project = line;
+        return copy;
+    }
 
     /// <summary>Gets the module switches from the features line.</summary>
     public IReadOnlyDictionary<string, bool> Features { get; init; } = new Dictionary<string, bool>();
@@ -279,6 +301,13 @@ public sealed class AmpleDocument
 
     /// <summary>Gets the lint level overrides from the lint line.</summary>
     public IReadOnlyDictionary<string, string> Lint { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Gets the display lines of the song (<c>ui "id" { parameter words; ... }</c>): per block type, per parameter, the words.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ParameterUi { get; init; }
+        = new Dictionary<string, IReadOnlyDictionary<string, string>>();
+
+    /// <summary>Gets the blobs of the song (<c>blob "sha256:..." { ... }</c>): id (64 hex) to the base64url characters. The ids are not checked against the bytes here.</summary>
+    public IReadOnlyDictionary<string, string> Blobs { get; init; } = new Dictionary<string, string>();
 
     private IReadOnlyList<BlockNode> blocks = [];
 

@@ -322,7 +322,10 @@ public sealed partial class LlamaLayer : FrameworkElement
 
     private static Dictionary<string, Point> Corners(Rect box) => new(StringComparer.Ordinal)
     {
-        ["tl"] = box.TopLeft, ["tr"] = box.TopRight, ["bl"] = box.BottomLeft, ["br"] = box.BottomRight,
+        ["tl"] = box.TopLeft,
+        ["tr"] = box.TopRight,
+        ["bl"] = box.BottomLeft,
+        ["br"] = box.BottomRight,
     };
 
     private static Rect Inflate(Rect r, double by) => by <= 0 ? r : new Rect(r.X - by, r.Y - by, r.Width + (2 * by), r.Height + (2 * by));

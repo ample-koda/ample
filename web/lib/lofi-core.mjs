@@ -241,7 +241,7 @@ export class LofiCore {
     this.freq = Math.floor(cPow(this.k(0), 3) * 32 * this.overallscale);
     const rez = 4 + (this.k(1) * 12);
     // 2 to the whole power is exact, any other power is engine-math's (the plugin truncates it)
-    this.rezFactor = rez === Math.floor(rez) ? 2 ** rez : Math.trunc(pow(2, rez));
+    this.rezFactor = rez === Math.floor(rez) ? 2 ** rez : Math.trunc(pow(2, rez));   // sample-math-ok: a whole power of two is exact
     this.wet = this.k(2);
     this.logOf255 = log(255);
   }

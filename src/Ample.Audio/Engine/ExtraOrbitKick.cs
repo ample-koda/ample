@@ -13,6 +13,7 @@ internal sealed class OrbitKickCore
 
     private double drop, zone, start, envelope, threshold, wet, dry;   // the settings: a knob changes them while the state goes on
     private double orbit, position, speed;
+    private SampleMath math;   // the block's maths (#2515)
     private long fpdL = SeedLeft, fpdR = SeedRight;   // 32 bit values (a uint); kept as long so a checkpoint of the twin can save them
 
     /// <summary>The settings are the plugin's own 0 to 1 values.</summary>
@@ -23,17 +24,19 @@ internal sealed class OrbitKickCore
     /// <param name="finish">How much sub is let through before the cut (D).</param>
     /// <param name="threshold">The level a positive peak needs to start a kick (E).</param>
     /// <param name="mix">The dry and wet blend (F).</param>
-    public OrbitKickCore(int sampleRate, double dropValue, double shape, double startValue, double finish, double threshold, double mix)
+    /// <param name="math">The maths of the block.</param>
+    public OrbitKickCore(int sampleRate, double dropValue, double shape, double startValue, double finish, double threshold, double mix, SampleMath math)
     {
+        this.math = math;
         double overallscale = 1.0;
         overallscale /= 44100.0;
         overallscale *= sampleRate;
         drop = 1.0 + (dropValue * (0.001 / overallscale));
         zone = shape * 0.01;
         start = startValue;
-        envelope = 9.0 - ((1.0 - Math.Pow(1.0 - finish, 2)) * 4.0);
+        envelope = 9.0 - ((1.0 - math.Pow(1.0 - finish, 2)) * 4.0);
         envelope *= (start * 0.4) + 0.6;
-        this.threshold = Math.Pow(threshold, 3);
+        this.threshold = math.Pow(threshold, 3);
         wet = mix * 2.0;
         dry = 2.0 - wet;
         if (wet > 1.0) wet = 1.0;
@@ -51,6 +54,7 @@ internal sealed class OrbitKickCore
         threshold = fresh.threshold;
         wet = fresh.wet;
         dry = fresh.dry;
+        math = fresh.math;
     }
 
     /// <summary>Starts again as a new core would (the settings are kept).</summary>
@@ -78,9 +82,9 @@ internal sealed class OrbitKickCore
         position += speed * start;
         speed /= drop + (speed * zone * start);
         if (position > 31415.92653589793) position -= 31415.92653589793;
-        orbit += Math.Cos(position) * 0.001;
+        orbit += math.Cos(position) * 0.001;
         orbit *= 0.998272;
-        double applySpeed = Math.Cbrt(speed) * envelope;
+        double applySpeed = math.Cbrt(speed) * envelope;
         if (applySpeed < 1.0) orbit *= applySpeed;
         inputSampleL = inputSampleR = orbit * 2.0;
 
@@ -116,14 +120,38 @@ internal sealed class OrbitKickRenderer : ExtraEffect
     /// <summary>Makes the core of a block from the text of its options (the plugin's values 0 to 1).</summary>
     /// <param name="text">The text of an option by name.</param>
     /// <param name="rate">The sample rate.</param>
+    /// <param name="math">The maths of the block (a live twin passes <c>SampleMath.Of(text)</c>).</param>
     /// <returns>The core.</returns>
-    internal static OrbitKickCore CoreOf(Func<string, string> text, int rate) =>
-        new(rate, Unit(text, "drop", 50), Unit(text, "shape", 50), Unit(text, "start", 50), Unit(text, "finish", 50), Unit(text, "threshold", 50), Unit(text, "mix", 100));
+    internal static OrbitKickCore CoreOf(Func<string, string> text, int rate, SampleMath math) =>
+        new(rate, Unit(text, "drop", 50), Unit(text, "shape", 50), Unit(text, "start", 50), Unit(text, "finish", 50), Unit(text, "threshold", 50), Unit(text, "mix", 100),
+            math);
+
+    /// <inheritdoc />
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        // the core runs on 1.0 = full scale already: the float take goes in and out without the 16-bit grid and without the clip
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        OrbitKickCore core = CoreOf(name => Text(r, name), rate, SampleMath.Of(r));
+        float[] l = new float[left.Length], rr = new float[left.Length];
+        for (int i = 0; i < left.Length; i++)
+        {
+            if ((i & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+            double outL = left[i], outR = right[i];
+            core.Next(ref outL, ref outR);
+            l[i] = (float)outL;
+            rr[i] = (float)outR;
+        }
+
+        return Out(EncodeFloat(l, rr, rate, stereo));
+    }
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
-        OrbitKickCore core = CoreOf(name => Text(r, name), rate);
+        OrbitKickCore core = CoreOf(name => Text(r, name), rate, SampleMath.Of(r));
         int n = left.Length;
         short[] l = new short[n];
         short[] rr = new short[n];

@@ -118,6 +118,28 @@
       ],
       "affectsOutput": false,
       "doc": "An execution policy, not a sound setting: it never changes the rendered audio, only how the renderer gets there. Only matters for noise auto on a long sound, where finding the noise floor already scans the whole sound once. memory re-scans it a second time while cleaning (less memory, more time); speed keeps what the first scan found instead (more memory, less time); auto (default) picks speed when that would stay under a bounded memory budget, memory otherwise."
+    },
+    {
+      "name": "crop",
+      "type": "text",
+      "default": "own",
+      "kind": "choice",
+      "options": [
+        "own",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "math",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
     }
   ],
   "innerGraph": null,

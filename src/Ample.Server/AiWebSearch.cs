@@ -189,15 +189,13 @@ internal sealed partial class AiService
         if (!task.WebSearchAllowed && !task.WebWithoutApproval && task.Mode != "unsafe")
         {
             AiApproval ask = new() { Kind = "webSearch", Summary = $"{provider}: {clean}", Detail = provider == "brave" ? "AMPLE will send this query to Brave Search API and return up to 10 titles, snippets and links. It will not open result pages. Provider use requires a key; the free credit is limited, and no paid fallback is used." : "AMPLE will send this query to DuckDuckGo's free Instant Answer API. It may return no result; this is not a full web-results API. It will not open result pages or fall back to scraping." };
-            task.Approvals[ask.Id] = ask;
-            task.Status = "waiting-approval";
+            task.OpenApproval(ask);
             task.Add("approval", "Codex asks AMPLE to search the public web using the query shown in the approval card.");
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, task.Cancel.Token);
             string decision;
             try { decision = await ask.Decision.Task.WaitAsync(TimeSpan.FromMinutes(10), timeout.Token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { decision = "decline"; }
-            ask.Answered = decision;
-            task.Status = "running";
+            task.CloseApproval(ask, decision);
             if (decision is not ("accept" or "acceptForSession")) return new JsonObject { ["allowed"] = false, ["note"] = "Web search was not approved." };
             task.WebSearchAllowed = decision == "acceptForSession";
         }

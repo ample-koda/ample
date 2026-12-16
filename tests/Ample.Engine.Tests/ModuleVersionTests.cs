@@ -37,8 +37,8 @@ public sealed class ModuleVersionTests
     public async Task A_module_plays_by_its_own_version_in_a_host_of_either_version()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
-        (AmpleDocument oldInOld, string oldSha) = await Build(rig, Host(1), null);
-        (AmpleDocument oldInNew, string oldInNewSha) = await Build(rig, Host(2), null);
+        (AmpleDocument oldInOld, string oldSha) = await Build(rig, Host(1), 1);
+        (AmpleDocument oldInNew, string oldInNewSha) = await Build(rig, Host(2), 1);
         (AmpleDocument newInOld, string newInOldSha) = await Build(rig, Host(1), 2);
         (AmpleDocument newInNew, string newSha) = await Build(rig, Host(2), 2);
 
@@ -55,12 +55,12 @@ public sealed class ModuleVersionTests
     public async Task Migrating_the_host_keeps_the_sound_of_its_module_and_leaves_the_module_file()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
-        (_, string before) = await Build(rig, Host(1), null);
-        string migrated = AmpleMigration.Plan(Host(1), EngineRig.Spec).Text;
+        (_, string before) = await Build(rig, Host(1), 1);
+        string migrated = AmpleMigration.Plan(Host(1), EngineRig.Spec, to: 2).Text;
         Assert.Contains("ample 2", migrated, StringComparison.Ordinal);
-        (_, string after) = await Build(rig, migrated, null);
+        (_, string after) = await Build(rig, migrated, 1);
         Assert.Equal(before, after);
-        Assert.Equal(Module(null), await File.ReadAllTextAsync(Path.Combine(rig.ProjectRoot, "modules", "beat.module")));
+        Assert.Equal(Module(1), await File.ReadAllTextAsync(Path.Combine(rig.ProjectRoot, "modules", "beat.module")));
     }
 
     [Fact]
@@ -107,5 +107,41 @@ public sealed class ModuleVersionTests
         {
             try { Directory.Delete(folder, true); } catch (IOException) { }   // a locked file on Windows must not fail the run
         }
+    }
+
+    // two audio components of ample 1 (no ample line): an instrument and a compressor whose ratio ample 1 cut to 20; both read differently in ample 3
+    private const string Keys =
+        "component koda.fx.keys version 1.0.0 current {\n  id \"demo.koda.fx.keys\"\n  input notes: Notes\n  output audio: Audio\n"
+        + "  process {\n    emit notes\n      |> piano()\n      |> compressor(ratio=40)\n  }\n}\n";
+
+    private const string KeysHost =
+        "composition \"x\" { ample 3  tempo 100  master-seed 1 }\n\nimport \"components/keys.amplec\"\n\n"
+        + "midi-clip melody at 1 for 2 {\n  notes 1:0:1:60:100 1:1:1:64:100 2:0:2:67:100\n}\n\n"
+        + "koda.fx.keys k at 1 for 2 {\n  from melody.notes -> notes\n}\n\nmaster master {\n  from k.audio -> audio\n}\n";
+
+    private static async Task<string> KeysSha(EngineRig rig, string file)
+    {
+        Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "components"));
+        await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, "components", "keys.amplec"), file);
+        using ModuleService service = new(rig.ProjectRoot, (Ample.Storage.Library.Library?)null);
+        AmpleDocument doc = service.ParseExpanded(KeysHost, EngineRig.Spec);
+        Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
+        BuildReport report = await rig.Engine.BuildAsync(doc);
+        Assert.All(report.Blocks, b => Assert.True(b.Status is "rendered" or "cached", b.Status));
+        return rig.MasterSha(report);
+    }
+
+    [Fact]
+    public async Task Migrating_a_component_file_keeps_its_sound()
+    {
+        // owner 2026-12-15: the first quick fix of a file without a version is the migration (sound stays)
+        using EngineRig rig = await EngineRig.CreateAsync();
+        string before = await KeysSha(rig, Keys);   // no ample line: read as ample 1
+        ComponentMigrationPlan plan = ComponentFileMigration.Plan(Keys, EngineRig.Spec);
+        Assert.Equal(AmpleVersions.Unstated, plan.From);
+        Assert.StartsWith(AmpleVersions.Stated + "\n", plan.Text, StringComparison.Ordinal);
+        Assert.Contains("ratio=20", plan.Text, StringComparison.Ordinal);   // the cut that ample 1 made is written
+        Assert.Contains("math=\"" + MathReading.Legacy + "\"", plan.Text, StringComparison.Ordinal);
+        Assert.Equal(before, await KeysSha(rig, plan.Text));
     }
 }

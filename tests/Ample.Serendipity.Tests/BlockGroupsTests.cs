@@ -43,20 +43,36 @@ public sealed class BlockGroupsTests
     }
 
     [Fact]
-    public void The_store_keeps_the_groups_per_song_and_reads_a_broken_file_as_none()
+    public void A_new_group_shows_its_contents_and_sits_at_the_middle_of_its_blocks_as_on_the_web()
+    {
+        Dictionary<string, (double X, double Y)> at = new() { ["a"] = (100, 40), ["b"] = (500, 241) };
+        BoardGroup made = BlockGroups.Group([], Blocks, ["a", "b"], b => at.TryGetValue(b, out var p) ? p : null).Made!;
+        Assert.True(made.Expanded);
+        Assert.Equal((300d, 141d), (made.X!.Value, made.Y!.Value));   // 140.5 rounds up, as JavaScript's Math.round does
+    }
+
+    [Fact]
+    public void The_older_groups_of_the_Studio_are_read_and_moved_aside_never_deleted()
     {
         string folder = Directory.CreateTempSubdirectory("ample-groups-").FullName;
         try
         {
             GroupStore store = new(Path.Combine(folder, "p"));
             Assert.Empty(store.Load("song.amplet"));
-            Assert.True(store.Save("song.amplet", [new BoardGroup("group-1", "Group 1", ["a", "b"])]));
-            Assert.Equal(["a", "b"], Assert.Single(store.Load("song.amplet")).Members);
+            store.SaveForTest("song.amplet", [("group-1", "Group 1", ["a", "b"], false), ("group-2", "Drums", ["c", "d"], true)]);
+            IReadOnlyList<BoardGroup> read = store.Load("song.amplet");
+            Assert.Equal(["a", "b"], read[0].Members);
+            Assert.True(read[0].Expanded);   // a frame then is a card that shows its contents now
+            Assert.False(read[1].Expanded);   // a collapsed card stays a card
             Assert.Empty(store.Load("other.amplet"));
-            foreach (string file in Directory.GetFiles(store.Folder)) File.WriteAllText(file, "{not json");
+            Assert.True(store.MarkMigrated("song.amplet"));
             Assert.Empty(store.Load("song.amplet"));
-            Assert.True(store.Save("song.amplet", []));
-            Assert.Empty(Directory.GetFiles(store.Folder));
+            Assert.Single(Directory.GetFiles(store.Folder, "*.migrated"));
+            store.SaveForTest("song.amplet", [("group-1", "Group 1", ["a", "b"], false)]);
+            foreach (string file in Directory.GetFiles(store.Folder, "*.json")) File.WriteAllText(file, "{not json");
+            Assert.Empty(store.Load("song.amplet"));
+            Assert.True(store.MarkMigrated("song.amplet"));
+            Assert.Equal(2, Directory.GetFiles(store.Folder, "*.migrated").Length);   // a second one gets its own name
             Assert.NotEqual(GroupStore.FolderFor(folder, @"C:\a"), GroupStore.FolderFor(folder, @"C:\b"));
         }
         finally

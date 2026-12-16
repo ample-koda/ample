@@ -19,7 +19,7 @@ internal static class AiEdit
         "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "create"
     ];
 
-    public static Result Apply(string original, JsonArray edits, SpecData spec)
+    public static Result Apply(string original, JsonArray edits, SpecData spec, string? projectRoot = null)
     {
         bool crlf = original.Contains("\r\n", StringComparison.Ordinal);
         bool cr = !original.Contains('\n', StringComparison.Ordinal) && original.Contains('\r', StringComparison.Ordinal);
@@ -43,6 +43,8 @@ internal static class AiEdit
             try
             {
                 text = Run(op, text, e, spec, summary);
+                // a baked import-amplet block gets its recipe, an unbaked one loses it (plan 4.7)
+                if (op == "set_flag" && projectRoot is not null) text = Ample.Engine.Engine.ImportAmpletRecipes.Stamp(text, projectRoot, spec);
             }
             catch (AmpleException ex)
             {

@@ -1,8 +1,7 @@
-using System.IO;
 using System.Globalization;
+using System.IO;
 using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
-using Ample.Docs;
 using Ample.Language;
 
 namespace Ample.Serendipity;
@@ -84,7 +83,13 @@ public sealed class GmNoteSounds(SpecData spec, string projectRoot)
 
         object note = new Dictionary<string, object>
         {
-            ["bar"] = 1, ["tick"] = 0, ["ticks"] = 600, ["ppq"] = 480, ["pitch"] = pitch, ["velocity"] = 100, ["channel"] = voice.Drum ? 9 : 0,
+            ["bar"] = 1,
+            ["tick"] = 0,
+            ["ticks"] = 600,
+            ["ppq"] = 480,
+            ["pitch"] = pitch,
+            ["velocity"] = 100,
+            ["channel"] = voice.Drum ? 9 : 0,
         };
         byte[] input = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { notes = new[] { note } });
         RenderRequest request = new(block, template, 44_100, 88_200, 1, 2, new HashSet<int> { 1, 2 }, new Dictionary<string, byte[]> { ["notes"] = input }, 0, projectRoot);

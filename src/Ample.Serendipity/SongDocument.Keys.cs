@@ -36,14 +36,16 @@ public sealed partial class SongDocument
                 BlockNode? block = doc.Blocks.FirstOrDefault(b => b.Name == clip);
                 if (block is null) return (null, $"The clip {clip} is not in the song any more.");
                 string had = block.Parameters.LastOrDefault(p => p.Name == "notes")?.Value.Trim().Trim('"') ?? string.Empty;
-                EditResult set = Edits.SetParameter(doc, clip, "notes", "\"" + RollTools.WithNotes(had, beats, notes) + "\"");
+                string written = "\"" + RollTools.WithNotes(had, beats, notes) + "\"";
+                EditResult set = Edits.SetParameter(doc, clip, "notes", written);
                 if (!set.Ok) return (null, set.Error);
                 string withNotes = Edits.Apply(text, set.Edits);
                 int length = int.TryParse(Ample.Language.UnitValues.Bare(block.Parameters.LastOrDefault(p => p.Name == "bars")?.Value.Trim() ?? string.Empty, "bars"),
                     NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 0;
                 if (length >= bars) return (withNotes, null);
-                EditResult sized = Edits.SetParameter(session.Parse(withNotes), clip, "bars", bars.ToString(CultureInfo.InvariantCulture));
-                return sized.Ok ? (Edits.Apply(withNotes, sized.Edits), null) : (withNotes, null);
+                // D4: the notes and the longer length from the one model; a length that cannot be written leaves the notes, as before
+                (string? both, _) = Edits.WithParameters(doc, text, clip, [("notes", written), ("bars", bars.ToString(CultureInfo.InvariantCulture))], session.Parse);
+                return (both ?? withNotes, null);
             },
             $"Recorded {notes.Count} notes from the keyboard into {clip}.");
         return clip;

@@ -3,6 +3,7 @@ import { panGains } from './mix-laws.mjs';
 import { panPoints, panCurve } from './live-pan-auto.mjs';
 import { barBeats } from './meter.mjs';
 import { RoundPanEngine, knobsOfText, toSample } from './mda-roundpan-core.mjs';
+import { floatAll } from './float-all.mjs';
 
 /**
  * Applies the pan of the server: a table of gains, stereo balanced and mono spread to stereo. A pan written as auto(...), lfo(...) or env(...) is the server's curve (live-pan-auto.mjs):
@@ -54,7 +55,7 @@ async function roundPanAudio(audio, params, signal) {
     signal?.throwIfAborted();
     const end = Math.min(left.length, start + 65536);
     engine.process(left.subarray(start, end), right.subarray(start, end), outL.subarray(start, end), outR.subarray(start, end), end - start);
-    for (let i = start; i < end; i++) { outL[i] = toSample(outL[i]) / 32768; outR[i] = toSample(outR[i]) / 32768; }
+    if (!floatAll()) for (let i = start; i < end; i++) { outL[i] = toSample(outL[i]) / 32768; outR[i] = toSample(outR[i]) / 32768; }
     await pause();
   }
   return { sampleRate: audio.sampleRate, channels: [outL, outR] };

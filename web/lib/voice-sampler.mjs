@@ -1,7 +1,11 @@
 // The sampler 2.0 of the browser: the JavaScript twin of OneShotSamplerRenderer, SamplerVoice, SampleLoop and the integer resampling of SampleSet (src/Ample.Audio/Engine).
 // The samples are 16-bit integers as in the engine: the file is mixed to mono, resampled to the project rate in fixed point, moved in pitch in fixed point, and the hits are
-// added into the take one after the other with a clip at every add. Shared with the engine through the vectors of web/lib/dsp-vectors.json (sampler~*). @ample:voice-sampler
+// added into the take one after the other with a clip at every add. Shared with the engine through the vectors of web/lib/dsp-vectors/ (sampler~*). @ample:voice-sampler
 import { curveAtSample } from './curve-at-note.mjs';
+import { exp2 } from './engine-math.mjs';
+import { floatAll } from './float-all.mjs';
+import { gainFromCentiDb } from './fixed-math.mjs';
+import { requireMath } from './sample-math.mjs';
 import { envelopeLevel } from './voice-core.mjs';
 import { createFilter, cutoffFor } from './voice-filters.mjs';
 import { createShaper, shaperActive } from './voice-shaper.mjs';
@@ -19,7 +23,7 @@ import { beatFrames, tieContinues } from './note-frames.mjs';
 const MAX = Number.MAX_SAFE_INTEGER;   // "held to the end" (long.MaxValue in C#)
 const MAX_RESAMPLED_FRAMES = 2 ** 26;
 const clip16 = (v) => (v < -32768 ? -32768 : v > 32767 ? 32767 : v);
-const shr = (v, bits) => Math.floor(v / 2 ** bits);
+const shr = (v, bits) => Math.floor(v / 2 ** bits);   // sample-math-ok: a whole power of two is exact
 
 // ----- reading a WAV: 8, 16, 24, 32-bit PCM or 32-bit float, one or two channels, mixed to mono or one side, 16 bits, at the project rate -----
 
@@ -100,11 +104,11 @@ const SEMITONE_Q16 = [65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193, 10
 function ratioQ16(semitones) {
   let octaves = Math.trunc(semitones / 12), rest = semitones - octaves * 12;
   if (rest < 0) { rest += 12; octaves--; }
-  return octaves >= 0 ? SEMITONE_Q16[rest] * 2 ** octaves : Math.floor(SEMITONE_Q16[rest] / 2 ** -octaves);
+  return octaves >= 0 ? SEMITONE_Q16[rest] * 2 ** octaves : Math.floor(SEMITONE_Q16[rest] / 2 ** -octaves);   // sample-math-ok: a whole power of two is exact
 }
 const RATIOS = (() => {
   const t = new Array(49);
-  for (let n = 0; n <= 24; n++) t[24 + n] = Math.round(2 ** (n / 12) * 65536);
+  for (let n = 0; n <= 24; n++) t[24 + n] = Math.round(exp2(n / 12) * 65536);   // the engine's exp2: the same whole numbers on every browser (#2515)
   for (let n = 1; n <= 24; n++) t[24 - n] = Math.round(65536 * 65536 / t[24 + n]);
   return t;
 })();
@@ -274,10 +278,10 @@ function extendLoop(part, spec, rate, length, gate) {
 
 const COUNTS = { oscillators: 0, filters: 8, envelopes: 8, lfos: 8, operators: 0, links: 0 };
 const dest = (path) => findModDestination(path, COUNTS);
-const panGain = (side, place, stereoSource) => {
+const panGain = (side, place, stereoSource, M) => {
   if (stereoSource) return side === 1 ? Math.min(1, 1 - place) : Math.min(1, 1 + place);
   const angle = (place + 1) * Math.PI / 4;
-  return side === 1 ? Math.cos(angle) : Math.sin(angle);
+  return side === 1 ? M.cos(angle) : M.sin(angle);
 };
 /**
  * The voice a note plays with (twin of SamplerVoice.Of): the one of an SFZ region with its own sound, else the one of the block. The region replaces the
@@ -315,6 +319,19 @@ export const worstLength = (frames, bends) => (bends ? frames * MAX_BEND_STRETCH
 export const bendsOf = (spec, curves) => !!curves?.pitch || !!spec?.mods?.some((m) => m.destination === 'amp.pitch');
 
 /** Adds the frames of a note that is about to be made to those of the block and refuses it past the budget (twin of SamplerVoice.Reserve). */
+/** The fastest a note reads its sample: two octaves up (twin of SamplerVoice.MaxReadSpeed). */
+export const MAX_READ_SPEED = 4;
+
+/**
+ * The part of the sample of a held note that can reach its hit (twin of SamplerVoice.Heard, #2443, ample 3 on): the hit ends gate + 4 x release after its start
+ * and the shape reads at most MAX_READ_SPEED times faster and only ahead, so the frames after that (plus two for the interpolation) are never heard.
+ */
+export function heardPart(pitched, gate, amp, rate) {
+  if (gate === MAX || !amp) return pitched;
+  const needed = (gate + Math.ceil(amp.release * 4 * rate / 1000)) * MAX_READ_SPEED + 2;
+  return needed >= pitched.length ? pitched : pitched.subarray(0, needed);
+}
+
 export function reserveShaped(used, frames) {
   const total = used + frames;
   if (total > MAX_SHAPED_FRAMES) {
@@ -324,14 +341,19 @@ export function reserveShaped(used, frames) {
 }
 
 /** How many times faster than the recorded pitch a note may read its sample (twin of SamplerVoice.BendFactor): 1 without a bend, else 2 to the power of the highest bend of its curve (the matrix: two octaves), at most 4. */
-export function bendFactor(spec, curves) {
+export function bendFactor(spec, curves, M) {
+  requireMath(M);
   let cents = curves?.pitch?.length ? Math.max(0, ...curves.pitch.map((p) => p[1] ?? p.value ?? 0)) : 0;
   if (spec?.mods?.some((m) => m.destination === 'amp.pitch')) cents = 2400;
-  return Math.max(1, Math.min(4, 2 ** (cents / 1200)));
+  return Math.max(1, Math.min(4, M.exp2(cents / 1200)));
 }
 
-function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsPerBar, panSide, stereoSource, pan, expr = {}, cc = null) {
-  const n = pitched.length, matrix = createModMatrix(spec.mods, rate), values = new Float64Array(MOD_SOURCES.length);
+// M: the block's maths (sample-math.mjs, #2515), required (#2707); the filters of the voice (the block's or an SFZ region's) run in it too
+function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsPerBar, panSide, stereoSource, pan, expr, cc, M) {
+  requireMath(M);
+  expr ??= {};
+  cc ??= null;
+  const n = pitched.length, matrix = createModMatrix(spec.mods, rate, M), values = new Float64Array(MOD_SOURCES.length);
   const idx = modSourceIndex;
   // the controllers the slots read (as a source or via): each one is read from the clip at the frame of the take
   const ccUsed = [...new Set(spec.mods.flatMap((m) => [m.source, m.via]).filter((s) => s && /^cc[0-9]+$/.test(s)))].map((s) => [idx(s), Number(s.slice(2))]);
@@ -341,12 +363,13 @@ function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsP
   values[idx('constant')] = 1;
   // the shaper, and its drive, bias and mix as the matrix moves them (a shaper written at mix 0 runs when a slot opens it), as in the synth 2.0
   const shapeHas = (name) => spec.mods.some((m) => m.destination === name);
-  const shaper = spec.shaper && (shaperActive(spec.shaper) || shapeHas('shaper.mix')) ? createShaper(spec.shaper) : null, shapeAfter = !!spec.shaper?.after;
+  const shaper = spec.shaper && (shaperActive(spec.shaper) || shapeHas('shaper.mix')) ? createShaper(spec.shaper, M) : null, shapeAfter = !!spec.shaper?.after;
   values[idx('x')] = expr.x ?? 0;
   values[idx('y')] = expr.y ?? 0;
   values[idx('pressure')] = expr.pressure ?? 0;
   values[idx('timbre')] = expr.timbre ?? 0;
-  const filters = spec.filters.map((f) => createFilter(f.spec, rate)), seg = { velocity, note };
+  const filterSpecs = spec.filters.map((f) => (f.spec.maths === M ? f.spec : { ...f.spec, maths: M }));
+  const filters = filterSpecs.map((f) => createFilter(f, rate)), seg = { velocity, note };
   const filterDest = (name) => spec.filters.map((_, k) => dest(`filter${k + 1}.${name}`));
   const cutoffDest = filterDest('cutoff'), resonanceDest = filterDest('resonance'), gainDest = filterDest('gain');
   // the destinations of an SFZ region, in the unit of the opcode (see sfz-voice.mjs): the offset is added in that unit first, then converted
@@ -373,15 +396,15 @@ function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsP
   const sMixDest = findModDestination('shaper.mix', sc), sDriveSlot = slotOf('shaper.drive'), sBiasSlot = slotOf('shaper.bias'), sMixSlot = slotOf('shaper.mix');
   const shapeMoves = sDriveSlot >= 0 || sBiasSlot >= 0 || sMixSlot >= 0;
   const shapeOne = (x) => (!shapeMoves ? shaper(x) : shaper(x,
-    sDriveSlot >= 0 ? applyModDestination(sDriveDest, spec.shaper.driveDb, offsetAt(sDriveSlot)) : spec.shaper.driveDb,
-    sBiasSlot >= 0 ? applyModDestination(sBiasDest, spec.shaper.bias, offsetAt(sBiasSlot)) : spec.shaper.bias,
-    sMixSlot >= 0 ? applyModDestination(sMixDest, spec.shaper.mix, offsetAt(sMixSlot)) : spec.shaper.mix));
+    sDriveSlot >= 0 ? applyModDestination(sDriveDest, spec.shaper.driveDb, offsetAt(sDriveSlot), M) : spec.shaper.driveDb,
+    sBiasSlot >= 0 ? applyModDestination(sBiasDest, spec.shaper.bias, offsetAt(sBiasSlot), M) : spec.shaper.bias,
+    sMixSlot >= 0 ? applyModDestination(sMixDest, spec.shaper.mix, offsetAt(sMixSlot), M) : spec.shaper.mix));
   const filterSlots = spec.filters.map((_, k) => ({ cutoff: slotOf(`filter${k + 1}.cutoff`), resonance: slotOf(`filter${k + 1}.resonance`), gain: slotOf(`filter${k + 1}.gain`),
     freq: slotOf(sfzFreq[k]), res: slotOf(sfzRes[k]), band: slotOf(sfzBand[k]) }));
-  const lfoRun = spec.lfos.slice(0, 8).map((l) => (l ? lfoRunner(l, rate, bpm, beatsPerBar) : null));
+  const lfoRun = spec.lfos.slice(0, 8).map((l) => (l ? lfoRunner(l, rate, bpm, beatsPerBar, M) : null));
   const cutMemo = spec.filters.map(() => ({ envelope: NaN, cut: 0 }));
   let position = 0;
-  const rawEnv = (def, i) => (!def ? 0 : def.multi ? multiEnvelopeLevel(def.multi, i, gate, rate, 0) : def.adsr ? envelopeLevel(def.adsr, i, gate, rate, seg.velocity, seg.note, 0) : 0);
+  const rawEnv = (def, i) => (!def ? 0 : def.multi ? multiEnvelopeLevel(def.multi, i, gate, rate, 0, M) : def.adsr ? envelopeLevel(def.adsr, i, gate, rate, seg.velocity, seg.note, 0, M) : 0);
   for (let i = 0; i < cap; i++) {
     if (bends && position >= n) break;
     if (i >= result.length) { const grown = new Int16Array(Math.min(cap, result.length * 2)); grown.set(result); result = grown; }
@@ -407,35 +430,35 @@ function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsP
       if (c.pitch) curveCents = curveAt(c.pitch, micro);
     }
     matrix.evaluate(values);
-    for (let k = 0; k < 8; k++) depth[k] = depthDest[k] ? applyModDestination(depthDest[k], 1, offsetAt(depthSlot[k])) : 1;
+    for (let k = 0; k < 8; k++) depth[k] = depthDest[k] ? applyModDestination(depthDest[k], 1, offsetAt(depthSlot[k]), M) : 1;
     let x;
     if (bends) {
       const at = Math.floor(position), frac = position - at;
       x = at + 1 < n ? pitched[at] * (1 - frac) + pitched[at + 1] * frac : at < n ? pitched[at] * (1 - frac) : 0;
-      const bendSemitones = (pitchSlot >= 0 ? applyModDestination(pitchDest, 0, offsetAt(pitchSlot)) : 0) + curveCents / 100;
-      position += 2 ** (Math.max(-MAX_BEND_DOWN, Math.min(MAX_BEND_UP, bendSemitones)) / 12);
+      const bendSemitones = (pitchSlot >= 0 ? applyModDestination(pitchDest, 0, offsetAt(pitchSlot), M) : 0) + curveCents / 100;
+      position += M.exp2(Math.max(-MAX_BEND_DOWN, Math.min(MAX_BEND_UP, bendSemitones)) / 12);
     } else x = pitched[i];
     if (shaper && !shapeAfter) x = shapeOne(x / 32768) * 32768;
     for (let k = 0; k < filters.length; k++) {
       const def = spec.filters[k], envelope = def.env >= 1 && def.env <= 8 ? raw[def.env - 1] : 0;
       const memo = cutMemo[k], fs = filterSlots[k];
-      if (!Object.is(memo.envelope, envelope)) { memo.envelope = envelope; memo.cut = cutoffFor(def.spec, note, velocity, envelope, rate); }
+      if (!Object.is(memo.envelope, envelope)) { memo.envelope = envelope; memo.cut = cutoffFor(filterSpecs[k], note, velocity, envelope, rate); }
       let cutoff = memo.cut, resonance = def.spec.resonance;
-      if (fs.cutoff >= 0) cutoff = applyModDestination(cutoffDest[k], cutoff, matrix.offsets[fs.cutoff]);
-      if (fs.resonance >= 0) resonance = applyModDestination(resonanceDest[k], resonance, matrix.offsets[fs.resonance]);
+      if (fs.cutoff >= 0) cutoff = applyModDestination(cutoffDest[k], cutoff, matrix.offsets[fs.cutoff], M);
+      if (fs.resonance >= 0) resonance = applyModDestination(resonanceDest[k], resonance, matrix.offsets[fs.resonance], M);
       if (fs.freq >= 0) cutoff = Math.max(20, Math.min(20000, cutoff + matrix.offsets[fs.freq] * SPAN_FREQUENCY_HZ));
-      if (fs.res >= 0) resonance = peakResonance(resonanceDb(resonance) + matrix.offsets[fs.res] * SPAN_RESONANCE_DB);
-      if (fs.band >= 0) resonance = bandResonance(resonanceBandwidth(resonance) + matrix.offsets[fs.band] * SPAN_BANDWIDTH_OCTAVES);
-      if (fs.gain >= 0) filters[k].set(def.spec.drive, applyModDestination(gainDest[k], def.spec.gainDb, matrix.offsets[fs.gain]), def.spec.vowel);
+      if (fs.res >= 0) resonance = peakResonance(resonanceDb(resonance, M) + matrix.offsets[fs.res] * SPAN_RESONANCE_DB, M);
+      if (fs.band >= 0) resonance = bandResonance(resonanceBandwidth(resonance, M) + matrix.offsets[fs.band] * SPAN_BANDWIDTH_OCTAVES, M);
+      if (fs.gain >= 0) filters[k].set(def.spec.drive, applyModDestination(gainDest[k], def.spec.gainDb, matrix.offsets[fs.gain], M), def.spec.vowel);
       x = filters[k].process(x, cutoff, resonance);
     }
     if (shaper && shapeAfter) x = shapeOne(x / 32768) * 32768;
     if (amplitudeMoves) x *= Math.max(0, 1 + offsetAt(amplitudeSlot));
-    if (volumeMoves) x *= 10 ** (Math.max(-144, Math.min(48, (spec.volumeBaseDb ?? 0) + offsetAt(volumeSlot) * SPAN_VOLUME_DB)) / 20);
-    if (levelSlot >= 0) x *= 10 ** (applyModDestination(levelDest, 0, offsetAt(levelSlot)) / 20);
+    if (volumeMoves) x *= M.exp10(Math.max(-144, Math.min(48, (spec.volumeBaseDb ?? 0) + offsetAt(volumeSlot) * SPAN_VOLUME_DB)) / 20);
+    if (levelSlot >= 0) x *= M.exp10(applyModDestination(levelDest, 0, offsetAt(levelSlot), M) / 20);
     if (panSide !== 0) {
-      const place = Math.max(-1, Math.min(1, (panMoves ? applyModDestination(panDest, pan * 100, offsetAt(panSlot)) : pan * 100) / 100));
-      x *= panGain(panSide, place, stereoSource);
+      const place = Math.max(-1, Math.min(1, (panMoves ? applyModDestination(panDest, pan * 100, offsetAt(panSlot), M) : pan * 100) / 100));
+      x *= panGain(panSide, place, stereoSource, M);
     }
     result[i] = clip16(roundHalfEven(x));
     count = i + 1;
@@ -454,9 +477,11 @@ const samplerHit = (start, pitched, length, noteGain, hold, fade) => {
     return v;
   } };
 };
-const envelopeHit = (start, pitched, noteGain, amp, gate, rate, velocity, pitch) => {
+const envelopeHit = (start, pitched, noteGain, amp, gate, rate, velocity, pitch, M, float) => {
   const total = gate === MAX ? pitched.length : Math.min(pitched.length, gate + Math.ceil(amp.release * 4 * rate / 1000));
-  return { start, total, step: (i) => roundHalfEven(Math.floor(pitched[i] * noteGain / 32768) * envelopeLevel(amp, i, gate, rate, velocity, pitch)) };
+  // ample 3 (EnvelopeSamplerHit.SampleWide): no integer step and no rounding
+  const level = (i) => envelopeLevel(amp, i, gate, rate, velocity, pitch, 0, M);
+  return { start, total, step: (i) => (float ? pitched[i] * noteGain / 32768 * level(i) : roundHalfEven(Math.floor(pitched[i] * noteGain / 32768) * level(i))) };
 };
 const chokedHit = (inner, cutAt, fade) => ({
   start: inner.start, total: Math.min(inner.total, cutAt + fade),
@@ -466,7 +491,13 @@ const chokedHit = (inner, cutAt, fade) => ({
 /** The stages of one note of the sampler 2.0 (filters, shaper, matrix, pan), for the tests of their order. */
 export const shapeSamplerVoice = shape;
 
-export const gainOfCentiDb = (c) => Math.round(32768 * 10 ** (Math.max(-6000, Math.min(4800, c)) / 2000));
+/**
+ * The Q15 gain of hundredths of a dB of the drum sets and SFZ kits: FixedAudio.GainFromCentiDb, as the build has always read them. It was the platform's
+ * power, rounded half up, which gives the same whole number for every input from -60 to +48 dB on V8 (all 10,801 compared, #2515); now no machine differs.
+ */
+export const gainOfCentiDb = (c) => gainFromCentiDb(c);
+/** The Q15 gain of hundredths of a dB of the sampler in a maths: FixedAudio.GainFromCentiDb in both, as the build (#2515); the maths is still required. */
+export const centiDbGain = (c, M) => (requireMath(M), gainFromCentiDb(c));
 const centsOf = (two, semitones, velocity, tune = 0) => {
   const tracked = roundHalfEven(Math.max(-36, Math.min(36, semitones)) * 100 * two.tracking), route = roundHalfEven(two.velocityPitchCents * (velocity - 1) / 126);
   return Math.max(-2400, Math.min(2400, tracked + route + tune + (two.tuneCents ?? 0)));
@@ -478,14 +509,17 @@ const unitsOf = (text, fallback) => { const m = /^\s*(-?\d+(\.\d+)?)/.exec(Strin
 /**
  * Renders the sampler for the bars asked (twin of the render of OneShotSamplerRenderer): { left, right } as Float32Array, the integers over 32768.
  * o: { params: { enabled, root, mode, ties, release, gain }, patch: the result of readSampler or null for 1.x, notes: [{ bar, beat, beats, pitch, velocity, tie }],
- * chokeNotes, files: { 'path in the project': Uint8Array of the WAV }, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed (BigInt), block }.
+ * chokeNotes, files: { 'path in the project': Uint8Array of the WAV }, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed (BigInt), block,
+ * ampleVersion (the song's; 3 when left out), maths: the block's maths (sample-math.mjs, #2515), required (#2707) }.
  */
 export function renderSampler(o) {
+  requireMath(o.maths);
   const { patch: two, rate, bars, samplesPerBar, beatsPerBar } = o, total = bars * samplesPerBar;
   const probe = { seen: false };
   const panned = !!two && (two.pan !== 0 || (two.zones ?? []).some((z) => z.pan !== 0) || (two.voice?.mods.some((m) => m.destination === 'amp.pan') ?? false)
     || (!!two.sfz && sfzZones(o, two.sfz, 0).some((z) => z.pan !== 0 || (z.sfz?.voice?.mods.some((m) => m.destination === 'amp.pan') ?? false))));
-  const pass = (sampleChannel, panSide) => hitsToBuffer(hitsOf(o, sampleChannel, panSide, probe), total);
+  const float = o.float ?? floatAll();   // ample 3: the hits are added without the clip (InstrumentOut.Hits)
+  const pass = (sampleChannel, panSide) => hitsToBuffer(hitsOf(o, sampleChannel, panSide, probe), total, float);
   if (panned) {
     const left = pass(1, 1), right = pass(2, 2);
     return { left: toFloat(left), right: toFloat(right) };
@@ -495,14 +529,14 @@ export function renderSampler(o) {
 }
 
 const toFloat = (buffer) => Float32Array.from(buffer, (v) => v / 32768);
-function hitsToBuffer(hits, total) {
+function hitsToBuffer(hits, total, float = false) {
   const buffer = new Int32Array(total);
   for (const hit of hits) {
     for (let s = 0; s < hit.total; s++) {
       const place = hit.start + s;
       if (place >= total) break;
       const v = hit.step(s);
-      if (place >= 0) buffer[place] = clip16(buffer[place] + v);
+      if (place >= 0) buffer[place] = float ? buffer[place] + v : clip16(buffer[place] + v);
     }
   }
   return buffer;
@@ -517,12 +551,12 @@ function readFile(o, path, what, sampleChannel, probe) {
 }
 
 function hitsOf(o, sampleChannel, panSide, probe) {
-  const { patch: two, params = {}, rate, firstBar, samplesPerBar, beatsPerBar, bars } = o, total = bars * samplesPerBar, block = o.block ?? 'sampler';
+  const { patch: two, params = {}, rate, firstBar, samplesPerBar, beatsPerBar, bars, maths: M } = o, total = bars * samplesPerBar, block = o.block ?? 'sampler';
   const ccLanes = readCcLanes(o.controls, firstBar, samplesPerBar, rate, total, o.ctlPoints ?? null);
   const hits = [];
   if (params.enabled === 'off') return hits;
   const blockHold = params.mode === 'hold', restrike = params.ties === 'restrike';
-  const gain = gainOfCentiDb(Math.max(-3600, Math.min(4800, Math.round(unitsOf(params.gain, 0) * 100))));
+  const gain = centiDbGain(Math.max(-3600, Math.min(4800, Math.round(unitsOf(params.gain, 0) * 100))), M);
   const fadeMs = Math.max(1, Math.min(2000, unitsOf(params.release, 30))), fade = Math.max(1, roundHalfEven(fadeMs * rate / 1000));
   // a curve on the release is read at each note's start ("follows": "note"; twin of FadeAt in OneShotSampler.cs)
   const fadeAt = (atFrame) => {
@@ -540,7 +574,7 @@ function hitsOf(o, sampleChannel, panSide, probe) {
   if (two?.zones || two?.sfz) {
     zones = (two.zones ?? []).map((z) => ({
       sample: readFile(o, z.file, 'zone', sampleChannel, probe), root: z.root, keyLo: z.keyLo, keyHi: z.keyHi, velLo: z.velLo, velHi: z.velHi, tune: roundHalfEven(z.tuneCents),
-      gain: gainOfCentiDb(Math.round(z.gainDb * 100)), group: z.group, cuts: z.cuts, cutBy: 0, loop: z.loop, oneShot: false, seqLength: 1, seqPos: 1, randLo: 0, randHi: 1,
+      gain: centiDbGain(Math.round(z.gainDb * 100), M), group: z.group, cuts: z.cuts, cutBy: 0, loop: z.loop, oneShot: false, seqLength: 1, seqPos: 1, randLo: 0, randHi: 1,
       isRelease: false, trigger: 'attack', pan: z.pan,
     }));
     if (two.sfz) zones.push(...sfzZones(o, two.sfz, sampleChannel, probe));   // a sampler with sections is ample 2: a stereo SFZ sample plays per side
@@ -604,20 +638,24 @@ function hitsOf(o, sampleChannel, panSide, probe) {
       // an SFZ region with its own sound: its amplifier envelope, filter, LFOs and velocity response replace the ones of the block
       const baseSpec = samplerVoiceOf(zone.sfz?.voice, two?.voice), baseAmp = zone.sfz?.amp ?? two?.amp, envMoves = zone.sfz?.envMoves ?? null;
       // the controllers that move a time, a sustain or a level of an envelope are read at the start of the note (twin of EnvMove)
-      const ccAtStart = (atFrame) => (n, ms) => n === VELOCITY_CONTROLLER ? velocity / 127 : ccLanes?.smoothed(n, atFrame, zone.sfz?.ccDefaults?.[n] ?? 0, ms, rate) ?? zone.sfz?.ccDefaults?.[n] ?? 0;
+      const ccAtStart = (atFrame) => (n, ms) => n === VELOCITY_CONTROLLER ? velocity / 127 : ccLanes?.smoothed(n, atFrame, zone.sfz?.ccDefaults?.[n] ?? 0, ms, rate, M)
+        ?? zone.sfz?.ccDefaults?.[n] ?? 0;
       const ampAt = (atFrame) => (baseAmp && envMoves ? adjustAmp(baseAmp, envMoves, ccAtStart(atFrame)) : baseAmp);
       const specAt = (atFrame) => (baseSpec && envMoves ? adjustVoice(baseSpec, envMoves, ccAtStart(atFrame)) : baseSpec);
       const voiceSpec = baseSpec;
       let noteGain = zone.sfz?.velGain ? Math.floor(Math.floor(zone.sfz.velGain[velocity] * gain / 32768) * zone.gain / 32768) : Math.floor(Math.floor(velocity * gain / 127) * zone.gain / 32768);
       // the expression marks of the note: x, y, pressure and timbre are sources of the matrix, the gain (tenths of a dB) scales the note
       const expr = { x: (note.x ?? 0) / 100, y: (note.y ?? 0) / 100, pressure: (note.pressure ?? 0) / 100, timbre: ((note.timbre ?? 50) - 50) / 50, curves: curvesOf(note.curves) };
-      if (note.gain) noteGain = roundHalfEven(noteGain * 10 ** (note.gain / 200));
+      if (note.gain) noteGain = roundHalfEven(noteGain * M.exp10(note.gain / 200));
       const shaped = (atFrame, from, noteLength, notePitch, noteVelocity, held) => (two && (panSide !== 0 || expr.curves || (voiceSpec && (voiceSpec.filters.length > 0 || voiceSpec.mods.length > 0
           || shaperActive(voiceSpec.shaper))))
-        ? shape((shapedFrames = reserveShaped(shapedFrames, worstLength(from.length, bendsOf(specAt(atFrame), expr.curves))), from),
-          specAt(atFrame) ?? EMPTY_VOICE, rate, notePitch, noteVelocity, held ? Math.max(1, noteLength) : MAX, atFrame, bpm, Math.trunc(beatsPerBar), panSide, probe.seen,
-          Math.max(-1, Math.min(1, two.pan + zone.pan)), expr, ccLanes)
+        ? shapeHeard(atFrame, (o.ampleVersion ?? 3) >= 3 ? heardPart(from, held ? Math.max(1, noteLength) : MAX, ampAt(atFrame), rate) : from, noteLength, notePitch, noteVelocity, held)
         : from);
+      // from ample 3 on a held note is costed and shaped only as far as its hit can hear it (heardPart, #2443)
+      const shapeHeard = (atFrame, from, noteLength, notePitch, noteVelocity, held) =>
+        shape((shapedFrames = reserveShaped(shapedFrames, worstLength(from.length, bendsOf(specAt(atFrame), expr.curves))), from),
+          specAt(atFrame) ?? EMPTY_VOICE, rate, notePitch, noteVelocity, held ? Math.max(1, noteLength) : MAX, atFrame, bpm, Math.trunc(beatsPerBar), panSide, probe.seen,
+          Math.max(-1, Math.min(1, two.pan + zone.pan)), expr, ccLanes, M);
       const made = (atFrame, from, level, noteLength, notePitch, noteVelocity) => {
         if (!two) return samplerHit(atFrame, from, hold ? Math.min(from.length, Math.max(1, noteLength)) : from.length, level, hold, fadeAt(atFrame));
         const loop = zone.loop ?? two.loop;
@@ -625,13 +663,16 @@ function hitsOf(o, sampleChannel, panSide, probe) {
           const part = sliceList ? sliceList[notePitch - root] : sample, skip2 = skipOf(two, noteVelocity, rate, part.length);
           const skipped = skip2 > 0 ? part.subarray(skip2) : part;
           // a loop that is bent reads faster than the recorded pitch: it is made that much longer so it still loops when the note is let go
-          const stretch = two && (panSide !== 0 || expr.curves || (voiceSpec && (voiceSpec.filters.length > 0 || voiceSpec.mods.length > 0 || shaperActive(voiceSpec.shaper)))) ? bendFactor(specAt(atFrame), expr.curves) : 1;
+          const stretch = two && (panSide !== 0 || expr.curves || (voiceSpec && (voiceSpec.filters.length > 0 || voiceSpec.mods.length > 0 || shaperActive(voiceSpec.shaper))))
+            ? bendFactor(specAt(atFrame), expr.curves, M) : 1;
           shapedFrames = reserveShaped(shapedFrames, Math.ceil(noteLength * stretch));
           const looped = loopedPart(skipped, loop, ampAt(atFrame), rate, two.keepFormants,
             sliceList ? sliceCents(two) : centsOf(two, notePitch - root, noteVelocity, zone.tune), Math.ceil(noteLength * stretch), Math.ceil((total - atFrame) * stretch));
-          return envelopeHit(atFrame, shaped(atFrame, looped, noteLength, notePitch, noteVelocity, true), level, ampAt(atFrame), Math.max(1, noteLength), rate, noteVelocity, notePitch);
+          return envelopeHit(atFrame, shaped(atFrame, looped, noteLength, notePitch, noteVelocity, true), level, ampAt(atFrame),
+            Math.max(1, noteLength), rate, noteVelocity, notePitch, M, o.float ?? floatAll());
         }
-        return envelopeHit(atFrame, shaped(atFrame, from, noteLength, notePitch, noteVelocity, hold), level, ampAt(atFrame), hold ? Math.max(1, noteLength) : MAX, rate, noteVelocity, notePitch);
+        return envelopeHit(atFrame, shaped(atFrame, from, noteLength, notePitch, noteVelocity, hold), level, ampAt(atFrame),
+          hold ? Math.max(1, noteLength) : MAX, rate, noteVelocity, notePitch, M, o.float ?? floatAll());
       };
       if (start < total) {
         struck.push({ index: hits.length, start, pitched, gain: noteGain, pitch: root + semitones, end: start + noteSamples, velocity, note: noteIndex, made });
@@ -655,7 +696,7 @@ function hitsOf(o, sampleChannel, panSide, probe) {
   }
   if (two?.release) {
     const tail = readFile(o, two.release.file, 'release sample', sampleChannel, probe);
-    const releaseGain = gainOfCentiDb(Math.max(-6000, Math.min(2400, Math.round(two.release.gainDb * 100))));
+    const releaseGain = centiDbGain(Math.max(-6000, Math.min(2400, Math.round(two.release.gainDb * 100))), M);
     for (const s of allStruck) {
       if (s.end >= total) continue;
       const scale = 1 - two.release.velocity + two.release.velocity * s.velocity / 127;

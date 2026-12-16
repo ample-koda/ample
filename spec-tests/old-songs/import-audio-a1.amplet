@@ -1,0 +1,41 @@
+composition "Old song import-audio a1" { ample 1  tempo 120  master-seed 2515 }
+
+# import-audio: one bar each of the same loop of hits.wav with the crossfade curves equal-power, cosine and log (the weights of the blend, #2515).
+# Sound file: files/hits.wav, a copy of tools/dsp-fixtures/hits.wav (2 s, 44.1 kHz, mono; made by tools/dsp-fixtures/make-hits.cjs of this repository, no third-party audio).
+
+import-audio equal at 1 for 1 {
+  file files/hits.wav
+  start 0.2 s
+  end 1.0 s
+  loop on
+  crossfade 120 ms
+  crossfade_curve equal-power
+}
+
+import-audio cosine at 2 for 1 {
+  file files/hits.wav
+  start 0.2 s
+  end 1.0 s
+  loop on
+  crossfade 120 ms
+  crossfade_curve cosine
+}
+
+import-audio logarithmic at 3 for 1 {
+  file files/hits.wav
+  start 0.2 s
+  end 1.0 s
+  loop on
+  crossfade 120 ms
+  crossfade_curve log
+}
+
+mixer mix {
+  from equal.audio -> audio1
+  from cosine.audio -> audio2
+  from logarithmic.audio -> audio3
+}
+
+master master {
+  from mix.audio -> audio
+}

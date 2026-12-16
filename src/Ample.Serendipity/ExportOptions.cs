@@ -21,8 +21,14 @@ public enum ExportFormat
 /// <summary>What one format is written with. The default is the highest quality: 24 bits, 320 kbps.</summary>
 public sealed class ExportFormatOptions
 {
-    /// <summary>The bit depth of WAV and FLAC: 16 or 24.</summary>
+    /// <summary>The bit depth of WAV and FLAC: 16 or 24. The master is 16-bit until the real float export (plan/float-ample4, step 2): 24 pads it.</summary>
     public int BitDepth { get; set; } = 24;
+
+    /// <summary>Gets or sets whether the master limiter runs. Off keeps the values above full scale for outside mastering, and only with 32-bit float.</summary>
+    public bool Limiter { get; set; } = true;
+
+    /// <summary>Gets or sets whether the last step adds TPDF dither (16 and 24 bit).</summary>
+    public bool Dither { get; set; } = true;
 
     /// <summary>The sample rate in Hz, or 0 for the rate of the song.</summary>
     public int SampleRate { get; set; }
@@ -51,7 +57,8 @@ public sealed class ExportFormatOptions
     /// <returns>This.</returns>
     public ExportFormatOptions Clean()
     {
-        if (BitDepth != 16) BitDepth = 24;
+        if (BitDepth is not (16 or 32)) BitDepth = 24;
+        if (BitDepth != 32) Limiter = true;
         if (SampleRate is not (0 or 44100 or 48000 or 88200 or 96000)) SampleRate = 0;
         Kbps = ExportOptions.Kbps.OrderBy(k => Math.Abs(k - Kbps)).First();
         if (!Enum.IsDefined(Engine)) Engine = Mp3Engine.Lame;
@@ -94,7 +101,14 @@ public sealed class ExportSettings
         LastFormat = ExportOptions.Extension(format)[1..];
         ExportFormatOptions copy = new()
         {
-            BitDepth = options.BitDepth, SampleRate = options.SampleRate, Kbps = options.Kbps, Engine = options.Engine, Mode = options.Mode, VbrQuality = options.VbrQuality,
+            BitDepth = options.BitDepth,
+            Limiter = options.Limiter,
+            Dither = options.Dither,
+            SampleRate = options.SampleRate,
+            Kbps = options.Kbps,
+            Engine = options.Engine,
+            Mode = options.Mode,
+            VbrQuality = options.VbrQuality,
         };
         switch (format)
         {
@@ -184,7 +198,7 @@ public static class ExportOptions
         switch (format)
         {
             case ExportFormat.Wav:
-                args.AddRange(["-c:a", options.BitDepth == 16 ? "pcm_s16le" : "pcm_s24le", "-f", "wav"]);
+                args.AddRange(["-c:a", options.BitDepth switch { 16 => "pcm_s16le", 32 => "pcm_f32le", _ => "pcm_s24le" }, "-f", "wav"]);
                 break;
             case ExportFormat.Flac:
                 args.AddRange(options.BitDepth == 16 ? ["-c:a", "flac", "-sample_fmt", "s16", "-f", "flac"] : ["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24", "-f", "flac"]);
@@ -208,6 +222,8 @@ public static class ExportOptions
 public sealed class ExportDialog : Window
 {
     private readonly ComboBox depth = new();
+    private readonly ComboBox limiter = new();
+    private readonly ComboBox dither = new();
     private readonly ComboBox rate = new();
     private readonly ComboBox kbps = new();
     private readonly ComboBox mode = new();
@@ -251,7 +267,10 @@ public sealed class ExportDialog : Window
         }
         else
         {
-            Row("Bit depth", depth, ["16 bit", "24 bit"], options.BitDepth == 16 ? 0 : 1);
+            string[] depths = format == ExportFormat.Wav ? ["16 bit", "24 bit", "32 bit float"] : ["16 bit", "24 bit"];
+            Row("Bit depth", depth, depths, options.BitDepth == 16 ? 0 : options.BitDepth == 32 && depths.Length > 2 ? 2 : 1);
+            Row("Limiter", limiter, ["On", "Off (32 bit float only)"], options.Limiter ? 0 : 1);
+            Row("Dither", dither, ["TPDF", "Off"], options.Dither ? 0 : 1);
             Row("Sample rate", rate, [.. ExportOptions.Rates.Select(RateText)], Array.IndexOf(ExportOptions.Rates, options.SampleRate));
             if (flacMissing)
             {
@@ -306,7 +325,9 @@ public sealed class ExportDialog : Window
     /// <summary>Gets what the person chose.</summary>
     public ExportFormatOptions Chosen => new()
     {
-        BitDepth = depth.SelectedIndex == 0 ? 16 : 24,
+        BitDepth = depth.SelectedIndex == 0 ? 16 : depth.SelectedIndex == 2 ? 32 : 24,
+        Limiter = limiter.SelectedIndex != 1,
+        Dither = dither.SelectedIndex != 1,
         SampleRate = format == ExportFormat.Mp3 ? (rate.SelectedItem is ComboBoxItem { Tag: int r } ? r : 0) : ExportOptions.Rates[Math.Max(0, rate.SelectedIndex)],
         Kbps = ExportOptions.Kbps[Math.Max(0, kbps.SelectedIndex < 0 ? ExportOptions.Kbps.Length - 1 : kbps.SelectedIndex)],
         Engine = format == ExportFormat.Mp3 ? CurrentEngine : Mp3Engine.Lame,

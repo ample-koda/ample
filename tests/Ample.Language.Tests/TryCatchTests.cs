@@ -206,7 +206,7 @@ public sealed class TryCatchTests
     [Fact]
     public void The_catchable_failures_of_the_runtime_match_the_table_of_failure_classes()
     {
-        string json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "spec", "failure-classes.json"));
+        string json = File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec", "failure-classes.json"));
         FailureClassTable table = FailureClassTable.Parse(json);
         string[] t1 = [.. table.Rows.Where(r => r.Catchable).Select(r => r.Id).Order(StringComparer.Ordinal)];
         Assert.Equal(["conversion", "divide-by-zero", "require", "throw", "unknown-field"], t1);

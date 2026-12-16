@@ -1,0 +1,19 @@
+composition "Old song import-audio-48k a2" { ample 3  takes 16  tempo 100  master-seed 2515 }
+
+# exact-songs (#2519): import-audio-48k-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+# import-audio of a file at another rate than the song: the 0.17 s tone at 48 kHz is resampled to 44.1 kHz and looped with a crossfade.
+# Sound file: files/tone-48k.wav, a copy of tools/dsp-fixtures/tone-table-48k.wav (0.17 s at 48 kHz, mono; made by this repository's own DSP fixture tools, no third-party audio).
+
+import-audio tone at 1 for 2 {
+  math exact
+  file files/tone-48k.wav
+  loop on
+  crossfade 20 ms
+  crossfade_curve cosine
+}
+
+master master {
+  tail off
+  from tone.audio -> audio
+}

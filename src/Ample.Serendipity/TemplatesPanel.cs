@@ -162,7 +162,7 @@ public sealed class TemplatesPanel : DockPanel
 
     private void SongChecked(IReadOnlyList<Ample.Language.Diagnostic> _) => PaintSuggestions();   // what the song lacks may have changed
 
-    private void SelectionMoved(string? _) =>save.IsEnabled = song?.ChosenBlocks.Count > 0;
+    private void SelectionMoved(string? _) => save.IsEnabled = song?.ChosenBlocks.Count > 0;
 
     private void TemplatesMoved()
     {

@@ -94,3 +94,58 @@ export function findOnset(samples, fraction = 0.5, minimumPeak = 0.02) {
   for (let i = 0; i < samples.length; i++) if (Math.abs(samples[i]) >= limit) return i;
   return -1;
 }
+
+/** The recording formats: 16-bit PCM, 24-bit PCM or 32-bit float (ample 3 default). */
+export const RECORD_FORMATS = ['float', '24', '16'];
+
+function wavHeader(channels, rate, bits, format, dataBytes) {
+  const bytes = new Uint8Array(44 + dataBytes), view = new DataView(bytes.buffer);
+  const ascii = (at, text) => { for (let i = 0; i < text.length; i++) bytes[at + i] = text.charCodeAt(i); };
+  ascii(0, 'RIFF'); view.setUint32(4, 36 + dataBytes, true); ascii(8, 'WAVE'); ascii(12, 'fmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, format, true); view.setUint16(22, channels, true); view.setUint32(24, rate, true);
+  view.setUint32(28, rate * channels * bits / 8, true); view.setUint16(32, channels * bits / 8, true); view.setUint16(34, bits, true);
+  ascii(36, 'data'); view.setUint32(40, dataBytes, true);
+  return { bytes, view };
+}
+
+/** One sample as 24-bit PCM: the nearest step, clipped (twin of FloatExport.Sample24 without dither). */
+export const toInt24 = (x) => Math.max(-8388608, Math.min(8388607, Math.floor(x * 8388608 + 0.5)));
+
+/**
+ * A recording as a WAV file in the chosen format: left (and right for a stereo recording, or null) are Float32Array. Float keeps every sample as the
+ * browser delivered it, 24 bit rounds to the 24-bit step, 16 bit as before (encodeWav). A value above full scale stays in float and is clipped otherwise.
+ */
+export function encodeRecording(left, right, sampleRate, format = 'float') {
+  const channels = right ? 2 : 1, frames = left.length;
+  if (format === '16') {
+    if (!right) return encodeWav(left, sampleRate);
+    const { bytes, view } = wavHeader(2, sampleRate, 16, 1, frames * 4), l = toInt16(left), r = toInt16(right);
+    for (let i = 0; i < frames; i++) { view.setInt16(44 + i * 4, l[i], true); view.setInt16(46 + i * 4, r[i], true); }
+    return bytes;
+  }
+  if (format === '24') {
+    const { bytes } = wavHeader(channels, sampleRate, 24, 1, frames * channels * 3);
+    for (let i = 0; i < frames; i++) {
+      for (let c = 0; c < channels; c++) {
+        const v = toInt24((c === 0 ? left : right)[i]), at = 44 + (i * channels + c) * 3;
+        bytes[at] = v & 255; bytes[at + 1] = (v >> 8) & 255; bytes[at + 2] = (v >> 16) & 255;
+      }
+    }
+    return bytes;
+  }
+  const { bytes, view } = wavHeader(channels, sampleRate, 32, 3, frames * channels * 4);
+  for (let i = 0; i < frames; i++) {
+    view.setFloat32(44 + i * channels * 4, left[i], true);
+    if (right) view.setFloat32(48 + i * 8, right[i], true);
+  }
+  return bytes;
+}
+
+/** Scales both channels by one gain so the loudest sample of either reaches the peak (a stereo recording keeps its balance). */
+export function normalizeBoth(left, right, peak = 0.9) {
+  let max = 0;
+  for (const channel of right ? [left, right] : [left]) for (let i = 0; i < channel.length; i++) max = Math.max(max, Math.abs(channel[i]));
+  if (max === 0) return [left, right];
+  const gain = peak / max;
+  return [left.map((v) => v * gain), right ? right.map((v) => v * gain) : null];
+}

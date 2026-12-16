@@ -332,6 +332,7 @@ internal sealed class StkDelayL
         Last = 0;
     }
 
+
     public void SetDelay(double delay)
     {
         double outPointer = inPoint - delay;

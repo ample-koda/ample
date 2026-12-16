@@ -98,13 +98,13 @@ public sealed class QualityTests
         };
         (float[] read, int rate) = AudioAnalysis.ReadWav(Wav.Encode(x, Rate));
         Assert.Equal(Rate, rate);
-        double? integrated = Loudness.IntegratedLufs([x], Rate), shortTerm = Loudness.ShortTermMaxLufs([x], Rate);
+        double? integrated = Loudness.IntegratedLufs([x], Rate, SampleMath.Legacy), shortTerm = Loudness.ShortTermMaxLufs([x], Rate);
         Assert.Equal(integrated, AudioAnalysis.Lufs(read, Rate));
         Assert.Equal(integrated, AudioAnalysis.Measure(read, Rate).Lufs);
         LoudnessProfile profile = AudioAnalysis.Profile(read, Rate);
         Assert.Equal(integrated, profile.IntegratedLufs);
         Assert.Equal(shortTerm, profile.ShortTermMaxLufs);
-        Assert.Equal(integrated, Loudness.IntegratedLufs(read, Rate));
+        Assert.Equal(integrated, Loudness.IntegratedLufs(read, Rate, SampleMath.Legacy));
         if (signal is "silence" or "too short") Assert.Null(integrated);
         else Assert.NotNull(integrated);
     }
@@ -113,9 +113,9 @@ public sealed class QualityTests
     public void The_K_weighting_of_floats_and_of_16_bit_samples_is_one_function()
     {
         short[] x = [.. Enumerable.Range(0, 2000).Select(i => (short)((i * 7919 % 65536) - 32768))];   // a harsh, full-range pattern
-        double[] fromShorts = Loudness.KWeight([.. x.Select(v => v / 32768d)], Rate);
+        double[] fromShorts = Loudness.KWeight([.. x.Select(v => v / 32768d)], Rate, SampleMath.Legacy);
         (float[] read, _) = AudioAnalysis.ReadWav(Wav.Encode(x, Rate));
-        Assert.Equal(fromShorts, Loudness.KWeight([.. read.Select(v => (double)v)], Rate));
+        Assert.Equal(fromShorts, Loudness.KWeight([.. read.Select(v => (double)v)], Rate, SampleMath.Legacy));
         Assert.NotEqual(x.Select(v => v / 32768d), fromShorts);   // it really filters
     }
 

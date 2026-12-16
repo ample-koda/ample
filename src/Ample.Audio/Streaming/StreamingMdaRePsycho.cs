@@ -16,13 +16,35 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The mda RePsycho! as a twin: the samples of Build bit for bit (the floats of the original, its blocks of 64 frames counted on the take).</summary>
-    private sealed class MdaRePsychoStream(MdaRePsycho core, int channels) : IStatefulEffect, IRetunableEffect
+    private sealed class MdaRePsychoStream(MdaRePsycho core, int channels) : IStatefulEffect, IRetunableEffect, IFloatStreamingEffect, IFloatable
     {
         private readonly int channels = channels;
         private MdaRePsycho core = core;
         private long position;
 
         public string BlockType => "pitch";
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the floats of the original, nothing rounded or clipped.</summary>
+        public bool Floats { get; set; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame < 0) takeFrame = position;
+            position = takeFrame + frames;
+            for (int f = 0; f < frames; f++)
+            {
+                int at = f * channels;
+                float left = interleaved[at];
+                float right = channels > 1 ? interleaved[at + 1] : left;
+                (float c, float d) = core.Step(left, right, takeFrame + f);
+                interleaved[at] = c;
+                if (channels > 1) interleaved[at + 1] = d;
+            }
+        }
 
         public bool Exact => true;
 

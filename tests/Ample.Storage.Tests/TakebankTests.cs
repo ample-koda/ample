@@ -42,11 +42,7 @@ public sealed class PlanTests
         string[] canonical = [.. plans.Select(PlanCanonical.Serialize)];
         string actual = JsonSerializer.Serialize(canonical.Select((c, i) => new { name = "plan" + i, canonical = c, planId = PlanCanonical.IdOf(c) }), Indented).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
 
-        string root = AppContext.BaseDirectory;
-        while (!Directory.Exists(Path.Combine(root, "spec-tests")))
-        {
-            root = Path.GetDirectoryName(root)!;
-        }
+        string root = global::Ample.Testing.RepoRoot.Folder;
 
         string golden = Path.Combine(root, "spec-tests", "plans", "canonical-golden.json");
         if (!File.Exists(golden))

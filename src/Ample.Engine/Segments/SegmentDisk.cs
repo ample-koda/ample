@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using Ample.Engine.Engine;
 using Ample.Storage.Takes;
 
 namespace Ample.Engine.Segments;
@@ -99,6 +100,11 @@ public sealed class TakebankSegmentDisk : ISegmentDisk
     private readonly object counters = new();
     private long hits, misses, writes, dedups, bytesWritten, evictions, bytesEvicted, corrupt, tooLarge, writeFailures;
 
+    /// <summary>The key a segment has in the bank: the content key with the build of the code that made it, so a segment of another build is never served (#2515 finding).</summary>
+    /// <param name="key">The content key.</param>
+    /// <returns>The bank key.</returns>
+    internal static string BankKey(string key) => EngineBuild.ForSegments() + "|" + key;
+
     /// <summary>Initializes a new instance of the <see cref="TakebankSegmentDisk"/> class.</summary>
     /// <param name="bank">The take bank that holds the blobs (a writable one).</param>
     /// <param name="sampleRate">The rate of the audio; it is part of every blob, so a blob of another rate is not served.</param>
@@ -120,7 +126,7 @@ public sealed class TakebankSegmentDisk : ISegmentDisk
         SegmentBlob? blob;
         try
         {
-            blob = bank.FindSegment(key, startFrame, endFrame);
+            blob = bank.FindSegment(BankKey(key), startFrame, endFrame);
         }
         catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -148,7 +154,7 @@ public sealed class TakebankSegmentDisk : ISegmentDisk
             // Only a proven wrong hash may delete a file that a take names too.
             try
             {
-                long freed = bank.ForgetSegment(key, startFrame, endFrame, damaged: fault == Fault.Damaged);
+                long freed = bank.ForgetSegment(BankKey(key), startFrame, endFrame, damaged: fault == Fault.Damaged);
                 lock (counters) bytesEvicted += freed;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
@@ -178,7 +184,7 @@ public sealed class TakebankSegmentDisk : ISegmentDisk
                 return;
             }
 
-            SegmentPut put = bank.PutSegment(key, startFrame, endFrame, samples.Length, wav);
+            SegmentPut put = bank.PutSegment(BankKey(key), startFrame, endFrame, samples.Length, wav);
             long onDisk = put.NewBlob ? bank.DiskSizeOfData(put.DataId) : 0;
             SegmentTrim trim = bank.TrimSegments(budgetBytes);
             lock (counters)
@@ -201,7 +207,7 @@ public sealed class TakebankSegmentDisk : ISegmentDisk
     {
         try
         {
-            SegmentTrim freed = bank.ForgetSegments(key);
+            SegmentTrim freed = bank.ForgetSegments(BankKey(key));
             lock (counters) bytesEvicted += freed.Bytes;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
@@ -215,7 +221,7 @@ public sealed class TakebankSegmentDisk : ISegmentDisk
     {
         try
         {
-            return [.. bank.SegmentRanges(key, startFrame, endFrame).Select(r => new SegmentRange(r.Start, r.End))];
+            return [.. bank.SegmentRanges(BankKey(key), startFrame, endFrame).Select(r => new SegmentRange(r.Start, r.End))];
         }
         catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -228,7 +234,7 @@ public sealed class TakebankSegmentDisk : ISegmentDisk
     {
         try
         {
-            long freed = bank.ForgetSegment(key, startFrame, endFrame);
+            long freed = bank.ForgetSegment(BankKey(key), startFrame, endFrame);
             lock (counters) bytesEvicted += freed;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)

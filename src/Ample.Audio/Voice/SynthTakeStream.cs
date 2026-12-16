@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 
 namespace Ample.Audio.Voice;
@@ -19,8 +20,10 @@ public static partial class SynthEngine
     /// (<see cref="ChainPreparer"/>), so the audio thread does not allocate when a chain starts; one that is not ready in time is made there (counted in
     /// <see cref="LateVoices"/>). Limits: a live note
     /// plays the written values of the curves of the song and the controllers (it has no frame of the take).
+    /// A twin of a float take (ample 2 with takes float, <see cref="FloatTake.Makes(string, bool, FloatMode)"/>) gives the float samples of the take to <see cref="RenderFloat"/>, each
+    /// frame cast to float as the build writes it, and to <see cref="Render"/> the 16-bit step a 16-bit block reads from that take (<see cref="FloatTake.Round"/>).
     /// </summary>
-    internal sealed class TakeStream : IRetunableInstrument
+    internal sealed class TakeStream : IRetunableInstrument, IFloatInstrument
     {
         // chains of the twin this one took over from that still sound (plan/pulse-live P2), with the frame their chain ends at
         private const int MostCarried = 64;
@@ -54,10 +57,12 @@ public static partial class SynthEngine
 
         /// <summary>Initializes a new instance of the <see cref="TakeStream"/> class.</summary>
         /// <param name="take">The take.</param>
-        public TakeStream(Take take)
+        /// <param name="floats">Whether the build writes the take as floats (ample 2 with takes float).</param>
+        public TakeStream(Take take, bool floats = false)
         {
             ArgumentNullException.ThrowIfNull(take);
             this.take = take;
+            GivesFloat = floats;
             byFrom = [.. Enumerable.Range(0, take.Chains.Count).OrderBy(i => take.Chains[i].From).ThenBy(i => i)];
             voices = new ChainVoice?[take.Chains.Count];
             active = new List<int>(take.Chains.Count);
@@ -68,6 +73,9 @@ public static partial class SynthEngine
 
         /// <inheritdoc/>
         public string BlockType => "synth";
+
+        /// <inheritdoc/>
+        public bool GivesFloat { get; }
 
         /// <inheritdoc/>
         public int Channels => 2;
@@ -152,10 +160,17 @@ public static partial class SynthEngine
         public void Bend(double semitones) => Volatile.Write(ref bend, semitones);
 
         /// <inheritdoc/>
-        public void Render(Span<int> interleaved, int frames, int channels)
+        public void Render(Span<int> interleaved, int frames, int channels) => Run(interleaved, [], frames, channels);
+
+        /// <inheritdoc/>
+        public void RenderFloat(Span<float> interleaved, int frames, int channels) => Run([], interleaved, frames, channels);
+
+        // the next frames into one of the two buffers: floats as the build casts them, or the build's 16-bit samples (of a float take: the step a 16-bit block reads)
+        private void Run(Span<int> ints, Span<float> floats, int frames, int channels)
         {
             TakeLive();
             double wheel = Volatile.Read(ref bend);
+            bool asFloat = !floats.IsEmpty;
             for (int done = 0; done < frames;)
             {
                 int n = Math.Min(frames - done, MaxPiece);
@@ -164,9 +179,17 @@ public static partial class SynthEngine
                 for (int i = 0; i < n; i++)
                 {
                     int at = (done + i) * channels;
-                    int l = Pcm(left[i]), r = Pcm(right[i]);
-                    interleaved[at] = l;
-                    for (int ch = 1; ch < channels; ch++) interleaved[at + ch] = ch == 1 ? r : l;
+                    if (asFloat)
+                    {
+                        float fl = (float)left[i], fr = (float)right[i];
+                        floats[at] = fl;
+                        for (int ch = 1; ch < channels; ch++) floats[at + ch] = ch == 1 ? fr : fl;
+                        continue;
+                    }
+
+                    int l = GivesFloat ? FloatTake.Round((float)left[i]) : Pcm(left[i]), r = GivesFloat ? FloatTake.Round((float)right[i]) : Pcm(right[i]);
+                    ints[at] = l;
+                    for (int ch = 1; ch < channels; ch++) ints[at + ch] = ch == 1 ? r : l;
                 }
 
                 done += n;
@@ -187,7 +210,7 @@ public static partial class SynthEngine
         /// <returns>False for another kind of twin, another length or too many sounding chains.</returns>
         public bool TakeOver(IStreamingInstrument playing)
         {
-            if (playing is not TakeStream old || old.take.Frames != take.Frames || Position != 0 || carriedCount != 0) return false;
+            if (playing is not TakeStream old || old.take.Frames != take.Frames || old.GivesFloat != GivesFloat || Position != 0 || carriedCount != 0) return false;
             if (old.active.Count + old.carriedCount > carried.Length) return false;
             old.TakeLive();
             long at = old.Position;

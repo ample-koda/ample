@@ -188,6 +188,13 @@ public sealed partial class ProjectSession : IAsyncDisposable
 
     internal async Task<DocSession> DocAsync(string relative, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(relative);
+        if (ProjectPath.IsPrivate(relative))
+        {
+            // GET /api/doc?path=.ample/... opened any text of the private folder as a song (security finding 122)
+            throw new AmpleException("AMP5202", "A file in the private folder of the project (.ample) cannot be opened as a song.");
+        }
+
         string full = ProjectPath.Resolve(Fs, Root, relative);
         if (docs.TryGetValue(relative, out DocSession? existing))
         {
@@ -284,6 +291,7 @@ public sealed partial class ProjectSession : IAsyncDisposable
     {
         ParseOptions options = ParseOptions.Editor;
         options.ObservationOverride = Modules().SessionLayerInput;
+        options.SetShift = Ample.Audio.Engine.SetShifts.Resolver(Root);   // a project folder that is no copy of a pack gets no migration word (SetTuning)
         options.ProjectCapabilities = LiveSettings().Capabilities;
         options.ProjectLimits = LiveSettings().Limits;
         options.Experimental = Experimental();
@@ -423,8 +431,14 @@ public sealed partial class ProjectSession : IAsyncDisposable
         }
     }
 
-    /// <summary>The person's answer to a conflict: the file on disk is now the base (as long as it is still the one they saw), the working copy is their composed text, ready to save.</summary>
-    internal async Task ResolveDiskAsync(DocSession d, string text, string diskSha, CancellationToken cancellationToken)
+    /// <summary>A seam for tests (null in production): runs after the file on disk was read and before the lock of the document is taken (#2727). A test acts on its own document only.</summary>
+    internal static Action<DocSession>? AfterDiskReadForResolve { get; set; }
+
+    /// <summary>
+    /// The person's answer to a conflict: the file on disk is now the base (as long as it is still the one they saw), the working copy is their composed text,
+    /// ready to save. <paramref name="baseVersion"/> is the version the answer was made for (the request's baseVersion): checked again under the lock.
+    /// </summary>
+    internal async Task ResolveDiskAsync(DocSession d, string text, string diskSha, int baseVersion, CancellationToken cancellationToken)
     {
         string full = ProjectPath.Resolve(Fs, Root, d.Path);
         string disk = File.Exists(full) ? await File.ReadAllTextAsync(full, cancellationToken).ConfigureAwait(false) : string.Empty;
@@ -433,8 +447,14 @@ public sealed partial class ProjectSession : IAsyncDisposable
             throw new AmpleException("AMP5307", "The file on disk changed again while you were choosing; look at the differences again.");
         }
 
+        AfterDiskReadForResolve?.Invoke(d);
         lock (d)
         {
+            if (d.Version != baseVersion)   // another write came in since the version the answer was made for: its text is gone (#2727)
+            {
+                throw new AmpleException("AMP5280", $"The document changed (it is at version {d.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)}); reload it and try again.");
+            }
+
             d.Saved = disk;
             d.Text = text;
             d.Version++;

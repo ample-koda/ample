@@ -1,0 +1,60 @@
+{
+  "formatVersion": 1,
+  "id": "01a272cd-5cd0-7913-afcc-3f8329e8d62b",
+  "name": "history test",
+  "created": "2026-10-02T09:00:00.0000000Z",
+  "masterSeed": "1201484004",
+  "settings": {
+    "blackBox": {
+      "budgetBytes": 10737418240,
+      "fullDetailDays": 90,
+      "thinnedDays": 365
+    },
+    "cleanup": {
+      "archivedLeafDays": null
+    },
+    "mounts": [],
+    "defaultEngine": null,
+    "projectPanel": {
+      "view": "tiles",
+      "tileSize": 2,
+      "sortColumn": "name",
+      "sortDescending": false,
+      "columns": [
+        {
+          "id": "name",
+          "width": 260
+        },
+        {
+          "id": "kind",
+          "width": 90
+        },
+        {
+          "id": "size",
+          "width": 100
+        },
+        {
+          "id": "modified",
+          "width": 180
+        }
+      ]
+    },
+    "autoCheckpoint": {
+      "enabled": false,
+      "minutes": 10
+    },
+    "ai": {
+      "assistant": "none",
+      "mode": "auto"
+    },
+    "faer": {
+      "song": "local",
+      "voice": "local",
+      "separation": "local"
+    },
+    "firstRun": {
+      "origin": "new",
+      "doneVersion": 0
+    }
+  }
+}

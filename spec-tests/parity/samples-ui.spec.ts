@@ -38,6 +38,8 @@ test('a drum block with a sample kit shows its pattern as a grid and a click cha
   await grid.locator('[data-voice="kick"] .seqc[data-step="1"]').click();
   await expect(grid.locator('[data-voice="kick"] .seqc[data-step="1"]')).toHaveAttribute('data-value', 'X');
   await grid.locator('[data-voice="kick"] .seqc[data-step="1"]').click();
+  // each click waits for the grid drawn again: a click on the cell of before is lost
+  await expect(grid.locator('[data-voice="kick"] .seqc[data-step="1"]')).toHaveAttribute('data-value', 'o');
   await grid.locator('[data-voice="kick"] .seqc[data-step="1"]').click();
   await expect.poll(() => param('kit', 'pattern')).toBe('beat-A');
 });

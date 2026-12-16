@@ -18,7 +18,7 @@ public sealed class FmFrequencyTests
         AmpleDocument doc = Parser.Parse(Song(body), EngineRig.Spec);
         Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
         BlockNode block = doc.Blocks.Single(b => b.Name == "lead");
-        return SynthPatchReader.Read("lead", block.Sections, EngineRig.Spec.Templates["synth"].Sections, 44100, -6, out _).Fm!;
+        return SynthPatchReader.Read("lead", block.Sections, EngineRig.Spec.Templates["synth"].Sections, 44100, -6, out _, SampleMath.Legacy).Fm!;
     }
 
     [Fact]

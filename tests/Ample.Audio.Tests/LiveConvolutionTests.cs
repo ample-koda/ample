@@ -8,6 +8,7 @@ namespace Ample.Audio.Tests;
 /// Z98: the live convolution off the audio thread. The exact one convolves its blocks on a worker (the build's samples, two blocks of look-ahead) and is
 /// safe when the worker is late; the partitioned one is the approximation with a look-ahead of one partition, at most one step of 32768 from the build.
 /// </summary>
+[Collection("Wall-clock limits (measured alone)")]
 public sealed class LiveConvolutionTests
 {
     private const int Rate = 44100;
@@ -26,7 +27,7 @@ public sealed class LiveConvolutionTests
         }
 
         for (int i = 0; i < n; i++) ir[i] /= Math.Sqrt(energy);
-        return ConvolutionImpulse.Of(ir, mix, 1, predelay);
+        return ConvolutionImpulse.Of(ir, mix, 1, predelay, SampleMath.Legacy);
     }
 
     private static short[][] Input(double seconds = 3)
@@ -214,7 +215,7 @@ public sealed class LiveConvolutionTests
             // the wet power of 32 tones in a band above hz: one tone alone meets a peak or a dip of the random response, a band gives its level
             double Wet(int rate)
             {
-                ConvolutionImpulse impulse = ConvolutionImpulse.Load(folder, block, null, name => name switch { "file" => "ir.wav", "mix" => "100", _ => string.Empty }, rate);
+                ConvolutionImpulse impulse = ConvolutionImpulse.Load(folder, block, null, name => name switch { "file" => "ir.wav", "mix" => "100", _ => string.Empty }, rate, SampleMath.Legacy);
                 double power = 0;
                 for (int k = 0; k < 32; k++)
                 {

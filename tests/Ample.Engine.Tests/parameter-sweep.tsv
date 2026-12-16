@@ -1,0 +1,158 @@
+# type	parameter	finding	reason (ParameterSweepTests, #2516). Replace "not checked yet" with the reason or fix the block.
+ambience	crossfade	value 10.5 s changes nothing	the render is 4 s, shorter than the first stretch (12 s): no crossfade happens
+ambience	end	no other value in the template's range	no min and max in the template (a time position): nothing to sweep
+ambience	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+ambience	segment	value 42 s changes nothing	the render is 4 s, shorter than the default 12 s and the swept 42 s: the first stretch covers it
+ambience	start	no other value in the template's range	no min and max in the template (a time position): nothing to sweep
+autotune	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+autotune	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+basskit	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+bitcrusher	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+chop	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+chop	gap	value 395 ms changes nothing	the probe never gets quiet: Chop.AutoSlices finds one slice at 0 with gap 150 and 395 ms alike (worked out on the probe), so nothing moves
+chop	sensitivity	value 75 % changes nothing	the probe never gets quiet: Chop.AutoSlices finds one slice at 0 with sensitivity 50 and 75 % alike (worked out on the probe)
+chorus	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+compressor	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+compressor	makeup	value 15 dB does not render	the template range is the one with sections; a block without sections keeps 0 to 12 dB and refuses 15 dB on purpose
+convolution	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+convolution	length	value 8 s changes nothing	the impulse response (probe.wav) is 0.25 s, shorter than the default 3 s and the swept 8 s: both use all of it
+convolution	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+cut	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+cut	end	no other value in the template's range	no min and max in the template (a time position): nothing to sweep
+cut	first	no other value in the template's range	no min and max in the template (a time position): nothing to sweep
+cut	last	no other value in the template's range	no min and max in the template (a time position): nothing to sweep
+cut	loop	value on changes nothing	start and end are empty by default, so the whole sound is kept: there is nothing after it to fill
+cut	start	no other value in the template's range	no min and max in the template (a time position): nothing to sweep
+deesser	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+deesser	drive	value 10 dB changes nothing	acts with model mda only (template); the sweep renders the default model
+deesser	envelope	value legacy changes nothing	the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) never makes the de-esser reduce, so how its follower counts does not show
+deesser	frequency	value 8500 Hz changes nothing	the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing near the split (6 kHz and up): there is no sibilance to reduce
+deesser	ratio	value 8.75 changes nothing	the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing above the split: the high band never passes the threshold
+deesser	threshold	value -15 dB changes nothing	the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing above the split: the high band never passes the threshold
+delay	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+denoise	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+denoise	learn	value 3 s changes nothing	acts with noise start only (template: "noise start"); the default is noise auto
+denoise	learn_from	value 150 s changes nothing	acts with noise start only (template: "noise start"); the default is noise auto
+denoise	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+distortion	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+distortion	tone	value 11875 Hz changes nothing	the default 8000 Hz and the swept 11875 Hz are both at or above Nyquist of the 16 kHz probe, so both are capped the same
+duck	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+eq	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+eq	high_hz	value 5750 Hz changes nothing	the band gains are 0 dB by default, so moving a corner changes nothing
+eq	low_hz	value 740 Hz changes nothing	the band gains are 0 dB by default, so moving a corner changes nothing
+eq	rounding	value legacy changes nothing	with all band gains at 0 dB the three bands add up to the input exactly (Effects.Eq: low + (mid - low) + (x - mid)), whatever the low passes round
+filter	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+filter	drive	value 25 % changes nothing	filter 2.0 only (a model or sections); the sweep renders the 1.x filter
+filter	gain	value 12 dB changes nothing	filter 2.0 only, and only for a peak or shelf type; the sweep renders the 1.x low-pass
+filter	lfo_depth	value 2 oct changes nothing	acts only while lfo_rate runs; lfo_rate is off by default (template: "Off keeps the cutoff still")
+filter	lfo_rate	value 1/1 changes nothing	lfo_depth is 0 oct by default (no swing), so a rate alone changes nothing
+filter	lfo_shape	value triangle changes nothing	acts only while lfo_rate runs; lfo_rate is off by default
+filter	slope	value 6 changes nothing	6 dB is a slope of filter 2.0 (a model) only; the 1.x filter does not take it
+filter	vowel	value 1 changes nothing	filter 2.0 type formant only; the sweep renders the 1.x low-pass
+flanger	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+galactic	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+gate	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+gate	hold	value 1080 ms does not render	the template range is the one with sections; a block without sections keeps 0 to 1000 ms and refuses 1080 ms on purpose
+gate	release	value 1149.75 ms changes nothing	the probe stays above the -50 dB threshold except about 1 ms around each swell zero, far shorter than the 80 ms hold: the gate never closes
+granular	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+granular	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+join	beats	value 16 changes nothing	the sweep gives one part on the input: there is no boundary to put a gap at
+join	seconds	value 8 s changes nothing	the sweep gives one part on the input: there is no boundary to put a gap at
+limiter	ceiling	value -7 dB changes nothing	the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) peaks at -7.4 dBFS, below the swept ceiling of -7 dB: nothing to limit
+limiter	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+limiter	lookahead	value 30 ms does not render	the template range is the one with sections; a block without sections keeps 1 to 20 ms and refuses 30 ms on purpose
+limiter	release	value 1099.75 ms does not render	the template range is the one with sections; a block without sections keeps 10 to 1000 ms and refuses 1099.75 ms on purpose
+mda-leslie	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+mda-loudness	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+mda-subsynth	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+mda-subsynth	release	value 514.75 ms changes nothing	acts for the oscillator type only (template: "The other types ignore it"); the sweep renders the default type
+meter	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+normalize	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+normalize	limit	value on changes nothing	loudness mode only (template); the sweep renders the default mode
+normalize	loudness	value -3 LUFS changes nothing	loudness mode only (template); the sweep renders the default mode
+normalize	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+normalize	max_gain	value 33 dB changes nothing	peak mode lifts the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) by 6.4 dB, under both the default 48 dB and the swept 33 dB
+orbitkick	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+orbitkick	finish	value 75 % changes nothing	the probe triggers the kick again every swell, so its speed never falls to where finish cuts it (worked out on the probe: the same frames for 50 and 75 %)
+orbitkick	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+pan	angle	value 90 deg changes nothing	mda-roundpan only (template); the sweep renders the default pan
+pan	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+pan	turn	value 55 % changes nothing	mda-roundpan only (template); the sweep renders the default pan
+peq	band1_enabled	value off changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band1_hz	value 5075 Hz changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band1_q	value 5.5 changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band1_type	value peak changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band2_enabled	value off changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band2_hz	value 5245 Hz changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band2_q	value 5.5 changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band2_type	value lowshelf changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band3_enabled	value off changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band3_hz	value 5795 Hz changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band3_q	value 5.5 changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band3_type	value lowshelf changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band4_enabled	value off changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band4_hz	value 7495 Hz changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band4_q	value 5.5 changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band4_type	value lowshelf changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band5_enabled	value off changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band5_hz	value 10995 Hz changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band5_q	value 5.5 changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band5_type	value lowshelf changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band6_enabled	value off changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band6_hz	value 16995 Hz changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band6_q	value 5.5 changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band6_type	value peak changes nothing	every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+phaser	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+pitch	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+pitch	decay	value 25 % changes nothing	method repsycho only (template); the sweep renders the default method
+pitch	hold	value 162.5 ms changes nothing	method repsycho only (template); the sweep renders the default method
+pitch	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+pitch	method	value voice changes nothing	semitones is 0 by default: there is no shift for a method to make
+pitch	mix	value 75 % changes nothing	method repsycho only (template); the sweep renders the default method
+pitch	quality	value low changes nothing	method repsycho only (template); the sweep renders the default method
+pitch	range	value 24 changes nothing	acts only on a curve value (template: "Only for a curve"); the sweep writes plain numbers
+pitch	threshold	value -4.5 dB changes nothing	method repsycho only (template); the sweep renders the default method
+reverb	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+reverse	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+rewind	blend	value 245 ms changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	brake	value 500 ms changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+rewind	curve	value linear changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	end	value loop changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	fade	value 17.5 ms changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	hardness	value 75 % changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+rewind	smear	value 500 ms changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	sound	value fx does not render	fx needs a sample on the fx input, which the sweep does not connect; the block says so
+ringmod	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+ringmod	follow	value notes changes nothing	notes needs a notes input, which the sweep does not connect: without notes the tone stays as before
+ringmod	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+ringmod	ratio	value 2.965 changes nothing	acts with follow notes only, and the sweep connects no notes
+ringmod	wobble_depth	value 25 % changes nothing	acts only while wobble_rate is above 0; it is 0 by default (no wobble)
+ringmod	wobble_rate	value 5 Hz changes nothing	wobble_depth is 0 % by default: a rate alone moves nothing
+scratch	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+shift	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+stretch	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+talkbox	ceiling	value 16.5 dB changes nothing	acts with limit on only (template); limit is off by default
+talkbox	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+talkbox	limit	value on changes nothing	the voice is brought to its target level first, and the probe sine peaks about 6 dB above it, under the 9 dB ceiling: nothing to limit
+talkbox	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+tape	bias	value 75 % changes nothing	bias limits the slew per sample; the probe (220 and 330 Hz sines at 16 kHz) moves about 0.06 a sample, far under the limit at 50 and 75 %
+tape	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+tremolo	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+tremolo	law	value equal-power changes nothing	autopan only (template); the sweep renders the default mode
+tremolo	width	value 75 % changes nothing	autopan with a stereo input only (template); the sweep renders the default mode
+trim	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+trim	gap	value 5397.5 ms changes nothing	the probe has sound from start to end, so trim finds one stretch 0.00-4.00 s and the report stays the same
+trim	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+trim	padding	value 1300 ms changes nothing	the probe has sound from start to end, so trim finds one stretch 0.00-4.00 s and the report stays the same
+trim	sections	value all changes nothing	the probe has sound from start to end, so trim finds one stretch 0.00-4.00 s and the report stays the same
+trim	threshold	value -24 dB changes nothing	the probe has sound from start to end, so trim finds one stretch 0.00-4.00 s and the report stays the same
+vocoder	high	value 11250 Hz changes nothing	the highest band is capped at 0.45 x the rate (ExtraVocoder): 7200 Hz at the 16 kHz probe, so 7500 and 11250 Hz give the same bands
+vocoder	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
+vocoder	sibilance	value 60 % changes nothing	the modulator of the probe (a sine of 140 Hz, peak -7.4 dBFS, 16 kHz) has no noise in its highest band
+volume	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+volume	fader-curve	value nectar changes nothing	fader is 100 % by default, 0 dB under both curves
+volume	linked	value off changes nothing	moves the channel faders together in the editors; it does not change audio by itself (template)
+width	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none

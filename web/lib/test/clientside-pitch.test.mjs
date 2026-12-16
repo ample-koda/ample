@@ -74,3 +74,16 @@ test('an octave down puts every odd bin on a half: it goes to the even bin, as t
   // ratio 0.5: bin 1 is 0.5 (to 0), bin 3 is 1.5 (to 2), bin 5 is 2.5 (to 2); Math.round gave 1, 2 and 3
   assert.deepEqual([1, 3, 5, 7, 4].map((k) => binTarget(k, 0.5)), [0, 2, 2, 4, 2]);
 });
+
+test('the worker takes the float flag: float samples in, the float core out, the same as the conformance path in float mode', async () => {
+  const { pitchChannelsHere } = await import('../clientside-pitch.mjs');
+  const { setFloatAll } = await import('../float-all.mjs');
+  const rate = 8000, float = Float32Array.from({ length: rate }, (_, i) => 3.16e-5 * Math.sin(2 * Math.PI * 330 * i / rate) + 0.3 * Math.sin(2 * Math.PI * 120 * i / rate));
+  try {
+    self.onmessage({ data: { channels: [float.slice().buffer], cents: -500, method: 'wsola', sampleRate: rate, floatAll: true } });
+    const worker = new Float32Array(self.message.channels[0]);
+    setFloatAll(true);
+    const [here] = pitchChannelsHere([float], rate, { semitones: '-5', method: 'wsola' });
+    assert.ok(here.every((v, i) => v === worker[i]));
+  } finally { setFloatAll(false); }
+});

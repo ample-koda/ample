@@ -325,9 +325,7 @@ public sealed class BreakpointBook
             }
 
             Directory.CreateDirectory(Folder!);
-            string temp = file + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(kept));
-            SafeFile.MoveOver(temp, file);
+            SafeFile.Replace(file, JsonSerializer.Serialize(kept));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

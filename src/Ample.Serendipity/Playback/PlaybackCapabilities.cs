@@ -92,7 +92,7 @@ public static class PlaybackCapabilities
         Add(1, "mixer bus send", Stream(true, "A live sum of live branches with the engine's gains, pans, mutes and solos (FuseInputs); placed inputs wait for their bar."));
         Add(
             1,
-            "filter tremolo mda-leslie mda-loudness chorus flanger phaser bitcrusher distortion",
+            "filter tremolo mda-leslie mda-loudness mda-subsynth chorus flanger phaser bitcrusher distortion",
             Stream(true, "Exact twin: the integer recurrences with their state, the LFO from the song sample; the distortion saturation and bitcrusher lo-fi models (Airwindows) run their own twin."));
         Add(1, "compressor gate deesser duck", Stream(true, "Exact twin: envelope followers with state; a key is its own branch, delayed by the look-ahead before it."));
         Add(3, "limiter", new PlaybackStrategy(StrategyKind.StreamingWithLookahead, StrategyAccuracy.Exact, 5, true, "Exact twin; its lookahead is its latency (5 ms default, 1 to 20 ms)."));
@@ -118,7 +118,7 @@ public static class PlaybackCapabilities
         Add(2, "physical", Stream(true, "The player of the take (PhysicalPlayer), sample for sample; a jump restores its walked state."));
         Add(2, "mda-dx10", Stream(true, "The engine of the build plays the notes of the sequence, exact; a saved state starts it inside the take; live notes."));
         Add(2, "mda-epiano", Stream(true, "The engine of the build plays the notes of the sequence, exact; a saved state starts it inside the take; live notes."));
-        Add(1, "midi-clip transpose chord quantize midi-humanize arpeggiator strum fire curve map",
+        Add(1, "midi-clip transpose chord quantize midi-humanize arpeggiator strum marbles fire curve map",
             new PlaybackStrategy(StrategyKind.CompiledData, StrategyAccuracy.Exact, 0, true, "Notes and curves are compiled, never rendered."));
         Add(3, "follow", new PlaybackStrategy(StrategyKind.StreamingWithLookahead, StrategyAccuracy.NearExact, 10, false, "An envelope over its window."));
         Add(2, "import-audio ambience click silence", Stream(true, "Build's own frame function, frame by frame; an import-audio body or loop region plays its take."));
@@ -140,7 +140,8 @@ public static class PlaybackCapabilities
         Add(5, "normalize", Stream(true, "Exact with one gain measured on its input's take; a live change below it keeps that gain."));
         Add(1, "meter", Stream(true, "Passes its input on, exact."));
         Add(7, "scorer", new PlaybackStrategy(StrategyKind.CachedAnalysis, StrategyAccuracy.Approximate, 0, false, "The whole signal is needed: a cached analysis."));
-        Add(5, "speech choir ai-voice voice-clone ace-music miauw", []);
+        Add(5, "speech choir ai-voice voice-clone ace-music miauw plugin-instrument plugin-effect", []);
+        Add(5, "import-amplet", []);   // another song built offline: its baked take plays
         Add(1, "variants group mood-scene lyrics", new PlaybackStrategy(StrategyKind.CompiledData, StrategyAccuracy.Exact, 0, true, "Structure or data only."));
         return t;
     }

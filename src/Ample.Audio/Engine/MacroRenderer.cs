@@ -76,6 +76,8 @@ internal sealed class MacroRenderer : IBlockRenderer
             : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
         int length = r.BarCount * r.SamplesPerBar;
         short[] left = new short[length], right = new short[length];
+        bool floats = FloatTake.Makes(Type, false, r.FloatMode);   // ample 3: the module's samples times the gain as floats, nothing clipped or rounded
+        float[] floatLeft = floats ? new float[length] : [], floatRight = floats ? new float[length] : [];
         if (Text("enabled") != "off")
         {
             Knobs knobs = Knobs.Of(Text);
@@ -111,13 +113,30 @@ internal sealed class MacroRenderer : IBlockRenderer
             double gain = DeterministicMath.Exp10(Math.Clamp(Number(Text("gain"), 0), -36, 24) / 20) * 32768;
             for (int i = 0; i < length; i++)
             {
+                if (floats)
+                {
+                    floatLeft[i] = FloatSample(l[i], gain);
+                    floatRight[i] = FloatSample(rr[i], gain);
+                    continue;
+                }
+
                 left[i] = FixedAudio.Clip((int)Math.Round(l[i] * gain, MidpointRounding.AwayFromZero));
                 right[i] = FixedAudio.Clip((int)Math.Round(rr[i] * gain, MidpointRounding.AwayFromZero));
             }
         }
 
+        if (floats) return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(floatLeft, floatRight, r.SampleRate))]);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", StereoWav.Encode(new StereoBuffer(left, right), r.SampleRate))]);
     }
+
+    /// <summary>
+    /// One sample of the float take: <c>(float)(x * gain / 32768.0)</c> (gain includes the 32768 of the 16-bit scale). The module works at 16 bits inside
+    /// (its own sound); this stage clips and rounds nothing. Twin: <c>instrumentFloatSample</c>.
+    /// </summary>
+    /// <param name="x">The sample of the resampled module (-1..1).</param>
+    /// <param name="gain">The output gain times 32768.</param>
+    /// <returns>The float sample.</returns>
+    internal static float FloatSample(float x, double gain) => InstrumentFloat.Sample(x, gain);
 
     /// <summary>
     /// The CV inputs of the module at 48 kHz (as long as the module's render), or null when not connected. Each is read once per block of 12

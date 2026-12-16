@@ -163,8 +163,11 @@ test('a warning about a doc comment has a quick fix button that changes the comm
   const line = page.locator('.cm-line', { hasText: 'helper up(' }).first();
   await line.scrollIntoViewIfNeeded();
   const box = await line.boundingBox();
-  await page.locator('#se-prob .seerr').first().dblclick({ timeout: 15000 });   // the details of a problem open with a double click on it in the list
-  const fix = page.locator('#se-errtip .et-fix', { hasText: 'Rename @param byy to by' });
+  // the details of the doc comment's problem (an ample 1 song lists other problems too) open with a double click
+  await page.locator('#se-prob .seerr', { hasText: 'byy' }).first().dblclick({ timeout: 15000 });
+  // two autofixes (rename and remove) sit behind one button with a list
+  await page.locator('#se-errtip .et-fix', { hasText: 'Auto fixes available (2)' }).click({ timeout: 10000 });
+  const fix = page.locator('.qa-menu button', { hasText: 'Rename @param byy to by' });
   await expect(fix).toBeVisible({ timeout: 10000 });
   if (process.env.AMPLE_SHOTS) await page.screenshot({ path: process.env.AMPLE_SHOTS + '/hover-11-quick-fix-for-a-doc-comment.png' });
   await fix.click();

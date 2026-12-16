@@ -65,11 +65,9 @@ public sealed class KodaBrowserInstallTests : IDisposable
 
     private bool Installed() => File.Exists(Path.Combine(folder, "home", "koda-browser", ".playwright", "package", "package.json"));
 
-    [Fact]
+    [KodaBrowserFact]
     public async Task A_good_pack_listed_in_a_verified_manifest_is_installed_and_leaves_no_staging_folder()
     {
-        if (platform is null || Environment.IsPrivilegedProcess) return;
-
         (int code, string text) = await Run(Release(GoodEntries()));
 
         Assert.Equal(0, code);
@@ -79,10 +77,9 @@ public sealed class KodaBrowserInstallTests : IDisposable
         Assert.Equal("9.9.9", File.ReadAllText(Path.Combine(folder, "home", "koda-browser", KodaBrowserInstall.VersionStampName)));
     }
 
-    [Fact]
+    [KodaBrowserFact]
     public async Task A_manifest_that_is_not_signed_by_a_release_key_stops_everything_before_the_pack_is_fetched()
     {
-        if (platform is null || Environment.IsPrivilegedProcess) return;
         string release = Release(GoodEntries());
 
         (int code, string text) = await Run(release, _ => throw new AmpleException("AMP5312", "The signature is not valid."));
@@ -92,11 +89,9 @@ public sealed class KodaBrowserInstallTests : IDisposable
         Assert.False(Installed());
     }
 
-    [Fact]
+    [KodaBrowserFact]
     public async Task A_download_that_does_not_match_the_manifest_is_refused()
     {
-        if (platform is null || Environment.IsPrivilegedProcess) return;
-
         (int code, string text) = await Run(Release(GoodEntries(), shaOverride: new string('a', 64)));
 
         Assert.Equal(1, code);
@@ -104,11 +99,9 @@ public sealed class KodaBrowserInstallTests : IDisposable
         Assert.False(Installed());
     }
 
-    [Fact]
+    [KodaBrowserFact]
     public async Task A_pack_that_the_manifest_does_not_list_is_refused()
     {
-        if (platform is null || Environment.IsPrivilegedProcess) return;
-
         (int code, string text) = await Run(Release(GoodEntries(), list: false));
 
         Assert.Equal(1, code);
@@ -116,7 +109,7 @@ public sealed class KodaBrowserInstallTests : IDisposable
         Assert.False(Installed());
     }
 
-    [Theory]
+    [KodaBrowserTheory]
     [InlineData("../evil.txt")]
     [InlineData("..\\evil.txt")]
     [InlineData("/absolute.txt")]
@@ -125,8 +118,6 @@ public sealed class KodaBrowserInstallTests : IDisposable
     [InlineData(".playwright/../../escape.txt")]
     public async Task A_zip_with_an_unsafe_or_foreign_path_is_refused_before_anything_is_unpacked(string badEntry)
     {
-        if (platform is null || Environment.IsPrivilegedProcess) return;
-
         (int code, string text) = await Run(Release(GoodEntries().Append(badEntry)));
 
         Assert.Equal(1, code);
@@ -135,11 +126,9 @@ public sealed class KodaBrowserInstallTests : IDisposable
         Assert.False(File.Exists(Path.Combine(folder, "evil.txt")) || File.Exists(Path.Combine(folder, "escape.txt")) || File.Exists(Path.Combine(folder, "home", "evil.txt")));
     }
 
-    [Fact]
+    [KodaBrowserFact]
     public async Task A_zip_without_the_node_program_or_the_package_is_refused()
     {
-        if (platform is null || Environment.IsPrivilegedProcess) return;
-
         (int code, string text) = await Run(Release([".playwright/package/package.json"]));
 
         Assert.Equal(1, code);
@@ -147,10 +136,9 @@ public sealed class KodaBrowserInstallTests : IDisposable
         Assert.False(Installed());
     }
 
-    [Fact]
+    [KodaBrowserFact]
     public async Task An_older_pack_is_replaced_and_what_was_moved_aside_is_removed()
     {
-        if (platform is null || Environment.IsPrivilegedProcess) return;
         string old = Path.Combine(folder, "home", "koda-browser");
         Directory.CreateDirectory(old);
         File.WriteAllText(Path.Combine(old, "marker-of-the-old-pack.txt"), "old");
@@ -173,5 +161,26 @@ public sealed class KodaBrowserInstallTests : IDisposable
         Assert.Equal((null, 0L), KodaBrowserInstall.FindArtefact(manifest, "missing.zip"));
         File.WriteAllText(manifest, "not json");
         Assert.Equal((null, 0L), KodaBrowserInstall.FindArtefact(manifest, "wanted.zip"));
+    }
+
+    /// <summary>
+    /// An install test: Skipped with the reason on a platform without a Koda browser pack and in an elevated process, which the installer refuses
+    /// (#2523: these returned early and were reported as passed).
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class KodaBrowserFactAttribute : FactAttribute
+    {
+        public override string? Skip { get => base.Skip ?? Missing; set => base.Skip = value; }
+
+        internal static string? Missing =>
+            KodaBrowserInstall.CurrentPlatform() is null ? "no Koda browser pack is made for this platform"
+            : Environment.IsPrivilegedProcess ? "the installer refuses an elevated process (run the tests without admin or root rights)" : null;
+    }
+
+    /// <summary>An install theory, Skipped as <see cref="KodaBrowserFactAttribute"/>.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class KodaBrowserTheoryAttribute : TheoryAttribute
+    {
+        public override string? Skip { get => base.Skip ?? KodaBrowserFactAttribute.Missing; set => base.Skip = value; }
     }
 }

@@ -2457,6 +2457,226 @@
       }
     },
     {
+      "name": "rich-3-4",
+      "font": "rich.sf2",
+      "pack": "",
+      "params": {
+        "file": "rich.sf2",
+        "program": "5"
+      },
+      "bars": 2,
+      "samplesPerBar": 66157,
+      "beatsPerBar": 3,
+      "ample": 3,
+      "input": {
+        "notes": [
+          {
+            "bar": 1,
+            "pitch": 60,
+            "beat": 0,
+            "beats": 1,
+            "velocity": 100
+          },
+          {
+            "bar": 1,
+            "pitch": 64,
+            "beat": 2,
+            "beats": 0.5,
+            "velocity": 90
+          },
+          {
+            "bar": 2,
+            "pitch": 67,
+            "beat": 1.5,
+            "beats": 1,
+            "velocity": 110
+          }
+        ]
+      },
+      "events": [],
+      "audio": {
+        "sha256": "6832d08a261c7619654513d39519fc5c2243fcbbd1718109b0132df3f96d5802",
+        "channels": 2,
+        "peak": 16423
+      },
+      "send": {
+        "sha256": "e78857ca04b989ad3386f04563567ce2d2d63489fe7b4914f7340f5c8946f7d6",
+        "channels": 2,
+        "peak": 3284
+      },
+      "chorus": {
+        "sha256": "460d3297a0f5c8506fbb499e16a16589abe34eb5e4762de42c0137e26c5b304b",
+        "channels": 2,
+        "peak": 2461
+      }
+    },
+    {
+      "name": "rich-3-4-ample-2",
+      "font": "rich.sf2",
+      "pack": "",
+      "params": {
+        "file": "rich.sf2",
+        "program": "5"
+      },
+      "bars": 2,
+      "samplesPerBar": 66157,
+      "beatsPerBar": 3,
+      "ample": 2,
+      "input": {
+        "notes": [
+          {
+            "bar": 1,
+            "pitch": 60,
+            "beat": 0,
+            "beats": 1,
+            "velocity": 100
+          },
+          {
+            "bar": 1,
+            "pitch": 64,
+            "beat": 2,
+            "beats": 0.5,
+            "velocity": 90
+          },
+          {
+            "bar": 2,
+            "pitch": 67,
+            "beat": 1.5,
+            "beats": 1,
+            "velocity": 110
+          }
+        ]
+      },
+      "events": [],
+      "audio": {
+        "sha256": "7e0a20e810a2e5a21380b749e9e6d1e8d133e9ec97f65920e6f7dedb6839fe30",
+        "channels": 2,
+        "peak": 16423
+      },
+      "send": {
+        "sha256": "c6c0f7c314a6fcd5fc1b0edf627eaf59af7dcd38808fe5120c6e03f6f128eba7",
+        "channels": 2,
+        "peak": 3284
+      },
+      "chorus": {
+        "sha256": "22e52f646a0cbb17799d2486de43af86b6131adff8d7970f46c77b0971c5b2e1",
+        "channels": 2,
+        "peak": 2461
+      }
+    },
+    {
+      "name": "rich-3-4-legacy-word",
+      "font": "rich.sf2",
+      "pack": "",
+      "params": {
+        "file": "rich.sf2",
+        "program": "5",
+        "meter": "ample-legacy-v0.2.2"
+      },
+      "bars": 2,
+      "samplesPerBar": 66157,
+      "beatsPerBar": 3,
+      "ample": 3,
+      "input": {
+        "notes": [
+          {
+            "bar": 1,
+            "pitch": 60,
+            "beat": 0,
+            "beats": 1,
+            "velocity": 100
+          },
+          {
+            "bar": 1,
+            "pitch": 64,
+            "beat": 2,
+            "beats": 0.5,
+            "velocity": 90
+          },
+          {
+            "bar": 2,
+            "pitch": 67,
+            "beat": 1.5,
+            "beats": 1,
+            "velocity": 110
+          }
+        ]
+      },
+      "events": [],
+      "audio": {
+        "sha256": "7e0a20e810a2e5a21380b749e9e6d1e8d133e9ec97f65920e6f7dedb6839fe30",
+        "channels": 2,
+        "peak": 16423
+      },
+      "send": {
+        "sha256": "c6c0f7c314a6fcd5fc1b0edf627eaf59af7dcd38808fe5120c6e03f6f128eba7",
+        "channels": 2,
+        "peak": 3284
+      },
+      "chorus": {
+        "sha256": "22e52f646a0cbb17799d2486de43af86b6131adff8d7970f46c77b0971c5b2e1",
+        "channels": 2,
+        "peak": 2461
+      }
+    },
+    {
+      "name": "rich-7-8-ticks",
+      "font": "rich.sf2",
+      "pack": "",
+      "params": {
+        "file": "rich.sf2",
+        "program": "5"
+      },
+      "bars": 2,
+      "samplesPerBar": 77183,
+      "beatsPerBar": 3.5,
+      "ample": 3,
+      "input": {
+        "notes": [
+          {
+            "bar": 1,
+            "pitch": 60,
+            "tick": 0,
+            "ticks": 97,
+            "ppq": 97,
+            "velocity": 100
+          },
+          {
+            "bar": 1,
+            "pitch": 62,
+            "tick": 291,
+            "ticks": 48,
+            "ppq": 97,
+            "velocity": 100
+          },
+          {
+            "bar": 2,
+            "pitch": 64,
+            "tick": 145,
+            "ticks": 194,
+            "ppq": 97,
+            "velocity": 100
+          }
+        ]
+      },
+      "events": [],
+      "audio": {
+        "sha256": "38cd43656bca7599418639f4850687f5223baaa66949a078669a82511fa8e550",
+        "channels": 2,
+        "peak": 16423
+      },
+      "send": {
+        "sha256": "bbdf1405be39d968c06e4880bd8735391dbd117708c187834a7afd24807397c4",
+        "channels": 2,
+        "peak": 3284
+      },
+      "chorus": {
+        "sha256": "e27f9e97846d3ae2c75a8ae224848c9e581190db014c7d8b87e6166fc2192a40",
+        "channels": 2,
+        "peak": 2461
+      }
+    },
+    {
       "name": "pack-0",
       "font": "pack",
       "pack": "musescore-general",

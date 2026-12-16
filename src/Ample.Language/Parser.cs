@@ -9,6 +9,9 @@ public sealed partial class ParseOptions
     /// <summary>Gets or sets whether a project declaration is required (module bodies do not have one).</summary>
     public bool RequireProjectLine { get; set; } = true;
 
+    /// <summary>Gets or sets whether the text is a component file checked on its own: it must state its version on an <c>ample N</c> line (AMP1118, owner 2026-12-14).</summary>
+    public bool ComponentFile { get; set; }
+
     /// <summary>Gets or sets the plugins that are installed; a block whose template needs another plugin gets AMP5001.</summary>
     public IReadOnlySet<string> InstalledPlugins { get; set; } = new HashSet<string>(StringComparer.Ordinal) { "acestep", "voice-clone", "fprint" };
 
@@ -17,6 +20,10 @@ public sealed partial class ParseOptions
 
     /// <summary>Gets or sets whether values that the chosen model cannot use are reported (AMP2014). The editors turn it on; plain parsing leaves the build to refuse them.</summary>
     public bool ModelRules { get; set; }
+
+    /// <summary>Gets or sets what the host that knows the project says about a <c>set</c> value (the semitones its note names are off):
+    /// the migration then writes the tuning word only where it matters.</summary>
+    public Func<string, int>? SetShift { get; set; }
 
     /// <summary>Gets or sets the largest number of notes a note pipeline may hold while the parser checks it (the build uses a larger limit).</summary>
     public int NoteLimit { get; set; } = 100_000;
@@ -138,6 +145,7 @@ public static partial class Parser
         SpecData effective = available.Count == 0 ? spec : spec.WithTemplates(available.GroupBy(c => c.Name, StringComparer.Ordinal).Select(g => ComponentChecker.TemplateOf(ComponentVersions.Default(g)!)));
         Run run = new(songLines, effective, options) { Docs = docs, Original = original, Components = components };
         run.Execute();
+        run.AttachBlobsToBlocks();
         run.AddExternal(Run.ProjectObservations(run.ObservationEvents));
         if (options.ExtraDiagnostics.Count > 0) run.AddExternal(options.ExtraDiagnostics);
         foreach (string name in unknownExperimental)
@@ -163,8 +171,10 @@ public static partial class Parser
                 Settings = run.Settings,
                 Diagnostics = run.Sorted(),
             };
-            run.AddExternal(VersionOffer(original, song, read, effective));
+            run.AddExternal(VersionOffer(original, song, read, effective, options.SetShift));
         }
+
+        if (options.ComponentFile && run.Project is null) run.AddExternal(FileVersion(original, effective));
 
         // the song's strict, else the strict line of a module or component file, else the project's
         bool strict = run.Project?.Strict ?? run.FileStrict ?? options.ProjectStrict;
@@ -183,6 +193,8 @@ public static partial class Parser
             Features = run.Features,
             Assist = run.Assist,
             Lint = run.LintOverrides,
+            ParameterUi = run.ParameterUi,
+            Blobs = run.Blobs,
             Blocks = run.Blocks,
             Uses = run.Uses,
             Layout = run.Layout,
@@ -204,13 +216,43 @@ public static partial class Parser
         };
     }
 
+    // whether a line names one of the block types or another name of one (a cheap test before the migration)
+    private static bool NamesAny(string[] lines, IReadOnlySet<string> types, SpecData spec)
+    {
+        string[] names = [.. types, .. types.SelectMany(t => spec.Templates.TryGetValue(t, out TemplateSpec? template) ? template.Aliases : [])];
+        return names.Length > 0 && lines.Any(line => names.Any(name => line.Contains(name, StringComparison.Ordinal)));
+    }
+
     // a song without `ample N` (AMP1118) and a song written for ample 1 (AMP1133): a warning, most likely a mistake.
     // The migration is its quick fix; another fix writes the ample-ignore comment.
-    private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec)
+    /// <summary>
+    /// A component file without its own <c>ample N</c> line: the error AMP1118 (the version is required, owner 2026-12-14). As for a song (owner,
+    /// 2026-12-15) the first fix is the migration, which keeps the sound (<see cref="ComponentFileMigration"/>); the second writes the current version, with "sound
+    /// may change" in its title. A file whose migration cannot be written with the same sound (`ample migrate` says why) gets <c>ample 1</c>, the version it was
+    /// read as until now, as its first fix instead.
+    /// </summary>
+    internal static List<Diagnostic> FileVersion(string[] lines, SpecData spec)
+    {
+        if (lines.Any(l => l.Length > 0 && l[0] == 'a' && AmpleVersions.FileLine(l.Trim()) is not null)) return [];
+        string unstated = AmpleVersions.Unstated.ToString(CultureInfo.InvariantCulture), current = AmpleVersions.Current.ToString(CultureInfo.InvariantCulture);
+        Fix now = new($"Add ample {current} (sound may change)", "replace", $"ample {current}\n", 1, 1, 1, false);
+        Fix? migrate = ComponentFileMigration.MigrateFix(lines, spec);
+        Fix keep = migrate ?? new($"Add ample {unstated} (sound stays)", "replace", $"ample {unstated}\n", 1, 1, 1, false);
+        int width = Math.Max(1, lines.Length == 0 ? 1 : lines[0].Length);
+        return [new Diagnostic("AMP1118", Severity.Error, 1, 1, width + 1,
+            $"No ample version: write it on a line of its own (ample {current}).",
+            $"Migrate to ample {current}: an older file, written before files stated a version, keeps its sound (`ample migrate`). "
+            + $"Adding ample {current} alone may change the sound.",
+            keep, null, unstated == current ? [] : [now])];
+    }
+
+    private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec, Func<string, int>? setShift)
     {
         if (song.Line < 0 || song.Line >= lines.Length || AmpleVersions.Of(song) >= AmpleVersions.Current) return [];
+        // a song that gets only a note: without a block type a later step touches, the migration (a second full parse) cannot change a line
+        if (song.Ample >= AmpleVersions.NotesOnlyFrom && !NamesAny(lines, AmpleVersions.TouchedTypes(song.Ample.Value), spec)) return [];
         string line = lines[song.Line];
-        Fix? migrate = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read);
+        Fix? migrate = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read, setShift);
         string current = AmpleVersions.Current.ToString(CultureInfo.InvariantCulture);
         int braceAt = line.IndexOf('{', StringComparison.Ordinal);
         bool stated = braceAt >= 0 && Tokenize(line[(braceAt + 1)..]).Contains("ample", StringComparer.Ordinal);   // a number it does not know is AMP1119
@@ -222,20 +264,44 @@ public static partial class Parser
             string word = line.StartsWith("project", StringComparison.Ordinal) ? "project" : "composition";
             int at = Math.Max(0, line.IndexOf(word, StringComparison.Ordinal));
             int brace = line.IndexOf('{', StringComparison.Ordinal);
-            int tempo = brace < 0 ? -1 : line.IndexOf("tempo", brace, StringComparison.Ordinal);
-            Fix? keep = tempo < 0 ? null : new Fix($"Add ample {AmpleVersions.Unstated}", "replace", $"ample {AmpleVersions.Unstated}  tempo", song.Line + 1, tempo + 1, tempo + 6, false);
-            Fix quiet = Quiet("AMP1118");
-            List<Fix> others = [.. new[] { keep, quiet }.OfType<Fix>()];
-            Fix? first = migrate ?? keep ?? quiet;
-            return [new Diagnostic("AMP1118", Severity.Warning, song.Line + 1, at + 1, at + word.Length + 1,
-                $"The song does not say which AMPLE version it was written for: it is read as AMPLE {AmpleVersions.Unstated}, most likely by mistake. "
-                + $"Migrate to ample {current} (`ample migrate`), or add `# ample-ignore AMP1118` above the composition line to keep it on purpose.",
-                $"Migrate it to ample {current}, or state ample {AmpleVersions.Unstated} to keep it as it is.", first, null, [.. others.Where(f => !ReferenceEquals(f, first))])];
+            // the version is required (owner, 2026-12-14): an error. The first fix is the migration, which keeps the
+            // old sound (owner, 2026-12-15, after #2591); writing the current version alone ("sound may change") is the second
+            int spaces = 0;
+            while (brace >= 0 && brace + 1 + spaces < line.Length && line[brace + 1 + spaces] == ' ') spaces++;
+            string unstated = AmpleVersions.Unstated.ToString(CultureInfo.InvariantCulture);
+            bool empty = brace >= 0 && line.IndexOf('}', brace) is int close && close > brace && line[(brace + 1)..close].Trim().Length == 0;
+            string addLabel = $"Add ample {current} (sound may change)";
+            Fix? write = brace < 0 ? null : empty
+                ? new Fix(addLabel, "replace", $"{{ ample {current} ", song.Line + 1, brace + 1, brace + 2 + spaces, false)
+                : new Fix(addLabel, "replace", $"{{ ample {current}  ", song.Line + 1, brace + 1, brace + 2 + spaces, false);
+            // the first fix keeps the sound (owner, 2026-12-15): writing the current version of a song that was read as ample 1 can change it (a measured song
+            // went from PCM 58ef6947bfc5575f to 16d6467d262f59ba, the peak from -9.6 to -1.0 dBFS)
+            if (migrate is not null) migrate = migrate with { Label = $"Migrate to ample {current} (sound stays)" };
+            Fix? first = migrate ?? write;
+            List<Fix> others = [.. new[] { write, migrate }.OfType<Fix>().Where(f => !ReferenceEquals(f, first))];
+            return [new Diagnostic("AMP1118", Severity.Error, song.Line + 1, at + 1, at + word.Length + 1,
+                $"No ample version: write it in the composition line (ample {current}).",
+                $"Migrate to ample {current}: a very old .amplet file, written before songs stated a version, keeps its sound with ample {unstated}. "
+                + $"Adding ample {current} alone may change the sound.",
+                first, null, others)];
+        }
+
+        int number = Math.Max(0, line.IndexOf("ample", StringComparison.Ordinal));
+        bool differs = migrate is { Risky: true };
+        // without a host that knows the files, a project folder gets the tuning word because it may be a copy of a pack; that alone is no change of sound to tell about
+        if (differs && setShift is null && read.Blocks.Any(SetTuning.FolderOnly))
+        {
+            differs = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read, null, quietFolders: true) is { Risky: true };
+        }
+        // a song of a released version after ample 1 (ample 2 while 3 is current) is on purpose: a note only where blocks read differently now, with the migration
+        if (song.Ample >= AmpleVersions.NotesOnlyFrom)
+        {
+            return !differs ? [] : [new Diagnostic("AMP1150", Severity.Info, song.Line + 1, number + 1, number + 6,
+                $"Written for ample {song.Ample}; some of its blocks read differently in ample {current}. It plays as written.",
+                $"Migrate to ample {current} (`ample migrate`); the old reading is written into those blocks.", migrate, null, null)];
         }
 
         // an ample 1 song always gets the warning (most likely a mistake); the sound is unchanged
-        int number = Math.Max(0, line.IndexOf("ample", StringComparison.Ordinal));
-        bool differs = migrate is { Risky: true };
         string detail = differs ? $" Some of its blocks read differently in AMPLE {current}; it plays as it did, and migrating writes them with the same sound." : "";
         Fix quietOne = Quiet("AMP1133");
         return [new Diagnostic("AMP1133", Severity.Warning, song.Line + 1, number + 1, number + 6,
@@ -381,7 +447,10 @@ public static partial class Parser
         private readonly List<Diagnostic> diagnostics = [];
         private readonly Dictionary<int, List<string>> ignoreFor = [];
         private readonly Dictionary<string, bool> features = [];
+        private int statedAmple = AmpleVersions.Unstated;   // the version of the composition line (what a later features line is judged by)
         private readonly Dictionary<string, string> lintOverrides = [];
+        private readonly Dictionary<string, IReadOnlyDictionary<string, string>> parameterUi = [];
+        private readonly Dictionary<string, string> blobs = [];
 
         /// <summary>Block headers written in the pre-release form (<c>stable@1.1</c>, <c>live@0.4</c>): line and the word, for lint L011.</summary>
         private readonly Dictionary<int, string> preReleaseHeaders = [];
@@ -451,6 +520,11 @@ public static partial class Parser
         public IReadOnlyDictionary<string, bool> Features => features;
 
         public IReadOnlyDictionary<string, string> LintOverrides => lintOverrides;
+
+        /// <summary>Gets the display lines of the song: per block type, per parameter, what its line says.</summary>
+        public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ParameterUi => parameterUi;
+
+        public IReadOnlyDictionary<string, string> Blobs => blobs;
 
         public IReadOnlyDictionary<string, (int, int)> Layout => layout;
 
@@ -810,27 +884,46 @@ public static partial class Parser
                     }
                     // AMP1118 (no version) and AMP1133 (an older version) are added at the end of the parse, with the migration as their fix (VersionOffer)
 
-                    // takes float: the song asks for float takes (ample 2 on); without it every take is 16-bit
-                    bool floatTakes = false;
+                    // takes: float (ample 2 on), 16, or float ample-legacy-v0.2.2 (the four float blocks of ample 2, kept in an ample 3 song);
+                    // nothing written: 16-bit takes, and from ample 3 float takes everywhere (TakePrecision)
+                    int songVersion = ample ?? AmpleVersions.Unstated;
+                    bool floatTakes = songVersion >= AmpleVersions.FloatAllFrom, floatAll = floatTakes;
                     if (composition.Takes is { } takesText)
                     {
                         int takesEnd = composition.TakesIndex + takesText.Length;
-                        if (takesText != "float")
+                        string[] takesWords = takesText.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                        Opts takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = "Write takes float, takes 16, or leave it out." };
+                        if (takesWords[0] == "16" && takesWords.Length == 1)
                         {
-                            Opts takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = "Write takes float, or leave it out for 16-bit takes." };
-                            Add(i, "AMP1142", Severity.Error, $"takes {takesText} is not a take format: the only one is float.", takesOpts);
+                            floatTakes = floatAll = false;
                         }
-                        else if ((ample ?? AmpleVersions.Unstated) < 2)
+                        else if (takesWords[0] != "float")
                         {
-                            const string hint = "Float takes come with ample 2: change the version, or leave takes float out.";
-                            Opts takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = hint };
+                            Add(i, "AMP1142", Severity.Error, $"takes {takesText} is not a take format: they are float and 16.", takesOpts);
+                            floatTakes = floatAll = false;
+                        }
+                        else if (songVersion < 2)
+                        {
+                            takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = "Float takes come with ample 2: change the version, or leave takes float out." };
                             Add(i, "AMP1143", Severity.Error, "takes float needs ample 2 or later.", takesOpts);
+                            floatTakes = floatAll = false;
+                        }
+                        else if (takesWords.Length > 1 && takesWords[1] != AmpleVersions.LegacyFloat)
+                        {
+                            takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = "Write takes float " + AmpleVersions.LegacyFloat + ", or takes float." };
+                            Add(i, "AMP1155", Severity.Error, $"{takesWords[1]} is not a legacy float word.", takesOpts);
+                            floatTakes = floatAll = false;
                         }
                         else
                         {
                             floatTakes = true;
+                            floatAll = songVersion >= AmpleVersions.FloatAllFrom && takesWords.Length == 1;
                         }
                     }
+
+                    // the feature switches may also stand in the braces of the composition line: features { plugins on }
+                    statedAmple = ample ?? AmpleVersions.Unstated;
+                    if (composition.Features is { } inlineFeatures) FeaturesLine(i, inlineFeatures);
 
                     // strict on: every warning counts as an error (CheckDirectives); strict off goes before a project that says strict
                     bool? strict = null;
@@ -848,10 +941,10 @@ public static partial class Parser
                         }
                     }
 
-                    Project = new ProjectInfo(Unquote(composition.Name), tempo, seed, i, ample, meterNumerator, meterDenominator, floatTakes) { Strict = strict };
+                    Project = new ProjectInfo(Unquote(composition.Name), tempo, seed, i, ample, meterNumerator, meterDenominator, floatTakes) { Strict = strict, FloatAll = floatAll };
                     if (line.StartsWith("project", StringComparison.Ordinal))
                     {
-                        // the old word still works (the song builds as it is); the warning offers the new one
+                        // the old word still works (the song builds as it is); the error offers the new one
                         Add(i, "AMP1117", Severity.Error, "\"project\" is the old word for the first line of a song: write \"composition\".", new Opts { Needle = "project", FixLabel = "Use composition", FixNeedle = "project", FixText = "composition", Hint = "Both words are read the same way. \"project\" also names the folder of songs, so the song line is called composition now." });
                     }
 
@@ -860,7 +953,7 @@ public static partial class Parser
 
                 if (ProjectWord().IsMatch(line) && (line.StartsWith("project", StringComparison.Ordinal) || line.StartsWith("composition", StringComparison.Ordinal)))
                 {
-                    const string expected = "Expected: composition \"name\" { ample 2  takes float  tempo N  meter N/N  master-seed N }"
+                    string expected = "Expected: composition \"name\" { " + AmpleVersions.Stated + "  takes float  tempo N  meter N/N  master-seed N }"
                         + " (the settings in any order; ample, takes and meter may be left out, each one only once)";
                     Add(i, "AMP1003", Severity.Error, expected, new Opts());
                     continue;
@@ -940,11 +1033,19 @@ public static partial class Parser
                     continue;
                 }
 
+                bool spans = false;
+                ExtraBody(ref i, line, ref spans);
+                if (spans) continue;
+
                 if (line.EndsWith('{'))
                 {
                     cur = Header(i, line);
                     continue;
                 }
+
+                bool extra = false;
+                ExtraLine(i, line, ref extra);
+                if (extra) continue;
 
                 Add(i, "AMP1100", Severity.Error, "Unexpected text.", new Opts { Hint = "Expected a composition, features, lint or layout line, a comment, or a block header ending with \"{\"." });
             }
@@ -964,8 +1065,8 @@ public static partial class Parser
 
             if (Project is null && options.RequireProjectLine)
             {
-                const string startLine = "Start the file with: composition \"name\" { ample 2  tempo 92  master-seed 424242 }";
-                Fix insert = new("Insert a composition line", "insert-top", "composition \"song\" { ample 2  tempo 92  master-seed 424242 }", 0, 0, 0, false);
+                string startLine = "Start the file with: composition \"name\" { " + AmpleVersions.Stated + "  tempo 92  master-seed 424242 }";
+                Fix insert = new("Insert a composition line", "insert-top", "composition \"song\" { " + AmpleVersions.Stated + "  tempo 92  master-seed 424242 }", 0, 0, 0, false);
                 diagnostics.Add(new Diagnostic("AMP1001", Severity.Error, 1, 1, 2, "Missing the composition line.", startLine, insert, null));
             }
 
@@ -1331,7 +1432,16 @@ public static partial class Parser
                 else if (!spec.Modules.Contains(key))
                 {
                     string? near = Nearest(key, spec.Modules);
-                    Add(i, "AMP1004", Severity.Error, $"Unknown module \"{key}\".", new Opts { Needle = key, Hint = DidYou(near) + "  Modules: " + string.Join(", ", spec.Modules), FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
+                    // from ample 3 an unknown feature switch is a warning (for now): it may come from a newer AMPLE and the song still builds
+                    Severity unknownSeverity = statedAmple >= 3 ? Severity.Warning : Severity.Error;
+                    Opts unknownOpts = new()
+                    {
+                        Needle = key,
+                        Hint = DidYou(near) + "  Modules: " + string.Join(", ", spec.Modules),
+                        FixLabel = near is null ? null : $"Replace with \"{near}\"",
+                        FixText = near,
+                    };
+                    Add(i, "AMP1004", unknownSeverity, $"Unknown module \"{key}\".", unknownOpts);
                 }
                 else if (val is not ("on" or "off"))
                 {
@@ -1535,7 +1645,7 @@ public static partial class Parser
             if (SongVersion >= DefaultKeyword.From && DefaultKeyword.IsName(b.Name))
             {
                 Add(i, "AMP1141", Severity.Error, "\"default\" is a reserved word and cannot name a block.",
-                    new Opts { Needle = b.RawName, Hint = "Give the block another name; \"Migrate to ample 2\" writes default-1 and follows every line that reads it." });
+                    new Opts { Needle = b.RawName, Hint = $"Give the block another name; \"Migrate to ample {AmpleVersions.Current}\" writes default-1 and follows every line that reads it." });
             }
 
             blocks.Add(b);
@@ -1594,10 +1704,11 @@ public static partial class Parser
                 foreach (SectionNode named in section.All().Prepend(section).Where(s => DefaultKeyword.IsName(s.Label)))
                 {
                     Add(named.Line, "AMP1141", Severity.Error, $"\"default\" is a reserved word and cannot name a section ({named.Kind}).",
-                        new Opts { Needle = named.Label, Hint = "Give the section another name; \"Migrate to ample 2\" writes default-1." });
+                        new Opts { Needle = named.Label, Hint = $"Give the section another name; \"Migrate to ample {AmpleVersions.Current}\" writes default-1." });
                 }
             }
             if (owner is null) return (end, section);   // an unknown block type is reported elsewhere
+            ExtendSections(block, ref owner);
             if (owner.Sections.Count == 0 || !Sections.VersionTakes(block.Version, owner.SectionsSince))
             {
                 string why = owner.Sections.Count == 0
@@ -1990,7 +2101,7 @@ public static partial class Parser
         private static bool IsCurveText(string value)
         {
             string text = value.Trim().Trim('"').Trim();
-            return text.StartsWith("auto(", StringComparison.Ordinal) || text.StartsWith("lfo(", StringComparison.Ordinal) || text.StartsWith("env(", StringComparison.Ordinal)
+            return NoteCatalog.CurveFunctions.Any(f => text.StartsWith(f + "(", StringComparison.Ordinal))
                 || ControlExpression.LooksLike(value);
         }
 
@@ -2009,20 +2120,7 @@ public static partial class Parser
                     string value = p.Value.Trim().Trim('"').Trim();
                     if (value.StartsWith("auto(", StringComparison.Ordinal) && value.EndsWith(')'))
                     {
-                        // the furthest point beyond the block (a point on bar length + 1 closes the curve and is fine)
-                        double furthest = 0;
-                        string? furthestPoint = null;
-                        foreach (string point in value[5..^1].Split(','))
-                        {
-                            int colon = point.IndexOf(':', StringComparison.Ordinal);
-                            if (colon < 0 || !double.TryParse(point[..colon].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double bar)) continue;
-                            if (bar <= length + 1 || bar <= furthest) continue;
-                            furthest = bar;
-                            furthestPoint = point.Trim();
-                        }
-
-                        string pointText = $"The point at bar {Fmt(furthest)} of {p.Name} is outside this block, which is {size} long; {Rule}.";
-                        if (furthestPoint is not null) Add(p.Line, "AMP2264", Severity.Warning, pointText, new Opts { Needle = furthestPoint });
+                        CurveOutside(p, value, length, $"this block, which is {size} long; {Rule}");
                     }
                     else if (p.Name == "song" && b.Type is "drums" or "drum-voice")
                     {
@@ -2066,45 +2164,225 @@ public static partial class Parser
                     break;
                 }
             }
+
+            // a block with no placement of its own that follows a placed block (an effect after an import-audio at bar 3) is made on the bars of that block
+            // (#2597): its curves count from 1 where that block starts, as in the placed block itself
+            Dictionary<string, BlockNode> byName = [];
+            foreach (BlockNode x in blocks) byName.TryAdd(x.Name, x);
+            foreach (BlockNode b in blocks.Where(x => !x.Skipped && !IsComponentBlock(x) && x.Parts.Count == 0 && x.Parameters.Any(IsAutoCurve)))
+            {
+                if (PlacedAhead(b, byName) is not { } placed) continue;
+                int length = placed.Parts.Max(p => p.Length);
+                string size = length == 1 ? "1 bar" : $"{length} bars";
+                string where = $"this block, which follows {placed.Name} ({size} from bar {placed.Parts.Min(p => p.At)}); its bars count from 1 where {placed.Name} starts";
+                foreach (Parameter p in b.Parameters.Where(IsAutoCurve)) CurveOutside(p, p.Value.Trim().Trim('"').Trim(), length, where);
+            }
         }
 
-        /// <summary>A block that is fed by notes (an instrument, an effect): "for auto" takes the length of those notes (the longest, in whole bars), and a fixed length that differs from the length of its only, statically known source gets an info with the fix "for auto".</summary>
+        private static bool IsAutoCurve(Parameter p)
+        {
+            string value = p.Value.Trim().Trim('"').Trim();
+            return value.StartsWith("auto(", StringComparison.Ordinal) && value.EndsWith(')');
+        }
+
+        // the furthest point of a curve beyond a block of this length (a point on bar length + 1 closes the curve and is fine)
+        private void CurveOutside(Parameter p, string value, int length, string where)
+        {
+            double furthest = 0;
+            string? furthestPoint = null;
+            foreach (string point in value[5..^1].Split(','))
+            {
+                int colon = point.IndexOf(':', StringComparison.Ordinal);
+                if (colon < 0 || !double.TryParse(point[..colon].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double bar)) continue;
+                if (bar <= length + 1 || bar <= furthest) continue;
+                furthest = bar;
+                furthestPoint = point.Trim();
+            }
+
+            if (furthestPoint is not null)
+                Add(p.Line, "AMP2264", Severity.Warning, $"The point at bar {Fmt(furthest)} of {p.Name} is outside {where}.", new Opts { Needle = furthestPoint });
+        }
+
+        // the placed block whose bars a block without a placement is made on: up its main input (BlockTiming.Origin of the build), null when the chain
+        // reaches a mixer, a bus or the master (the song's time) or a block with no input
+        // (the song may still carry the written port names here: audio, audio1; they are resolved as the model does)
+        private BlockNode? PlacedAhead(BlockNode block, Dictionary<string, BlockNode> byName)
+        {
+            HashSet<string> seen = [block.Name];
+            BlockNode current = block;
+            while (true)
+            {
+                IReadOnlyList<PortSpec> inputs = Ports(current).Inputs;
+                FromLine? input = current.Froms.Where(f => !f.Disabled)
+                    .FirstOrDefault(f => PortNames.Resolve(inputs, f.Input, false) is "in" or "render_in" or "notes");
+                BlockNode? parent = input is not null && byName.TryGetValue(input.Block, out BlockNode? up) ? up : null;
+                if (parent is null || parent.Type is "mixer" or "bus" or "master" || !seen.Add(parent.Name)) return null;
+                if (parent.Parts.Count > 0) return parent.Parts.All(p => !p.Auto) ? parent : null;
+                current = parent;
+            }
+        }
+
+        private string SongTempo => (Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture);
+
+        /// <summary>The written tail of a block in micro-beats (0 without one, with a value that is not a length, or when its type has a tail parameter of its own).
+        /// Call it inside the song's meter scope.</summary>
+        private long TailOf(BlockNode b)
+        {
+            if (spec.Templates.TryGetValue(b.Type, out TemplateSpec? own) && own.Parameters.ContainsKey("tail")) return 0;
+            Parameter? tail = b.Parameters.LastOrDefault(p => p.Name == "tail");
+            return tail is null ? 0 : NotePipeline.TailTicks(tail.Value, SongTempo) ?? 0;
+        }
+
+        /// <summary>
+        /// A block that is fed by notes (an instrument, an effect): "for auto" takes the length of those notes (the longest, in whole bars) plus the block's
+        /// <c>tail</c>, and a fixed length that differs from the length of its only, statically known source plus its tail gets the info AMP2049, with the
+        /// autofix "add tail" (the exact difference) and the suggestion "for auto", which is not an autofix.
+        /// </summary>
         private void DownstreamSpans(IReadOnlyDictionary<string, FlowEntry> flow)
         {
-            (int Bars, bool Static, bool Single)? Upstream(BlockNode b, HashSet<string> seen)
+            using IDisposable meterScope = NotePipeline.UseMeter((decimal)(Project?.BeatsPerBar ?? 4.0));
+
+            // whether the notes of a block have a span that follows without running anything dynamic: plain notes, a clip written with chords or a melody, or a
+            // pipeline whose sources are such clips (repeat, merge, shift, transpose, concat, bars ... over them). A MIDI file, a component instance, a reference
+            // that loops back and anything dynamic stay unresolved: their span is not derived, and no hint is guessed from it.
+            // one walk budget for this pass (#2557): a tangled graph stops at the limit with one AMP2017 instead of running for hours
+            int steps = 0, cuts = 0;
+            bool spent = false;
+            Dictionary<string, BlockNode> byName = new(StringComparer.Ordinal);   // the first block of a name that is not skipped, as the lookups found it
+            foreach (BlockNode x in blocks)
             {
-                if (!seen.Add(b.Name)) return null;
-                if (IsComponentBlock(b)) return null;   // a component makes its own length (a loop of 4 bars repeated 4 times is 16): what feeds it says nothing about what it gives
+                if (!x.Skipped) byName.TryAdd(x.Name, x);
+            }
+
+            bool Step() => !spent && !(spent = ++steps > MaxGraphWalkSteps);
+            HashSet<string> clipPath = new(StringComparer.Ordinal);
+            Dictionary<string, bool> staticKnown = new(StringComparer.Ordinal);
+            bool StaticClip(string name)
+            {
+                if (staticKnown.TryGetValue(name, out bool known)) return known;
+                if (!Step()) return false;
+                if (!clipPath.Add(name))
+                {
+                    cuts++;
+                    return false;
+                }
+
+                int cutsBefore = cuts;
+                try
+                {
+                    bool result;
+                    if (!byName.TryGetValue(name, out BlockNode? clip) || clip.Type != "midi-clip" || IsComponentBlock(clip)) result = false;
+                    else
+                    {
+                        string? notes = clip.Parameters.FirstOrDefault(p => p.Name == "notes")?.Value;
+                        result = notes is null || !NotePipeline.IsExpression(notes) || NotePipeline.SpanClass(notes, StaticClip) != "unresolved";
+                    }
+
+                    if (cuts == cutsBefore && !spent) staticKnown[name] = result;   // a result that a loop cut short depends on the path: never kept
+                    return result;
+                }
+                finally
+                {
+                    clipPath.Remove(name);
+                }
+            }
+
+            // a block whose length its sources give without looking further: a component, a clip, a midi file with bars (handled false: walk its sources)
+            (bool Handled, (long Span, bool Static, bool Single)? Value) Leaf(BlockNode b)
+            {
+                if (IsComponentBlock(b)) return (true, null);   // a component makes its own length (a loop of 4 bars repeated 4 times is 16): what feeds it says nothing about what it gives
                 if (b.Type == "midi-clip")
                 {
-                    if (!flow.TryGetValue(b.Name, out FlowEntry? e) || e.Result.Value is null) return null;
-                    string text = b.Parameters.FirstOrDefault(p => p.Name == "notes")?.Value ?? string.Empty;
-                    using IDisposable barsScope = NotePipeline.UseMeter((decimal)(Project?.BeatsPerBar ?? 4.0));
-                    int clipBars = NoteFlow.BarsOf(e.Result.Value.Span);
-                    if (b.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double ownBars and >= 1 }) clipBars = Math.Max(clipBars, (int)ownBars);   // a clip that says bars 44 is 44 bars long, whatever its last note is
-                    return (clipBars, !NotePipeline.IsExpression(text) || NotePipeline.SpanClass(text) != "unresolved", true);
+                    if (!flow.TryGetValue(b.Name, out FlowEntry? e) || e.Result.Value is null) return (true, null);
+                    long clipSpan = e.Result.Value.Span;
+                    // a clip that says bars 44 is 44 bars long, whatever its last note is
+                    if (b.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double ownBars and >= 1 }) clipSpan = Math.Max(clipSpan, (long)ownBars * NotePipeline.Bar);
+                    return (true, (clipSpan, StaticClip(b.Name), true));
                 }
 
-                if (b.Type == "midi" && b.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double fileBars and >= 1 }) return ((int)fileBars, true, true);
-                List<(int Bars, bool Static, bool Single)> fed = [];
-                foreach (FromLine f in b.Froms.Where(x => !x.Disabled && x.Output is "notes" or "sequence"))
+                if (b.Type == "midi" && b.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double fileBars and >= 1 }) return (true, ((long)fileBars * NotePipeline.Bar, true, true));
+                return (false, null);
+            }
+
+            List<BlockNode> SourcesOf(BlockNode b) =>
+                [.. b.Froms.Where(x => !x.Disabled && x.Output is "notes" or "sequence").Select(f => byName.GetValueOrDefault(f.Block)).OfType<BlockNode>()];
+
+            (long Span, bool Static, bool Single)? Fed(List<(long Span, bool Static, bool Single)> fed) =>
+                fed.Count == 0 ? null : (fed.Max(x => x.Span), fed.All(x => x.Static), fed.Count == 1 && fed[0].Single);
+
+            // the span the notes of a block reach it with: a walk up its sources with an explicit stack (a chain of thousands of blocks needs no deep stack). A block
+            // already on the path is a loop and gives nothing; a result is kept per block only when no loop was cut below it (then no other path can see a
+            // different one), and never for a root that is a later block of a name (the sources resolve to the first one)
+            Dictionary<BlockNode, (long Span, bool Static, bool Single)?> memo = new(ReferenceEqualityComparer.Instance);
+            (long Span, bool Static, bool Single)? Upstream(BlockNode root)
+            {
+                if (spent) return null;
+                (bool handled, (long Span, bool Static, bool Single)? leaf) = Leaf(root);
+                if (handled) return leaf;
+                bool useMemo = byName.GetValueOrDefault(root.Name) == root;
+                if (useMemo && memo.TryGetValue(root, out var had)) return had;
+                HashSet<string> path = new(StringComparer.Ordinal) { root.Name };
+                Stack<WalkFrame> stack = new();
+                stack.Push(new WalkFrame(root, SourcesOf(root)));
+                while (true)
                 {
-                    BlockNode? source = blocks.FirstOrDefault(x => !x.Skipped && x.Name == f.Block);
-                    if (source is null) continue;
-                    (int, bool, bool)? up = Upstream(source, new HashSet<string>(seen, StringComparer.Ordinal));
-                    if (up is not null) fed.Add(up.Value);
-                }
+                    WalkFrame top = stack.Peek();
+                    if (top.Next < top.Sources.Count)
+                    {
+                        BlockNode source = top.Sources[top.Next++];
+                        if (path.Contains(source.Name))
+                        {
+                            top.Cut = true;
+                            continue;
+                        }
 
-                return fed.Count == 0 ? null : (fed.Max(x => x.Bars), fed.All(x => x.Static), fed.Count == 1 && fed[0].Single);
+                        if (useMemo && memo.TryGetValue(source, out var kept))
+                        {
+                            if (kept is not null) top.Fed.Add(kept.Value);
+                            continue;
+                        }
+
+                        if (!Step()) return null;
+                        (bool isLeaf, (long Span, bool Static, bool Single)? value) = Leaf(source);
+                        if (isLeaf)
+                        {
+                            if (value is not null) top.Fed.Add(value.Value);
+                            continue;
+                        }
+
+                        path.Add(source.Name);
+                        stack.Push(new WalkFrame(source, SourcesOf(source)));
+                        continue;
+                    }
+
+                    stack.Pop();
+                    path.Remove(top.Block.Name);
+                    (long Span, bool Static, bool Single)? result = Fed(top.Fed);
+                    if (useMemo && !top.Cut && !spent) memo[top.Block] = result;
+                    if (stack.Count == 0) return result;
+                    WalkFrame parent = stack.Peek();
+                    parent.Cut |= top.Cut;
+                    if (result is not null) parent.Fed.Add(result.Value);
+                }
             }
 
             foreach (BlockNode b in blocks.Where(x => !x.Skipped && x.Type is not ("midi-clip" or "midi") && !IsComponentBlock(x) && x.Froms.Any(f => !f.Disabled && f.Output is "notes" or "sequence") && (x.Parts.Count > 0 || x.Froms.Any(f => f.Output == "sequence") || !x.Parameters.Any(p => p.Name == "bars"))))
             {
-                (int Bars, bool Static, bool Single)? up = Upstream(b, new HashSet<string>(StringComparer.Ordinal));
+                bool wasSpent = spent;
+                (long Span, bool Static, bool Single)? up = Upstream(b);
+                if (spent && !wasSpent)
+                {
+                    string limit = MaxGraphWalkSteps.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+                    Add(b.Line, "AMP2017", Severity.Warning, $"The blocks that feed notes to \"{b.Name}\" make a graph too tangled to follow (more than {limit} steps): "
+                        + "the lengths of this block and the blocks after it are not taken from their notes.", new Opts { Hint = "Untangle the from lines, or give the blocks a length (for 8)." });
+                }
+
+                long tail = TailOf(b);
+                int needed = up is null ? 1 : NoteFlow.BarsOf(up.Value.Span + tail);   // the notes and the ring-out after them, in whole bars
                 if (b.Parts.Count == 0)
                 {
                     // no placement and no bars of its own: music longer than the default 8 bars is not cut off, the block follows it ("for auto" by default)
-                    if (up is { Static: true, Single: true } longer && longer.Bars > 8 && !b.Parameters.Any(p => p.Name == "bars")) b.AutoBars = longer.Bars;
+                    if (up is { Static: true, Single: true } && needed > 8 && !b.Parameters.Any(p => p.Name == "bars")) b.AutoBars = needed;
                     continue;
                 }
 
@@ -2113,17 +2391,72 @@ public static partial class Parser
                     if (b.Parts[k].Auto)
                     {
                         if (up is null) Add(b.Line, "AMP2036", Severity.Warning, "For auto needs notes that feed this block (a midi-clip connected with from ... -> notes): the length is taken as 1 bar until there are.", new Opts { Needle = "auto" });
-                        else b.Parts[k] = b.Parts[k] with { Length = up.Value.Bars };
+                        else b.Parts[k] = b.Parts[k] with { Length = needed };
                     }
-                    else if (up is { Static: true, Single: true } known && b.Parts.Count == 1 && known.Bars != b.Parts[k].Length)
+                    else if (up is { Static: true, Single: true } known && b.Parts.Count == 1 && needed != b.Parts[k].Length)
                     {
-                        string raw = b.Line >= 0 && b.Line < lines.Length ? lines[b.Line] : string.Empty;
-                        int forAt = raw.IndexOf(" for ", StringComparison.Ordinal);
-                        string len = b.Parts[k].Length.ToString(CultureInfo.InvariantCulture);
-                        Add(b.Line, "AMP2049", Severity.Info, $"The notes that feed this block are {known.Bars} bar(s) long, this part says {len}.", new Opts { Needle = len, From = forAt < 0 ? 0 : forAt + 5, FixLabel = "Use auto span", FixNeedle = len, FixText = "auto" });
+                        SpanHint(b, b.Parts[k].Length, known.Span, tail);
                     }
                 }
             }
+        }
+
+        /// <summary>The most steps the walks of one pass of <see cref="DownstreamSpans"/> take before they stop with AMP2017 (#2557).</summary>
+        internal const int MaxGraphWalkSteps = 1_000_000;
+
+        // a block on the walk stack of DownstreamSpans: its sources, the next one to visit, what they gave, and whether a loop was cut below it
+        private sealed class WalkFrame(BlockNode block, List<BlockNode> sources)
+        {
+            public BlockNode Block { get; } = block;
+
+            public List<BlockNode> Sources { get; } = sources;
+
+            public List<(long Span, bool Static, bool Single)> Fed { get; } = [];
+
+            public int Next { get; set; }
+
+            public bool Cut { get; set; }
+        }
+
+        // AMP2049 on a block whose part (for len) differs from its notes plus its tail. The autofix writes the exact difference as the tail (or corrects the tail
+        // there is); "for auto" is offered next to it as a suggestion that is not an autofix (Risky: no "fix all", not preferred), because it can cut a ring-out.
+        // When the notes alone reach the end of the part, there is no tail to write and the suggestion is the only fix.
+        private void SpanHint(BlockNode b, int len, long span, long tail)
+        {
+            string raw = b.Line >= 0 && b.Line < lines.Length ? lines[b.Line] : string.Empty;
+            string lenText = len.ToString(CultureInfo.InvariantCulture);
+            int forAt = raw.IndexOf(" for ", StringComparison.Ordinal);
+            int lenAt = forAt < 0 ? -1 : raw.IndexOf(lenText, forAt + 5, StringComparison.Ordinal);
+            Fix? useAuto = lenAt < 0 ? null : new Fix("Use auto span", "replace", "auto", b.Line + 1, CodePointColumn(raw, lenAt) + 1, CodePointColumn(raw, lenAt + lenText.Length) + 1, true);
+            int noteBars = NoteFlow.BarsOf(span);
+            string message = tail == 0
+                ? $"The notes that feed this block are {noteBars} bar(s) long, this part says {len}."
+                : $"The notes that feed this block are {noteBars} bar(s) long and its tail is {NotePipeline.TailText(tail)}, together {NoteFlow.BarsOf(span + tail)} bar(s); this part says {len}.";
+            long missing = (len * NotePipeline.Bar) - span;
+            Fix? addTail = null;
+            if (missing > 0)
+            {
+                string text = NotePipeline.TailText(missing);
+                Parameter? written = b.Parameters.LastOrDefault(p => p.Name == "tail");
+                if (written is not null && written.Line >= 0 && written.Line < lines.Length)
+                {
+                    string line = lines[written.Line];
+                    string value = written.Value.Trim();
+                    int name = line.IndexOf("tail", StringComparison.Ordinal);
+                    int at = name < 0 || value.Length == 0 ? -1 : line.IndexOf(value, name + 4, StringComparison.Ordinal);
+                    if (at >= 0) addTail = new Fix($"Set tail to {text}", "replace", text, written.Line + 1, CodePointColumn(line, at) + 1, CodePointColumn(line, at + value.Length) + 1, false);
+                }
+                else if (b.CloseLine > b.Line + 1 && b.Line + 1 < lines.Length)
+                {
+                    string first = lines[b.Line + 1];
+                    string indent = first[..(first.Length - first.TrimStart().Length)];
+                    addTail = new Fix($"Add tail {text}", "replace", $"{indent}tail {text}\n", b.Line + 2, 1, 1, false);
+                }
+            }
+
+            Fix? main = addTail ?? useAuto;
+            IReadOnlyList<Fix>? others = addTail is not null && useAuto is not null ? [useAuto] : null;
+            Add(b.Line, "AMP2049", Severity.Info, message, new Opts { Needle = lenText, From = forAt < 0 ? 0 : forAt + 5, Explicit = main, Alternatives = others });
         }
 
         /// <summary>The <c>block.notes</c> that note pipelines read, collected before the note flow replaces a pipeline by its value (the unused-output lint needs them).</summary>
@@ -2216,7 +2549,7 @@ public static partial class Parser
                 {
                     if (!b.Parts[k].Auto) continue;
                     int bars;
-                    using (NotePipeline.UseMeter((decimal)(Project?.BeatsPerBar ?? 4.0))) bars = mine?.Result.Value is { } v ? NoteFlow.BarsOf(v.Span) : 1;
+                    using (NotePipeline.UseMeter((decimal)(Project?.BeatsPerBar ?? 4.0))) bars = mine?.Result.Value is { } v ? NoteFlow.BarsOf(v.Span + TailOf(b)) : 1;   // the notes and its tail
                     if (mine?.Result.Value is null) Add(b.Line, "AMP2036", Severity.Warning, "For auto needs the notes of this clip to be valid: the length is taken as 1 bar until they are.", new Opts { Needle = "auto" });
                     b.Parts[k] = b.Parts[k] with { Length = bars };
                 }
@@ -2811,6 +3144,39 @@ public static partial class Parser
                         continue;
                     }
 
+                    if (p.Name == "takes" && !t.Parameters.ContainsKey("takes"))
+                    {
+                        // a block can keep its own take format (ample 3): takes 16 keeps a lo-fi effect 16-bit in a float song, takes float asks for float
+                        string word = p.Value.Trim().Trim('"');
+                        if (SongVersion < AmpleVersions.FloatAllFrom)
+                        {
+                            Opts old = new() { Needle = p.Name, Hint = "Change the version, or write takes on the composition line." };
+                            Add(p.Line, "AMP1151", Severity.Error, $"takes on {b.Name} needs ample 3 or later.", old);
+                        }
+                        else if (word is not ("16" or "float"))
+                        {
+                            Opts bad = new() { Needle = p.Name, Hint = "Write takes 16 or takes float." };
+                            Add(p.Line, "AMP1154", Severity.Error, $"takes {word} is not a take format of a block: float or 16.", bad);
+                        }
+
+                        continue;
+                    }
+
+                    if (p.Name == "tail" && !t.Parameters.ContainsKey("tail"))
+                    {
+                        // every block can say that it runs on past its last note on purpose (a ring-out): AMP2049 counts it and for auto adds it; it never changes the sound
+                        // (a block type with a tail parameter of its own, the master, keeps its meaning)
+                        long? tailTicks;
+                        using (NotePipeline.UseMeter((decimal)(Project?.BeatsPerBar ?? 4.0))) tailTicks = NotePipeline.TailTicks(p.Value, SongTempo);
+                        if (tailTicks is null)
+                        {
+                            const string TailHint = "For example tail 1bar, tail 2beats or tail 500ms: how far this block runs on past its last note on purpose.";
+                            Add(p.Line, "AMP2268", Severity.Error, $"A tail is a length, not \"{p.Value.Trim()}\".", new Opts { Needle = p.Name, Hint = TailHint });
+                        }
+
+                        continue;
+                    }
+
                     ComponentDefinition? ownerOf = Components.Definitions.Concat(options.Components ?? []).FirstOrDefault(c => c.Name == b.Type);
                     if (!t.Parameters.ContainsKey(p.Name) && ownerOf is { } owner && owner.PrivateProperties.Any(q => q.Name == p.Name))
                     {
@@ -2822,6 +3188,18 @@ public static partial class Parser
                     if (b.Type == "compressor" && p.Name == "detector")
                     {
                         AddRemovedDetector(b, p);
+                        continue;
+                    }
+
+                    if (b.Type is "master" or "delay-llama" && p.Name == "math" && !t.Parameters.ContainsKey(p.Name))
+                    {
+                        // #2790: nothing in a master or Delay Llama block reads the word (constants; EngineMath always);
+                        // songs migrated before still carry the line
+                        AddIgnored(
+                            p.Line,
+                            "AMP2106",
+                            "math does nothing in a " + b.Type + " block: its samples do not depend on the maths, so the line is ignored.",
+                            new Opts { Needle = p.Name, Hint = "Remove the line." });
                         continue;
                     }
 
@@ -3149,47 +3527,59 @@ public static partial class Parser
                 }
             }
 
+            // the loops of the graph (AMP2010): a depth-first walk with an explicit stack and one path (#2557: a chain of thousands of blocks needs no deep stack);
+            // the froms of a block come before its control references, and a source is the first block of its name, skipped or not
             Dictionary<string, int> state = [];
-            foreach (BlockNode b in blocks.Where(x => !x.Skipped))
+            Dictionary<string, BlockNode> firstOf = new(StringComparer.Ordinal);
+            foreach (BlockNode x in blocks) firstOf.TryAdd(x.Name, x);
+            List<string> path = [];
+            foreach (BlockNode root in blocks.Where(x => !x.Skipped))
             {
-                Dfs(b, []);
+                Stack<(BlockNode Block, List<BlockNode> Next, int At)> stack = new();
+                if (!Enter(root)) continue;
+                stack.Push((root, SourcesOf(root), 0));
+                while (stack.Count > 0)
+                {
+                    (BlockNode block, List<BlockNode> next, int at) = stack.Pop();
+                    if (at < next.Count)
+                    {
+                        stack.Push((block, next, at + 1));
+                        BlockNode src = next[at];
+                        if (Enter(src)) stack.Push((src, SourcesOf(src), 0));
+                        continue;
+                    }
+
+                    state[block.Name] = 2;
+                    path.RemoveAt(path.Count - 1);
+                }
             }
 
-            void Dfs(BlockNode b, List<string> path)
+            List<BlockNode> SourcesOf(BlockNode b)
             {
-                state.TryGetValue(b.Name, out int s);
-                if (s == 2)
+                List<BlockNode> next = [];
+                foreach (string name in b.Froms.Where(f => !f.Disabled).Select(f => f.Block).Concat(b.ControlRefs.Select(c => c.Block)))
                 {
-                    return;
+                    if (firstOf.TryGetValue(name, out BlockNode? src) && !ReferenceEquals(src, b)) next.Add(src);
                 }
 
+                return next;
+            }
+
+            // a block is entered (true) the first time; one on the path is a loop, one already done is nothing
+            bool Enter(BlockNode b)
+            {
+                state.TryGetValue(b.Name, out int s);
+                if (s == 2) return false;
                 if (s == 1)
                 {
                     int start = path.IndexOf(b.Name);
                     Add(b.Line, "AMP2010", Severity.Error, "Cycle: " + string.Join(" → ", path.Skip(start).Append(b.Name)), new Opts { Hint = "Blocks cannot depend on each other in a loop." });
-                    return;
+                    return false;
                 }
 
                 state[b.Name] = 1;
-                foreach (FromLine f in b.Froms.Where(f => !f.Disabled))
-                {
-                    BlockNode? src = blocks.FirstOrDefault(x => x.Name == f.Block);
-                    if (src is not null && !ReferenceEquals(src, b))
-                    {
-                        Dfs(src, [.. path, b.Name]);
-                    }
-                }
-
-                foreach (ControlRef c in b.ControlRefs)
-                {
-                    BlockNode? src = blocks.FirstOrDefault(x => x.Name == c.Block);
-                    if (src is not null && !ReferenceEquals(src, b))
-                    {
-                        Dfs(src, [.. path, b.Name]);
-                    }
-                }
-
-                state[b.Name] = 2;
+                path.Add(b.Name);
+                return true;
             }
         }
 
@@ -3376,20 +3766,30 @@ public static partial class Parser
                     }
                 }
 
-                bool Reach(string title, HashSet<string> seenReach)
+                // whether a master is reached downstream of a block (L007): a walk with its own stack, so a long chain needs no deep stack (#2557)
+                Dictionary<string, BlockNode> firstOk = new(StringComparer.Ordinal);
+                foreach (BlockNode x in ok) firstOk.TryAdd(x.Name, x);
+                bool Reach(string title)
                 {
-                    if (!seenReach.Add(title))
+                    HashSet<string> seenReach = [];
+                    Stack<string> todo = new([title]);
+                    while (todo.Count > 0)
                     {
-                        return false;
+                        string at = todo.Pop();
+                        if (!seenReach.Add(at)) continue;
+                        if (firstOk.TryGetValue(at, out BlockNode? bb) && bb.Type == "master") return true;
+                        if (down.TryGetValue(at, out List<string>? next))
+                        {
+                            foreach (string n in next) todo.Push(n);
+                        }
                     }
 
-                    BlockNode? bb = ok.FirstOrDefault(x => x.Name == title);
-                    return (bb is not null && bb.Type == "master") || (down.TryGetValue(title, out List<string>? next) && next.Any(n => Reach(n, seenReach)));
+                    return false;
                 }
 
                 foreach (BlockNode b in ok)
                 {
-                    if (b.Type != "master" && spec.Templates[b.Type].Outputs.Any(o => o.Type == "audio") && !Reach(b.Name, []))
+                    if (b.Type != "master" && spec.Templates[b.Type].Outputs.Any(o => o.Type == "audio") && !Reach(b.Name))
                     {
                         L("L007", b, $"\"{b.Name}\" makes audio but never reaches the master.", new Opts { Needle = b.RawName, Hint = "Connect it to the mixer or another block that leads to the master." });
                     }
@@ -3435,8 +3835,28 @@ public static partial class Parser
 
             // L013: a controller of a clip that is not a value it can play (the build would stop with AMP5506); L012: a clip with controllers that only the gm block
             // plays (modwheel, sustain, the sends, cc) whose notes reach another instrument, directly or through note blocks (it plays only volume, expression and pan)
-            bool NotesFrom(BlockNode b, string clip, HashSet<string> seen) => b.Froms.Where(f => !f.Disabled && f.Output == "notes")
-                .Any(f => f.Block == clip || (seen.Add(f.Block) && blocks.FirstOrDefault(x => !x.Skipped && x.Name == f.Block) is { } up && NotesFrom(up, clip, seen)));
+            // whether the notes of a clip reach a block through notes lines (L012): a walk with its own stack (#2557); the blocks between are the first of their name that is not skipped
+            Dictionary<string, BlockNode> firstPlaying = new(StringComparer.Ordinal);
+            foreach (BlockNode x in blocks)
+            {
+                if (!x.Skipped) firstPlaying.TryAdd(x.Name, x);
+            }
+
+            bool NotesFrom(BlockNode b, string clip)
+            {
+                HashSet<string> seen = [];
+                Stack<BlockNode> todo = new([b]);
+                while (todo.Count > 0)
+                {
+                    foreach (FromLine f in todo.Pop().Froms.Where(f => !f.Disabled && f.Output == "notes"))
+                    {
+                        if (f.Block == clip) return true;
+                        if (seen.Add(f.Block) && firstPlaying.TryGetValue(f.Block, out BlockNode? up)) todo.Push(up);
+                    }
+                }
+
+                return false;
+            }
             foreach (BlockNode clip in ok.Where(x => x.Type == "midi-clip"))
             {
                 List<string> gmOnly = [];
@@ -3456,7 +3876,7 @@ public static partial class Parser
                 }
 
                 if (gmOnly.Count == 0) continue;
-                foreach (BlockNode player in ok.Where(x => !ClipControlSyntax.PlaysAll.Contains(x.Type) && spec.Templates[x.Type].Outputs.Any(o => o.Type == "audio") && NotesFrom(x, clip.Name, [])))
+                foreach (BlockNode player in ok.Where(x => !ClipControlSyntax.PlaysAll.Contains(x.Type) && spec.Templates[x.Type].Outputs.Any(o => o.Type == "audio") && NotesFrom(x, clip.Name)))
                 {
                     // a synth 2.0 or sampler 2.0 block (it has sections) follows the controllers of "cc" as the sources cc0 to cc127
                     List<string> left = player.Type is "synth" or "sampler" && player.Sections.Count > 0 ? [.. gmOnly.Where(n => n != "cc")] : gmOnly;
@@ -3525,6 +3945,22 @@ public static partial class Parser
 
         /// <summary>Lets a block type this build extends read the block: another template, or unknown lines left alone. Nothing in a build without one.</summary>
         partial void ExtendBlock(BlockNode b, ref TemplateSpec t, ref bool looseParameters);
+
+        /// <summary>Gives a template the sections of this block (the settings of its plugin).</summary>
+        /// <param name="b">The block.</param>
+        /// <param name="t">The template.</param>
+        partial void ExtendSections(BlockNode b, ref TemplateSpec t);
+
+        /// <summary>Lets a build read a top-level line of its own. Nothing in a build without one.</summary>
+        partial void ExtraLine(int i, string line, ref bool handled);
+
+        // a statement that spans lines (a blob block): the hook reads its lines and moves i to the last one
+        partial void ExtraBody(ref int i, string line, ref bool handled);
+
+        // after the parse: what the blocks name in the song (their state) is put on them
+        partial void AttachBlobs();
+
+        public void AttachBlobsToBlocks() => AttachBlobs();
 
         /// <summary>Lets a block type this build extends check the block once its lines are read. Nothing in a build without one.</summary>
         partial void CheckExtended(BlockNode b);

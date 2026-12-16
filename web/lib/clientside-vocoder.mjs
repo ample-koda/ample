@@ -1,7 +1,9 @@
 // The vocoder in the browser: the same steps as Vocoder.Process of the engine (ExtraVocoder.cs): a voice (the modulator) and a carrier are split into the same band-pass bands, the loudness of every
 // band of the voice sets that of the carrier, noise that follows the highest band keeps s and t clear, and the level is matched to the carrier. Float math: an approximation of the engine. @ample:vocoder
+import { floatAll } from './float-all.mjs';
 import { pause } from './yield-slice.mjs';
 import { curvePerSample } from './curve-reader.mjs';
+import { mathOf } from './sample-math.mjs';
 
 /** How many samples share one tuning of the bands when low, high, width or shift follow curves (twin of Vocoder.CurveBlock). */
 export const VOCODER_CURVE_BLOCK = 32;
@@ -17,15 +19,18 @@ export function vocoderSettings(params) {
   return {
     bands: Math.round(number(params.bands, 20, 4, 40)), low: number(params.low, 120, 40, 2000), high: number(params.high, 7500, 1000, 16000), attack: number(params.attack, 4, 0.1, 100),
     release: number(params.release, 70, 1, 1000), width: number(params.width, 140, 50, 300) / 100, sibilance: number(params.sibilance, 35, 0, 100) / 100, shift: number(params.shift, 0, -24, 24),
-    mix: number(params.mix, 100, 0, 100) / 100, gain: number(params.gain, 0, -36, 12),
+    mix: number(params.mix, 100, 0, 100) / 100, gain: number(params.gain, 0, -36, 12), math: mathOf(params),
   };
 }
 
-const coefficients = (centre, q, rate) => { const w = 2 * Math.PI * Math.min(centre, rate * 0.45) / rate, alpha = Math.sin(w) / (2 * q), a0 = 1 + alpha; return { b0: alpha / a0, a1: -2 * Math.cos(w) / a0, a2: (1 - alpha) / a0 }; };
+const coefficients = (centre, q, rate, m) => {
+  const w = 2 * Math.PI * Math.min(centre, rate * 0.45) / rate, alpha = m.sin(w) / (2 * q), a0 = 1 + alpha;
+  return { b0: alpha / a0, a1: -2 * m.cos(w) / a0, a2: (1 - alpha) / a0 };
+};
 
 /** A bank of cascaded band-pass pairs: step(x, out) writes the output of every band into out; step.tune(centres, q) tunes it again and keeps its state. */
-function bank(centres, q, rate) {
-  let k = centres.map((c) => coefficients(c, q, rate));
+function bank(centres, q, rate, m) {
+  let k = centres.map((c) => coefficients(c, q, rate, m));
   const n = centres.length;
   const state = new Float64Array(n * 8);   // per band: stage one x1 x2 y1 y2, stage two x1 x2 y1 y2 (two floats of padding are not needed: 8 slots)
   const step = (x, out) => {
@@ -38,15 +43,15 @@ function bank(centres, q, rate) {
       out[b] = y2;
     }
   };
-  step.tune = (newCentres, newQ) => { k = newCentres.map((c) => coefficients(c, newQ, rate)); };
+  step.tune = (newCentres, newQ) => { k = newCentres.map((c) => coefficients(c, newQ, rate, m)); };
   return step;
 }
 
 // the centres and the q of the bands for low, high, width and shift, as the constructor of the engine's Bank (and its Tune) work them out
-function tuning(bands, lowHz, highHz, width, shiftSemitones, rate) {
-  const low = Math.min(Math.max(lowHz, 40), rate * 0.2), high = Math.min(Math.max(highHz, low * 1.5), rate * 0.45), spacing = Math.log2(high / low) / Math.max(1, bands - 1);
-  const octaves = Math.max(0.1, spacing * Math.min(3, Math.max(0.5, width))), q = 1 / (2 ** (octaves / 2) - 2 ** (-octaves / 2));
-  const centres = Array.from({ length: bands }, (_, b) => low * 2 ** (spacing * b)), factor = 2 ** (Math.min(24, Math.max(-24, shiftSemitones)) / 12);
+function tuning(bands, lowHz, highHz, width, shiftSemitones, rate, m) {
+  const low = Math.min(Math.max(lowHz, 40), rate * 0.2), high = Math.min(Math.max(highHz, low * 1.5), rate * 0.45), spacing = m.log2(high / low) / Math.max(1, bands - 1);
+  const octaves = Math.max(0.1, spacing * Math.min(3, Math.max(0.5, width))), q = 1 / (m.pow(2, octaves / 2) - m.pow(2, -octaves / 2));
+  const centres = Array.from({ length: bands }, (_, b) => low * m.pow(2, spacing * b)), factor = m.pow(2, Math.min(24, Math.max(-24, shiftSemitones)) / 12);
   return { centres, q, carrier: centres.map((c) => c * factor) };
 }
 
@@ -65,15 +70,16 @@ export async function vocodeAudio(modulator, carrier, params, signal, timing = n
   const s = vocoderSettings(params), rate = carrier.sampleRate;
   if (params.enabled === 'off') return carrier;
   const voiceFrames = modulator.channels[0]?.length || 0, frames = Math.max(voiceFrames, ...carrier.channels.map((c) => c.length));
-  const bands = s.bands, low = Math.min(s.low, rate * 0.2), high = Math.min(Math.max(s.high, low * 1.5), rate * 0.45), spacing = Math.log2(high / low) / Math.max(1, bands - 1);
-  const octaves = Math.max(0.1, spacing * s.width), q = 1 / (2 ** (octaves / 2) - 2 ** (-octaves / 2));
-  const centres = Array.from({ length: bands }, (_, b) => low * 2 ** (spacing * b)), factor = 2 ** (s.shift / 12);
-  const attack = 1 - Math.exp(-1 / (rate * Math.max(0.1, s.attack) / 1000)), release = 1 - Math.exp(-1 / (rate * Math.max(1, s.release) / 1000));
-  const voiceBank = bank(centres, q, rate), carrierBanks = carrier.channels.map(() => bank(centres.map((c) => c * factor), q, rate));
+  const sm = s.math;   // the block's maths (#2515)
+  const bands = s.bands, low = Math.min(s.low, rate * 0.2), high = Math.min(Math.max(s.high, low * 1.5), rate * 0.45), spacing = sm.log2(high / low) / Math.max(1, bands - 1);
+  const octaves = Math.max(0.1, spacing * s.width), q = 1 / (sm.pow(2, octaves / 2) - sm.pow(2, -octaves / 2));
+  const centres = Array.from({ length: bands }, (_, b) => low * sm.pow(2, spacing * b)), factor = sm.pow(2, s.shift / 12);
+  const attack = 1 - sm.exp(-1 / (rate * Math.max(0.1, s.attack) / 1000)), release = 1 - sm.exp(-1 / (rate * Math.max(1, s.release) / 1000));
+  const voiceBank = bank(centres, q, rate, sm), carrierBanks = carrier.channels.map(() => bank(centres.map((c) => c * factor), q, rate, sm));
   const envelope = new Float64Array(bands), voiceBands = new Float64Array(bands), carrierBands = new Float64Array(bands);
   const result = carrier.channels.map(() => new Float64Array(frames)), energyOut = carrier.channels.map(() => 0), energyCarrier = carrier.channels.map(() => 0);
   // the high-pass of the s and t sounds: two RBJ stages at 5 kHz (24 dB an octave), as Vocoder.Bank (HighPass, HighPassed)
-  const hpW = 2 * Math.PI * Math.min(5000, rate * 0.45) / rate, hpAlpha = Math.sin(hpW) / (2 * 0.7071067811865476), hpCos = Math.cos(hpW), hpA0 = 1 + hpAlpha;
+  const hpW = 2 * Math.PI * Math.min(5000, rate * 0.45) / rate, hpAlpha = sm.sin(hpW) / (2 * 0.7071067811865476), hpCos = sm.cos(hpW), hpA0 = 1 + hpAlpha;
   const hpK = [(1 + hpCos) / 2 / hpA0, -(1 + hpCos) / hpA0, -2 * hpCos / hpA0, (1 - hpAlpha) / hpA0];
   const highPassed = (st, x) => {
     for (let o = 0; o < 8; o += 4) {
@@ -93,14 +99,14 @@ export async function vocodeAudio(modulator, carrier, params, signal, timing = n
   };
   const at = (curve, i, value) => (curve ? curve[Math.min(i, curve.length - 1)] : value);
   const retunes = curves.low || curves.high || curves.width || curves.shift;
-  const smooth = 1 - Math.exp(-1 / (rate * UNVOICED_MS / 1000));
+  const smooth = 1 - sm.exp(-1 / (rate * UNVOICED_MS / 1000));
   let highPower1 = 0, highPower = 0, fullPower1 = 0, fullPower = 0, rng = 1;
   const carrierLevel = carrier.channels.map(() => 0);
   const noise = () => { rng = (Math.imul(rng, 1103515245) + 12345) >>> 0; return (((rng >>> 16) & 0x7fff) / 16384) - 1; };
   for (let i = 0; i < frames; i++) {
     if ((i & 32767) === 0) { signal?.throwIfAborted(); await pause(); }
     if (retunes && i % VOCODER_CURVE_BLOCK === 0) {
-      const t = tuning(bands, at(curves.low, i, s.low), at(curves.high, i, s.high), at(curves.width, i, s.width * 100) / 100, at(curves.shift, i, s.shift), rate);
+      const t = tuning(bands, at(curves.low, i, s.low), at(curves.high, i, s.high), at(curves.width, i, s.width * 100) / 100, at(curves.shift, i, s.shift), rate, sm);
       voiceBank.tune(t.centres, t.q);
       for (const b of carrierBanks) b.tune(t.carrier, t.q);
     }
@@ -127,13 +133,13 @@ export async function vocodeAudio(modulator, carrier, params, signal, timing = n
       result[c][i] = sum; energyOut[c] += sum * sum; energyCarrier[c] += x * x;
     }
   }
-  const gain = 10 ** (s.gain / 20);
+  const gain = sm.pow(10, s.gain / 20);
   const channels = result.map((out, c) => {
     const unit = energyOut[c] > 1e-18 ? Math.sqrt(energyCarrier[c] / energyOut[c]) : 0, scale = unit * gain, dry = carrier.channels[c], made = new Float32Array(frames);
     if (curves.mix || curves.gain) {
       // the mix and the gain per sample, as the engine does with curves
       for (let i = 0; i < frames; i++) {
-        const mix = Math.min(1, Math.max(0, at(curves.mix, i, s.mix * 100) / 100)), g = 10 ** (Math.min(12, Math.max(-36, at(curves.gain, i, s.gain))) / 20);
+        const mix = Math.min(1, Math.max(0, at(curves.mix, i, s.mix * 100) / 100)), g = sm.pow(10, Math.min(12, Math.max(-36, at(curves.gain, i, s.gain))) / 20);
         made[i] = (i < dry.length ? dry[i] : 0) * (1 - mix) + out[i] * unit * g * mix;
       }
       return made;
@@ -142,6 +148,8 @@ export async function vocodeAudio(modulator, carrier, params, signal, timing = n
     return made;
   });
   // the soft limit above 0.95 of full scale (twin of Vocoder.SoftLimit): a sample at or below it is not touched
-  for (const ch of channels) for (let i = 0; i < ch.length; i++) ch[i] = softLimit(ch[i]);
+  // float mode (ample 3): the build's LimitedD, the limit on the 32767 scale, nothing rounded
+  if (floatAll()) for (const ch of channels) for (let i = 0; i < ch.length; i++) ch[i] = softLimit(ch[i] * 32768 / 32767) * 32767 / 32768;
+  else for (const ch of channels) for (let i = 0; i < ch.length; i++) ch[i] = softLimit(ch[i]);
   return { sampleRate: rate, channels };
 }

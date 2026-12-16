@@ -41,6 +41,9 @@ internal sealed class AdaptiveRun(long pre, int parallelism)
     /// <summary>Gets the ranges of the blocks that two or more blocks read, made once within the run (several threads may ask).</summary>
     public ConcurrentDictionary<(string Name, long A, long B), Once> Memo { get; } = new();
 
+    /// <summary>Gets the same for a float song (ample 3): ranges as floats.</summary>
+    public ConcurrentDictionary<(string Name, long A, long B), Lazy<float[][]>> FloatMemo { get; } = new();
+
     public long Frames => Interlocked.Read(ref frames);
 
     public int Blocks => Volatile.Read(ref blocks);
@@ -111,11 +114,20 @@ internal sealed partial class SegmentPlanner : IApproximatePlanner
         };
         PlanContext ctx = new(isObsolete, token: token) { Adaptive = run };
         short[][] made;
+        float[][]? madeFloat = null;
         AdaptiveRun? outer = estimating;
         estimating = run;
         try
         {
-            made = Compute(ctx, block, from, limit);   // the top block's own refusal is the caller's: only the blocks below it are left silent
+            if (UsesFloat(ctx, Block(block), KeyOf(Block(block)) is not null) && limit > from)
+            {
+                madeFloat = ComputeFloat(ctx, block, from, limit);   // ample 3: the floats; the 16-bit steps below are their rounding
+                made = RoundSteps(madeFloat);
+            }
+            else
+            {
+                made = Compute(ctx, block, from, limit);
+            }   // the top block's own refusal is the caller's: only the blocks below it are left silent
         }
         finally
         {
@@ -128,6 +140,7 @@ internal sealed partial class SegmentPlanner : IApproximatePlanner
         run.Outputs?.TryAdd(block, (from, made));
         return new ApproximateResult(frames, from, run.Frames, run.Blocks, run.Approximate, new Dictionary<string, string>(run.Refused, StringComparer.Ordinal))
         {
+            FloatFrames = madeFloat is null ? null : [.. madeFloat.Select(c => c[(int)skip..])],
             Blocks = run.Outputs,
             Estimated = [.. run.Estimated.Keys.Order(StringComparer.Ordinal)],
         };
@@ -156,7 +169,7 @@ internal sealed partial class SegmentPlanner : IApproximatePlanner
         if (block.Type == "reverb") return 4L * Rate;
         if (block.Type != "delay") return 0;
         int feedback = Math.Clamp(Ample.Audio.Engine.AudioEffects.Read(T("feedback"), 35), 0, 90);
-        double echoes = feedback <= 0 ? 1 : Math.Ceiling(Math.Log(0.01) / Math.Log(feedback / 100.0)) + 1;
+        double echoes = Ample.Audio.Streaming.StreamingEffects.EchoesFor(feedback, 0.01);   // the engine's own maths: the same place on every machine (#2515)
         bool synced = T("sync").Length > 0 && T("sync") != "off";   // a synced echo: taken as a beat long
         double one = synced ? Bar / 4.0 : Math.Clamp(Ample.Audio.Engine.AudioEffects.Read(T("time"), 250), 1, 2000) * (double)Rate / 1000;
         return (long)(one * echoes);

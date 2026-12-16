@@ -24,14 +24,41 @@ public sealed partial class FuseChainHost
             (byte[]? data, _, string why) = await Task.Run(() => current.BuildBlockDataAsync(path, text, notes.Block, notes.Output));
             if (data is null) return (false, why);
             // a SoundFont keeps the level it has: learning it again takes seconds on a long song and makes the whole instrument jump in volume
-            bool done = await Task.Run(() => voice.Renote(instrument, playing => FuseInstruments.Create(
+            bool done = await Task.Run(() => voice.Renote(instrument, place => FuseInstruments.Create(
                 current.Spec, current.ProjectRoot, parsed, node, data, rate,
-                playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : current.Measures), data));
+                place.Instrument is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : current.Measures, place.Key), data));
             if (!done) return (false, instrument + " cannot take new notes while it plays");
             RenderTrace.Line("notes taken by " + instrument + ": " + data.Length + " bytes");
         }
 
         return (true, string.Empty);
+    }
+
+    /// <summary>
+    /// The notes that cut a sampler 2.0 (the clips under its choke inputs and its choke group), built as the notes of the instrument are. Null with no reason when
+    /// nothing cuts it; a reason when a cut is not the notes of a clip (the hits of a drum block are in its take) or cannot be made: the sampler plays its take then.
+    /// </summary>
+    /// <param name="current">The project.</param>
+    /// <param name="path">The song's path.</param>
+    /// <param name="text">The song's text.</param>
+    /// <param name="parsed">The parsed song.</param>
+    /// <param name="instrument">The instrument.</param>
+    /// <returns>The notes by input name, and the reason there are none (empty when there are or none are needed).</returns>
+    internal static async Task<(IReadOnlyDictionary<string, byte[]>? Cuts, string Why)> ChokeNotesAsync(
+        IFuseProject current, string path, string text, AmpleDocument parsed, BlockNode instrument)
+    {
+        IReadOnlyList<FromLine> feeds = FuseInstruments.ChokeFeedsOf(parsed, instrument);
+        if (feeds.Count == 0) return (null, string.Empty);
+        if (feeds.Any(f => f.Output != "notes")) return (null, "a drum block cuts it: its hits are in its take");
+        Dictionary<string, byte[]> cuts = new(StringComparer.Ordinal);
+        foreach (FromLine feed in feeds)
+        {
+            (byte[]? data, _, string why) = await Task.Run(() => current.BuildBlockDataAsync(path, text, feed.Block, feed.Output));
+            if (data is null) return (null, $"the notes of {feed.Block} that cut it could not be made ({why.TrimEnd('.')})");
+            cuts[feed.Input] = data;
+        }
+
+        return (cuts, string.Empty);
     }
 
     // every instrument of a plan that plays live from notes, with where they come from

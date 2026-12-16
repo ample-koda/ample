@@ -10,6 +10,7 @@ namespace Ample.Serendipity.Tests;
 /// window, the waves of a build only reload the board when a take is new, and the queue of the background builds parses the song once per text and
 /// never while it holds the lock the UI thread reads the states under.
 /// </summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class UiLagTests : IAsyncLifetime
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "ample-uilag-" + Guid.NewGuid().ToString("N"));
@@ -80,9 +81,7 @@ public sealed class UiLagTests : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     // a project whose parse is slow and counted, with no takes in the cache and builds that never run (only the queue is looked at)

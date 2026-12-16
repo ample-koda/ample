@@ -14,7 +14,12 @@ internal sealed record DenoiseProfile(double[] Noise, bool FloatMagnitudes);
 /// <param name="LearnFrom">The first frame of that stretch.</param>
 /// <param name="LearnFrames">How many frames it has.</param>
 /// <param name="Optimize">The execution policy (auto, memory, speed); it never changes the sound.</param>
-internal sealed record DenoiseSettings(double Reduction, double Alpha, bool FromStart, int LearnFrom, int LearnFrames, string Optimize);
+/// <param name="Exact">Whether the window is made with EngineMath (math exact, #2515).</param>
+internal sealed record DenoiseSettings(double Reduction, double Alpha, bool FromStart, int LearnFrom, int LearnFrames, string Optimize, bool Exact = true)
+{
+    /// <summary>Gets the maths of the block for the window, the floor and the FFTs (#2707).</summary>
+    internal SampleMath Maths => new(Exact);
+}
 
 /// <summary>Spectral noise reduction: the noise floor of every frequency band is estimated (from the quietest frames, or from the start of the sound) and taken away.</summary>
 internal sealed class DenoiseRenderer : ExtraEffect
@@ -26,7 +31,15 @@ internal sealed class DenoiseRenderer : ExtraEffect
     internal const int Bins = (N / 2) + 1;
 
     /// <summary>The Hann window of a frame (analysis and synthesis).</summary>
-    internal static readonly double[] Window = MakeWindow();
+    internal static readonly double[] Window = MakeWindow(SampleMath.Legacy);
+
+    /// <summary>The same window made with EngineMath (math exact, ample 3; #2515).</summary>
+    internal static readonly double[] ExactWindow = MakeWindow(SampleMath.Precise);
+
+    /// <summary>The window for a block: exact or the platform maths of ample 1 and 2.</summary>
+    /// <param name="exact">Whether the block uses math exact.</param>
+    /// <returns>The window.</returns>
+    internal static double[] WindowOf(bool exact) => exact ? ExactWindow : Window;
 
     public override string BlockType => "denoise";
 
@@ -39,6 +52,28 @@ internal sealed class DenoiseRenderer : ExtraEffect
         short[] l = Clean(left, s, cancellationToken);
         short[] rr = stereo ? Clean(right, s, cancellationToken) : l;
         return Out(Encode(l, rr, rate, stereo));
+    }
+
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        DenoiseSettings s = SettingsOf(name => Text(r, name), rate);
+        float[] l = CleanFloat(left, s, cancellationToken);
+        float[] rr = stereo ? CleanFloat(right, s, cancellationToken) : l;
+        return Out(EncodeFloat(l, rr, rate, stereo));
+    }
+
+    // double at the 16-bit scale (x * 32768), no rounding and no clip, divided by 32768 on the way out; an input shorter than a frame passes unchanged
+    private static float[] CleanFloat(float[] x, DenoiseSettings s, CancellationToken token)
+    {
+        if (x.Length < N) return x;
+        double[] sums = CleanSums([.. x.Select(v => v * 32768.0)], s, token);
+        float[] y = new float[x.Length];
+        for (int i = 0; i < y.Length; i++) y[i] = (float)(sums[i] / 1.5 / 32768.0);
+        return y;
     }
 
     /// <summary>Reads the parameters of a denoise (the build and the live twin).</summary>
@@ -55,7 +90,7 @@ internal sealed class DenoiseRenderer : ExtraEffect
         string optimize = T("optimize") is "memory" or "speed" ? T("optimize") : "auto";   // only changes which pass redoes the FFT, never the sound (see Clean)
         int learnFrames = Math.Max(1, (int)(Num("learn", 0.5) * rate / Hop));
         int learnFrom = Math.Max(0, (int)(Num("learn_from", 0) * rate / Hop));   // where the stretch that holds only noise starts
-        return new DenoiseSettings(reduction, alpha, fromStart, learnFrom, learnFrames, optimize);
+        return new DenoiseSettings(reduction, alpha, fromStart, learnFrom, learnFrames, optimize, SampleMath.Of(text).Exact);
     }
 
     // Above this many cached spectrum bytes, "auto" falls back to rescanning instead of caching: a typical short preview or voice take stays well
@@ -68,20 +103,44 @@ internal sealed class DenoiseRenderer : ExtraEffect
     /// <param name="token">Cancels.</param>
     /// <returns>The profile, or null for an input shorter than a frame (the build passes it on unchanged).</returns>
     internal static DenoiseProfile? ProfileOf(short[] x, DenoiseSettings s, CancellationToken token) =>
-        x.Length < N ? null : Learn(x, s, keepSpectra: false, out _, token);
+        x.Length < N ? null : Learn(Doubles(x), s, keepSpectra: false, out _, token);
+
+    /// <summary><see cref="ProfileOf(short[], DenoiseSettings, CancellationToken)"/> of a float take (ample 3): learnt from the samples times 32768, nothing rounded.</summary>
+    /// <param name="x">The channel (1.0 is full scale).</param>
+    /// <param name="s">The settings.</param>
+    /// <param name="token">Cancels.</param>
+    /// <returns>The profile, or null for an input shorter than a frame.</returns>
+    internal static DenoiseProfile? ProfileOf(float[] x, DenoiseSettings s, CancellationToken token) =>
+        x.Length < N ? null : Learn([.. x.Select(v => v * 32768.0)], s, keepSpectra: false, out _, token);
+
+    private static double[] Doubles(short[] x) => [.. x.Select(v => (double)v)];
 
     private static short[] Clean(short[] x, DenoiseSettings s, CancellationToken token)
     {
-        int length = x.Length;
-        if (length < N)
+        if (x.Length < N)
         {
             return x;
         }
 
+        double[] sums = CleanSums(Doubles(x), s, token);
+        short[] y = new short[x.Length];
+        for (int i = 0; i < y.Length; i++)
+        {
+            y[i] = Sample(sums[i]);
+        }
+
+        return y;
+    }
+
+    /// <summary>The overlap-added sums of the cleaned frames (a sample is the sum / 1.5), nothing rounded: the 16-bit path rounds them, the float path (ample 3) does not.</summary>
+    private static double[] CleanSums(double[] x, DenoiseSettings s, CancellationToken token)
+    {
+        int length = x.Length;
+
         int frames = ((length + N - 1) / Hop) + 1;
         Complex[] buffer = new Complex[N];
         DenoiseProfile profile = Learn(x, s, keepSpectra: true, out Complex[]? spectra, token);
-        double floor = Dsp.DbToLinear(-s.Reduction);
+        double floor = Dsp.DbToLinear(-s.Reduction, s.Maths);
         double[] output = new double[length + (2 * N)];
         double[] previous = new double[Bins];
         Array.Fill(previous, 1.0);
@@ -95,30 +154,24 @@ internal sealed class DenoiseRenderer : ExtraEffect
             }
             else
             {
-                FillFrame(x, Window, buffer, f);
-                Dsp.Fft(buffer, false);
+                FillFrame(x, WindowOf(s.Exact), buffer, f);
+                Dsp.Fft(buffer, false, s.Maths);
             }
 
             CleanFrame(buffer, profile, floor, s.Alpha, previous);
-            Dsp.Fft(buffer, true);
+            Dsp.Fft(buffer, true, s.Maths);
             int at = (f * Hop) - N + Hop;
             for (int i = 0; i < N; i++)
             {
                 int p = at + i;
                 if (p >= 0 && p < length)
                 {
-                    output[p] += buffer[i].Real * Window[i];
+                    output[p] += buffer[i].Real * WindowOf(s.Exact)[i];
                 }
             }
         }
 
-        short[] y = new short[length];
-        for (int i = 0; i < length; i++)
-        {
-            y[i] = Sample(output[i]);
-        }
-
-        return y;
+        return output[..length];
     }
 
     /// <summary>A cleaned sample from the sum of its frames (Hann analysis and synthesis at 75 % overlap sum to 1.5).</summary>
@@ -158,7 +211,7 @@ internal sealed class DenoiseRenderer : ExtraEffect
     // so the cleaning pass only copies it back in; "auto" picks speed when that cache would stay under AutoSpectrumCacheBytes, memory otherwise.
     // All three produce the same cleaned sound: the same deterministic FFT run on the same input either way. Without keepSpectra (the live twin) the
     // levels are kept as floats, which gives the same floor (the floor is made of floats either way).
-    private static DenoiseProfile Learn(short[] x, DenoiseSettings s, bool keepSpectra, out Complex[]? spectra, CancellationToken token)
+    private static DenoiseProfile Learn(double[] x, DenoiseSettings s, bool keepSpectra, out Complex[]? spectra, CancellationToken token)
     {
         int frames = ((x.Length + N - 1) / Hop) + 1;
         Complex[] buffer = new Complex[N];
@@ -171,8 +224,8 @@ internal sealed class DenoiseRenderer : ExtraEffect
             for (int f = first; f < last; f++)
             {
                 token.ThrowIfCancellationRequested();
-                FillFrame(x, Window, buffer, f);
-                Dsp.Fft(buffer, false);
+                FillFrame(x, WindowOf(s.Exact), buffer, f);
+                Dsp.Fft(buffer, false, s.Maths);
                 for (int k = 0; k < Bins; k++) noise[k] += (float)buffer[k].Magnitude;
             }
 
@@ -191,8 +244,8 @@ internal sealed class DenoiseRenderer : ExtraEffect
         for (int f = 0; f < frames; f++)
         {
             token.ThrowIfCancellationRequested();
-            FillFrame(x, Window, buffer, f);
-            Dsp.Fft(buffer, false);
+            FillFrame(x, WindowOf(s.Exact), buffer, f);
+            Dsp.Fft(buffer, false, s.Maths);
             int offset = f * Bins;
             for (int k = 0; k < Bins; k++)
             {
@@ -213,18 +266,18 @@ internal sealed class DenoiseRenderer : ExtraEffect
         return new DenoiseProfile(noise, FloatMagnitudes: !cacheSpectrum);
     }
 
-    private static double[] MakeWindow()
+    private static double[] MakeWindow(SampleMath m)
     {
         double[] window = new double[N];
         for (int i = 0; i < N; i++)
         {
-            window[i] = 0.5 - (0.5 * Math.Cos(2 * Math.PI * i / N));
+            window[i] = 0.5 - (0.5 * m.Cos(2 * Math.PI * i / N));
         }
 
         return window;
     }
 
-    private static void FillFrame(short[] samples, double[] window, Complex[] buffer, int frame)
+    private static void FillFrame(double[] samples, double[] window, Complex[] buffer, int frame)
     {
         int at = (frame * Hop) - N + Hop;
         for (int i = 0; i < N; i++)

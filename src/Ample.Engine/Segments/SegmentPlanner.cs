@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
@@ -234,6 +235,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         StringBuilder key = new(block.Type);
         // its state is of its input from another bar
         if (EffectShift(block) is long moved and not 0) key.Append(CultureInfo.InvariantCulture, $"\nshift={moved}");
+        if (Window(block) is { } window) key.Append(CultureInfo.InvariantCulture, $"{(char)10}window={window.At}+{window.Bars}");
         if (spec.Templates.TryGetValue(block.Type, out TemplateSpec? template))
         {
             foreach (string p in template.Parameters.Keys.Order(StringComparer.Ordinal)) key.Append('\n').Append(p).Append('=').Append(text(p));
@@ -294,7 +296,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         }
 
         key.Append(CultureInfo.InvariantCulture, $"\nrate={Rate};bars={BuildEngine.EffectiveBars(block, doc, string.Empty, spec)}");
-        key.Append(CultureInfo.InvariantCulture, $";seed={BuildEngine.SongSeed(doc, block)};notes=");
+        key.Append(CultureInfo.InvariantCulture, $";seed={BuildEngine.RenderSeed(doc, block)};notes=");
         key.Append(NotesBytes(block) is { } own ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(own)) : "none");
         if (SampleFiles(block) is { Length: > 0 } files) key.Append(";files=").Append(files);
         if (FontFile(block) is { Length: > 0 } font) key.Append(';').Append(font);
@@ -407,6 +409,15 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         return made;
     }
 
+    // the notes that cut a sampler 2.0: what Build reads under its choke inputs (a clip written to choke, the notes of the samplers of its group), from the clips' notes;
+    // a cut that is the hits of a drum block is not here (TakeReason says the sampler plays its take then)
+    private Dictionary<string, byte[]>? ChokeInputs(BlockNode block)
+    {
+        IReadOnlyList<FromLine> feeds = StreamingInstruments.ChokeFeeds(block, doc.Blocks);
+        if (feeds.Count == 0 || !feeds.All(f => f.Output == "notes" && notes.ContainsKey(f.Block))) return null;
+        return feeds.ToDictionary(f => f.Input, f => notes[f.Block], StringComparer.Ordinal);
+    }
+
     internal IStreamingInstrument Make(BlockNode block)
     {
         // only the hit adders can be played again from the first one: the others are made new each time, as before
@@ -419,8 +430,12 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     private IStreamingInstrument MakeTwin(BlockNode block)
     {
         // bar 1 as the live chain (FusePlan.TimingOf), not the placement
-        IStreamingInstrument? twin = StreamingInstruments.Create(block, spec.Templates[block.Type], NotesBytes(block),
-            Timing(1, songBars), BuildEngine.EffectiveBars(block, doc, string.Empty, spec), BuildEngine.SongSeed(doc, block), ProjectRoot, measures: measures);
+        // a sampler 2.0 whose cuts the planner cannot give (the hits of a drum block are in its take) has no twin: Create would leave the cuts of its group out
+        Dictionary<string, byte[]>? cuts = ChokeInputs(block);
+        bool cutsMissing = cuts is null && StreamingInstruments.ChokeFeeds(block, doc.Blocks).Count > 0;
+        IStreamingInstrument? twin = cutsMissing ? null : StreamingInstruments.Create(block, spec.Templates[block.Type], NotesBytes(block),
+            Timing(1, songBars), BuildEngine.EffectiveBars(block, doc, string.Empty, spec), BuildEngine.RenderSeed(doc, block), ProjectRoot, measures: measures,
+            voiceBlocks: Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks), chokeInputs: cuts);
         if (twin is not null) return twin;
         // a block with no live twin plays the take Build made of it (PulseSession builds it when the song opens)
         if (Takes is not null && Takes.TryGetValue(block.Name, out short[][]? take)) return StreamingInstruments.FromTake(block.Type, take);
@@ -583,6 +598,9 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         {
             if (name == "envelope" && block.Type is "compressor" or "gate" or "deesser") return Envelopes.Of(block);
             if (name == "rounding" && block.Type is "eq" or "filter" or "reverb") return Rounding.Of(block);
+            // a distortion's oversample: the block's word, else its block's version (a component file's own), never the template's word
+            if (name == "oversample" && block.Type == "distortion") return DistortionVersions.OversampleOf(block, AmpleVersions.Of(doc));
+            if (name == "math") return MathReading.WordOf(block, AmpleVersions.Of(doc));   // the block's word, else its version's: never the template's
             string? own = block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
             return own is { Length: > 0 } ? own : template?.Parameters.GetValueOrDefault(name) ?? string.Empty;
         };
@@ -613,7 +631,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     {
         BlockNode block = Block(name);
         if (StreamingInstruments.Types.Contains(block.Type)) return TakeFrames(block);
-        if (EffectShift(block) != 0) return (long)BlockTiming.Bars(block, doc, []) * Bar;   // Build cuts its input to its own bars
+        if (Cropped(block)) return (long)BlockTiming.Bars(block, doc, []) * Bar;   // Build cuts its input to its own bars
         if (block.Type == "vocoder") return VocoderLength(block);
         if (block.Type == "crossfade")
         {
@@ -655,6 +673,19 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             return instrumentStart == PlannerStart.Sequential && ctx.Adaptive is null ? Slice(Play(ctx, block, b), a, b) : Jump(ctx, block, a, b);
         }
 
+        if (FloatPlays is not null && FloatPlays.Contains(name) && Takes is not null && Takes.TryGetValue(name, out short[][]? played))
+        {
+            // a block that keeps a float take plays it (PulseSession built it); frames outside are silence
+            short[][] taken = [new short[b - a], new short[b - a]];
+            for (int c = 0; c < 2; c++)
+            {
+                short[] side = played[Math.Min(c, played.Length - 1)];
+                for (long i = Math.Max(0, a); i < Math.Min(b, side.Length); i++) taken[c][i - a] = side[i];
+            }
+
+            return taken;
+        }
+
         long length = Length(name);
         if (a < 0 || b > length)
         {
@@ -669,6 +700,9 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
 
             return y;
         }
+
+        // ample 3 (FloatMode All): a block that has a float form runs as floats end to end (SegmentPlanner.Float.cs) and gives 16-bit steps only to a reader of steps
+        if (b > a && UsesFloat(ctx, block, KeyOf(block) is not null)) return RoundSteps(FloatRange(ctx, name, a, b));
 
         if (block.Type is "mixer" or "bus") return Mix(ctx, block, a, b);
         if (block.Type == "crossfade") return Crossfade(ctx, block, a, b);
@@ -728,6 +762,9 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             buffer[(2 * f) + 1] = heard[1][f];
         }
 
+        // the master of a float song reads the float take of its input, as Build does (FloatMaster), not the 16-bit steps of it
+        bool floatFeed = FloatMixes is not null && FloatMixes.ContainsKey(input.Block) && twin is IFloatStreamingEffect floatMaster && floatMaster.TakesFloat(true);
+        if (floatFeed) FloatLane.Fill(FloatMixes![input.Block], start - shift, buffer);
         int[]? keyBuffer = KeyFrames(ctx, keyFrom, start - shift, b + latency - shift, count, length);   // the key at the same take frames as the sound that reaches the twin
 
         // one exact bar from its own saved state: stop at the bar line (as a state pass does), keep the state, then go on for the latency
@@ -737,7 +774,12 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         {
             ctx.Check();
             n = Math.Min(377, (learn && at < Bar ? Bar : count) - at);
-            if (keyBuffer is null) twin.Process(buffer.AsSpan(2 * at, 2 * n), n, start + at);
+            if (floatFeed)
+            {
+                ((IFloatStreamingEffect)twin).ProcessFloat(FloatLane.As(buffer.AsSpan(2 * at, 2 * n)), n, start + at);
+                FloatLane.Round(buffer.AsSpan(2 * at, 2 * n));   // a master gives 16-bit steps
+            }
+            else if (keyBuffer is null) twin.Process(buffer.AsSpan(2 * at, 2 * n), n, start + at);
             else ((IKeyedStreamingEffect)twin).Process(buffer.AsSpan(2 * at, 2 * n), keyBuffer.AsSpan(2 * at, 2 * n), n, start + at);
             if (learn && at + n == Bar) Learn(ctx, name, a, entry, ((IStatefulEffect)twin).SaveState());
         }
@@ -751,7 +793,19 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     // an instrument's take is as long as Build makes it: its placement, else its bars, its playlist or what feeds it
     private long TakeFrames(BlockNode block) => (long)BuildEngine.EffectiveBars(block, doc, ProjectRoot, spec) * Bar;
 
-    internal StreamTiming Timing(int firstBar, int bars) => new(firstBar, Bar, Rate, Rate);
+    // the song's stated version, as Build hands it to a renderer (BuildEngine: AmpleVersions.Of(doc.Project)); a twin reads its defaults by it (the llama's limit)
+    // a block's own takes word replaces the song's take mode for its twin (as Build's renderer sees it)
+    internal StreamTiming Timing(int firstBar, int bars, BlockNode? block = null)
+    {
+        bool takes = doc.Project?.FloatTakes == true, all = doc.Project?.FloatAll == true;
+        if (block is not null && block.Parameters.Any(p => p.Name == "takes"))
+        {
+            FloatMode mode = BlockModeOf(block);
+            (takes, all) = (mode != FloatMode.None, mode == FloatMode.All);
+        }
+
+        return new(firstBar, Bar, Rate, Rate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), FloatTakes: takes, FloatAll: all);
+    }
 
     // the instrument from its first frame to at least `to` (an instrument has no checkpoint yet: it plays from its start, once)
     private short[][] Play(PlanContext ctx, BlockNode block, long to)

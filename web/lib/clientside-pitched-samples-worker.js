@@ -1,11 +1,13 @@
 import { preRollBar, cutRange } from './pre-roll.mjs';
 import { splitAtBars } from './note-frames.mjs';
+import { messageMath } from './sample-math.mjs';
 
-const clip = (value) => Math.max(-1, Math.min(1, value));
+const clipTo = (float) => (float ? (value) => value : (value) => Math.max(-1, Math.min(1, value)));   // ample 3: no clip
 
 self.onmessage = ({ data }) => {
   try {
     // a note held over a bar line comes as the engine's midi block gives it: a piece per bar, each played as a note of its own (the engine reads no tie here); joined notes (ties join) already hold over the bar line and are not cut again
+    const clip = clipTo(data.floatAll === true), M = messageMath(data.exact);   // the block's maths (#2515): the gain and the steps of the notes
     const { samples: raw, mode, gainDb, sampleRate, firstBar: rangeFirst, bars: rangeBars, samplesPerBar } = data, notes = data.joined ? data.notes : splitAtBars(data.notes, data.beatsPerBar ?? 4);
     const samples = raw.map((sample) => ({ pitch: sample.pitch, rate: sample.sourceRate / sampleRate, data: new Float32Array(sample.data) })).sort((a, b) => a.pitch - b.pitch);
     // a range starts early enough for the notes before it that still sound in it (pre-roll.mjs, #1813): a bass bar rings a bar, a note its length and a quarter second
@@ -16,10 +18,10 @@ self.onmessage = ({ data }) => {
     const output = cutRange(from, { firstBar: rangeFirst, bars: rangeBars, samplesPerBar, budget }, (first, count) => [renderBars(first, count)])[0];
     self.postMessage({ channel: output.buffer }, [output.buffer]);
     function renderBars(firstBar, bars) {
-    const output = new Float32Array(bars * samplesPerBar), gain = 10 ** (Math.max(-24, Math.min(48, Number(gainDb) || 0)) / 20);
+    const output = new Float32Array(bars * samplesPerBar), gain = M.exp10(Math.max(-24, Math.min(48, Number(gainDb) || 0)) / 20);
     const nearest = (pitch) => samples.reduce((best, sample) => Math.abs(sample.pitch - pitch) < Math.abs(best.pitch - pitch) ? sample : best);
     const play = (pitch, velocity, start, length, scale) => {
-      const sample = nearest(pitch), step = sample.rate * 2 ** ((pitch - sample.pitch) / 12), count = Math.min(Math.ceil(sample.data.length / step), length, output.length - Math.max(0, start));
+      const sample = nearest(pitch), step = sample.rate * M.exp2((pitch - sample.pitch) / 12), count = Math.min(Math.ceil(sample.data.length / step), length, output.length - Math.max(0, start));
       const amp = scale * gain * Math.max(0, Math.min(127, velocity)) / 96, fade = Math.min(Math.floor(sampleRate * 0.12), count);
       for (let i = 0; i < count; i++) {
         const pos = i * step, low = Math.floor(pos), high = Math.min(sample.data.length - 1, low + 1), mix = pos - low;

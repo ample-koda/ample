@@ -18,11 +18,11 @@ public sealed class FuseRealSongBenchmarkTests(Xunit.Abstractions.ITestOutputHel
     private const int DeviceRate = 48000;   // the device rate of the measurements in plan/pulse before Z108
     private const int Buffer = 480;
 
-    [Fact]
+    [SongFileFact("AMPLE_BENCH_SONG")]
+    [Trait("Category", "Benchmark")]
     public async Task A_real_song_is_measured_through_its_master_chain()
     {
-        string? original = Environment.GetEnvironmentVariable("AMPLE_BENCH_SONG");
-        if (string.IsNullOrEmpty(original) || !File.Exists(original)) return;
+        string original = Environment.GetEnvironmentVariable("AMPLE_BENCH_SONG")!;   // SongFileFact checked it names a file
         int seconds = int.TryParse(Environment.GetEnvironmentVariable("AMPLE_BENCH_SECONDS"), out int s) && s > 0 ? s : 30;
         string folder = Path.Combine(Path.GetTempPath(), "ample-realbench-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -88,9 +88,7 @@ public sealed class FuseRealSongBenchmarkTests(Xunit.Abstractions.ITestOutputHel
 
     private static string Root()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private async Task Measure(StudioSession session, string song, AmpleDocument parsed, FusePlan plan, int seconds, bool workers)

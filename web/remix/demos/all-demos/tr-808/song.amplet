@@ -1,0 +1,78 @@
+composition "tr-808" { ample 2  tempo 108  master-seed 808 }
+
+# THE ROLAND TR-808, AS SAMPLES. The free pack tr-808 (Michael Fischer's 1994 samples of a real 808, which the author calls free) has a drum kit and a tuned bass. In Remix it plays from the library of the server, no files of your own needed.
+#
+#   drums   kit pack:free/tr-808/kit    kick (kickshort, kicklong) snare hat open clap rim cowbell clave maracas cymbal
+#                                        lowtom tom hightom  lowconga conga highconga
+#   bass    set pack:free/tr-808/bass   the 808 bass drum tuned to G1 (49 Hz): a piano block plays it as written, g1 sounds at 49 Hz (the piano block is quiet: gain 3 dB here)
+#
+# Twelve bars at 108 BPM in G minor: a hat and kick intro (1-2), the groove (3-4), the full beat with clap, rim and cowbell (5-6, 9-10), a tom fill (7),
+# a conga bar (8), and a closing bar with the cymbal (11-12). The bass comes in at bar 3 and plays a second line from bar 7.
+# TRY: change kick to kicklong in a pattern for a longer boom, or add maracas:x.x.x.x.x.x.x.x. to the groove.
+# TRY: move the bass an octave up (g2 for g1) to hear it on small speakers; the sample is then played one octave higher.
+
+midi-clip bassline at 3 for 4 {
+  melody "g1:1.5:110 g1:0.5:80 bb1:1:100 g1:0.5:95 c2:0.5:100 g1:1.5:110 g1:0.5:80 d2:1:100 c2:1:95 g1:1.5:110 g1:0.5:80 bb1:1:100 g1:0.5:95 c2:0.5:100 f1:2:110 g1:2:110"
+  bars 4
+}
+
+midi-clip bassline2 at 7 for 4 {
+  melody "g1:1.5:110 g1:0.5:80 d2:1:100 c2:0.5:95 bb1:0.5:100 g1:1.5:110 g1:0.5:80 f2:1:100 d2:1:95 c2:1.5:105 bb1:0.5:90 g1:1:100 f1:1:100 g1:3:115 r:1"
+  bars 4
+}
+
+piano bass808 at 3 for 4 {
+  set pack:free/tr-808/bass
+  gain 3 dB
+  from bassline.notes -> notes
+}
+
+piano bass808b at 7 for 4 {
+  set pack:free/tr-808/bass
+  gain 3 dB
+  from bassline2.notes -> notes
+}
+
+drums beat at 1 for 12 {
+  kit pack:free/tr-808/kit
+  steps 16
+  swing 6
+  humanize 8
+  choke open: self, hat
+  pattern kick:x.......x.x.....
+  patterns intro=kick:x.......x....... hat:x.x.x.x.x.x.x.x. / groove=kick:x.......x.x..... snare:....X.......X... hat:x.x.x.x.x.x.x.x. open:......o.......o. / full=kick:x.....x.x.x..... snare:....X.......X... clap:....x.......x... hat:x.x.x.x.x.x.x.x. open:......o.......o. rim:.......x.....x.. cowbell:..x...x...x...x. maracas:.x.x.x.x.x.x.x.x / fill=kick:x....... snare:....x.......x.x. lowtom:........x.x..... tom:..........x.x... hightom:............x.xx clap:...............x hat:x.x.x.x. / congas=kick:x.......x....... snare:....X.......X... hat:x.x.x.x.x.x.x.x. lowconga:..x.....x.x..... conga:....x...x....x.. highconga:......x.....x.xx clave:x..x..x...x.x... / end=kick:X............... cymbal:X...............
+  song intro*2 groove*2 full*2 fill congas full*2 end*2
+}
+
+mixer band {
+  inputs 3
+  gains "0 0 0"
+  from beat.audio -> audio1
+  from bass808.audio -> audio2
+  from bass808b.audio -> audio3
+}
+
+limiter push {
+  ceiling -1.5 dB
+  release 120 ms
+  input { gain 10 dB }
+  curve { knee 6 dB }
+  detector { true-peak on  oversample 4 }
+  clip { amount 20 %  shape tanh }
+  from band.audio -> audio
+}
+
+normalize level {
+  mode loudness
+  loudness -14
+  limit off
+  peak -1.5
+  from push.audio -> audio
+}
+
+master out {
+  target -14 LUFS
+  limiter -1.5 dB
+  tail off
+  from level.audio -> audio
+}

@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -73,9 +72,15 @@ public sealed class MidiDocument : UserControl, IStudioDocument, IBinaryViewer
         bar.Children.Add(copy);
         bar.Children.Add(new TextBlock { Text = "Read-only", Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
 
-        TextBox details = new() { Text = overview.Details, IsReadOnly = true, FontFamily = new FontFamily("Consolas"),
-            BorderThickness = new Thickness(0), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        TextBox details = new()
+        {
+            Text = overview.Details,
+            IsReadOnly = true,
+            FontFamily = new FontFamily("Consolas"),
+            BorderThickness = new Thickness(0),
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
         System.Windows.Automation.AutomationProperties.SetName(details, "Details of the file");
         TabControl tabs = new();
         tabs.Items.Add(new TabItem { Header = "Notes", Content = roll });

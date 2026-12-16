@@ -1,0 +1,36 @@
+composition "Compressor preview" { ample 3  takes 16  tempo 96  master-seed 17 }
+
+# exact-songs (#2519): compressor-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (3). Frozen: never edit; a new reading gets a new file.
+
+midi-clip phrase {
+  chords C Am F G
+  bars 4
+}
+
+synth source {
+  math exact
+  wave saw
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+synth key-source {
+  math exact
+  wave sine
+  gain -6 dB
+  from phrase.notes -> notes
+}
+
+compressor duck {
+  threshold -24 dB
+  ratio 5
+  attack 5 ms
+  release 100 ms
+  from source.audio -> audio
+  from key-source.audio -> key
+}
+
+master master {
+  tail off
+  from duck.audio -> audio
+}

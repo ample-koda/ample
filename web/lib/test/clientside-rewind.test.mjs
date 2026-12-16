@@ -7,6 +7,12 @@ const RATE = 16000;
 const source = () => ({ sampleRate: RATE, channels: [Float32Array.from({ length: 12 * RATE }, (_, i) => Math.trunc(i / 8) / 32768)] });
 const same = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
 
+test('sound fx without a sample is refused also without events, like the C# renderer (AMP5396)', () => {
+  const audio = { sampleRate: 1000, channels: [new Float32Array(100)] };
+  assert.throws(() => rewindAudio(audio, { sound: 'fx' }, 4000, null), /needs a sample on its fx input/);
+  assert.equal(rewindAudio(audio, {}, 4000, null).audio, audio);   // no events and no fx: the input as it is
+});
+
 test('the music stops, a scratch is heard and the music goes on five seconds back, like the C# renderer', () => {
   const input = source();
   const { audio } = rewindAudio(input, { events: 'at 6s scratch 2s back 5s', fade: '0' }, RATE, null);

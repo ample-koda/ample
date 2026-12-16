@@ -52,6 +52,35 @@ public static partial class ComponentHashing
 
     private const string SourceMark = "source:";
 
+    /// <summary>
+    /// The hash format that new seals are written in. Format 1 left the <c>ample N</c> line of the file out of the semantic text, so changing that line kept a seal valid while the
+    /// blocks of the file were read under another version. Format 2 puts the line in (<c>ample=N</c>) and makes the hash of a called component independent of the order
+    /// of its siblings. A seal says its format (<c>format 2</c>); a seal without that line is format 1 and is checked by the rules of format 1
+    /// (see <see cref="Check(ComponentDefinition, Func{IReadOnlyList{string}})"/>).
+    /// </summary>
+    public const int CurrentFormat = 2;
+
+    [ThreadStatic]
+    private static int formatInUse;
+
+    /// <summary>Gets the hash format that the hashes of this thread are made in (<see cref="CurrentFormat"/> unless a check of an older seal is running).</summary>
+    public static int Format => formatInUse == 0 ? CurrentFormat : formatInUse;
+
+    private sealed class FormatScope(int previous) : IDisposable
+    {
+        public void Dispose() => formatInUse = previous;
+    }
+
+    /// <summary>Makes every hash of this thread follow the rules of <paramref name="format"/> until the scope is disposed.</summary>
+    /// <param name="format">The hash format.</param>
+    /// <returns>The scope.</returns>
+    public static IDisposable UseFormat(int format)
+    {
+        int previous = formatInUse;
+        formatInUse = format;
+        return new FormatScope(previous);
+    }
+
     private static string Sha(string text) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private static string I(int n) => n.ToString(CultureInfo.InvariantCulture);
@@ -65,9 +94,11 @@ public static partial class ComponentHashing
         ArgumentNullException.ThrowIfNull(d);
         ArgumentNullException.ThrowIfNull(dependencyHashes);
         StringBuilder sb = new();
-        sb.Append("ample-component/1\n");
+        sb.Append("ample-component/").Append(I(Format)).Append('\n');
         sb.Append("id=").Append(d.Id).Append('\n');
         sb.Append("version=").Append(d.Version).Append('\n');
+        // the blocks of the file are read under this version, so it changes what the component makes
+        if (Format >= 2 && d.AmpleVersion is { } ample) sb.Append("ample=").Append(I(ample)).Append('\n');
         sb.Append("requires=").Append(string.Join(',', d.Requires.Order(StringComparer.Ordinal))).Append('\n');
         foreach (ComponentPort p in d.Inputs) sb.Append("input=").Append(p.Name).Append(':').Append(p.Type.TrimEnd('?')).Append(':').Append(p.Optional ? "optional" : "required").Append(':').Append(p.Fallback ?? string.Empty).Append('\n');
         foreach (ComponentPort p in d.Outputs) sb.Append("output=").Append(p.Name).Append(':').Append(p.Type.TrimEnd('?')).Append('\n');
@@ -132,16 +163,50 @@ public static partial class ComponentHashing
         return Sha(sb.ToString());
     }
 
-    /// <summary>Checks the seal of a component against the component as it is.</summary>
+    /// <summary>Checks the seal of a component against the component as it is (for a component whose dependency hashes do not depend on the hash format).</summary>
     /// <param name="d">The component.</param>
     /// <param name="dependencyHashes">The hashes of what the process uses.</param>
     /// <returns>The state of the seal, and the hashes as they are now.</returns>
     public static SealCheck Check(ComponentDefinition d, IReadOnlyList<string> dependencyHashes)
     {
+        ArgumentNullException.ThrowIfNull(dependencyHashes);
+        return Check(d, () => dependencyHashes);
+    }
+
+    /// <summary>
+    /// Checks the seal of a component against the component as it is, by the rules of the format the seal was written in.
+    /// A seal of format 1 (no <c>format</c> line) is checked the old way: it stays valid when nothing it covers changed,
+    /// and its result says that the <c>ample</c> line of the file is not covered, so that nobody takes it for protected.
+    /// The hashes in a result are those of the format that was used,
+    /// so a pin in <c>ample.lock</c> that was made from a format 1 hash still matches. Only <see cref="Hashes"/> and a new seal use <see cref="CurrentFormat"/>.
+    /// </summary>
+    /// <param name="d">The component.</param>
+    /// <param name="dependencies">Works out the hashes of what the process uses; called once, inside the format of the seal (the hash of a called component depends on the format).</param>
+    /// <returns>The state of the seal, and the hashes as they are now.</returns>
+    public static SealCheck Check(ComponentDefinition d, Func<IReadOnlyList<string>> dependencies)
+    {
         ArgumentNullException.ThrowIfNull(d);
+        ArgumentNullException.ThrowIfNull(dependencies);
+        if (d.Seal is null) return Hashes(d, dependencies);
+        int format = d.Seal.Format;
+        if (format > CurrentFormat)
+        {
+            SealCheck now = Hashes(d, dependencies);
+            string unknown = $"the seal is in hash format {I(format)}, which this AMPLE does not know (it knows up to {I(CurrentFormat)}): use an AMPLE that is as new as the one that sealed it.";
+            return now with { State = SealState.Invalid, Reason = unknown };
+        }
+
+        using IDisposable scope = UseFormat(format);
+        IReadOnlyList<string> dependencyHashes = dependencies();
         string semantic = Semantic(d, dependencyHashes), payload = Payload(d, dependencyHashes);
-        if (d.Seal is null) return new SealCheck(SealState.Unsealed, string.Empty, semantic, payload);
-        if (d.Seal.Semantic != semantic) return new SealCheck(SealState.Invalid, $"the component changed after it was sealed (semantic hash {Abbreviate(d.Seal.Semantic)} is now {Abbreviate(semantic)}); a sealed version is immutable: make a new version.", semantic, payload);
+        if (d.Seal.Semantic != semantic)
+        {
+            string changed = $"the component changed after it was sealed (semantic hash {Abbreviate(d.Seal.Semantic)} is now {Abbreviate(semantic)});"
+                + " a sealed version is immutable: make a new version.";
+            if (format < 2) changed += " (This seal is in the old hash format 1, which does not cover the ample line of the file.)";
+            return new SealCheck(SealState.Invalid, changed, semantic, payload);
+        }
+
         bool observed = NotePipeline.BlankObservationStatements(string.Join('\n', d.ProcessBody)) is not null || dependencyHashes.Any(h => h.StartsWith(SourceMark, StringComparison.Ordinal));
         string what = observed ? "the documentation, presentation, UI or the logging and assertion statements" : "the documentation, presentation or UI";
         if (d.Seal.Payload != payload)
@@ -150,7 +215,30 @@ public static partial class ComponentHashing
             return new SealCheck(SealState.Invalid, reason, semantic, payload);
         }
 
-        return new SealCheck(SealState.Valid, string.Empty, semantic, payload);
+        return new SealCheck(SealState.Valid, format < 2 ? LegacyNote : string.Empty, semantic, payload);
+    }
+
+    /// <summary>What a valid seal of format 1 says besides: it holds, but it does not cover the ample line.</summary>
+    public const string LegacyNote = "sealed in the old hash format 1, which does not cover the ample line of the file: "
+        + "a change of that line would not be noticed. Seal it again (ample components seal) to cover it.";
+
+    /// <summary>The hashes of a component in <see cref="CurrentFormat"/>, whatever seal it has (what a new seal is made from, and what an unsealed component is pinned by).</summary>
+    /// <param name="d">The component.</param>
+    /// <param name="dependencies">Works out the hashes of what the process uses (inside the current format).</param>
+    /// <returns>
+    /// <see cref="SealState.Unsealed"/> when the component has no seal, and otherwise <see cref="SealState.Valid"/> or <see cref="SealState.Invalid"/>
+    /// against the seal as if it were in the current format.
+    /// </returns>
+    public static SealCheck Hashes(ComponentDefinition d, Func<IReadOnlyList<string>> dependencies)
+    {
+        ArgumentNullException.ThrowIfNull(d);
+        ArgumentNullException.ThrowIfNull(dependencies);
+        using IDisposable scope = UseFormat(CurrentFormat);
+        IReadOnlyList<string> dependencyHashes = dependencies();
+        string semantic = Semantic(d, dependencyHashes), payload = Payload(d, dependencyHashes);
+        if (d.Seal is null) return new SealCheck(SealState.Unsealed, string.Empty, semantic, payload);
+        bool same = d.Seal.Semantic == semantic && d.Seal.Payload == payload;
+        return new SealCheck(same ? SealState.Valid : SealState.Invalid, same ? string.Empty : "the component changed after it was sealed.", semantic, payload);
     }
 
     /// <summary>The hashes a semantic hash must contain besides the text of a component: for a Notes component those of the helpers its process calls, for an Audio component the processors it uses with the version of their blocks. One function, so that sealing, checking, the catalog and the build all agree.</summary>
@@ -181,7 +269,7 @@ public static partial class ComponentHashing
     /// <returns>The lines.</returns>
     public static IReadOnlyList<string> SealLines(string payload, string semantic, string? signedBy = null, string? key = null, string? signature = null)
     {
-        List<string> lines = ["  seal {", "    payload " + payload, "    semantic " + semantic];
+        List<string> lines = ["  seal {", "    format " + I(CurrentFormat), "    payload " + payload, "    semantic " + semantic];
         if (signedBy is not null) lines.Add("    signed-by \"" + signedBy.Replace("\"", "'", StringComparison.Ordinal) + "\"");
         if (key is not null) lines.Add("    key " + key);
         if (signature is not null) lines.Add("    signature " + signature);

@@ -11,13 +11,33 @@ public sealed partial class SynthWindow
     private readonly SamplerWaveView wave = new();
     private readonly TextBlock waveNote = new() { Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly SamplerZoneMap zoneMap = new();
-    private readonly ListBox zoneList = new() { MaxHeight = 112, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly ListBox zoneList = new()
+    {
+        MaxHeight = 112,
+        Margin = new Thickness(0, 4, 0, 0),
+        Visibility = Visibility.Collapsed,
+        BorderThickness = new Thickness(0),
+        Background = System.Windows.Media.Brushes.Transparent,
+    };
     private readonly TextBlock sfzNote = new() { Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private string? selectedZone;
     private bool fillingZones;
     private bool zonedView;
     private CancellationTokenSource? loading;
     private string? loadedFile;
+
+    // one row of the list of zones: the zone's colour on the map, then its line in a fixed-width font
+    private static StackPanel ZoneRow(string line, System.Windows.Media.Color color)
+    {
+        StackPanel row = new() { Orientation = Orientation.Horizontal };
+        System.Windows.Media.SolidColorBrush fill = new(color);
+        fill.Freeze();
+        Border swatch = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = fill, Margin = new Thickness(0, 0, 8, 0) };
+        swatch.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(swatch);
+        row.Children.Add(new TextBlock { Text = line, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+        return row;
+    }
 
     private void AddSamplerHeader(DockPanel root)
     {
@@ -72,9 +92,11 @@ public sealed partial class SynthWindow
         string? shown = zones.Any(z => z.Path == selectedZone) ? selectedZone : zones.FirstOrDefault()?.Path;
         fillingZones = true;
         zoneList.Items.Clear();
-        foreach (SamplerZone z in zones)
+        for (int i = 0; i < zones.Count; i++)
         {
-            ListBoxItem item = new() { Content = z.Line, Tag = z.Path };
+            SamplerZone z = zones[i];
+            ListBoxItem item = new() { Content = ZoneRow(z.Line, SamplerZoneMap.ColorAt(i)), Tag = z.Path, Padding = new Thickness(4, 2, 4, 2) };
+            System.Windows.Automation.AutomationProperties.SetName(item, z.Line);
             zoneList.Items.Add(item);
             if (z.Path == shown) zoneList.SelectedItem = item;
         }

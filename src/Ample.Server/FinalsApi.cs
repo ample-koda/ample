@@ -6,6 +6,8 @@ using Ample.Engine.Engine;
 using Ample.Language;
 using Ample.Storage.BlackBox;
 using Ample.Storage.Takes;
+using Microsoft.AspNetCore.Http;
+using static Ample.Server.Routes;
 
 namespace Ample.Server;
 
@@ -81,8 +83,21 @@ internal static class FinalsApi
             wav = copy.ToArray();
         }
 
-        (StereoBuffer buffer, int rate) = StereoWav.Decode(wav);
-        StereoBuffer cut = FinalsStore.Cut(buffer, rate, parsed.Project?.Tempo ?? 92, info.Spec);
+        StereoBuffer cut;
+        int rate;
+        if (FloatTake.Is(wav))
+        {
+            // a float master (ample 3): cut and faded as floats, rounded once into the 16-bit file
+            (float[] fl, float[] fr, bool floatStereo, rate) = FloatTake.Decode(wav);
+            (float[] cl, float[] cr) = FinalsStore.CutFloat(fl, floatStereo ? fr : fl, rate, parsed.Project?.Tempo ?? 92, info.Spec);
+            cut = new StereoBuffer([.. cl.Select(v => (short)FloatTake.Round(v))], [.. cr.Select(v => (short)FloatTake.Round(v))]);
+        }
+        else
+        {
+            (StereoBuffer buffer, rate) = StereoWav.Decode(wav);
+            cut = FinalsStore.Cut(buffer, rate, parsed.Project?.Tempo ?? 92, info.Spec);
+        }
+
         byte[] cutWav = StereoWav.Encode(cut, rate);
         byte[] output = cutWav;
         string encoder = "none";
@@ -102,5 +117,45 @@ internal static class FinalsApi
         publish("files.changed", new { paths = new[] { relative } });
         store.Record(song, info.Spec, takeId, relative, output.Length, DateTimeOffset.UtcNow);
         return new { name, path = relative, bytes = output.Length, seconds = cut.Length / (double)rate, encoder, takeId };
+    }
+
+    /// <summary>The finals of a song and what their last render made. (GET /api/finals)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult GetFinals(ProjectSession s, HttpContext c)
+    {
+        return Ok(FinalsApi.List(s, c.Request.Query["song"].ToString()));
+    }
+
+    /// <summary>Adds a final to a song or changes its definition. (POST /api/finals)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> SaveFinal(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        return Ok(FinalsApi.Upsert(s, Str(b, "song"), b));
+    }
+
+    /// <summary>Removes a final from a song (an exported file stays). (POST /api/finals/delete)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> DeleteFinal(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        return Ok(FinalsApi.Remove(s, Str(b, "song"), Str(b, "name")));
+    }
+
+    /// <summary>Renders one final on purpose. (POST /api/finals/render)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <param name="events">The event bus.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> RenderFinal(ProjectSession s, HttpContext c, EventBus events)
+    {
+        JsonElement b = await Body(c);
+        return Ok(await FinalsApi.RenderAsync(s, Str(b, "song"), Str(b, "name"), (name, data) => events.Publish(name, data), EncodeMp3Async, c.RequestAborted));
     }
 }

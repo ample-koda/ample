@@ -28,7 +28,8 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
         [new CorpusRequest("master", 0), new CorpusRequest("master", 9), new CorpusRequest("master", Bars - 1)]);
 
     private static string Chain(string x) =>
-        $"synth s{x} at 1 for {Bars} {{\n  from chords.notes -> notes\n}}\n"
+        // chain b has another cutoff: a synth builds with seed 0 (BuildEngine.RenderSeed), so two equal chains would be one chain with shared keys
+        $"synth s{x} at 1 for {Bars} {{\n{(x == "b" ? "  cutoff 6000 Hz\n" : string.Empty)}  from chords.notes -> notes\n}}\n"
         + $"filter f{x} {{\n  type lowpass\n  cutoff 900 Hz\n  from s{x}.audio -> audio\n}}\n"
         + $"delay d{x} {{\n  time 250 ms\n  feedback 35 %\n  from f{x}.audio -> audio\n}}\n";
 

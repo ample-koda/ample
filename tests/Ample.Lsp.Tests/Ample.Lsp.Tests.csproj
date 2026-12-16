@@ -4,6 +4,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
     <ProjectReference Include="../../src/Ample.Lsp/Ample.Lsp.csproj" />
     <ProjectReference Include="../../src/Ample.Language/Ample.Language.csproj" />
   </ItemGroup>

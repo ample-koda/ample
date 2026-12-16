@@ -27,9 +27,13 @@ public sealed class StreamingBlockFacts(int sampleRate = 44100, double tempo = 1
         if (block.Sections.Count > 0 && StreamingEffects.SectionReason(block.Type) is { } noTwin) return new TwinFact(false, false, 0, 0, Why: "has " + noTwin + ".");
         EffectSections? sections = block.Sections.Count > 0 ? new EffectSections(block.Sections, blockSpec.Sections) : null;
 
-        string Text(string name) => block.Parameters.LastOrDefault(p => p.Name == name)?.Value ?? blockSpec.Parameters.GetValueOrDefault(name) ?? string.Empty;
+        // a distortion's oversample: the block's word, else its block's version (the planner hands stepped blocks), never the template's word
+        string Text(string name) => name == "oversample" && block.Type == "distortion" ? Ample.Language.DistortionVersions.OversampleOf(block, Ample.Language.AmpleVersions.Current)
+            : name == "math" ? Ample.Language.MathReading.WordOf(block, Ample.Language.AmpleVersions.Current)
+            : block.Parameters.LastOrDefault(p => p.Name == name)?.Value ?? blockSpec.Parameters.GetValueOrDefault(name) ?? string.Empty;
         int samplesPerBar = (int)Math.Round(sampleRate * 60.0 * beatsPerBar / Math.Max(1, tempo));
-        StreamTiming timing = new(1, samplesPerBar, sampleRate, sampleRate, beatsPerBar);
+        // the facts of a song of the current version with 16-bit takes, as Text above reads it (no caller hands a song)
+        StreamTiming timing = new(1, samplesPerBar, sampleRate, sampleRate, beatsPerBar, Ample.Language.AmpleVersions.Current, false, false);
         bool keyed = block.Froms.Any(f => blockSpec.Inputs.FirstOrDefault(p => p.Name == f.Input || p.Stream == f.Input || p.Stream == f.RawInput)?.Pulse?.Role == "key");
         int Memory() => StreamingEffects.MemoryOf(block.Type, Text, sampleRate);
         IStreamingEffect? twin = StreamingEffects.Create(block.Type, Text, sampleRate, 2, false, timing, keyed, sections: sections);

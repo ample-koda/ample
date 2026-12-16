@@ -39,7 +39,7 @@ public static partial class Fades
     private const int One = 32768;
 
     /// <summary>Gets whether the text is a fade expression.</summary>
-    public static bool Is(string text) => text.TrimStart().StartsWith("fadein(", StringComparison.Ordinal) || text.TrimStart().StartsWith("fadeout(", StringComparison.Ordinal);
+    public static bool Is(string text) => Ample.Language.NoteCatalog.FadeFunctions.Any(f => text.TrimStart().StartsWith(f + "(", StringComparison.Ordinal));
 
     /// <summary>Reads a fade expression.</summary>
     /// <exception cref="AmpleException">AMP5371 when it is malformed.</exception>
@@ -121,7 +121,7 @@ public static partial class Fades
 }
 
 /// <summary>The <c>fade</c> block: one audio input faded in or out with the fade engine.</summary>
-internal sealed class FadeRenderer : IBlockRenderer
+internal sealed partial class FadeRenderer : IBlockRenderer
 {
     public string BlockType => "fade";
     public string Id => "builtin.fade";
@@ -131,6 +131,11 @@ internal sealed class FadeRenderer : IBlockRenderer
     {
         string Value(string name) => request.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') ?? request.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
         byte[] input = request.Inputs.TryGetValue("in", out byte[]? connected) ? connected : Wav.Encode(new short[request.BarCount * request.SamplesPerBar], request.SampleRate, cancellationToken);
+        if (FloatTake.Makes(BlockType, false, request.FloatMode))
+        {
+            return ValueTask.FromResult(RenderFloat(request, input, Value, cancellationToken));
+        }
+
         (StereoBuffer channels, int rate) = ChannelAudio.Decode(input);
         if (Value("enabled") != "off")
         {
@@ -148,8 +153,29 @@ internal sealed class FadeRenderer : IBlockRenderer
     }
 }
 
+internal sealed partial class FadeRenderer
+{
+    // ample 3: the same amounts (Q15) applied to float samples; a value above full scale stays
+    private static IReadOnlyList<RenderOutput> RenderFloat(RenderRequest request, byte[] input, Func<string, string> value, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, bool _, int rate) = FloatTake.Decode(input);
+        float[] l = new float[left.Length], r = new float[left.Length];
+        FadeSpec spec = Fades.Parse(Fades.Expression(value("direction") == "in", value("start"), value("length"), value("shape")));
+        int[] amount = value("enabled") != "off" ? Fades.Amount(spec, request.SampleRate, request.SamplesPerBar, request.FirstBar, left.Length) : [];
+        for (int i = 0; i < left.Length; i++)
+        {
+            if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+            float gain = amount.Length == 0 ? 1f : amount[i] / 32768f;
+            l[i] = left[i] * gain;
+            r[i] = right[i] * gain;
+        }
+
+        return [new RenderOutput("out", FloatTake.Encode(l, r, rate))];
+    }
+}
+
 /// <summary>The <c>crossfade</c> block: input a fades out while input b fades in, over the same stretch.</summary>
-internal sealed class CrossfadeRenderer : IBlockRenderer
+internal sealed partial class CrossfadeRenderer : IBlockRenderer
 {
     public string BlockType => "crossfade";
     public string Id => "builtin.crossfade";
@@ -167,6 +193,11 @@ internal sealed class CrossfadeRenderer : IBlockRenderer
             return buffer;
         }
 
+        if (FloatTake.Makes(BlockType, false, request.FloatMode))
+        {
+            return ValueTask.FromResult(RenderFloat(request, Value, cancellationToken));
+        }
+
         StereoBuffer a = Read("a"), b = Read("b");
         int length = Math.Max(Math.Max(a.Length, b.Length), request.BarCount * request.SamplesPerBar);
         string start = Value("start"), span = Value("length"), shape = Value("shape");
@@ -181,6 +212,36 @@ internal sealed class CrossfadeRenderer : IBlockRenderer
         }
 
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", StereoWav.Encode(new StereoBuffer(left, right), rate))]);
+    }
+
+    // ample 3: a faded out and b faded in by the same amounts, summed in float
+    private static IReadOnlyList<RenderOutput> RenderFloat(RenderRequest request, Func<string, string> value, CancellationToken cancellationToken)
+    {
+        int rate = request.SampleRate;
+        (float[] Left, float[] Right) Read(string port)
+        {
+            if (!request.Inputs.TryGetValue(port, out byte[]? bytes)) return ([], []);
+            (float[] l, float[] r, bool _, int found) = FloatTake.Decode(bytes);
+            rate = found;
+            return (l, r);
+        }
+
+        (float[] aLeft, float[] aRight) = Read("a");
+        (float[] bLeft, float[] bRight) = Read("b");
+        int length = Math.Max(Math.Max(aLeft.Length, bLeft.Length), request.BarCount * request.SamplesPerBar);
+        string start = value("start"), span = value("length"), shape = value("shape");
+        int[] outAmount = Fades.Amount(Fades.Parse(Fades.Expression(false, start, span, shape)), request.SampleRate, request.SamplesPerBar, request.FirstBar, length);
+        int[] inAmount = Fades.Amount(Fades.Parse(Fades.Expression(true, start, span, shape)), request.SampleRate, request.SamplesPerBar, request.FirstBar, length);
+        float[] left = new float[length], right = new float[length];
+        for (int i = 0; i < length; i++)
+        {
+            if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+            float fadeOut = outAmount[i] / 32768f, fadeIn = inAmount[i] / 32768f;
+            left[i] = ((i < aLeft.Length ? aLeft[i] : 0f) * fadeOut) + ((i < bLeft.Length ? bLeft[i] : 0f) * fadeIn);
+            right[i] = ((i < aRight.Length ? aRight[i] : 0f) * fadeOut) + ((i < bRight.Length ? bRight[i] : 0f) * fadeIn);
+        }
+
+        return [new RenderOutput("out", FloatTake.Encode(left, right, rate))];
     }
 
     /// <summary>One sample of the crossfade (Build and the live twin, W24): a faded out by its amount, b faded in by its amount (0 to 32768), summed.</summary>

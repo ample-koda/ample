@@ -12,6 +12,12 @@ public sealed record SpeechRequest(
     int MaxWorkingSamples = 0,
     Action<SpeechProgress>? Progress = null)
 {
+    /// <summary>
+    /// Gets the maths the voices make the samples with (#2519): the block's own (its <c>SampleMath</c>), or <see cref="SpeechMath.Legacy"/>. Required: a request
+    /// without it does not compile, so no caller can leave the choice to a default (the #2707 rule).
+    /// </summary>
+    public required ISpeechMath Maths { get; init; }
+
     public string Engine { get; init; } = "humanico";
     public string? Phonemes { get; init; }
 
@@ -79,15 +85,15 @@ public sealed class HumanicoSpeechEngine
             if (request.Engine == "humanico")
             {
                 double[] rendered = HumanicoCalibratedVoice.RenderPhones(phones, request.PitchHz, request.Rate,
-                    wordSeed, plan.WordFrameCounts[word], cancellationToken);
+                    wordSeed, plan.WordFrameCounts[word], request.Maths, cancellationToken);
                 HumanicoPcmResult pcm = HumanicoCalibratedVoice.ToPcm(rendered, cancellationToken);
                 if (pcm.ClippedSamples > 0) throw new InvalidOperationException("Humanico voice exceeded its PCM headroom.");
                 wordSamples = pcm.Samples;
             }
             else
             {
-                IReadOnlyList<SpeechFrame> frames = SpeechPlanner.PlanPhones(phones, request.PitchHz, request.Rate, cancellationToken);
-                wordSamples = HumanicoFrameSynthesizer.Render(frames, wordSeed, cancellationToken);
+                IReadOnlyList<SpeechFrame> frames = SpeechPlanner.PlanPhones(phones, request.PitchHz, request.Rate, request.Maths, cancellationToken);
+                wordSamples = HumanicoFrameSynthesizer.Render(frames, wordSeed, request.Maths, cancellationToken);
             }
             Array.Copy(wordSamples, 0, internalSamples, plan.WordSampleOffsets[word], Math.Min(wordSamples.Length, targetSamples));
         }

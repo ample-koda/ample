@@ -1,0 +1,31 @@
+composition "Old song trim a2" { ample 3  takes 16  tempo 96  master-seed 2515 }
+
+# exact-songs (#2519): trim-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (3). Frozen: never edit; a new reading gets a new file.
+
+# trim: a synth line with a gap, cut to the sound with padding 50 ms and a fade.
+
+midi-clip phrase at 1 for 3 {
+  bars 3
+  notes 2:0:1:60:100 2:2:1:64:100
+}
+
+synth source at 1 for 3 {
+  math exact
+  wave triangle
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+trim tight {
+  math exact
+  threshold -45 dB
+  padding 50 ms
+  fadein 20 ms
+  fadeout 100 ms
+  from source.audio -> audio
+}
+
+master master {
+  tail off
+  from tight.audio -> audio
+}

@@ -12,7 +12,7 @@ namespace Ample.Audio.Streaming;
 /// machine (the module computes in floats, so Build is machine-exact too). A knob takes over the sounding voices at the next module block when the
 /// model, the voice count, legato and the serial stay (<see cref="TakeOver"/>); live notes join at the next block.
 /// </summary>
-internal sealed class ModalStream : IRetunableInstrument
+internal sealed class ModalStream : IRetunableInstrument, IFloatInstrument
 {
     private const int Ring = 128;
     private const int Mask = Ring - 1;
@@ -25,13 +25,15 @@ internal sealed class ModalStream : IRetunableInstrument
     private readonly int moduleLength;
     private readonly bool silent;
     private readonly double gain;
+    private readonly bool floats;   // ample 3: the build writes the take as floats (InstrumentFloat), x * gain / 32768 with no clip
     private readonly double[]? table;
     private readonly (double B0, double B1, double A1, double A2)[] stages;
     private readonly ConcurrentQueue<(int Pitch, int Velocity)> live = new();
     private Core core;
 
-    private ModalStream(ModalRenderer.Knobs knobs, ModalRenderer.Note[] notes, int rate, ulong seed, long length, bool silent, double gain)
+    private ModalStream(ModalRenderer.Knobs knobs, ModalRenderer.Note[] notes, int rate, ulong seed, long length, bool silent, double gain, bool floats)
     {
+        this.floats = floats;
         this.knobs = knobs;
         this.notes = notes;
         this.rate = rate;
@@ -79,7 +81,7 @@ internal sealed class ModalStream : IRetunableInstrument
         (List<SynthRenderer.SynthNote> voices, _) = SynthRenderer.VoicesOf(
             r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBarDecimal, r.SampleRate, TieJoin.FramesOf(r));
         ModalRenderer.Note[] notes = [.. voices.Select(n => new ModalRenderer.Note(n.Start, n.Held, n.Pitch + (n.Fine / 100.0f), n.Velocity))];
-        return new ModalStream(knobs, notes, r.SampleRate, r.Seed, length, silent, ModalRenderer.OutputGain(Text));
+        return new ModalStream(knobs, notes, r.SampleRate, r.Seed, length, silent, ModalRenderer.OutputGain(Text), InstrumentOut.Floats(r.Block.Type, r));
     }
 
     /// <inheritdoc/>
@@ -145,7 +147,7 @@ internal sealed class ModalStream : IRetunableInstrument
     /// <inheritdoc/>
     public bool TakeOver(IStreamingInstrument playing)
     {
-        if (playing is not ModalStream old || old == this || old.rate != rate || old.length != length || old.silent != silent) return false;
+        if (playing is not ModalStream old || old == this || old.rate != rate || old.length != length || old.silent != silent || old.floats != floats) return false;
         if (!old.core.Module.SameShape(knobs)) return false;
         core = old.core;
         core.Module.Retune(knobs);
@@ -154,8 +156,51 @@ internal sealed class ModalStream : IRetunableInstrument
     }
 
     /// <inheritdoc/>
+    public bool GivesFloat => floats;
+
+    /// <inheritdoc/>
+    public void RenderFloat(Span<float> interleaved, int frames, int channels)
+    {
+        if (!floats) throw new InvalidOperationException("this twin gives no floats");
+        while (live.TryDequeue(out (int Pitch, int Velocity) note)) core.Module.Live(note.Pitch, note.Velocity);
+        for (int f = 0; f < frames; f++, Position++)
+        {
+            int at = f * channels;
+            if (silent || Position >= length)
+            {
+                for (int c = 0; c < channels; c++) interleaved[at + c] = 0;
+                continue;
+            }
+
+            (float left, float right) = Next(Position);
+            interleaved[at] = InstrumentFloat.Sample(left, gain);
+            float r = InstrumentFloat.Sample(right, gain);
+            for (int c = 1; c < channels; c++) interleaved[at + c] = c == 1 ? r : interleaved[at];
+        }
+    }
+
+    // the 16-bit step a 16-bit reader gets from the float take (FloatTake.Round), a few hundred frames at a time
+    private void RenderRounded(Span<int> interleaved, int frames, int channels)
+    {
+        Span<float> piece = stackalloc float[256 * Math.Max(1, channels)];
+        for (int done = 0; done < frames;)
+        {
+            int n = Math.Min(256, frames - done);
+            RenderFloat(piece[..(n * channels)], n, channels);
+            for (int k = 0; k < n * channels; k++) interleaved[(done * channels) + k] = FloatTake.Round(piece[k]);
+            done += n;
+        }
+    }
+
+    /// <inheritdoc/>
     public void Render(Span<int> interleaved, int frames, int channels)
     {
+        if (floats)
+        {
+            RenderRounded(interleaved, frames, channels);
+            return;
+        }
+
         while (live.TryDequeue(out (int Pitch, int Velocity) note)) core.Module.Live(note.Pitch, note.Velocity);
         for (int f = 0; f < frames; f++, Position++)
         {

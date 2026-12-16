@@ -27,29 +27,6 @@ export function freeverbCoefficients(k, frozen) {
   return { feedback: frozen ? 1 : roomSize, damp1, damp2: f(1 - damp1), gain: frozen ? 0 : FIXED_GAIN, wet1, wet2, dry };
 }
 
-function comb(size) {
-  const buffer = new Float32Array(size);
-  let store = 0, index = 0;
-  return (input, c) => {
-    const output = undenormalise(buffer[index]);
-    store = undenormalise(f(f(output * c.damp2) + f(store * c.damp1)));
-    buffer[index] = f(input + f(store * c.feedback));
-    if (++index >= size) index = 0;
-    return output;
-  };
-}
-
-function allPass(size) {
-  const buffer = new Float32Array(size);
-  let index = 0;
-  return (input) => {
-    const bufOut = undenormalise(buffer[index]);
-    const output = f(-input + bufOut);
-    buffer[index] = f(input + f(bufOut * 0.5));
-    if (++index >= size) index = 0;
-    return output;
-  };
-}
 
 /**
  * The room one frame at a time (the live worklet and the offline render run this same model): configure(k) takes new knobs and keeps the tail,
@@ -57,9 +34,15 @@ function allPass(size) {
  */
 export class FreeverbModel {
   constructor(rate) {
-    this.combL = COMBS.map((t) => comb(freeverbLength(t, rate))); this.combR = COMBS.map((t) => comb(freeverbLength(t + STEREO_SPREAD, rate)));
-    this.passL = ALL_PASSES.map((t) => allPass(freeverbLength(t, rate))); this.passR = ALL_PASSES.map((t) => allPass(freeverbLength(t + STEREO_SPREAD, rate)));
-    this.rate = rate; this.out = [0, 0];
+    // the lines as Float32Arrays with their stores and places in typed arrays (#2744): a comb closure kept its store in a closure variable,
+    // and a closure variable that holds a double is boxed again on every write; the frame comes in through this.inputs (no number passed per frame)
+    this.combL = COMBS.map((t) => new Float32Array(freeverbLength(t, rate))); this.combR = COMBS.map((t) => new Float32Array(freeverbLength(t + STEREO_SPREAD, rate)));
+    this.passL = ALL_PASSES.map((t) => new Float32Array(freeverbLength(t, rate)));
+    this.passR = ALL_PASSES.map((t) => new Float32Array(freeverbLength(t + STEREO_SPREAD, rate)));
+    this.storeL = new Float64Array(COMBS.length); this.storeR = new Float64Array(COMBS.length);
+    this.combAtL = new Int32Array(COMBS.length); this.combAtR = new Int32Array(COMBS.length);
+    this.passAtL = new Int32Array(ALL_PASSES.length); this.passAtR = new Int32Array(ALL_PASSES.length);
+    this.rate = rate; this.out = [0, 0]; this.inputs = new Float64Array(2);
     this.configure({ roomSize: 0.5, damping: 0.5, width: 1, wet: 0.333, dry: 0.5 });
   }
 
@@ -68,17 +51,30 @@ export class FreeverbModel {
   clear() { Object.assign(this, new FreeverbModel(this.rate), { plain: this.plain, held: this.held }); }
 
   /** One frame; the array it returns is reused by the next call. */
-  next(left, right, frozen) {
-    const c = frozen ? this.held : this.plain, inL = f(left), inR = f(right);
+  next(left, right, frozen) { this.inputs[0] = left; this.inputs[1] = right; return this.run(frozen); }
+
+  /** next() with the frame in this.inputs. A comb: out is the delayed value, the store its damped low pass, the input plus the fed-back store goes in. */
+  run(frozen) {
+    const c = frozen ? this.held : this.plain, inL = f(this.inputs[0]), inR = f(this.inputs[1]);
     let outL = 0, outR = 0;
     const input = f(f(inL + inR) * c.gain);
     for (let n = 0; n < this.combL.length; n++) {
-      outL = f(outL + this.combL[n](input, c));
-      outR = f(outR + this.combR[n](input, c));
+      const bL = this.combL[n], iL = this.combAtL[n], oL = undenormalise(bL[iL]);
+      this.storeL[n] = undenormalise(f(f(oL * c.damp2) + f(this.storeL[n] * c.damp1)));
+      bL[iL] = f(input + f(this.storeL[n] * c.feedback));
+      this.combAtL[n] = iL + 1 >= bL.length ? 0 : iL + 1;
+      outL = f(outL + oL);
+      const bR = this.combR[n], iR = this.combAtR[n], oR = undenormalise(bR[iR]);
+      this.storeR[n] = undenormalise(f(f(oR * c.damp2) + f(this.storeR[n] * c.damp1)));
+      bR[iR] = f(input + f(this.storeR[n] * c.feedback));
+      this.combAtR[n] = iR + 1 >= bR.length ? 0 : iR + 1;
+      outR = f(outR + oR);
     }
-    for (let n = 0; n < this.passL.length; n++) {
-      outL = this.passL[n](outL);
-      outR = this.passR[n](outR);
+    for (let n = 0; n < this.passL.length; n++) {   // an all-pass: out = -in + delayed, in + delayed / 2 goes in
+      const bL = this.passL[n], iL = this.passAtL[n], dL = undenormalise(bL[iL]), pL = outL;
+      outL = f(-pL + dL); bL[iL] = f(pL + f(dL * 0.5)); this.passAtL[n] = iL + 1 >= bL.length ? 0 : iL + 1;
+      const bR = this.passR[n], iR = this.passAtR[n], dR = undenormalise(bR[iR]), pR = outR;
+      outR = f(-pR + dR); bR[iR] = f(pR + f(dR * 0.5)); this.passAtR[n] = iR + 1 >= bR.length ? 0 : iR + 1;
     }
     this.out[0] = f(f(f(outL * c.wet1) + f(outR * c.wet2)) + f(inL * c.dry));
     this.out[1] = f(f(f(outR * c.wet1) + f(outL * c.wet2)) + f(inR * c.dry));
@@ -138,7 +134,7 @@ export class FreeverbStkModel {
     this.passL = lengths(STK_ALL_PASSES, 0).map((n) => new Float64Array(n)); this.passR = lengths(STK_ALL_PASSES, STEREO_SPREAD).map((n) => new Float64Array(n));
     this.lowL = new Float64Array(8); this.lowR = new Float64Array(8);
     this.combAt = new Int32Array(16); this.passAt = new Int32Array(8);
-    this.out = [0, 0];
+    this.out = [0, 0]; this.inputs = new Float64Array(2);   // the frame in, so the worklet passes no number per frame (#2744)
     this.configure({ roomSize: STK_DEFAULTS.roomSize, damping: STK_DEFAULTS.damping, width: 1, mix: STK_DEFAULTS.mix });
   }
 
@@ -149,34 +145,35 @@ export class FreeverbStkModel {
     this.lowL.fill(0); this.lowR.fill(0); this.combAt.fill(0); this.passAt.fill(0);
   }
 
-  // one comb: the low pass of the delayed value fed back; the new value is stored and returned (FreeVerb.h:194-196)
-  comb(buffer, low, n, slot, input, c) {
-    const at = this.combAt[slot];
-    low[n] = c.b0 * buffer[at] - c.a1 * low[n];
-    const yn = input + c.feedback * low[n];
-    buffer[at] = yn;
-    this.combAt[slot] = at + 1 >= buffer.length ? 0 : at + 1;
-    return yn;
-  }
-
-  pass(buffer, slot, input) {
-    const at = this.passAt[slot], delayed = buffer[at], vn = input + 0.5 * delayed;
-    buffer[at] = vn;
-    this.passAt[slot] = at + 1 >= buffer.length ? 0 : at + 1;
-    return -vn + 1.5 * delayed;
-  }
-
   /** One frame (full scale 1.0); the array it returns is reused by the next call. */
-  next(left, right, frozen) {
-    const c = frozen ? this.held : this.plain, input = (left + right) * c.gain;
+  next(left, right, frozen) { this.inputs[0] = left; this.inputs[1] = right; return this.run(frozen); }
+
+  /** next() with the frame in this.inputs. */
+  run(frozen) {
+    const left = this.inputs[0], right = this.inputs[1], c = frozen ? this.held : this.plain, input = (left + right) * c.gain;
+    // the combs and the all-passes written out, in the same order (#2744: a number passed to or from a call that V8 does not inline is a box)
+    const combAt = this.combAt, passAt = this.passAt, lowL = this.lowL, lowR = this.lowR, b0 = c.b0, a1 = c.a1, feedback = c.feedback;
     let outL = 0.0, outR = 0.0;
     for (let n = 0; n < 8; n++) {
-      outL += this.comb(this.combL[n], this.lowL, n, n, input, c);
-      outR += this.comb(this.combR[n], this.lowR, n, n + 8, input, c);
+      // a comb: the low pass of the delayed value fed back; the new value is stored and summed (FreeVerb.h:194-196)
+      let buffer = this.combL[n], at = combAt[n];
+      lowL[n] = b0 * buffer[at] - a1 * lowL[n];
+      let yn = input + feedback * lowL[n];
+      buffer[at] = yn; combAt[n] = at + 1 >= buffer.length ? 0 : at + 1;
+      outL += yn;
+      buffer = this.combR[n]; at = combAt[n + 8];
+      lowR[n] = b0 * buffer[at] - a1 * lowR[n];
+      yn = input + feedback * lowR[n];
+      buffer[at] = yn; combAt[n + 8] = at + 1 >= buffer.length ? 0 : at + 1;
+      outR += yn;
     }
     for (let n = 0; n < 4; n++) {
-      outL = this.pass(this.passL[n], n, outL);
-      outR = this.pass(this.passR[n], n + 4, outR);
+      let buffer = this.passL[n], at = passAt[n], delayed = buffer[at], vn = outL + 0.5 * delayed;
+      buffer[at] = vn; passAt[n] = at + 1 >= buffer.length ? 0 : at + 1;
+      outL = -vn + 1.5 * delayed;
+      buffer = this.passR[n]; at = passAt[n + 4]; delayed = buffer[at]; vn = outR + 0.5 * delayed;
+      buffer[at] = vn; passAt[n + 4] = at + 1 >= buffer.length ? 0 : at + 1;
+      outR = -vn + 1.5 * delayed;
     }
     this.out[0] = outL * c.wet1 + outR * c.wet2 + left * c.dry;
     this.out[1] = outR * c.wet1 + outL * c.wet2 + right * c.dry;

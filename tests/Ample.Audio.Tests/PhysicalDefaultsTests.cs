@@ -20,7 +20,8 @@ public sealed class PhysicalDefaultsTests
     public void Each_option_written_at_its_default_is_the_same_as_leaving_it_out(string model)
     {
         double[] empty = Play(model, null, null);
-        foreach ((string name, string value) in Defaults().Where(d => d.Key is not ("enabled" or "model")))
+        // tuning is left out: the renderer reads it with the song's version (PhysicalTuningPinTests)
+        foreach ((string name, string value) in Defaults().Where(d => d.Key is not ("enabled" or "model" or "tuning")))
         {
             Assert.True(FirstDifference(Play(model, name, value), empty) == -1, $"{model}: writing {name} {value} changes the sound");
         }
@@ -32,10 +33,15 @@ public sealed class PhysicalDefaultsTests
         Dictionary<string, string> defaults = Defaults();
         foreach ((string name, double value) in PhysicalModels.OptionDefaults)
         {
-            double written = double.Parse(defaults[name].Split(' ')[0], CultureInfo.InvariantCulture);
+            // an auto default (the flute options a preset sets) names its value in the doc
+            string text = defaults[name] == "auto" ? Docs()[name].Split("auto: ")[1] : defaults[name];
+            double written = double.Parse(text.Split(' ')[0], CultureInfo.InvariantCulture);
             Assert.True(written == value, $"{name}: template {defaults[name]}, code {value}");
         }
     }
+
+    private static Dictionary<string, string> Docs() =>
+        Template.GetProperty("parameters").EnumerateArray().ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("doc").GetString()!);
 
     private static Dictionary<string, string> Defaults() =>
         Template.GetProperty("parameters").EnumerateArray().ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("default").GetString()!);
@@ -61,11 +67,6 @@ public sealed class PhysicalDefaultsTests
 
     private static string FindRoot()
     {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "spec-tests")) && Directory.Exists(Path.Combine(dir.FullName, "src"))) return dir.FullName;
-        }
-
-        throw new DirectoryNotFoundException("AMPLE folder not found");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

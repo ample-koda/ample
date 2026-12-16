@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decodeSynthSamples, synthFileNames, loadedSynthFiles, MAX_FILE_BYTES } from '../voice-files.mjs';
 import { sameSamples } from './sample-compare.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths, as the C# twins play
 
 const table = JSON.parse(readFileSync(new URL('../../../spec-tests/synth-files/cases.json', import.meta.url), 'utf8'));
 const tone = readFileSync(new URL('../../../tools/dsp-fixtures/tone-table.wav', import.meta.url));
@@ -42,9 +43,9 @@ test('the size is counted before anything is decoded, with the engine cap', () =
 test('the names of a patch are listed once and loaded into tables and samples', () => {
   const files = { tables: { 1: 'a.wav' }, samples: { 2: 'a.wav' }, operatorTables: { 1: 'a.wav' }, operatorSamples: { 3: 'a.wav' } };
   assert.deepEqual(synthFileNames(files), ['a.wav']);
-  const out = loadedSynthFiles(files, { 'a.wav': toneBytes });
+  const out = loadedSynthFiles(files, { 'a.wav': toneBytes }, undefined, EXACT);
   assert.deepEqual(Object.keys(out.tables), ['a.wav']);
   assert.equal(out.samples[2].frames.length, 8192);
   assert.equal(out.operatorSamples[3].frames.length, 8192);
-  assert.throws(() => loadedSynthFiles(files, {}), /not found/);
+  assert.throws(() => loadedSynthFiles(files, {}, undefined, EXACT), /not found/);
 });

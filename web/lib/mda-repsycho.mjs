@@ -5,6 +5,7 @@
 import { exp10 } from './deterministic-math.mjs';
 import { serverDb } from './server-int.mjs';
 
+import { floatAll } from './float-all.mjs';
 const f = Math.fround;
 /** The host block of the original. */
 export const MDA_REPSYCHO_BLOCK = 64;
@@ -136,6 +137,7 @@ export function repsychoChannels(channels, params) {
   const effect = repsychoOf(params), n = channels[0]?.length ?? 0;
   const outL = new Float32Array(n), outR = new Float32Array(n);
   effect.process(channels[0], channels[1] ?? channels[0], outL, outR, n, 0);
+  if (floatAll()) return channels.length > 1 ? [outL, outR] : [outL];   // ample 3: RenderFloat, nothing rounded or clamped
   for (let i = 0; i < n; i++) { outL[i] = repsychoShort(outL[i]) / 32768; outR[i] = repsychoShort(outR[i]) / 32768; }
   return channels.length > 1 ? [outL, outR] : [outL];
 }

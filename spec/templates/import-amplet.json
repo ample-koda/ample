@@ -1,0 +1,88 @@
+{
+  "id": "import-amplet",
+  "title": "Import a song",
+  "category": "Sources",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "not-yet"
+    ],
+    "note": "plays the take of the imported song; live, the song is built first"
+  },
+  "plugin": null,
+  "description": "Builds another song of the project as that song builds alone (its own ample version, tempo, meter and seeds) and plays one of its outputs: its master, or the output of a block. A change in that song (its text, its modules, a file it reads) gives a new take. A baked block (bake) does not see a change of a sample or audio file that the song reads: its recipe holds the song texts, so build it again to bake that change.",
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "file",
+      "type": "text",
+      "default": "",
+      "kind": "file",
+      "accept": [
+        ".amplet"
+      ],
+      "doc": "The song to play, a path in the project, without .amplet.",
+      "placeholder": "choose a song of the project"
+    },
+    {
+      "name": "output",
+      "type": "text",
+      "default": "",
+      "doc": "The output of that song that plays, as block.port (a block alone: its audio). Empty: its master."
+    },
+    {
+      "name": "left",
+      "type": "text",
+      "default": "",
+      "doc": "With right: a stereo pair of two outputs of the song, block.port each (the left one plays left). Not with output."
+    },
+    {
+      "name": "right",
+      "type": "text",
+      "default": "",
+      "doc": "With left: the output of the song that plays right."
+    },
+    {
+      "name": "bars",
+      "type": "text",
+      "default": "",
+      "doc": "Only these bars of the song play: a..b, from bar a up to bar b (not included), as the bars operator. Cut from the whole song, with no tail after the cut."
+    },
+    {
+      "name": "section",
+      "type": "text",
+      "default": "",
+      "doc": "Only this section of the song plays: a name from its view (section \"Drop\" at 33 for 32). Not together with bars."
+    },
+    {
+      "name": "tempo",
+      "type": "text",
+      "default": "own",
+      "kind": "choice",
+      "options": ["own", "song"],
+      "doc": "own plays the song at its own tempo, as it sounds alone. song builds it at the tempo of this song (its bars then line up when the meter is the same)."
+    },
+    {
+      "name": "recipe",
+      "type": "text",
+      "default": "",
+      "doc": "Written when the block is baked: the hash of the song as it was then (its text with modules and components, the songs it imports, the output). A different hash: the baked take is stale. Add override to keep playing it on purpose."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Import a song\" { ample 3  tempo 92  master-seed 1 }\n\nimport-amplet intro at 1 for 8 {\n  file songs/intro\n}\n\nmaster master {\n  from intro.audio -> audio\n}\n",
+  "needs": [
+    "Another song of the project (parameter file)."
+  ],
+  "soundSource": true
+}

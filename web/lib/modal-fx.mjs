@@ -73,16 +73,51 @@ export class Diffuser {
   constructor() { this.engine = new FxEngine(1024, false); }
   init() { this.engine.init(); }
   process(io) {
-    const kap = 0.625, c = this.engine, [ap1, ap2, ap3, ap4] = DIFFUSER_LINES;
+    // FxEngine's steps written out here (genfx of #2744): a call that is not inlined takes and gives its numbers in boxes, and this loop made most of the
+    // live modal block's garbage; the same float steps in the same order
+    const kap = 0.625, c = this.engine, ap1 = DIFFUSER_LINES[0], ap2 = DIFFUSER_LINES[1], ap3 = DIFFUSER_LINES[2], ap4 = DIFFUSER_LINES[3];
+    const buf = c.buffer, mask = c.mask, lfo0 = c.lfo0, lfo1 = c.lfo1;
+    let wp = c.writePtr, acc = c.accumulator, prev = c.previousRead, lv0 = c.lfoValue0, lv1 = c.lfoValue1, idx = 0, q = 0, r = 0, t = 0, o = 0, n = 0, fr = 0, a = 0, b = 0;
     for (let i = 0; i < io.length; i++) {
-      c.start();
-      c.readValue(io[i]);
-      c.readTail(ap1, kap); c.writeAllPass(ap1, -kap);
-      c.readTail(ap2, kap); c.writeAllPass(ap2, -kap);
-      c.readTail(ap3, kap); c.writeAllPass(ap3, -kap);
-      c.readTail(ap4, kap); c.writeAllPass(ap4, -kap);
-      io[i] = c.writeScaled(0);
+      --wp;
+      if (wp < 0) wp += mask + 1;
+      acc = 0; prev = 0;
+      if ((wp & 31) === 0) {
+        t = lfo0.y0; lfo0.y0 = f(f(lfo0.iir * lfo0.y0) - lfo0.y1); lfo0.y1 = t; lv0 = f(t + 0.5);
+        t = lfo1.y0; lfo1.y0 = f(f(lfo1.iir * lfo1.y0) - lfo1.y1); lfo1.y1 = t; lv1 = f(t + 0.5);
+      } else { lv0 = f(lfo0.y1 + 0.5); lv1 = f(lfo1.y1 + 0.5); }
+      acc = f(acc + io[i]);
+      idx = (wp + ap1.base + ap1.length - 1) & mask; r = buf[idx];
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + ap1.base + 0) & mask;
+      buf[idx] = acc;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      idx = (wp + ap2.base + ap2.length - 1) & mask; r = buf[idx];
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + ap2.base + 0) & mask;
+      buf[idx] = acc;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      idx = (wp + ap3.base + ap3.length - 1) & mask; r = buf[idx];
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + ap3.base + 0) & mask;
+      buf[idx] = acc;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      idx = (wp + ap4.base + ap4.length - 1) & mask; r = buf[idx];
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + ap4.base + 0) & mask;
+      buf[idx] = acc;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      io[i] = acc; acc = f(acc * 0);
     }
+    c.writePtr = wp; c.accumulator = acc; c.previousRead = prev; c.lfoValue0 = lv0; c.lfoValue1 = lv1;
   }
 }
 
@@ -101,34 +136,125 @@ export class Reverb {
   process(left, right) {
     const L = REVERB_LINES, ap1 = L[0], ap2 = L[1], ap3 = L[2], ap4 = L[3], dap1a = L[4], dap1b = L[5], del1 = L[6], dap2a = L[7], dap2b = L[8], del2 = L[9];
     const kap = this.diffusion, klp = this.lpValue, krt = this.reverbTime, c = this.engine;
+    // FxEngine's steps written out here (genfx of #2744): a call that is not inlined takes and gives its numbers in boxes, and this loop made most of the
+    // live modal block's garbage; the same float steps in the same order
+    const gain = this.inputGain, amount = this.amount;
     let lp1 = this.lpDecay1, lp2 = this.lpDecay2;
+    const buf = c.buffer, mask = c.mask, lfo0 = c.lfo0, lfo1 = c.lfo1;
+    let wp = c.writePtr, acc = c.accumulator, prev = c.previousRead, lv0 = c.lfoValue0, lv1 = c.lfoValue1, idx = 0, q = 0, r = 0, t = 0, o = 0, n = 0, fr = 0, a = 0, b = 0;
     for (let i = 0; i < left.length; i++) {
-      c.start();
-      c.interpolate(ap1, 10, 0, 80, 1);
-      c.writeLine(ap1, 100, 0);
-      c.readValue(f(left[i] + right[i]), this.inputGain);
-      c.readTail(ap1, kap); c.writeAllPass(ap1, -kap);
-      c.readTail(ap2, kap); c.writeAllPass(ap2, -kap);
-      c.readTail(ap3, kap); c.writeAllPass(ap3, -kap);
-      c.readTail(ap4, kap); c.writeAllPass(ap4, -kap);
-      const apout = c.write();
-      c.load(apout);
-      c.interpolate(del2, 6211, 1, 100, krt);
-      lp1 = c.lp(lp1, klp);
-      c.readTail(dap1a, -kap); c.writeAllPass(dap1a, kap);
-      c.readTail(dap1b, kap); c.writeAllPass(dap1b, -kap);
-      c.writeLine(del1, 0, 2);
-      let wet = c.writeScaled(0);
-      left[i] = f(left[i] + f(f(wet - left[i]) * this.amount));
-      c.load(apout);
-      c.readTail(del1, krt);
-      lp2 = c.lp(lp2, klp);
-      c.readTail(dap2a, kap); c.writeAllPass(dap2a, -kap);
-      c.readTail(dap2b, -kap); c.writeAllPass(dap2b, kap);
-      c.writeLine(del2, 0, 2);
-      wet = c.writeScaled(0);
-      right[i] = f(right[i] + f(f(wet - right[i]) * this.amount));
+      --wp;
+      if (wp < 0) wp += mask + 1;
+      acc = 0; prev = 0;
+      if ((wp & 31) === 0) {
+        t = lfo0.y0; lfo0.y0 = f(f(lfo0.iir * lfo0.y0) - lfo0.y1); lfo0.y1 = t; lv0 = f(t + 0.5);
+        t = lfo1.y0; lfo1.y0 = f(f(lfo1.iir * lfo1.y0) - lfo1.y1); lfo1.y1 = t; lv1 = f(t + 0.5);
+      } else { lv0 = f(lfo0.y1 + 0.5); lv1 = f(lfo1.y1 + 0.5); }
+      o = f(10 + f(80 * lv0));
+      n = o !== o ? 0 : o >= 2147483647 ? 2147483647 : o <= -2147483648 ? -2147483648 : Math.trunc(o); fr = f(o - n);
+      a = f(buf[(wp + n + ap1.base) & mask] / 32768); b = f(buf[(wp + n + ap1.base + 1) & mask] / 32768);
+      r = f(a + f(f(b - a) * fr));
+      prev = r;
+      acc = f(acc + f(r * 1));
+      idx = (wp + ap1.base + 100) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * 0);
+      acc = f(acc + f(f(left[i] + right[i]) * gain));
+      idx = (wp + ap1.base + ap1.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + ap1.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      idx = (wp + ap2.base + ap2.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + ap2.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      idx = (wp + ap3.base + ap3.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + ap3.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      idx = (wp + ap4.base + ap4.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + ap4.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      const apout = acc;
+      acc = apout;
+      o = f(6211 + f(100 * lv1));
+      n = o !== o ? 0 : o >= 2147483647 ? 2147483647 : o <= -2147483648 ? -2147483648 : Math.trunc(o); fr = f(o - n);
+      a = f(buf[(wp + n + del2.base) & mask] / 32768); b = f(buf[(wp + n + del2.base + 1) & mask] / 32768);
+      r = f(a + f(f(b - a) * fr));
+      prev = r;
+      acc = f(acc + f(r * krt));
+      lp1 = f(lp1 + f(klp * f(acc - lp1)));
+      acc = lp1;
+      idx = (wp + dap1a.base + dap1a.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * -kap));
+      idx = (wp + dap1a.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * kap);
+      acc = f(acc + prev);
+      idx = (wp + dap1b.base + dap1b.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + dap1b.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      idx = (wp + del1.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * 2);
+      let wet = acc; acc = f(acc * 0);
+      left[i] = f(left[i] + f(f(wet - left[i]) * amount));
+      acc = apout;
+      idx = (wp + del1.base + del1.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * krt));
+      lp2 = f(lp2 + f(klp * f(acc - lp2)));
+      acc = lp2;
+      idx = (wp + dap2a.base + dap2a.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * kap));
+      idx = (wp + dap2a.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * -kap);
+      acc = f(acc + prev);
+      idx = (wp + dap2b.base + dap2b.length - 1) & mask; r = f(buf[idx] / 32768);
+      prev = r;
+      acc = f(acc + f(r * -kap));
+      idx = (wp + dap2b.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * kap);
+      acc = f(acc + prev);
+      idx = (wp + del2.base + 0) & mask;
+      q = f(acc * 32768); q = q !== q ? 0 : q >= 2147483647 ? 2147483647 : q <= -2147483648 ? -2147483648 : Math.trunc(q);
+      buf[idx] = q < -32768 ? -32768 : q > 32767 ? 32767 : q;
+      acc = f(acc * 2);
+      wet = acc; acc = f(acc * 0);
+      right[i] = f(right[i] + f(f(wet - right[i]) * amount));
     }
+    c.writePtr = wp; c.accumulator = acc; c.previousRead = prev; c.lfoValue0 = lv0; c.lfoValue1 = lv1;
     this.lpDecay1 = lp1;
     this.lpDecay2 = lp2;
   }

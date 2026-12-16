@@ -1,0 +1,29 @@
+composition "Filter preview" { ample 3  takes 16  tempo 96  master-seed 17 }
+
+# exact-songs (#2519): filter-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+midi-clip phrase {
+  chords C Am F G
+  bars 4
+}
+
+synth source {
+  math exact
+  wave saw
+  gain -12 dB
+  from phrase.notes -> notes
+}
+
+filter wobble {
+  type lowpass
+  cutoff 800 Hz
+  lfo_rate 1/8
+  lfo_depth 3 oct
+  lfo_shape triangle
+  from source.audio -> audio
+}
+
+master master {
+  tail off
+  from wobble.audio -> audio
+}

@@ -41,7 +41,8 @@ test('renderSynth in parts: the Float64 sum of the chains is the one render, als
   const { readSynthPatch, readSectionText } = await import('../voice-synth-patch.mjs');
   const { readSection, sectionStart } = await import('../sections.mjs');
   const { sections } = readSectionText(patches.pad, readSection, sectionStart);
-  const patch = readSynthPatch('lead', sections, template.sections, 8000, -6, false).patch;
+  const { EXACT } = await import('../sample-math.mjs');
+  const patch = readSynthPatch('lead', sections, template.sections, 8000, -6, false, EXACT).patch;
   const chord = Array.from({ length: 24 }, (_, i) => ({ start: (i % 6) * 700, held: 6000 + (i % 5) * 300, pitch: 48 + i, velocity: 60 + i }));
   const one = renderSynth(patch, chord, 20000, 8000, 7n, { bpm: 110 });
   for (let count = 2; count <= 5; count++) {

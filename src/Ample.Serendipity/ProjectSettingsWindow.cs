@@ -16,6 +16,9 @@ public sealed record ProjectSettingsForm(string BudgetGb, string FullDetailDays,
 {
     /// <summary>Gets the project's defaults of live play (keys without <c>pulse.</c>; an empty or missing one is not said); null leaves what there is.</summary>
     public IReadOnlyDictionary<string, string>? Pulse { get; init; }
+
+    /// <summary>Gets the look of the editors' buttons (<see cref="ProjectLooks.All"/>); null leaves what there is.</summary>
+    public string? Look { get; init; }
 }
 
 /// <summary>M2: the rules of the project settings (no window): the same limits as the server (<c>POST /api/project/settings</c>).</summary>
@@ -37,6 +40,7 @@ public static class ProjectSettingsRules
             settings.DefaultEngine ?? string.Empty)
         {
             Pulse = settings.Pulse,
+            Look = settings.Look,
         };
     }
 
@@ -65,6 +69,12 @@ public static class ProjectSettingsRules
         string engine = form.DefaultEngine.Trim();
         if (engine.Length > 100 || engine.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':' or '/'))) return (null, "That is not an engine or plugin id.");
         ProjectSettings made = old with { BlackBox = new BlackBoxSettings(bytes, full, thinned), Cleanup = new CleanupSettings(leaf), DefaultEngine = engine.Length == 0 ? null : engine };
+        if (form.Look is { } look)
+        {
+            if (!ProjectLooks.All.Contains(look)) return (null, "The look is one of: " + string.Join(", ", ProjectLooks.All) + ".");
+            made = made with { Look = look };
+        }
+
         if (form.Pulse is null) return (made, null);
         Dictionary<string, string> pulse = old.Pulse.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);   // a key this window does not ask stays
         foreach (Ample.Language.PulseSetting setting in Ample.Language.PulseOptions.Settings)
@@ -93,6 +103,7 @@ public sealed class ProjectSettingsWindow : Window
     private readonly Dictionary<string, Func<string>> pulseSaid = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action<string>> pulseShow = new(StringComparer.Ordinal);
     private readonly ComboBox samples = new() { Width = 200 };
+    private readonly ComboBox look = new() { Width = 200, ItemsSource = ProjectLooks.All };
     private ProjectSettings? current;
 
     internal ProjectSettingsWindow(StudioSession session)
@@ -113,6 +124,12 @@ public sealed class ProjectSettingsWindow : Window
         Row(root, "Thinned until (days)", thinned);
         Row(root, "Remove archived lines after (days, empty: only on request)", leaf);
         Row(root, "Default engine or plugin (empty: none)", engine);
+        DockPanel lookRow = new() { Margin = new Thickness(0, 4, 0, 4) };
+        DockPanel.SetDock(look, Dock.Right);
+        lookRow.Children.Add(look);
+        lookRow.Children.Add(new TextBlock { Text = "Look of the editor buttons", Width = 330, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
+        System.Windows.Automation.AutomationProperties.SetName(look, "Look of the editor buttons");
+        root.Children.Add(lookRow);
         PulseRows(root);
         SampleRow(root);
         root.Children.Add(problem);
@@ -197,8 +214,12 @@ public sealed class ProjectSettingsWindow : Window
         row.Children.Add(samples);
         row.Children.Add(new TextBlock
         {
-            Text = "Check samples when a song opens", Width = 330, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 0), Padding = new Thickness(0, 0, 0, 2), TextWrapping = TextWrapping.Wrap,
+            Text = "Check samples when a song opens",
+            Width = 330,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+            Padding = new Thickness(0, 0, 0, 2),
+            TextWrapping = TextWrapping.Wrap,
         });
         System.Windows.Automation.AutomationProperties.SetName(samples, "Check samples when a song opens");
         root.Children.Add(row);
@@ -206,7 +227,12 @@ public sealed class ProjectSettingsWindow : Window
         {
             Text = "Only for Pulse exact, dynamic and quick. Size and date only misses a sample replaced by one with the same size and date. "
                 + "This choice stays on this computer.",
-            TextWrapping = TextWrapping.Wrap, MaxWidth = 540, Opacity = 0.75, LineHeight = 18, Margin = new Thickness(0, 2, 0, 6), Padding = new Thickness(0, 0, 0, 2),
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 540,
+            Opacity = 0.75,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 6),
+            Padding = new Thickness(0, 0, 0, 2),
         });
     }
 
@@ -230,6 +256,7 @@ public sealed class ProjectSettingsWindow : Window
         thinned.Text = form.ThinnedDays;
         leaf.Text = form.ArchivedLeafDays;
         engine.Text = form.DefaultEngine;
+        look.SelectedItem = form.Look ?? ProjectLooks.Default;
         foreach ((string name, Action<string> show) in pulseShow) show(settings.Pulse.GetValueOrDefault(name, string.Empty));
     }
 
@@ -245,6 +272,7 @@ public sealed class ProjectSettingsWindow : Window
         (ProjectSettings? next, string? error) = ProjectSettingsRules.Apply(current, new ProjectSettingsForm(budget.Text, full.Text, thinned.Text, leaf.Text, engine.Text)
         {
             Pulse = pulseSaid.ToDictionary(p => p.Key, p => p.Value(), StringComparer.Ordinal),
+            Look = look.SelectedItem as string,
         });
         if (next is null) { problem.Text = error ?? "That cannot be saved."; return; }
         try

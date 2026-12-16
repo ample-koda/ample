@@ -1,8 +1,10 @@
 import { barBeats } from './meter.mjs';
+import { floatAll } from './float-all.mjs';
 import { setName } from './drum-kits.mjs';
 import { isTableKit } from './drum-kit-names.mjs';
 import { RUSTY } from './drum-sample-set.mjs';
 import { LEGACY_KITS } from './drum-grid.mjs';
+import { drumFeelMoved, drumFeelMoves } from './ample-steps.mjs';
 export function drumWorkingSetBytes(frames) { return frames * 6; }
 
 // the sound of the drums block before kits (ample-legacy-v0.1.32, also written builtin or kit/tape); the kits made of voices (ample-circuit, 808, 909, chip) play too,
@@ -45,6 +47,8 @@ export function builtinDrumSongSupported(params) {
   if (kit !== 'legacy') return !KIT_UNSUPPORTED.some(written);
   // the sound of 0.1.32 refuses choke-fade (it cuts without a fade): the server gives the reason
   if (unquote(params.patterns) || written('choke-fade')) return false;
+  // feel all (ample 3, #2601): humanize moves beat-A and beat-B; drum-core.mjs plays them on the step only, so the server builds a humanized beat
+  if (drumFeelMoves(params) && drumFeelMoved(params, 'humanize')) return false;
   // the browser plays beat-A and beat-B at the usual steps of a bar; a grid in the pattern parameter, or another steps parameter, is read by the server only
   const pattern = unquote(params.pattern);
   if (pattern && pattern !== 'beat-A' && pattern !== 'beat-B') return false;
@@ -71,7 +75,7 @@ export async function renderBuiltinDrumChannels(params, seed, sampleRate, firstB
       const done = (data) => Object.assign(data.channels.map((channel) => new Float32Array(channel)), { warnings: data.warnings ?? [] });
       worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(done(data)));
       worker.onerror = (event) => reject(new Error(event.message || 'The built-in drum preview failed.'));
-      worker.postMessage({ params, seed: String(seed), sampleRate, firstBar, bars, activeBars, beatsPerBar: barBeats(), folders, context });
+      worker.postMessage({ params, seed: String(seed), sampleRate, firstBar, bars, activeBars, beatsPerBar: barBeats(), folders, context, floatAll: floatAll() });
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

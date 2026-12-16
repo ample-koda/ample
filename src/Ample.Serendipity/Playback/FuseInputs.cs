@@ -172,6 +172,7 @@ public sealed class TakeInput(TakeStream take, int maxFrames = 16384) : IFuseInp
 public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument first, int rate, int channels, byte[]? notes = null) : IFuseInput
 {
     private Ample.Audio.Streaming.IStreamingInstrument instrument = first;
+    private bool givesFloat;   // a twin of a float take (ample 2, takes float) to a reader of floats: the build's floats as float bit patterns
 
     /// <summary>Gets the frames a twin made again fades in over, beside the one it replaces (10 ms at 48 kHz; plan/pulse-live P2, as an effect twin in P1).</summary>
     public const int FadeFrames = 480;
@@ -184,10 +185,23 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
     /// <summary>Gets the notes the instrument plays, or null when it plays from its own text.</summary>
     public byte[]? Notes { get; internal set; } = notes;
 
+    /// <summary>Gets the take on the key input the instrument follows (a synth 2.0 with the follow source), or null: a knob makes its twin again with it.</summary>
+    public byte[]? Key { get; init; }
+
+    /// <summary>
+    /// Gets the blocks the <see cref="Key"/> take is made from (the key's block and every block before it), or null: a live block among them that changes while
+    /// it plays would leave this twin following the old key, so the tree is made again instead (<see cref="FuseChainVoice.RetuneInstrument"/>, Renote).
+    /// </summary>
+    public IReadOnlySet<string>? KeyReads { get; init; }
+
     /// <summary>Gets how many knob turns took over from the twin that played (the sounding notes went on), and how many were swapped with a fade.</summary>
     public (int TookOver, int Faded) Turns => (Volatile.Read(ref tookOver), Volatile.Read(ref faded));
 
     private int tookOver;
+    private int droppedRenotes;
+
+    /// <summary>Gets how many instruments with new notes were left out at the pull because the twin that played gave other samples by then (floats or steps).</summary>
+    public int DroppedRenotes => Volatile.Read(ref droppedRenotes);
     private int faded;
 
     /// <inheritdoc/>
@@ -212,7 +226,15 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
     /// begins after that frame is heard at its own place; live notes that were held on the old one end.
     /// </summary>
     /// <param name="fresh">The instrument with the new notes; it must be able to start inside its take.</param>
-    public void Renote(Ample.Audio.Streaming.ISeekableInstrument fresh) => Interlocked.Exchange(ref next, fresh ?? throw new ArgumentNullException(nameof(fresh)));
+    /// <returns>False when it gives other samples than the one that plays (floats against 16-bit steps): a reader of floats keeps getting floats, so the tree is
+    /// made again instead.</returns>
+    public bool Renote(Ample.Audio.Streaming.ISeekableInstrument fresh)
+    {
+        ArgumentNullException.ThrowIfNull(fresh);
+        if (Floats(fresh) != Floats(instrument)) return false;
+        Interlocked.Exchange(ref next, fresh);
+        return true;
+    }
 
     /// <summary>
     /// Takes a twin made from new values of the block, with the same notes, while it plays (any thread but the audio thread; plan/pulse-live P2). At its next pull
@@ -226,6 +248,7 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
         ArgumentNullException.ThrowIfNull(fresh);
         Ample.Audio.Streaming.IStreamingInstrument now = instrument;
         if (fresh.Channels != now.Channels || fresh.LengthFrames != now.LengthFrames || fresh is not Ample.Audio.Streaming.ISeekableInstrument) return false;
+        if (Floats(fresh) != Floats(now)) return false;   // a reader of floats keeps getting floats
         fadeScratch ??= new int[FadeFrames * Math.Max(1, channels)];   // made here, not on the audio thread
         Interlocked.Exchange(ref retuned, fresh);
         return true;
@@ -236,8 +259,15 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
         if (Volatile.Read(ref next) is not null && Interlocked.Exchange(ref next, null) is { } renoted)
         {
             long at = Math.Min(instrument.Position, renoted.LengthFrames);
-            renoted.SkipTo(at);
-            instrument = renoted;
+            if (Floats(renoted) == Floats(instrument))
+            {
+                renoted.SkipTo(at);
+                instrument = renoted;
+            }
+            else
+            {
+                droppedRenotes++;   // Renote refuses another kind; only a retune of another kind in between gets here (counted, never silent)
+            }
         }
 
         if (Volatile.Read(ref retuned) is null || Interlocked.Exchange(ref retuned, null) is not { } fresh) return;
@@ -257,10 +287,19 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
         faded++;
     }
 
-    // the old twin of a swap over the first frames of a pull: out = new * k / F + old * (F - k) / F, k the frames since the swap
+    // whether a twin gives the float samples of a float take
+    private static bool Floats(Ample.Audio.Streaming.IStreamingInstrument twin) => twin is Ample.Audio.Streaming.IFloatInstrument { GivesFloat: true };
+
+    // the old twin of a swap over the first frames of a pull: out = new * k / F + old * (F - k) / F, k the frames since the swap (floats: the same mix of floats)
     private void FadeOut(Span<int> into, int frames)
     {
         if (fadingOut is not { } old || fadeScratch is not { } scratch) return;
+        if (givesFloat)
+        {
+            FadeOutFloat(FloatBits.As(into), frames, (Ample.Audio.Streaming.IFloatInstrument)old, FloatBits.As(scratch.AsSpan()));
+            return;
+        }
+
         int n = Math.Min(frames, FadeFrames - fadeDone);
         if (old.Position >= old.LengthFrames || n <= 0)
         {
@@ -285,6 +324,32 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
         if (fadeDone >= FadeFrames) fadingOut = null;
     }
 
+    private void FadeOutFloat(Span<float> into, int frames, Ample.Audio.Streaming.IFloatInstrument old, Span<float> scratch)
+    {
+        int n = Math.Min(frames, FadeFrames - fadeDone);
+        if (old.Position >= old.LengthFrames || n <= 0)
+        {
+            fadingOut = null;
+            return;
+        }
+
+        n = (int)Math.Min(n, old.LengthFrames - old.Position);
+        Span<float> was = scratch[..(n * channels)];
+        old.RenderFloat(was, n, channels);
+        for (int f = 0; f < n; f++)
+        {
+            float k = (fadeDone + f) / (float)FadeFrames;
+            for (int c = 0; c < channels; c++)
+            {
+                int i = (f * channels) + c;
+                into[i] = (into[i] * k) + (was[i] * (1 - k));
+            }
+        }
+
+        fadeDone += n;
+        if (fadeDone >= FadeFrames) fadingOut = null;
+    }
+
     /// <inheritdoc/>
     public void SeekTo(long frame)
     {
@@ -300,6 +365,10 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
     public int Contiguous() => (int)Math.Clamp(instrument.LengthFrames - instrument.Position, 1, 4096);
 
     /// <inheritdoc/>
+    /// <remarks>A twin of a float take gives its floats (ample 2, takes float: the synth 2.0); every other twin gives the engine's integers.</remarks>
+    public bool GiveFloat() => givesFloat = Floats(instrument);
+
+    /// <inheritdoc/>
     /// <remarks>Z57: at the end of a lap the next pull starts the next one, so the next frame is 0, not the length (a lap is then told apart from a jump).</remarks>
     public long NextFrame() => instrument.Position >= instrument.LengthFrames ? 0 : instrument.Position;
 
@@ -309,7 +378,8 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
         TakeNew();
         if (instrument.Position >= instrument.LengthFrames) instrument.Restart();   // the loop over the take's length
         int n = (int)Math.Min(frames, instrument.LengthFrames - instrument.Position);
-        instrument.Render(into, n, channels);
+        if (givesFloat) ((Ample.Audio.Streaming.IFloatInstrument)instrument).RenderFloat(FloatBits.As(into)[..(n * channels)], n, channels);
+        else instrument.Render(into, n, channels);
         FadeOut(into, n);
         return n;
     }
@@ -527,7 +597,7 @@ public sealed class MixSource : IFuseInput
     /// <param name="inputs">The chain of each input, by its port (in1 to in16).</param>
     /// <param name="maxFrames">The largest pull.</param>
     /// <param name="workers">The pool that renders the heavy inputs ahead (W10), or null: every input is pulled here.</param>
-    /// <param name="floatTakes">The song asks for float takes (<c>takes float</c>): a mixer or bus sums in float (<see cref="FloatTake.Makes"/>).</param>
+    /// <param name="floatTakes">The song asks for float takes (<c>takes float</c>): a mixer or bus sums in float (<see cref="FloatTake.Makes(string, bool, FloatMode)"/>).</param>
     public MixSource(BlockNode mixer, IReadOnlyDictionary<string, FuseChainVoice> inputs, int maxFrames = 16384, FuseWorkers? workers = null, bool floatTakes = false)
     {
         ArgumentNullException.ThrowIfNull(mixer);

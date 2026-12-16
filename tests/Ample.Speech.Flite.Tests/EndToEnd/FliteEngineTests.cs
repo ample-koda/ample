@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 namespace Ample.Speech.Flite.Tests.EndToEnd;
 
 /// <summary>The public behaviour of <see cref="FliteEngine"/> around the parity: options, the description of the result, limits, cancellation, thread safety, robustness and speed.</summary>
+[Collection("Wall-clock limits (measured alone)")]
 public class FliteEngineTests(ITestOutputHelper output)
 {
     private static FliteEngine Engine => FliteEngine.Default;

@@ -195,13 +195,12 @@ public sealed class KodaRiskTests : IDisposable
         Assert.Equal("secret\n", File.ReadAllText(Path.Combine(project, ".ample", "private.txt")));
     }
 
-    [Fact]
+    [RepoFileFact("web/app/koda-art.js")]   // a packaged Studio has no web folder (#2523: Skipped there, not passed)
     public void The_live_tail_and_the_transformation_use_the_numbers_of_the_web()
     {
         string root = StudioSession.FindAmpleRoot();
         string art = Path.Combine(root, "web", "app", "koda-art.js");
         string css = Path.Combine(root, "web", "styles", "koda-layer.css");
-        if (!File.Exists(art) || !File.Exists(css)) return;   // a packaged Studio has no web folder
         string js = File.ReadAllText(art);
         Match tail = Regex.Match(js, @"stiff: calm\.stiff \* ([\d.]+), amp: calm\.amp \* ([\d.]+)");
         Assert.True(tail.Success);

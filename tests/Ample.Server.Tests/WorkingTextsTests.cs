@@ -38,7 +38,7 @@ public sealed class WorkingTextsTests : IDisposable
 
         Assert.Equal("# on disk\n", modules.ReadComponentFile("b"));
 
-        using HttpResponseMessage put = await http.PutAsync("/api/wc", Json(new { path = "components/b.amplec", text = "# unsaved\n" }));
+        using HttpResponseMessage put = await http.PutAsync("/api/wc", Json(new { path = "components/b.amplec", text = "# unsaved\n", baseVersion = 0 }));
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.True(JsonDocument.Parse(await put.Content.ReadAsStringAsync()).RootElement.GetProperty("dirty").GetBoolean());
         Assert.Equal("# unsaved\n", modules.ReadComponentFile("b"));   // what a build of a song that imports b reads
@@ -49,7 +49,7 @@ public sealed class WorkingTextsTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, revert.StatusCode);
         Assert.Equal("# on disk\n", modules.ReadComponentFile("b"));
 
-        await http.PutAsync("/api/wc", Json(new { path = "components/b.amplec", text = "# saved now\n" }));
+        await http.PutAsync("/api/wc", Json(new { path = "components/b.amplec", text = "# saved now\n", baseVersion = 2 }));   // 1 after the first write, 2 after the revert
         using HttpResponseMessage save = await http.PostAsync("/api/wc/save", Json(new { path = "components/b.amplec" }));
         Assert.Equal(HttpStatusCode.OK, save.StatusCode);
         Assert.Equal("# saved now\n", await File.ReadAllTextAsync(file));
@@ -69,8 +69,8 @@ public sealed class WorkingTextsTests : IDisposable
 
         foreach (string path in new[] { ".ample/project.json", "../outside.txt", "a/../../b.txt" })
         {
-            using HttpResponseMessage put = await http.PutAsync("/api/wc", Json(new { path, text = "x" }));
-            Assert.NotEqual(HttpStatusCode.OK, put.StatusCode);
+            using HttpResponseMessage put = await http.PutAsync("/api/wc", Json(new { path, text = "x", baseVersion = 0 }));
+            await Refusal.Is(put, HttpStatusCode.BadRequest, "AMP5285");
         }
     }
 
@@ -78,8 +78,6 @@ public sealed class WorkingTextsTests : IDisposable
 
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("global.json not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

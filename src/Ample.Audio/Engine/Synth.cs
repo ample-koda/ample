@@ -94,6 +94,19 @@ internal sealed partial class SynthRenderer : IBlockRenderer
                 }
             }
 
+            if (FloatTake.Makes("synth", false, r.FloatMode))
+            {
+                // ample 3: the integer sum of the voices as it is, without the clip to 16 bits
+                float[] fl = new float[length], fr = new float[length];
+                for (int i = 0; i < length; i++)
+                {
+                    fl[i] = mix[i] / 32768f;
+                    fr[i] = right is null ? fl[i] : right[i] / 32768f;
+                }
+
+                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(fl, right is null ? null : fr, rate))]);
+            }
+
             short[] pcm = new short[length];
             for (int i = 0; i < length; i++) pcm[i] = FixedAudio.Clip(mix[i]);
             byte[] audio;

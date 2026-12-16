@@ -81,6 +81,7 @@ public sealed class KodaUiTests
     {
         string fake = Path.Combine(Path.GetTempPath(), "ample-ui-koda-live-" + Guid.NewGuid().ToString("N")[..8] + ".js");
         File.WriteAllText(fake, EditingCodex);
+        string? codexBefore = Environment.GetEnvironmentVariable("AMPLE_CODEX");
         Environment.SetEnvironmentVariable("AMPLE_CODEX", fake);
         try
         {
@@ -118,7 +119,7 @@ public sealed class KodaUiTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("AMPLE_CODEX", null);
+            Environment.SetEnvironmentVariable("AMPLE_CODEX", codexBefore);
             File.Delete(fake);
         }
     }
@@ -128,6 +129,7 @@ public sealed class KodaUiTests
     {
         string fake = Path.Combine(Path.GetTempPath(), "ample-ui-koda-codex-" + Guid.NewGuid().ToString("N")[..8] + ".js");
         File.WriteAllText(fake, FakeCodex);
+        string? codexBefore = Environment.GetEnvironmentVariable("AMPLE_CODEX");
         Environment.SetEnvironmentVariable("AMPLE_CODEX", fake);
         try
         {
@@ -146,7 +148,7 @@ public sealed class KodaUiTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("AMPLE_CODEX", null);
+            Environment.SetEnvironmentVariable("AMPLE_CODEX", codexBefore);
             File.Delete(fake);
         }
     }

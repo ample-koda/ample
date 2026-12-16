@@ -51,6 +51,30 @@ internal static class ServerPaths
         return full;
     }
 
+    /// <summary>Returns the full path of a file a request names (an export archive), or throws AMP5285: its folder follows the rules of
+    /// <see cref="Folder"/> and its name is a plain file name (security finding 124).</summary>
+    /// <param name="text">The path as sent.</param>
+    /// <param name="what">What the file is for, for the message ("export file").</param>
+    /// <exception cref="AmpleException">AMP5285 when the path is not allowed.</exception>
+    internal static string File(string text, string what)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Any(c => c < ' '))
+        {
+            throw new AmpleException("AMP5285", $"The {what} is empty or has characters that are not allowed.");
+        }
+
+        string trimmed = text.TrimEnd('/', '\\');
+        string name = trimmed[(trimmed.Replace('\\', '/').LastIndexOf('/') + 1)..];
+        if (trimmed.Length != text.Length || name.Length == 0 || name is "." or ".." || ProjectPath.IsPrivate(name)
+            || Path.IsPathRooted(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new AmpleException("AMP5285", $"The {what} must name a file.");
+        }
+
+        string folder = Folder(trimmed[..^name.Length], what);
+        return Path.Combine(folder, name);
+    }
+
     private static IEnumerable<string> SystemFolders()
     {
         if (OperatingSystem.IsWindows())

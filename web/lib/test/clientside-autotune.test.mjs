@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyCorrections, autotuneSettings, corrections, detectPitch, autotuneAudio, formatFixes, keptFix, keyScale, melodyOf, noteName, noteNumber, noteRuns, parseFixes } from '../clientside-autotune.mjs';
+import { PLATFORM } from '../sample-math.mjs';
 
 const RATE = 16000;
 const tone = (hz, seconds = 3) => Float32Array.from({ length: Math.floor(seconds * RATE) }, (_, i) => {
@@ -8,13 +9,13 @@ const tone = (hz, seconds = 3) => Float32Array.from({ length: Math.floor(seconds
   return (Math.sin(2 * Math.PI * hz * t) + 0.5 * Math.sin(4 * Math.PI * hz * t) + 0.25 * Math.sin(6 * Math.PI * hz * t)) * 0.18;
 });
 const pitch = (sound) => {
-  const voiced = [...detectPitch(sound, RATE).midi].slice(50, -50).filter((m) => !Number.isNaN(m)).sort((a, b) => a - b);
+  const voiced = [...detectPitch(sound, RATE, PLATFORM).midi].slice(50, -50).filter((m) => !Number.isNaN(m)).sort((a, b) => a - b);
   return voiced[Math.floor(voiced.length / 2)];
 };
 const tune = (sound, params, melody = [], fixes = []) => {
-  const track = detectPitch(sound, RATE);
-  const { correction } = corrections(track, autotuneSettings(params, track), melody, fixes);
-  return applyCorrections([sound], RATE, track, correction)[0];
+  const track = detectPitch(sound, RATE, PLATFORM);
+  const { correction } = corrections(track, autotuneSettings(params, track), melody, fixes, PLATFORM);
+  return applyCorrections([sound], RATE, track, correction, 'spectral', PLATFORM)[0];
 };
 
 test('the pitch is followed and a sharp voice is pulled to the note', () => {
@@ -44,12 +45,12 @@ test('fixes and keys are read, written back and wrong ones are explained', () =>
   assert.deepEqual(keyScale('A minor', { midi: [] }).scale, [true, false, true, false, true, true, false, true, false, true, false, true]);
   const notes = [67, 69, 71, 72, 74, 76, 78, 79, 67, 71, 74, 79];
   const song = Float32Array.from(notes.flatMap((n) => [...tone(440 * 2 ** ((n - 69) / 12), 0.5)]));
-  assert.equal(keyScale('auto', detectPitch(song, RATE)).name, 'G major');
+  assert.equal(keyScale('auto', detectPitch(song, RATE, PLATFORM)).name, 'G major');
 });
 
 test('the notes are grouped into runs for the window', () => {
-  const track = detectPitch(tone(452, 1), RATE);
-  const { target } = corrections(track, autotuneSettings({ key: 'chromatic' }, track));
+  const track = detectPitch(tone(452, 1), RATE, PLATFORM);
+  const { target } = corrections(track, autotuneSettings({ key: 'chromatic' }, track), [], [], PLATFORM);
   const runs = noteRuns(track, target, RATE);
   assert.equal(runs.length, 1);
   assert.equal(runs[0].note, 69);
@@ -78,24 +79,13 @@ test('a pitch curve is read like the engine reads it, and bends a tone', async (
   assert.equal(pitchCurve(points, '', RATE, 120, 1, 3 * 32000)[32000], 6);
   assert.equal(pitchCurve('auto(0s:0, 4s:12)', '', RATE, 120, 1, 3 * 32000)[32000], 6);
   const { bendChannels } = await import('../clientside-autotune.mjs');
-  const bent = bendChannels([tone(440, 2)], RATE, () => 12)[0];
+  const bent = bendChannels([tone(440, 2)], RATE, () => 12, false, PLATFORM)[0];
   assert.ok(Math.abs(pitch(bent) - 81) < 0.3, `pitch ${pitch(bent)}`);
 });
 
-test('the bend of a clip and of its notes is read like the engine reads it', async () => {
-  const { clipBendCurve } = await import('../clientside-pitch.mjs');
+test('a note keeps its bend word for word', async () => {
   const { parse, format } = await import('../notes-model.mjs');
-  // a note with a bend keeps it word for word
   assert.equal(format(parse('1:0:2:60:100;bend=200', 1_000_000)), '1:0:2:60:100;bend=200');
-  // 120 BPM at 16 kHz: a bar is 32000 samples; a note of two beats (16000 samples) glides to +2 at its end
-  const curve = clipBendCurve({ notes: '1:0:2:60:100;bend=200' }, RATE, 120, 1, 32000);
-  assert.equal(curve[0], 0);
-  assert.ok(Math.abs(curve[8000] - 1) < 0.01);
-  assert.equal(curve[20000], 0);
-  // the curve of the clip: percent of bend_range (2 when empty)
-  const wheel = clipBendCurve({ bend: 'auto(1:0, 2:100)' }, RATE, 120, 1, 32000);
-  assert.ok(Math.abs(wheel[16000] - 1) < 0.01);
-  assert.equal(clipBendCurve({ notes: '1:0:2:60:100' }, RATE, 120, 1, 100), null);
 });
 
 test('editing one fix leaves the others as they were written, bars included (3/4 at 120)', () => {

@@ -1,10 +1,54 @@
 # Contributing
 
-AMPLE does not take contributions yet. This repository is being filled step by step, and every
-line that appears in it is reviewed by the author first.
+Contributions are welcome, of every kind: bug reports, test runs, listening, testing the algorithms, the Android test and code.
+Everything you contribute is under the [MIT License](LICENSE), like the rest of the project.
 
-Pull requests and issues from others are not accepted yet. When that changes, this page will say so and will
-explain how contributions are licensed (they will be under the same MIT License as the project).
+## Report a bug
+
+Open an [issue](https://github.com/ample-koda/ample/issues) with:
+
+- the version (`ample --version`) and the operating system;
+- the song, or the smallest part of it that shows the problem;
+- what you heard or saw, and what you expected.
+
+## Run the tests on your machine
+
+AMPLE promises that the same song builds the same sound on every machine. A test run on your machine checks that promise
+where our own machines cannot.
+
+```
+dotnet test Ample.sln
+node --test web/lib/test/
+```
+
+Post the result in [Discussions](https://github.com/ample-koda/ample/discussions) (category General, title "Test run: your system"):
+
+- operating system and version, processor, `dotnet --version` and `node --version`;
+- the counts of passed, failed and skipped tests;
+- for each failed test: its name and its message.
+
+A skipped test names what it needs (a sound pack, a desktop). A test that fails on your machine and passes in our CI is the
+report we learn most from.
+
+## Test the algorithms
+
+Compare a block with a reference you trust: another program, a paper, a measurement. Report a difference in an issue with the
+numbers, or with both sound files and the song that made ours.
+
+## Listen
+
+Some changes of sound are decided by ear. To join the listening tests, open a discussion in General with the title
+"Listening". The A/B files of a test are posted there; you answer which one you prefer, and why.
+
+## Android test
+
+To take part in the test of the Android app, open a discussion in General with the title "Android test". Put no e-mail address
+or other personal details in it; how to join is posted there.
+
+## Pull requests
+
+Fork the repository, make the change on a branch and open a pull request. A person reads every pull request before it is merged.
+Before you open one, run the tests above and the line-length check below.
 
 ## Line length
 

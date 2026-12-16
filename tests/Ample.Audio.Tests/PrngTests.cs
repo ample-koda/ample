@@ -13,15 +13,7 @@ public sealed class PrngTests
 
     private static string FindRoot()
     {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "spec-tests")) && Directory.Exists(Path.Combine(dir.FullName, "src")))
-            {
-                return dir.FullName;
-            }
-        }
-
-        throw new DirectoryNotFoundException("AMPLE folder not found");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static JsonDocument Vectors() => JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "spec-tests", "prng", "vectors.json")));

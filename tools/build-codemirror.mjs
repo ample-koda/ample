@@ -1,19 +1,93 @@
-import { build } from 'esbuild';
-import { mkdir, stat } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+// Builds web/vendor/codemirror-ample.js (the editor of the studio and of Remix) from web/codemirror/ample-language.js.
+//   node tools/build-codemirror.mjs           writes the bundle
+//   node tools/build-codemirror.mjs --check   fails when the committed bundle is not what a fresh build gives (#2799)
+// The build is pinned so that it gives the same bytes on every machine: the esbuild of package-lock.json, the options below, and every bundled package
+// at its package-lock.json version, from node_modules of this repository (`npm ci`). A bundle made from other packages (a shared or older node_modules)
+// could not be rebuilt from its source, and #2796 had to patch a function into it by hand.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const root = dirname(fileURLToPath(import.meta.url));
-const output = join(root, '../web/vendor/codemirror-ample.js');
-await mkdir(dirname(output), { recursive: true });
-await build({
-  entryPoints: [join(root, '../web/codemirror/ample-language.js')],
-  outfile: output,
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const ENTRY = 'web/codemirror/ample-language.js';
+export const OUTPUT = 'web/vendor/codemirror-ample.js';
+
+/** The esbuild options; nothing here may depend on the machine (absWorkingDir is the repository, the paths in the metafile are relative to it). */
+export const buildOptions = (repository) => ({
+  absWorkingDir: repository,
+  entryPoints: [ENTRY],
   bundle: true,
   format: 'esm',
   platform: 'browser',
   target: ['es2022'],
   legalComments: 'eof',
   minify: true,
+  metafile: true,
+  write: false,
+  logLevel: 'silent',
 });
-console.log(`Built local CodeMirror bundle (${(await stat(output)).size} bytes).`);
+
+/** The package a bundled input comes from: "node_modules/@scope/name/..." gives "@scope/name"; an input of the repository itself gives null. */
+export function packageOf(input) {
+  const m = /^node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input.replaceAll('\\', '/'));
+  return m ? m[1] : null;
+}
+
+/**
+ * What keeps the build from being the pinned one: an esbuild or a bundled package at another version than package-lock.json, or an input from
+ * outside the repository (a package found through a nodePaths folder or a node_modules higher up).
+ */
+export function pinProblems({ lock, esbuildVersion, inputs, installedVersion }) {
+  const problems = [];
+  const locked = (name) => lock.packages?.[`node_modules/${name}`]?.version;
+  if (esbuildVersion !== locked('esbuild')) problems.push(`esbuild ${esbuildVersion}, package-lock.json has ${locked('esbuild')}`);
+  const packages = new Set();
+  for (const input of inputs) {
+    const path = input.replaceAll('\\', '/');
+    if (path.startsWith('../') || /^[a-zA-Z]:\//.test(path) || path.startsWith('/')) problems.push(`${input} is outside the repository`);
+    else if (packageOf(path)) packages.add(packageOf(path));
+  }
+  for (const name of [...packages].sort()) {
+    const want = locked(name), have = installedVersion(name);
+    if (!want) problems.push(`${name} is bundled but not in package-lock.json`);
+    else if (have !== want) problems.push(`${name} ${have}, package-lock.json has ${want}`);
+  }
+  return problems;
+}
+
+/** The first place two bundles differ, for the message of --check. */
+export function firstDifference(a, b) {
+  const length = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < length && a[i] === b[i]) i++;
+  return i === length && a.length === b.length ? -1 : i;
+}
+
+async function main(argv) {
+  const check = argv.includes('--check');
+  const { build, version } = await import('esbuild');
+  const result = await build(buildOptions(root));
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  const installedVersion = (name) => JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
+  const problems = pinProblems({ lock, esbuildVersion: version, inputs: Object.keys(result.metafile.inputs), installedVersion });
+  if (problems.length) {
+    console.error(`build-codemirror: not the pinned build (run npm ci in the repository):\n  ${problems.join('\n  ')}`);
+    process.exit(1);
+  }
+  const fresh = Buffer.from(result.outputFiles[0].contents);
+  if (check) {
+    const committed = readFileSync(join(root, OUTPUT));
+    const at = firstDifference(committed, fresh);
+    if (at >= 0) {
+      console.error(`build-codemirror: ${OUTPUT} is not the build of ${ENTRY} (first difference at byte ${at}, ${committed.length} vs ${fresh.length} bytes).`
+        + ' Run node tools/build-codemirror.mjs and commit the bundle; never patch it by hand.');
+      process.exit(1);
+    }
+    console.log(`build-codemirror: ${OUTPUT} is the build of its source (${fresh.length} bytes).`);
+    return;
+  }
+  writeFileSync(join(root, OUTPUT), fresh);
+  console.log(`Built local CodeMirror bundle (${fresh.length} bytes).`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

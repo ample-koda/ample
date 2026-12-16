@@ -2,6 +2,7 @@
 // A small timer only fills a look-ahead window: the gain events are queued in the audio thread ahead of time, so a busy main thread cannot make the pumping jitter.
 // The step plans are pure functions (tested in node); the scheduler needs an AudioParam and a way to ask where the playing take is.
 import { gateOpenness } from './trance-gate.mjs';
+import { exp10 } from './engine-math.mjs';   // exact maths in every song version, as the duck's render (the duck has no math word)
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -9,7 +10,7 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export function duckStepEvents(pattern, k, stepSeconds, depthDb, releaseSeconds) {
   const steps = String(pattern || 'x...x...x...x...').padEnd(16, '.').slice(0, 16);
   if (steps[((k % 16) + 16) % 16] !== 'x') return [{ dt: 0, value: 1, jump: true }];
-  const floor = 10 ** (-clamp(depthDb, 0, 40) / 20), release = Math.max(.001, releaseSeconds);
+  const floor = exp10(-clamp(depthDb, 0, 40) / 20), release = Math.max(.001, releaseSeconds);
   return [{ dt: 0, value: floor, jump: true }, { dt: Math.min(release, stepSeconds), value: floor + (1 - floor) * Math.min(1, stepSeconds / release), jump: false }];
 }
 

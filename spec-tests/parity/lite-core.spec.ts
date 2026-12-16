@@ -21,6 +21,8 @@ async function fresh(page: Page) {
   await page.waitForSelector('html[data-lite-ready="true"]');
 }
 async function useDemo(page: Page, id: string) {
+  // on a phone Demos sits in the menu of the bar (#2249): open that first
+  if (!(await page.locator('#lite-demos-btn').isVisible()) && (await page.locator('#rx-phone-menu').isVisible())) await page.click('#rx-phone-menu');
   await page.click('#lite-demos-btn');
   await expect(page.locator('#lite-demo-dialog')).toBeVisible();
   await page.locator(`#lite-demo-list li[data-demo="${id}"] button`).click();
@@ -295,9 +297,8 @@ test('the note about unsealed components is not listed, and the list says why', 
   await expect(page.locator('#lite-problems .lite-hidden-note')).toContainText('not listed');
   await expect(page.locator('#lite-problems .lite-hidden-note')).toContainText('sealing is for components that are shared');
   await expect(page.locator('#lite-problems')).not.toContainText('is not sealed');
-  // the demo is an ample 1 song: the note that it can be migrated (AMP1133) is listed, and nothing else
-  await expect(page.locator('#lite-problem-count')).toHaveText('1 note');
-  await expect(page.locator('#lite-problems')).toContainText('AMP1133');
+  // the demo is an ample 2 song since #2366: nothing else is listed
+  await expect(page.locator('#lite-problem-count')).toHaveText('none');
 });
 
 test('completion right after typing, hover and ctrl+click to a definition work in a song', async ({ page }) => {
@@ -518,19 +519,21 @@ test('a language connection that the browser closes (a phone that sleeps) comes 
   await expect(page.locator('#lite-problems li').first()).toBeVisible({ timeout: 8000 });
 });
 
-test('on a phone the editor has a real height and Build & play floats inside the screen', async ({ page }) => {
+test('on a phone the editor has a real height and the play button (it builds) stays inside the screen', async ({ page }) => {
+  // since #2249 a phone has no build segment: the play button of the key bar builds (remix-phone.spec.ts checks the rest of that bar)
   await page.setViewportSize({ width: 412, height: 839 });
   await fresh(page);
   await useDemo(page, 'hello-melody');
   const editor = await page.locator('#lite-editor').boundingBox();
   expect(editor!.height).toBeGreaterThanOrEqual(300);
-  const build = await page.locator('#lite-build').boundingBox();
-  expect(build!.y + build!.height).toBeLessThanOrEqual(839);
-  expect(build!.y).toBeGreaterThan(839 / 2);
+  await expect(page.locator('#rx-play-label')).toHaveText('Build & play');
+  const play = await page.locator('#rx-play').boundingBox();
+  expect(play!.y + play!.height).toBeLessThanOrEqual(839);
+  expect(play!.y).toBeGreaterThanOrEqual(0);   // where in the screen is remix-phone.spec.ts's (the key bar is at the top since #2249)
   await page.mouse.wheel(0, 800);
   await page.waitForTimeout(200);
-  const after = await page.locator('#lite-build').boundingBox();
-  expect(after!.y).toBeCloseTo(build!.y, 0);   // it stays where the thumb is while the page scrolls
+  const after = await page.locator('#rx-play').boundingBox();
+  expect(after!.y).toBeCloseTo(play!.y, 0);   // it stays put while the page scrolls
 });
 
 test('when the browser storage never answers Lite still works, without saving, and says so', async ({ page }) => {

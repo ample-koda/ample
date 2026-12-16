@@ -1,10 +1,13 @@
 // Twin of src/Ample.Audio/Mutable/Plaits/SpeechEngine.cs, SpeechSynths.cs and LpcSpeech.cs (Plaits by Emilie Gillet, MIT; ported for the macro
 // block): the naive formant synth, the SAM-style synth, the LPC synth with its word banks, and engine 15 that blends them.
-import { f, trunc, constrain, semitonesToRatio, Interp, Svf, DIRTY, BP, HysteresisQuantizer2, thisBlepSample, nextBlepSample } from './macro-stmlib.mjs';
-import { noteToFrequency, sineRaw, toUint, Oscillator, IMPULSE_TRAIN, A0, MAX_BLOCK_SIZE } from './macro-oscillators.mjs';
+import { f, trunc, constrain, semitonesToRatio, Interp, Svf, DIRTY, BP, HysteresisQuantizer2, thisBlepSample, nextBlepSample, STM, semitonesToRatioCore, Views } from './macro-stmlib.mjs';
+import { noteToFrequency, sineRaw, toUint, Oscillator, IMPULSE_TRAIN, A0 as IMPORTED_A0, MAX_BLOCK_SIZE, noteToFrequencyCore } from './macro-oscillators.mjs';
 import { tables } from './macro-tables.mjs';
 import { Engine } from './macro-engines-a.mjs';
 import { T_RISING, T_UNPATCHED } from './macro-trigger.mjs';
+// imported numbers kept as constants of this module: an imported binding is read from its cell in hot code, and a double read that way can be
+// a box (#2744)
+const A0 = IMPORTED_A0;
 
 // [phoneme][register][formant] = [frequency, amplitude]
 const NAIVE_PHONEMES = [
@@ -24,38 +27,43 @@ const NAIVE_PHONEMES = [
     [[66, 255], [75, 25], [100, 18], [102, 8], [104, 5]], [[63, 255], [77, 64], [99, 8], [104, 2], [110, 0]],
     [[63, 255], [77, 40], [100, 4], [106, 2], [110, 0]]],
 ];
-const CLICK_SAMPLES = trunc(f(48000 * f(0.05)));
+const CLICK_SAMPLES = ((f(48000 * f(0.05))) | 0);
 
 export class NaiveSpeechSynth {
+  a = new Float64Array(8);
   constructor() { this.pulse = new Oscillator(); this.filter = [new Svf(), new Svf(), new Svf(), new Svf(), new Svf()]; this.coloration = new Svf(); }
   init() {
     this.pulse.init(); this.clickDuration = 0;
     for (const s of this.filter) s.init();
     this.coloration.init();
-    this.coloration.setFQ(DIRTY, f(800 / 48000), 0.5);
+    (this.coloration.io[0] = f(800 / 48000), this.coloration.io[1] = 0.5, this.coloration.setFQCore(DIRTY));
   }
-  render(click, frequency, phoneme, register, excitation, output) {
+  render(click, frequency, phoneme, register, excitation, output) { const a = this.a; a[0] = frequency; a[1] = phoneme; a[2] = register; this.renderA(click, excitation, output); }
+  // render with its numbers in this.a (#2744: a number into a call that is not inlined is a box)
+  renderA(click, excitation, output) {
+    let frequency = this.a[0], phoneme = this.a[1], register = this.a[2];
     const size = output.length;
     if (click) this.clickDuration = CLICK_SAMPLES;
     this.clickDuration -= Math.min(this.clickDuration, size);
     if (this.clickDuration !== 0) frequency = f(frequency * 0.5);
-    this.pulse.render(IMPULSE_TRAIN, frequency, 0.5, excitation);
+    (this.pulse.a[0] = frequency, this.pulse.a[1] = 0.5, this.pulse.renderA(IMPULSE_TRAIN, excitation));
     this.coloration.processBuffer(BP, excitation, excitation);
     for (let i = 0; i < size; i++) excitation[i] = f(excitation[i] * 4);
     const p = f(phoneme * f(5 - f(1.001))), r = f(register * f(5 - f(1.001)));
-    const pI = trunc(p), pF = f(p - pI), rI = trunc(r), rF = f(r - rI);
+    const pI = ((p) | 0), pF = f(p - pI), rI = ((r) | 0), rF = f(r - rI);
     output.fill(0);
     const P = NAIVE_PHONEMES;
     for (let i = 0; i < 5; i++) {
-      const lerp = (k, pi) => f(P[pi][rI][i][k] + f((P[pi][rI + 1][i][k] - P[pi][rI][i][k]) * rF));
-      const p0f = lerp(0, pI), p1f = lerp(0, pI + 1);
+      // the lerp closure written out (#2744: a closure a block, and numbers out of a call)
+      const q0 = P[pI][rI][i], q0n = P[pI][rI + 1][i], q1 = P[pI + 1][rI][i], q1n = P[pI + 1][rI + 1][i];
+      const p0f = f(q0[0] + f((q0n[0] - q0[0]) * rF)), p1f = f(q1[0] + f((q1n[0] - q1[0]) * rF));
       let fr = f(p0f + f(f(p1f - p0f) * pF));
-      const p0a = lerp(1, pI), p1a = lerp(1, pI + 1);
+      const p0a = f(q0[1] + f((q0n[1] - q0[1]) * rF)), p1a = f(q1[1] + f((q1n[1] - q1[1]) * rF));
       const a = f(f(p0a + f(f(p1a - p0a) * pF)) / 256);
       if (fr >= 160) fr = 160;
-      fr = f(A0 * semitonesToRatio(f(fr - 33)));
+      fr = f(A0 * (STM[0] = f(fr - 33), semitonesToRatioCore(), STM[0]));
       if (this.clickDuration !== 0 && i === 0) fr = f(fr * 0.5);
-      this.filter[i].setFQ(DIRTY, fr, 20);
+      (this.filter[i].io[0] = fr, this.filter[i].io[1] = 20, this.filter[i].setFQCore(DIRTY));
       this.filter[i].processAdd(BP, excitation, output, a);
     }
   }
@@ -75,48 +83,58 @@ const FORMANT_AMPLITUDE = Float32Array.from([
 ]);
 
 export class SamSpeechSynth {
+  a = new Float64Array(8);
   constructor() { this.formantPhase = new Uint32Array(3); this.formantFrequency = new Uint32Array(3); this.formantAmplitude = new Float32Array(3); }
   init() {
     this.phase = 0; this.frequencyState = 0; this.pulseNextSample = 0; this.pulseLp = 0; this.formantPhase.fill(0);
-    this.consonantSamples = 0; this.consonantIndex = 0;
+    this.consonantSamples = 0; this.consonantIndex = 0; this.phonemeIn = 0; this.formantShiftIn = 0;
   }
-  interpolatePhonemeData(phoneme, formantShift) {
-    const pI = trunc(phoneme), pF = f(phoneme - pI);
+  interpolatePhonemeData(phoneme, formantShift) { this.phonemeIn = phoneme; this.formantShiftIn = formantShift; this.interpolatePhonemeDataIn(); }
+  // interpolatePhonemeData with its numbers in fields (#2744)
+  interpolatePhonemeDataIn() {
+    const phoneme = this.phonemeIn;
+    let formantShift = this.formantShiftIn;
+    const pI = ((phoneme) | 0), pF = f(phoneme - pI);
     formantShift = f(1 + f(formantShift * 2.5));
     for (let i = 0; i < 3; i++) {
       const f1 = SAM_PHONEMES[pI][i][0], f2 = SAM_PHONEMES[pI + 1][i][0];
       let fr = f(f1 + f(f(f2 - f1) * pF));
       fr = f(fr * f(f(f(8 * formantShift) * 4294967296) / 48000));
-      this.formantFrequency[i] = toUint(fr);
+      this.formantFrequency[i] = (STM[0] = fr, !(STM[0] > 0) ? 0 : STM[0] >= 4294967296 ? 4294967295 : Math.floor(STM[0]) >>> 0);
       const a1 = FORMANT_AMPLITUDE[SAM_PHONEMES[pI][i][1]], a2 = FORMANT_AMPLITUDE[SAM_PHONEMES[pI + 1][i][1]];
       this.formantAmplitude[i] = f(a1 + f(f(a2 - a1) * pF));
     }
   }
-  render(consonant, frequency, vowel, formantShift, excitation, output) {
+  render(consonant, frequency, vowel, formantShift, excitation, output) { const a = this.a; a[0] = frequency; a[1] = vowel; a[2] = formantShift; this.renderA(consonant, excitation, output); }
+  // render with its numbers in this.a (#2744: a number into a call that is not inlined is a box)
+  renderA(consonant, excitation, output) {
+    let frequency = this.a[0], vowel = this.a[1], formantShift = this.a[2];
     const size = output.length;
     if (frequency >= 0.0625) frequency = 0.0625;
     if (consonant) {
       this.consonantSamples = CLICK_SAMPLES;
-      const r = trunc(f(f(f(vowel + f(3 * frequency)) + f(7 * formantShift)) * 8));
+      const r = ((f(f(f(vowel + f(3 * frequency)) + f(7 * formantShift)) * 8)) | 0);
       this.consonantIndex = r % 8;
     }
     this.consonantSamples -= Math.min(this.consonantSamples, size);
     const phoneme = this.consonantSamples !== 0 ? f(this.consonantIndex + 9) : f(vowel * f(9 - f(1.0001)));
-    this.interpolatePhonemeData(phoneme, formantShift);
+    this.phonemeIn = phoneme; this.formantShiftIn = formantShift; this.interpolatePhonemeDataIn();
     const ff = this.formantFrequency, fa = this.formantAmplitude, fp = this.formantPhase;
-    const fm = new Interp(this, 'frequencyState', frequency, size);
+    let fmV = this.frequencyState, fmI = f(f(frequency - fmV) / size);
     let pulseNext = this.pulseNextSample;
     for (let n = 0; n < size; n++) {
       let pulseThis = pulseNext;
       pulseNext = 0;
-      const fr = fm.next();
+      const fr = (fmV = f(fmV + fmI));
       this.phase = f(this.phase + fr);
       if (this.phase >= 1) {
         this.phase = f(this.phase - 1);
         const t = f(this.phase / fr);
-        fp[0] = toUint(f(t * f(ff[0]))); fp[1] = toUint(f(t * f(ff[1]))); fp[2] = toUint(f(t * f(ff[2])));
-        pulseThis = f(pulseThis - thisBlepSample(t));
-        pulseNext = f(pulseNext - nextBlepSample(t));
+        fp[0] = (STM[0] = f(t * f(ff[0])), !(STM[0] > 0) ? 0 : STM[0] >= 4294967296 ? 4294967295 : Math.floor(STM[0]) >>> 0);
+        fp[1] = (STM[0] = f(t * f(ff[1])), !(STM[0] > 0) ? 0 : STM[0] >= 4294967296 ? 4294967295 : Math.floor(STM[0]) >>> 0);
+        fp[2] = (STM[0] = f(t * f(ff[2])), !(STM[0] > 0) ? 0 : STM[0] >= 4294967296 ? 4294967295 : Math.floor(STM[0]) >>> 0);
+        pulseThis = f(pulseThis - (STM[0] = t, f(f(0.5 * STM[0]) * STM[0])));
+        pulseNext = f(pulseNext - (STM[0] = f(1 - (t)), f(f(-0.5 * STM[0]) * STM[0])));
       } else {
         fp[0] = fp[0] + ff[0]; fp[1] = fp[1] + ff[1]; fp[2] = fp[2] + ff[2];
       }
@@ -132,21 +150,26 @@ export class SamSpeechSynth {
       output[n] = s;
     }
     this.pulseNextSample = pulseNext;
+    this.frequencyState = fmV;   // the interpolated values back (Interp written out, #2744)
   }
 }
 
 /** An LPC frame: [energy, period, k0..k9]. */
 export class LpcSpeechSynth {
+  a = new Float64Array(8);
   constructor(random) { this.random = random; this.k = new Float32Array(10); this.s = new Float32Array(11); this.e = new Float32Array(11); }
   init() {
     this.phase = 0; this.frequency = f(0.0125); this.noiseEnergy = 0; this.pulseEnergy = 0; this.nextSample = 0; this.pulseIndex = 0;
     this.k.fill(0); this.s.fill(0);
   }
-  render(prosodyAmount, pitchShift, excitation, output, at, count) {
+  render(prosodyAmount, pitchShift, excitation, output, at, count) { const a = this.a; a[0] = prosodyAmount; a[1] = pitchShift; this.renderA(excitation, output, at, count); }
+  // render with its numbers in this.a (#2744: a number into a call that is not inlined is a box)
+  renderA(excitation, output, at, count) {
+    let prosodyAmount = this.a[0], pitchShift = this.a[1];
     const baseF0 = f(0.0125);
     const d = f(this.frequency - baseF0);
     let fr = f(f(baseF0 + f(d * prosodyAmount)) * pitchShift);
-    fr = constrain(fr, 0, 0.5);
+    fr = (STM[0] = fr, STM[0] < 0 ? 0 : STM[0] > 0.5 ? 0.5 : STM[0]);
     const pulse = tables().lpcExcitationPulse, k = this.k, s = this.s, e = this.e;
     let next = this.nextSample;
     for (let n = 0; n < count; n++) {
@@ -156,14 +179,14 @@ export class LpcSpeechSynth {
       if (this.phase >= 1) {
         this.phase = f(this.phase - 1);
         const resetTime = f(this.phase / fr);
-        const resetSample = trunc(f(32 * resetTime));
+        const resetSample = ((f(32 * resetTime)) | 0);
         let discontinuity = 0;
         if (this.pulseIndex < pulse.length) {
           this.pulseIndex -= resetSample;
           discontinuity = f(f(pulse[this.pulseIndex] / 128) * this.pulseEnergy);
         }
-        ts = f(ts + f(-discontinuity * thisBlepSample(resetTime)));
-        next = f(next + f(-discontinuity * nextBlepSample(resetTime)));
+        ts = f(ts + f(-discontinuity * (STM[0] = resetTime, f(f(0.5 * STM[0]) * STM[0]))));
+        next = f(next + f(-discontinuity * (STM[0] = f(1 - (resetTime)), f(f(-0.5 * STM[0]) * STM[0]))));
         this.pulseIndex = resetSample;
       }
       e[10] = this.random.getSample() > 0 ? this.noiseEnergy : -this.noiseEnergy;
@@ -174,7 +197,7 @@ export class LpcSpeechSynth {
       e[10] = f(e[10] + ts);
       e[10] = f(e[10] * 1.5);
       for (let i = 9; i >= 0; i--) e[i] = f(e[i + 1] - f(k[i] * s[i]));
-      e[0] = constrain(e[0], -2, 2);
+      e[0] = (STM[0] = e[0], STM[0] < -2 ? -2 : STM[0] > 2 ? 2 : STM[0]);
       for (let i = 9; i >= 1; i--) s[i] = f(s[i - 1] + f(k[i - 1] * e[i - 1]));
       s[0] = e[0];
       excitation[at + n] = e[10];
@@ -182,13 +205,19 @@ export class LpcSpeechSynth {
     }
     this.nextSample = next;
   }
-  playFrameAt(frames, frame, interpolate) {
-    const integral = trunc(frame);
+  playFrameAt(frames, frame, interpolate) { const a = this.a; a[0] = frame; this.playFrameAtA(frames, interpolate); }
+  // playFrameAt with its numbers in this.a (#2744: a number into a call that is not inlined is a box)
+  playFrameAtA(frames, interpolate) {
+    let frame = this.a[0];
+    const integral = ((frame) | 0);
     let fractional = f(frame - integral);
     if (!interpolate) fractional = 0;
-    this.playFrame(frames[integral], frames[Math.min(integral + 1, frames.length - 1)], fractional);
+    (this.a[0] = fractional, this.playFrameA(frames[integral], frames[Math.min(integral + 1, frames.length - 1)]));
   }
-  playFrame(f1, f2, blend) {
+  playFrame(f1, f2, blend) { const a = this.a; a[0] = blend; this.playFrameA(f1, f2); }
+  // playFrame with its numbers in this.a (#2744: a number into a call that is not inlined is a box)
+  playFrameA(f1, f2) {
+    let blend = this.a[0];
     const fr1 = f1[1] === 0 ? this.frequency : f(1 / f1[1]), fr2 = f2[1] === 0 ? this.frequency : f(1 / f2[1]);
     this.frequency = f(fr1 + f(f(fr2 - fr1) * blend));
     const e1 = f(f1[0] / 256), e2 = f(f2[0] / 256);
@@ -252,10 +281,17 @@ class BitStream {
 export class LpcSpeechSynthWordBank {
   constructor() { this.wordBoundaries = new Int32Array(32); this.frames = Array.from({ length: 1024 }, () => new Array(12).fill(0)); this.reset(); }
   reset() { this.loadedBank = -1; this.numFrames = 0; this.numWords = 0; this.wordBoundaries.fill(0); }
+  /** getWordBoundaries into this.start and this.end: no array (#2744). */
+  boundariesOf(address) {
+    if (this.numWords === 0) { this.start = -1; this.end = -1; return; }
+    let word = ((f(address * this.numWords)) | 0);
+    if (word >= this.numWords) word = this.numWords - 1;
+    this.start = this.wordBoundaries[word]; this.end = this.wordBoundaries[word + 1] - 1;
+  }
   /** Returns [start, end]. */
   getWordBoundaries(address) {
     if (this.numWords === 0) return [-1, -1];
-    let word = trunc(f(address * this.numWords));
+    let word = ((f(address * this.numWords)) | 0);
     if (word >= this.numWords) word = this.numWords - 1;
     return [this.wordBoundaries[word], this.wordBoundaries[word + 1] - 1];
   }
@@ -309,6 +345,7 @@ const LPC_PHONEMES = [
 ];
 
 export class LpcSpeechSynthController {
+  a = new Float64Array(8);
   constructor(wordBank, random) {
     this.wordBank = wordBank; this.synth = new LpcSpeechSynth(random);
     this.sample = new Float32Array(2); this.nextSample = new Float32Array(2); this.newSample = new Float32Array(2);
@@ -317,30 +354,34 @@ export class LpcSpeechSynthController {
     this.clockPhase = 0; this.playbackFrame = -1; this.lastPlaybackFrame = -1; this.remainingFrameSamples = 0;
     this.sample.fill(0); this.nextSample.fill(0); this.gainState = 0; this.synth.init();
   }
-  render(freeRunning, trigger, bank, frequency, prosodyAmount, speed, address, formantShift, gain, excitation, output) {
+  render(freeRunning, trigger, bank, frequency, prosodyAmount, speed, address, formantShift, gain, excitation, output) { const a = this.a; a[0] = frequency;
+  a[1] = prosodyAmount; a[2] = speed; a[3] = address; a[4] = formantShift; a[5] = gain; this.renderA(freeRunning, trigger, bank, excitation, output); }
+  // render with its numbers in this.a (#2744: a number into a call that is not inlined is a box)
+  renderA(freeRunning, trigger, bank, excitation, output) {
+    let frequency = this.a[0], prosodyAmount = this.a[1], speed = this.a[2], address = this.a[3], formantShift = this.a[4], gain = this.a[5];
     const size = output.length;
-    const rateRatio = semitonesToRatio(f(f(formantShift - 0.5) * 36));
+    const rateRatio = (STM[0] = f(f(formantShift - 0.5) * 36), semitonesToRatioCore(), STM[0]);
     const rate = f(rateRatio / 6);
     const pitchShift = f(frequency / f(f(rateRatio * 100) / 48000));
     const formantStretch = formantShift < f(0.4) ? f(f(formantShift - f(0.4)) * -45) : formantShift > f(0.6) ? f(f(formantShift - f(0.6)) * -45) : 0;
-    const timeStretch = semitonesToRatio(f(f(-speed * 24) + formantStretch));
+    const timeStretch = (STM[0] = f(f(-speed * 24) + formantStretch), semitonesToRatioCore(), STM[0]);
     if (bank !== -1 && this.wordBank.load(bank)) { this.playbackFrame = -1; this.lastPlaybackFrame = -1; }
     const numFrames = bank === -1 ? 5 : this.wordBank.numFrames;
     const frames = bank === -1 ? LPC_PHONEMES : this.wordBank.frames;
     if (trigger) {
       if (bank === -1) {
-        const r = trunc(f(f(f(address + f(3 * formantShift)) + f(7 * frequency)) * 8));
+        const r = ((f(f(f(address + f(3 * formantShift)) + f(7 * frequency)) * 8)) | 0);
         this.playbackFrame = r % 10 + 5;
         this.lastPlaybackFrame = this.playbackFrame + 1;
-      } else [this.playbackFrame, this.lastPlaybackFrame] = this.wordBank.getWordBoundaries(address);
+      } else { this.wordBank.boundariesOf(address); this.playbackFrame = this.wordBank.start; this.lastPlaybackFrame = this.wordBank.end; }
       this.remainingFrameSamples = 0;
     }
     if (this.playbackFrame === -1 && this.remainingFrameSamples === 0) {
-      this.synth.playFrameAt(frames, f(address * f(numFrames - f(1.0001))), true);
+      (this.synth.a[0] = f(address * f(numFrames - f(1.0001))), this.synth.playFrameAtA(frames, true));
     } else {
       if (this.remainingFrameSamples === 0) {
-        this.synth.playFrameAt(frames, this.playbackFrame, false);
-        this.remainingFrameSamples = trunc(f(1200 * timeStretch));
+        (this.synth.a[0] = this.playbackFrame, this.synth.playFrameAtA(frames, false));
+        this.remainingFrameSamples = ((f(1200 * timeStretch)) | 0);
         ++this.playbackFrame;
         if (this.playbackFrame >= this.lastPlaybackFrame) {
           const backToScan = bank === -1 || freeRunning;
@@ -349,7 +390,7 @@ export class LpcSpeechSynthController {
       }
       this.remainingFrameSamples -= Math.min(size, this.remainingFrameSamples);
     }
-    const gm = new Interp(this, 'gainState', gain, size);
+    let gmV = this.gainState, gmI = f(f(gain - gmV) / size);
     const ns = this.nextSample, sm = this.sample, nw = this.newSample;
     for (let n = 0; n < size; n++) {
       let this0 = ns[0], this1 = ns[1];
@@ -358,20 +399,21 @@ export class LpcSpeechSynthController {
       if (this.clockPhase >= 1) {
         this.clockPhase = f(this.clockPhase - 1);
         const resetTime = f(this.clockPhase / rate);
-        this.synth.render(prosodyAmount, pitchShift, nw, nw.subarray(1), 0, 1);
+        (this.synth.a[0] = prosodyAmount, this.synth.a[1] = pitchShift, this.synth.renderA(nw, (this.nwTail ??= nw.subarray(1)), 0, 1));   // one view kept (#2744)
         const d0 = f(nw[0] - sm[0]), d1 = f(nw[1] - sm[1]);
-        this0 = f(this0 + f(d0 * thisBlepSample(resetTime)));
-        ns[0] = f(ns[0] + f(d0 * nextBlepSample(resetTime)));
-        this1 = f(this1 + f(d1 * thisBlepSample(resetTime)));
-        ns[1] = f(ns[1] + f(d1 * nextBlepSample(resetTime)));
+        this0 = f(this0 + f(d0 * (STM[0] = resetTime, f(f(0.5 * STM[0]) * STM[0]))));
+        ns[0] = f(ns[0] + f(d0 * (STM[0] = f(1 - (resetTime)), f(f(-0.5 * STM[0]) * STM[0]))));
+        this1 = f(this1 + f(d1 * (STM[0] = resetTime, f(f(0.5 * STM[0]) * STM[0]))));
+        ns[1] = f(ns[1] + f(d1 * (STM[0] = f(1 - (resetTime)), f(f(-0.5 * STM[0]) * STM[0]))));
         sm[0] = nw[0]; sm[1] = nw[1];
       }
       ns[0] = f(ns[0] + sm[0]);
       ns[1] = f(ns[1] + sm[1]);
-      const g = gm.next();
+      const g = (gmV = f(gmV + gmI));
       excitation[n] = f(this0 * g);
       output[n] = f(this1 * g);
     }
+    this.gainState = gmV;   // the interpolated values back (Interp written out, #2744)
   }
 }
 
@@ -391,18 +433,18 @@ export class SpeechEngine extends Engine {
   }
   reset() { this.wordBank.reset(); }
   render(p, output, aux, enveloped) {
-    const size = output.length, f0 = noteToFrequency(p.note), group = f(p.harmonics * 6);
+    const size = output.length, f0 = (STM[0] = p.note, noteToFrequencyCore(), STM[0]), group = f(p.harmonics * 6);
     const unpatched = (p.trigger & T_UNPATCHED) !== 0, rising = (p.trigger & T_RISING) !== 0;
     if (group <= 2) {
       enveloped = false;
       let blend = group;
-      const t0 = this.temp0.subarray(0, size), t1 = this.temp1.subarray(0, size);
-      if (group <= 1) this.naive.render(p.trigger === T_RISING, f0, p.morph, p.timbre, aux, output);
+      const t0 = (this.temp0Views ??= new Views(this.temp0)).at(0, size), t1 = (this.temp1Views ??= new Views(this.temp1)).at(0, size);
+      if (group <= 1) (this.naive.a[0] = f0, this.naive.a[1] = p.morph, this.naive.a[2] = p.timbre, this.naive.renderA(p.trigger === T_RISING, aux, output));
       else {
-        this.lpc.render(unpatched, rising, -1, f0, 0, 0, p.morph, p.timbre, 1, aux, output);
+        (this.lpc.a[0] = f0, this.lpc.a[1] = 0, this.lpc.a[2] = 0, this.lpc.a[3] = p.morph, this.lpc.a[4] = p.timbre, this.lpc.a[5] = 1, this.lpc.renderA(unpatched, rising, -1, aux, output));
         blend = f(2 - blend);
       }
-      this.sam.render(p.trigger === T_RISING, f0, p.morph, p.timbre, t0, t1);
+      (this.sam.a[0] = f0, this.sam.a[1] = p.morph, this.sam.a[2] = p.timbre, this.sam.renderA(p.trigger === T_RISING, t0, t1));
       blend = f(blend * f(blend * f(3 - f(2 * blend))));
       blend = f(blend * f(blend * f(3 - f(2 * blend))));
       for (let i = 0; i < size; i++) {
@@ -410,10 +452,12 @@ export class SpeechEngine extends Engine {
         output[i] = f(output[i] + f(f(t1[i] - output[i]) * blend));
       }
     } else {
-      const bank = this.wordBankQuantizer.process(f(f(group - 2) * f(0.275))) - 1;
+      this.wordBankQuantizer.value = f(f(group - 2) * f(0.275));   // process() with its number in a field (#2744: no number into the call)
+      const bank = this.wordBankQuantizer.processCore() - 1;
       const replayProsody = bank >= 0 && !unpatched;
       enveloped = replayProsody;
-      this.lpc.render(unpatched, rising, bank, f0, this.prosodyAmount, this.speed, p.morph, p.timbre, replayProsody ? p.accent : 1, aux, output);
+      (this.lpc.a[0] = f0, this.lpc.a[1] = this.prosodyAmount, this.lpc.a[2] = this.speed, this.lpc.a[3] = p.morph, this.lpc.a[4] = p.timbre,
+        this.lpc.a[5] = replayProsody ? p.accent : 1, this.lpc.renderA(unpatched, rising, bank, aux, output));
     }
     return enveloped;
   }

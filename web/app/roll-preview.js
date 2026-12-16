@@ -13,26 +13,32 @@ import { renderSamplerChannels } from '../lib/clientside-sampler.mjs';
 import { createSectionsKeys, rollSampler2 } from '../lib/clientside-sampler-two.mjs';
 import { stepParams } from '../lib/ample-steps.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
+import { llamaVersion as versionOf } from '../lib/clientside-delay-llama.mjs';
+// the version a llama block is read as: its limit follows it when it has no limit line (LlamaLimit)
+const llamaVersion = (node) => versionOf(node, S.doc?.project);
 import { transposeMidiEvents } from '../lib/clientside-midi-transpose.mjs';
 import { chordMidiEvents } from '../lib/clientside-midi-chord.mjs';
 import { quantizeMidiEvents } from '../lib/clientside-midi-quantize.mjs';
 import { humanizeMidiEvents } from '../lib/clientside-midi-humanize.mjs';
 import { strumMidiEvents } from '../lib/clientside-midi-strum.mjs';
 import { arpeggiateMidiEvents } from '../lib/clientside-midi-arpeggiator.mjs';
+import { marblesMidiEvents } from '../lib/clientside-midi-marbles.mjs';
 import { createNoteCache, foldChannels, selectPreviewVoice } from '../lib/clientside-note-preview.mjs';
 import { previewGuitar, previewPitchedSampleSet } from './clientside-preview.js';
 import { liveAudioContext } from './live-play.js';
 import { llamaLive, llamaTweaks, onLlamaTweak } from './llama-live.js';
 import { physicalLive } from './physical-live.js';
+import { withTuning } from '../lib/physical-stream.mjs';
 import { llamaSettings } from '../lib/clientside-delay-llama.mjs';
 import { absolute, parse } from '../lib/notes-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { mathOf } from '../lib/sample-math.mjs';
 
 /** One roll owns its bounded, cancellable voice cache. Cold voices use the audible sketch fallback. */
 /** Whether a MIDI effect of the chain needs the effective seed of its block (humanize, a random arpeggio, a loose strum). */
 const usesSeed = (effect) => effect.params.enabled !== 'off' && (effect.tpl === 'midi-humanize'
   || (effect.tpl === 'strum' && effect.params.loose === 'on')
-  || (effect.tpl === 'arpeggiator' && effect.params.pattern === 'random'));
+  || (effect.tpl === 'arpeggiator' && effect.params.pattern === 'random') || effect.tpl === 'marbles');
 
 export function createRollPreview(clipId, ppq, onStatus) {
   const controller = new AbortController(), cache = createNoteCache(), pending = new Map(), failures = new Set(), waiting = [];
@@ -42,7 +48,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
   try { pick = localStorage.getItem(pickKey) || null; } catch { /* storage can be blocked */ }
   // a knob of the llama window turned while it plays: the live voice takes it at once
   let lastLlama = null;
-  const stopTweaks = onLlamaTweak((block, patch) => { if (lastLlama && route?.node.id === block) lastLlama.set(llamaSettings({ ...route.node.params, ...patch })); });
+  const stopTweaks = onLlamaTweak((block, patch) => { if (lastLlama && route?.node.id === block) lastLlama.set(llamaSettings({ ...route.node.params, ...patch }, llamaVersion(route.node))); });
   let route = null, seeds = {}, signature = '', generation = 0, active = 0, disposed = false;
   let preparing = null, lastChoice = { kind: 'fallback', local: false, reason: 'no-instrument' };
   const announce = (ready) => onStatus(ready ? `${route.node.title} · instrument preview (approximate)` : `${route?.node.title || 'No connected instrument'} · sketch preview (approximate)`);
@@ -86,6 +92,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
         const played = stepParams(effect.tpl, params, { version: blockVersion(effect, version) });
         notes = arpeggiateMidiEvents(input, played, seeds[effect.id] || '0', bar).notes;
       }
+      else if (effect.tpl === 'marbles') notes = marblesMidiEvents(input, params, seeds[effect.id] || '0', bar).notes;
     }
     return notes.map((note) => ({ ...note, at: ((note.bar - 1) * barBeats() + note.beat) * ppq, length: Math.max(1, note.beats * ppq) }));
   }
@@ -134,11 +141,11 @@ export function createRollPreview(clipId, ppq, onStatus) {
     if (choice.kind === 'llama') {
       // the Delay Llama sings the note in the browser with the voice of the engine
       const { llamaNotes, llamaSettings, renderLlama, llamaNumberCurves } = await import('../lib/clientside-delay-llama.mjs');
-      const sung = renderLlama(llamaNotes(notes, 1, samplesPerBar), llamaSettings(params), sampleRate, bars * samplesPerBar, 1,
+      const sung = renderLlama(llamaNotes(notes, 1, samplesPerBar), llamaSettings(params, llamaVersion(target)), sampleRate, bars * samplesPerBar, 1,
         llamaNumberCurves(params, 1, samplesPerBar, sampleRate, bars * samplesPerBar));
       channels = [sung.left, sung.right];
     } else if (choice.kind === 'synth') channels = await renderSynthChannels(notes, params, sampleRate, 1, bars, samplesPerBar, controller.signal);
-    else if (choice.kind === 'piano') channels = [await renderPianoChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal)];
+    else if (choice.kind === 'piano') channels = [await renderPianoChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal, null, mathOf(params, llamaVersion(target)))];
     else if (choice.kind === 'bass') channels = [await renderBassChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal, params)];
     else if (choice.kind === 'sampler') {
       const response = await fetch(`/api/project/audio?path=${encodeURIComponent(String(params.file || ''))}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
@@ -200,7 +207,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
       event.tail = 2;
       physicalLive(ctx).then((voice) => {
         voice.connect(output);
-        voice.set(route.node.params);
+        voice.set(withTuning(route.node.params, llamaVersion(route.node)));   // the tuning of its version (PhysicalTuning)
         voice.noteOn(event.pitch, event.velocity ?? 96, at, event.fine || 0);
         voice.noteOff(event.pitch, at + event.duration);
       }).catch(() => {});
@@ -210,7 +217,13 @@ export function createRollPreview(clipId, ppq, onStatus) {
     if (route?.node.tpl === 'delay-llama' && route.node.params.enabled !== 'off') {
       // the llama sings the note live: its start and its end are sent to the worklet on the clock of the audio context
       lastChoice = { kind: 'llama', local: true };
-      llamaLive(ctx).then((voice) => { lastLlama = voice; voice.connect(output); voice.set(llamaSettings({ ...route.node.params, ...llamaTweaks(route.node.id) })); voice.noteOn(event.pitch, event.velocity ?? 96, at, event.fine || 0); voice.noteOff(event.pitch, at + event.duration); });
+      llamaLive(ctx).then((voice) => {
+        lastLlama = voice;
+        voice.connect(output);
+        voice.set(llamaSettings({ ...route.node.params, ...llamaTweaks(route.node.id) }, llamaVersion(route.node)));
+        voice.noteOn(event.pitch, event.velocity ?? 96, at, event.fine || 0);
+        voice.noteOff(event.pitch, at + event.duration);
+      });
       announce(true);
       return true;
     }
@@ -239,7 +252,8 @@ export function createRollPreview(clipId, ppq, onStatus) {
       // the felt piano plays the note live with the voice of the render (piano-core.mjs in a worklet)
       lastChoice = { kind: 'piano', local: true };
       event.tail = .5;
-      pianoLive(ctx).then((voice) => { voice.connect(output); voice.noteOn({ pitch: event.pitch, duration: event.duration }, at); }).catch(() => {});
+      pianoLive(ctx).then((voice) => { voice.connect(output); voice.noteOn({ pitch: event.pitch, duration: event.duration,
+        exact: mathOf(route.node.params, llamaVersion(route.node)).exact }, at); }).catch(() => {});
       announce(true);
       return true;
     }

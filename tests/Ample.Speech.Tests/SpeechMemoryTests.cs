@@ -14,9 +14,9 @@ public sealed class SpeechMemoryTests(ITestOutputHelper output)
     public void The_estimate_is_above_what_a_render_allocates(string engine, int words)
     {
         // warm up (dictionary, tables), so that the one-off loading is not counted as the cost of the render
-        _ = HumanicoSpeechEngine.Render(new("hello", 44_100) { Engine = engine });
+        _ = HumanicoSpeechEngine.Render(new("hello", 44_100) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = engine });
         long before = GC.GetAllocatedBytesForCurrentThread();
-        SpeechResult result = HumanicoSpeechEngine.Render(new(Words(words), 44_100, Seed: 3) { Engine = engine });
+        SpeechResult result = HumanicoSpeechEngine.Render(new(Words(words), 44_100, Seed: 3) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = engine });
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         long estimate = SpeechMemory.EstimateBytes(result.Samples.Length);
 
@@ -30,9 +30,9 @@ public sealed class SpeechMemoryTests(ITestOutputHelper output)
     public void The_estimate_is_above_what_a_flite_render_allocates(int words)
     {
         // the first render loads the data of the voice (a few MiB, once per process): it is not the cost of a render
-        _ = FliteSpeechEngine.Render(new("hello", 44_100) { Engine = "flite" });
+        _ = FliteSpeechEngine.Render(new("hello", 44_100) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" });
         long before = GC.GetAllocatedBytesForCurrentThread();
-        SpeechResult result = FliteSpeechEngine.Render(new(Words(words), 44_100) { Engine = "flite" });
+        SpeechResult result = FliteSpeechEngine.Render(new(Words(words), 44_100) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" });
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         long estimate = SpeechMemory.EstimateBytes(result.Samples.Length);
 

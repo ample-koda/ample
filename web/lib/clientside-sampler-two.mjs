@@ -10,6 +10,7 @@ import { cutRange } from './pre-roll.mjs';
 import { splitAtBars } from './note-frames.mjs';
 import { gainCurvePlan } from './gain-curve.mjs';
 import { foldChannels } from './clientside-note-preview.mjs';
+import { mathOf } from './sample-math.mjs';
 
 export { splitAtBars };
 
@@ -85,8 +86,10 @@ function renderSamplerBars({ lines, header, block, specs, notes, files, rate, fi
   // bars rendered here, so a pre-roll render cut by renderSampler2Channels gives the same samples in the range
   const gain = gainCurvePlan('sampler', blockParameters(lines, header), { samplesPerBar, rate, firstBar, length: frames }), params = gain.params;
   // ReadSampler and SamplerVoice.Shape get (int)r.BeatsPerBar in the engine (OneShotSampler.cs): a bar of 7/8 is 3 quarter notes there (#2018 review 3)
-  const patch = readSampler(block, sectionsAsBuilt(lines, header), specs, bpm, Math.trunc(beatsPerBar));
-  const out = renderSampler({ params, patch, notes, chokeNotes, files, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed, block, controls, ctlPoints });
+  const maths = mathOf(blockParameters(lines, header), songVersionOf(lines));   // the block's maths (#2515): the voice, its filters and its gains
+  const patch = readSampler(block, sectionsAsBuilt(lines, header), specs, bpm, Math.trunc(beatsPerBar), maths);
+  const out = renderSampler({ params, patch, notes, chokeNotes, files, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed, block, controls, ctlPoints,
+    ampleVersion: songVersionOf(lines), maths });
   if (!gain.curve) return out;
   const [left, right] = gain.apply([out.left, out.right]);
   return { ...out, left, right };

@@ -16,11 +16,11 @@ public sealed class BuildStudioScriptTests : IDisposable
 
     public void Dispose() => Directory.Delete(root, recursive: true);
 
-    private static (int Code, string Text)? Run(params string[] arguments) => Run([], arguments);
+    private static (int Code, string Text) Run(params string[] arguments) => Run([], arguments);
 
-    private static (int Code, string Text)? Run((string Name, string? Value)[] environment, params string[] arguments)
+    private static (int Code, string Text) Run((string Name, string? Value)[] environment, params string[] arguments)
     {
-        string script = Path.Combine(RepoRoot.Folder, "install", "msi", "build-studio.ps1");
+        string script = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "install", "msi", "build-studio.ps1");
         ProcessStartInfo info = new("pwsh") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach ((string name, string? value) in environment) info.Environment[name] = value;
         foreach (string item in new[] { "-NoProfile", "-NonInteractive", "-File", script }.Concat(arguments)) info.ArgumentList.Add(item);
@@ -34,9 +34,9 @@ public sealed class BuildStudioScriptTests : IDisposable
             string text = Regex.Replace(output + error.Result, "\u001b\\[[0-9;]*m", string.Empty);
             return (process.ExitCode, Regex.Replace(text, @"[\s|]+", " "));
         }
-        catch (Win32Exception)
+        catch (Win32Exception e)
         {
-            return null;   // no PowerShell 7 here
+            throw new InvalidOperationException("PowerShell 7 (pwsh) could not start; PwshFact should have skipped this test", e);
         }
     }
 
@@ -50,64 +50,64 @@ public sealed class BuildStudioScriptTests : IDisposable
 
     private static void StillThere(string folder) => Assert.Equal("keep me", File.ReadAllText(Path.Combine(folder, "valuable", "sentinel.txt")));
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void A_folder_with_something_in_it_is_refused_and_everything_in_it_survives()
     {
         string folder = Sentinel("mine");
-        if (Run("-Out", folder) is not { } plain) return;
+        (int Code, string Text) plain = Run("-Out", folder);
         Assert.NotEqual(0, plain.Code);
         Assert.Contains("not empty", plain.Text, StringComparison.Ordinal);
         StillThere(folder);
-        Assert.NotEqual(0, Run("-Out", folder, "-CheckOnly")!.Value.Code);
+        Assert.NotEqual(0, Run("-Out", folder, "-CheckOnly").Code);
         StillThere(folder);
     }
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void Replace_does_not_help_for_a_folder_the_script_did_not_make()
     {
         string folder = Sentinel("mine");
-        if (Run("-Out", folder, "-Replace") is not { } replace) return;
+        (int Code, string Text) replace = Run("-Out", folder, "-Replace");
         Assert.NotEqual(0, replace.Code);
         Assert.Contains("was not made by this script", replace.Text, StringComparison.Ordinal);
         StillThere(folder);
     }
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void A_new_folder_and_an_empty_one_are_fine_and_so_is_a_replace_of_a_folder_with_the_marker()
     {
-        if (Run("-Out", Path.Combine(root, "new"), "-CheckOnly") is not { } fresh) return;
+        (int Code, string Text) fresh = Run("-Out", Path.Combine(root, "new"), "-CheckOnly");
         Assert.Equal(0, fresh.Code);
         string empty = Path.Combine(root, "empty");
         Directory.CreateDirectory(empty);
-        Assert.Equal(0, Run("-Out", empty, "-CheckOnly")!.Value.Code);
+        Assert.Equal(0, Run("-Out", empty, "-CheckOnly").Code);
         string made = Sentinel("made-before");
         File.WriteAllText(Path.Combine(made, ".stairway-staging"), "made by the script");
-        Assert.NotEqual(0, Run("-Out", made, "-CheckOnly")!.Value.Code);   // without -Replace it still refuses
-        Assert.Equal(0, Run("-Out", made, "-Replace", "-CheckOnly")!.Value.Code);
+        Assert.NotEqual(0, Run("-Out", made, "-CheckOnly").Code);   // without -Replace it still refuses
+        Assert.Equal(0, Run("-Out", made, "-Replace", "-CheckOnly").Code);
         StillThere(made);   // -CheckOnly changes nothing
     }
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void A_drive_a_profile_and_the_repository_are_never_an_output_folder()
     {
-        if (Run("-Out", Path.GetPathRoot(root)!, "-CheckOnly") is not { } drive) return;
+        (int Code, string Text) drive = Run("-Out", Path.GetPathRoot(root)!, "-CheckOnly");
         Assert.NotEqual(0, drive.Code);
-        Assert.NotEqual(0, Run("-Out", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "-CheckOnly")!.Value.Code);
-        Assert.NotEqual(0, Run("-Out", RepoRoot.Folder, "-CheckOnly")!.Value.Code);
-        Assert.NotEqual(0, Run("-Out", Path.Combine(RepoRoot.Folder, "src"), "-Replace", "-CheckOnly")!.Value.Code);   // not empty and no marker
-        Assert.NotEqual(0, Run("-Out", Path.GetDirectoryName(RepoRoot.Folder)!, "-CheckOnly")!.Value.Code);   // a folder around the repository
+        Assert.NotEqual(0, Run("-Out", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "-CheckOnly").Code);
+        Assert.NotEqual(0, Run("-Out", global::Ample.Testing.RepoRoot.Folder, "-CheckOnly").Code);
+        Assert.NotEqual(0, Run("-Out", Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src"), "-Replace", "-CheckOnly").Code);   // not empty and no marker
+        Assert.NotEqual(0, Run("-Out", Path.GetDirectoryName(global::Ample.Testing.RepoRoot.Folder)!, "-CheckOnly").Code);   // a folder around the repository
     }
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void A_link_is_never_an_output_folder_and_what_it_points_to_survives()
     {
         string target = Sentinel("target");
         string link = Path.Combine(root, "link");
-        if (!FileKindsTests.MakeJunction(link, target)) return;   // no pwsh here: nothing to check
+        Assert.True(FileKindsTests.MakeJunction(link, target), "the junction could not be made");
         try
         {
             File.WriteAllText(Path.Combine(link, ".stairway-staging"), "made by the script");   // even with the marker inside, a link is not replaced
-            if (Run("-Out", link, "-Replace", "-CheckOnly") is not { } refused) return;
+            (int Code, string Text) refused = Run("-Out", link, "-Replace", "-CheckOnly");
             Assert.NotEqual(0, refused.Code);
             Assert.Contains("is a link", refused.Text, StringComparison.Ordinal);
             StillThere(target);
@@ -118,7 +118,7 @@ public sealed class BuildStudioScriptTests : IDisposable
         }
     }
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void A_file_that_is_put_into_the_output_folder_during_the_build_is_not_removed()
     {
         // a stand-in for dotnet that makes the files the script asks for and, meanwhile, someone puts a file into the (still empty) output folder
@@ -141,13 +141,10 @@ public sealed class BuildStudioScriptTests : IDisposable
             """);
         string output = Path.Combine(root, "out-race");
         Directory.CreateDirectory(output);
-        if (Run(
+        (int Code, string Text) raced = Run(
                 [("PATH", fake + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH")), ("RACE_FILE", Path.Combine(output, "precious.txt"))],
                 "-Out",
-                output) is not { } raced)
-        {
-            return;
-        }
+                output);
 
         Assert.NotEqual(0, raced.Code);
         Assert.Contains("not empty", raced.Text, StringComparison.Ordinal);
@@ -155,17 +152,17 @@ public sealed class BuildStudioScriptTests : IDisposable
         Assert.DoesNotContain(Directory.GetDirectories(root), folder => Path.GetFileName(folder).StartsWith(".serendipity-build-", StringComparison.Ordinal));   // the half-made build is gone
     }
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void A_link_inside_an_otherwise_valid_output_folder_is_refused_and_what_it_points_to_survives()
     {
         string target = Sentinel("target");
         string made = Sentinel("made-before");
         File.WriteAllText(Path.Combine(made, ".stairway-staging"), "made by the script");
         string link = Path.Combine(made, "inner-link");
-        if (!FileKindsTests.MakeJunction(link, target)) return;   // no pwsh here: nothing to check
+        Assert.True(FileKindsTests.MakeJunction(link, target), "the junction could not be made");
         try
         {
-            if (Run("-Out", made, "-Replace", "-CheckOnly") is not { } refused) return;
+            (int Code, string Text) refused = Run("-Out", made, "-Replace", "-CheckOnly");
             Assert.NotEqual(0, refused.Code);
             Assert.Contains("holds a link", refused.Text, StringComparison.Ordinal);
             StillThere(target);
@@ -177,10 +174,10 @@ public sealed class BuildStudioScriptTests : IDisposable
         }
     }
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public async Task A_relative_output_folder_is_taken_from_the_PowerShell_location_not_from_the_process_folder()
     {
-        string script = Path.Combine(RepoRoot.Folder, "install", "msi", "build-studio.ps1");
+        string script = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "install", "msi", "build-studio.ps1");
         string where = Path.GetFullPath(Path.Combine(root, "elsewhere"));
         Directory.CreateDirectory(where);
         ProcessStartInfo info = new("pwsh") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
@@ -199,9 +196,9 @@ public sealed class BuildStudioScriptTests : IDisposable
             code = process.ExitCode;
             text = output + await error;
         }
-        catch (Win32Exception)
+        catch (Win32Exception e)
         {
-            return;   // no PowerShell 7 here
+            throw new InvalidOperationException("PowerShell 7 (pwsh) could not start; PwshFact should have skipped this test", e);
         }
 
         Assert.Equal(0, code);
@@ -212,7 +209,7 @@ public sealed class BuildStudioScriptTests : IDisposable
     [Fact]
     public void The_script_demands_PowerShell_7()
     {
-        string text = File.ReadAllText(Path.Combine(RepoRoot.Folder, "install", "msi", "build-studio.ps1"));
+        string text = File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "install", "msi", "build-studio.ps1"));
         Assert.Contains("\n#Requires -Version 7.0\n", "\n" + text.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
@@ -243,7 +240,7 @@ public sealed class BuildStudioScriptTests : IDisposable
     private static bool LeftOver(string parent) => Directory.GetDirectories(parent).Any(folder =>
         Path.GetFileName(folder).StartsWith(".serendipity-build-", StringComparison.Ordinal) || Path.GetFileName(folder).StartsWith(".serendipity-old-", StringComparison.Ordinal));
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void A_failed_replace_leaves_the_old_folder_complete_and_no_half_made_folder()
     {
         string output = Path.Combine(root, "out-locked");
@@ -253,7 +250,7 @@ public sealed class BuildStudioScriptTests : IDisposable
         File.WriteAllText(Path.Combine(output, "sub", "inner.txt"), "two");
         File.WriteAllText(Path.Combine(output, "z-locked.txt"), "three");   // sorts last: a removal that goes in order has deleted the rest before it reaches this file
         using FileStream held = new(Path.Combine(output, "z-locked.txt"), FileMode.Open, FileAccess.Read, FileShare.None);   // a program still running from the folder
-        if (Run(FakePath(), "-Out", output, "-Replace") is not { } failed) return;
+        (int Code, string Text) failed = Run(FakePath(), "-Out", output, "-Replace");
         Assert.NotEqual(0, failed.Code);
         Assert.Equal("one", File.ReadAllText(Path.Combine(output, "first.txt")));
         Assert.True(File.Exists(Path.Combine(output, ".stairway-staging")));
@@ -265,14 +262,14 @@ public sealed class BuildStudioScriptTests : IDisposable
         Assert.False(LeftOver(root), "no .serendipity-build-* or .serendipity-old-* folder is left");
     }
 
-    [Fact]
+    [PwshFact("the script under test is a PowerShell 7 script")]
     public void A_replace_puts_the_new_build_in_place_and_leaves_nothing_behind()
     {
         string output = Path.Combine(root, "out-replace");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, ".stairway-staging"), "made by the script");
         File.WriteAllText(Path.Combine(output, "old.txt"), "old");
-        if (Run(FakePath(), "-Out", output, "-Replace") is not { } done) return;
+        (int Code, string Text) done = Run(FakePath(), "-Out", output, "-Replace");
         Assert.True(done.Code == 0, done.Text);
         Assert.True(File.Exists(Path.Combine(output, "Ample.Serendipity.exe")));
         Assert.True(File.Exists(Path.Combine(output, ".stairway-staging")));

@@ -1,0 +1,15 @@
+composition "Built-in drum preview" { ample 3  takes 16  tempo 104  master-seed 20261017 }
+
+# exact-songs (#2519): drums-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+# Built-in kick/snare/hat patterns need no sample pack and render locally from the exact block seed.
+drums groove at 1 for 8 {
+  math exact
+  kit builtin
+  pattern beat-B
+  humanize 0
+}
+
+master output {
+  from groove.audio -> audio
+}

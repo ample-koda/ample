@@ -530,4 +530,29 @@ internal sealed class TapeRenderer : ExtraEffect
 
         return Out(Encode(l, rr, rate, true));
     }
+
+    /// <inheritdoc />
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, _) = FloatInput(r);
+        ToTape9Core tape = new(rate, [.. Knobs.Select(k => Unit(r, k.Name, k.Default))]);
+        double dust = Unit(r, "dust", 0);
+        TapeDustCore? grain = dust > 0 ? new TapeDustCore(dust) : null;
+        int n = left.Length;
+        float[] l = new float[n], rr = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            if ((i & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+            double inL = left[i], inR = right[i];
+            if (grain is not null) (inL, inR) = grain.Next(inL, inR);
+            (double outL, double outR) = tape.Next(inL, inR);
+            l[i] = (float)outL;
+            rr[i] = (float)outR;
+        }
+
+        return Out(EncodeFloat(l, rr, rate, true));
+    }
 }

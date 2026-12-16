@@ -91,7 +91,7 @@ internal sealed class TxGraph
     [
         "reverb", "eq", "compressor", "delay", "chorus", "filter", "distortion", "bitcrusher", "flanger", "phaser", "gate",
         "limiter", "deesser", "width", "normalize", "reverse", "rewind", "tremolo", "mda-leslie",
-        "mda-loudness", "ringmod", "galactic", "basskit", "orbitkick", "tape", "peq", "denoise", "convolution",
+        "mda-loudness", "mda-subsynth", "ringmod", "galactic", "basskit", "orbitkick", "tape", "peq", "denoise", "convolution",
         "granular", "ambience", "meter", "pitch", "stretch", "shift", "cut", "fade", "volume", "pan", "duck", "scratch",
         "autotune", "vocoder", "talkbox", "chop"
     ], StringComparer.Ordinal);

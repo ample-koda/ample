@@ -37,6 +37,7 @@ public sealed class CheckCommandTests : IDisposable
     }
 
     private const string UpComponent = """
+        ample 1
         component koda.notes.up version 1.0.0 current {
           id "demo.koda.test.up"
           input source: Notes

@@ -134,8 +134,12 @@ public static class ProjectPath
         return full;
     }
 
-    /// <summary>Resolves a relative path and also checks every existing part for symbolic links or junctions that lead outside the root (unless the target lies inside one of the allowed link roots).</summary>
-    /// <exception cref="AmpleException">AMP5203 when a link leads outside.</exception>
+    /// <summary>
+    /// Resolves a relative path and also checks every existing part for symbolic links or junctions that lead outside the root (unless the target lies inside one of
+    /// the allowed link roots), and for links that lead into a private folder (.ample) while the text of the path does not name one (security finding 122): the
+    /// text check of a caller (<see cref="IsPrivate(string, bool)"/>) cannot see where a link really ends.
+    /// </summary>
+    /// <exception cref="AmpleException">AMP5203 when a link leads outside; AMP5202 when a link leads into a private folder.</exception>
     public static string Resolve(IFileSystem fs, string root, string relative, IReadOnlyCollection<string>? allowedLinkRoots = null)
     {
         ArgumentNullException.ThrowIfNull(fs);
@@ -143,6 +147,7 @@ public static class ProjectPath
         string rootFull = Path.GetFullPath(root);
         string rootReal = fs is PhysicalFileSystem ? Physical(rootFull) : rootFull;   // the project folder may itself lie behind a link
         string current = rootFull;
+        bool links = false, privateLink = false;
         foreach (string segment in Path.GetRelativePath(rootFull, full).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
             current = Path.Combine(current, segment);
@@ -159,9 +164,27 @@ public static class ProjectPath
             {
                 throw new AmpleException("AMP5203", $"'{Path.GetRelativePath(rootFull, current)}' is a link that leads outside the project.");
             }
+
+            links = true;
+            if (fs is not PhysicalFileSystem && inside && IsPrivate(Path.GetRelativePath(rootFull, targetFull), anyDepth: true))
+            {
+                privateLink = true;
+            }
+        }
+
+        if (links && !IsPrivate(relative, anyDepth: true) && (privateLink || (fs is PhysicalFileSystem && IsInPrivateFolder(rootReal, full))))
+        {
+            throw new AmpleException("AMP5202", $"'{Shown(relative)}' leads through a link into the private folder of the project (.ample).");
         }
 
         return full;
+    }
+
+    // where the path really ends (every link followed), it lies in a private folder below the real project folder
+    private static bool IsInPrivateFolder(string rootReal, string full)
+    {
+        string real = Physical(full);
+        return IsInside(rootReal, real) && IsPrivate(Path.GetRelativePath(rootReal, real), anyDepth: true);
     }
 
     /// <summary>Determines whether a full path lies inside a root folder (the root itself counts as inside).</summary>

@@ -35,7 +35,7 @@ public sealed class FeedbackBuffer
 
     /// <summary>Gets or sets the per-point motion of the warp grid (null for none); a scene may give one.</summary>
     public IWarpVertexFunction? Vertex { get; set; }
-   // per node: the factor that darkens the still centre
+    // per node: the factor that darkens the still centre
     private int[] colCell = [];
     private float[] colFrac = [];
     private int width, height, quarterW, quarterH, eighthW, eighthH;

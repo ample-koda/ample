@@ -1,0 +1,180 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ample.Audio.IO;
+using Ample.Core.Abstractions;
+using Ample.Storage.Projects;
+
+namespace Ample.Server.Tests;
+
+/// <summary>
+/// A link inside a project that leads into its private folder (.ample) (security finding 122, issue #2535): the text of <c>notes/x.json</c> does not name the
+/// private folder, so every text check passed and the routes read and wrote <c>.ample/x.json</c>. <see cref="ProjectPath.Resolve(IFileSystem, string, string, IReadOnlyCollection{string}?)"/>
+/// now decides on where a link really ends, so every caller is covered by one rule. Each case asserts the exact status, the exact code and that nothing was
+/// read or written.
+/// </summary>
+public sealed class LinkIntoPrivateTests : IAsyncLifetime, IDisposable
+{
+    private const string Marker = "private-marker-122";
+    private string folder = string.Empty;
+    private RunningServer server = null!;
+    private HttpClient http = null!;
+
+    private string Private => Path.Combine(folder, ".ample");
+
+    public async Task InitializeAsync()
+    {
+        folder = Path.Combine(Path.GetTempPath(), "ample-link-private-" + Guid.NewGuid().ToString("N"));
+        using (OpenProject p = await ProjectStore.CreateAsync(new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), folder, "demo", null, CancellationToken.None))
+        {
+            _ = p;
+        }
+
+        await File.WriteAllTextAsync(Path.Combine(folder, "song.amplet"), "project demo\n");
+        await File.WriteAllTextAsync(Path.Combine(Private, "secret.json"), "{\"x\":\"" + Marker + "\"}");
+        await File.WriteAllTextAsync(Path.Combine(Private, "secret.amplet"), "project " + Marker + "\n");
+        Directory.CreateDirectory(Path.Combine(Private, "ai"));
+        await File.WriteAllTextAsync(Path.Combine(Private, "ai", "grants.json"), "{\"g\":\"" + Marker + "\"}");
+        Assert.True(MakeLink(Path.Combine(folder, "notes"), Private), "the test could not make a link (a junction on Windows, a symbolic link elsewhere)");
+        Assert.True(MakeLink(Path.Combine(folder, "chain"), Path.Combine(folder, "notes")), "the test could not make a link to a link");
+        Assert.True(MakeLink(Path.Combine(folder, "deep"), Path.Combine(Private, "ai")), "the test could not make a link into a folder of .ample");
+        server = await AmpleServer.StartAsync(new ServerOptions(folder, FindAmpleRoot(), LibraryHome: folder + "-library"));
+        http = new HttpClient { BaseAddress = new Uri(server.Url) };
+        http.DefaultRequestHeaders.Add("X-Ample-Token", server.Token);
+    }
+
+    public void Dispose() => http?.Dispose();
+
+    public async Task DisposeAsync()
+    {
+        Dispose();
+        await server.DisposeAsync();
+        foreach (string link in new[] { "chain", "notes", "deep" })
+        {
+            try { Directory.Delete(Path.Combine(folder, link)); } catch (IOException) { }   // the link itself, never what it shows
+        }
+
+        try
+        {
+            Directory.Delete(folder, true);
+            Directory.Delete(folder + "-library", true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    public static TheoryData<string> Spellings => new() { "notes/secret.json", "./notes/secret.json", "chain/secret.json", "deep/grants.json", "x/../notes/secret.json" };
+
+    [Theory]
+    [MemberData(nameof(Spellings))]
+    public async Task A_text_file_through_a_link_into_the_private_folder_is_not_read(string path)
+    {
+        using HttpResponseMessage r = await http.GetAsync("/api/file?path=" + Uri.EscapeDataString(path));
+        await Refused(r, HttpStatusCode.BadRequest, "AMP5202");
+    }
+
+    [Theory]
+    [MemberData(nameof(Spellings))]
+    public async Task A_text_file_through_a_link_into_the_private_folder_is_not_written(string path)
+    {
+        string name = Path.GetFileName(path).Replace(".json", "-new.json", StringComparison.Ordinal);
+        string written = path[..^Path.GetFileName(path).Length] + name;
+        using HttpResponseMessage r = await http.PutAsJsonAsync("/api/file", new { path = written, text = "written" });
+        await Refused(r, HttpStatusCode.BadRequest, "AMP5202");
+        Assert.Empty(Directory.GetFiles(Private, "*-new.json", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task The_working_copy_routes_refuse_a_path_through_the_link()
+    {
+        using (HttpResponseMessage get = await http.GetAsync("/api/wc?path=" + Uri.EscapeDataString("notes/secret.json")))
+        {
+            await Refused(get, HttpStatusCode.BadRequest, "AMP5202");
+        }
+
+        using (HttpResponseMessage put = await http.PutAsJsonAsync("/api/wc", new { path = "notes/wc-new.json", text = "draft", baseVersion = 0 }))
+        {
+            await Refused(put, HttpStatusCode.BadRequest, "AMP5202");
+        }
+
+        using (HttpResponseMessage save = await http.PostAsJsonAsync("/api/wc/save", new { path = "notes/wc-new.json" }))
+        {
+            await Refused(save, HttpStatusCode.BadRequest, "AMP5202");
+        }
+
+        Assert.False(File.Exists(Path.Combine(Private, "wc-new.json")));
+        Assert.Equal("{\"x\":\"" + Marker + "\"}", await File.ReadAllTextAsync(Path.Combine(Private, "secret.json")));
+    }
+
+    [Theory]
+    [InlineData("notes/secret.amplet")]
+    [InlineData("chain/secret.amplet")]
+    [InlineData(".ample/secret.amplet")]
+    [InlineData("./.AMPLE/secret.amplet")]
+    public async Task A_song_in_the_private_folder_is_not_opened_by_its_text_nor_through_a_link(string path)
+    {
+        using HttpResponseMessage r = await http.GetAsync("/api/doc?path=" + Uri.EscapeDataString(path));
+        await Refused(r, HttpStatusCode.BadRequest, "AMP5202");
+    }
+
+    [Fact]
+    public void The_assistant_reads_no_text_file_through_the_link()
+    {
+        ProjectSession session = (ProjectSession)typeof(RunningServer).GetField("session", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(server)!;   // the session of the running server: a second session would open the project a second time
+        AmpleException ex = Assert.Throws<AmpleException>(() => AiContext.File_(session, "notes/secret.json", 0));
+        Assert.Equal("AMP5202", ex.DiagnosticCode);
+        Assert.DoesNotContain(Marker, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_one_rule_refuses_the_link_and_keeps_the_text_of_the_private_folder_to_its_callers()
+    {
+        PhysicalFileSystem fs = new();
+        foreach (string path in new[] { "notes/secret.json", "chain/secret.json", "deep/grants.json", "notes/missing/new.json", "notes" })
+        {
+            Assert.Equal("AMP5202", Assert.Throws<AmpleException>(() => ProjectPath.Resolve(fs, folder, path)).DiagnosticCode);
+        }
+
+        // a path whose text names the private folder is left to the caller's own text rule (the server itself keeps its files there)
+        Assert.Equal(Path.Combine(Private, "secret.json"), ProjectPath.Resolve(fs, folder, ".ample/secret.json"));
+        Assert.Equal(Path.Combine(folder, "song.amplet"), ProjectPath.Resolve(fs, folder, "song.amplet"));
+    }
+
+    [Fact]
+    public void A_walk_of_the_project_leaves_the_links_into_the_private_folder_out()
+    {
+        string[] files = [.. LinkWalk.Files(folder).Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/'))];
+        Assert.Contains(".ample/secret.json", files);
+        Assert.DoesNotContain(files, f => f.StartsWith("notes/", StringComparison.Ordinal) || f.StartsWith("chain/", StringComparison.Ordinal) || f.StartsWith("deep/", StringComparison.Ordinal));
+        string[] left = [.. LinkWalk.LeftOut(folder).Select(l => Path.GetFileName(l)).Order(StringComparer.Ordinal)];
+        Assert.Equal(["chain", "deep", "notes"], left);
+    }
+
+    private static async Task Refused(HttpResponseMessage r, HttpStatusCode status, string code)
+    {
+        string body = await r.Content.ReadAsStringAsync();
+        Assert.Equal(status, r.StatusCode);
+        using JsonDocument json = JsonDocument.Parse(body);
+        Assert.Equal(code, json.RootElement.GetProperty("code").GetString());
+        Assert.DoesNotContain(Marker, body, StringComparison.Ordinal);
+    }
+
+    private static bool MakeLink(string link, string target)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Junction.TryCreate(link, target);
+        }
+
+        Directory.CreateSymbolicLink(link, target);
+        return Directory.Exists(link);
+    }
+
+    private static string FindAmpleRoot()
+    {
+        string? dir = global::Ample.Testing.RepoRoot.Folder;
+        return dir ?? throw new InvalidOperationException("global.json not found.");
+    }
+}

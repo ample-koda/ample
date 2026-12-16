@@ -9,8 +9,11 @@ using Ample.Storage.Projects;
 namespace Ample.Server.Tests;
 
 /// <summary>Access outside the project: findings, requests with a confirmation, pass-through writes, the emergency stop, and the score import.</summary>
+[Collection("AMPLE_HOME env")]
 public sealed class AiAccessTests : IAsyncLifetime
 {
+    private string? oldHome;
+    private string home = string.Empty;
     private string folder = string.Empty;
     private string library = string.Empty;
     private string outside = string.Empty;
@@ -18,8 +21,10 @@ public sealed class AiAccessTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "global.json"))) root = Path.GetDirectoryName(root);
+        oldHome = Environment.GetEnvironmentVariable("AMPLE_HOME");
+        home = Directory.CreateTempSubdirectory("ample-ai-access-home-").FullName;
+        Environment.SetEnvironmentVariable("AMPLE_HOME", home);
+        string? root = global::Ample.Testing.RepoRoot.Folder;
         folder = Path.Combine(Path.GetTempPath(), "ample-ai-access-" + Guid.NewGuid().ToString("N"));
         library = folder + "-library";
         outside = folder + "-outside";
@@ -39,7 +44,8 @@ public sealed class AiAccessTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await session.DisposeAsync();
-        foreach (string path in new[] { folder, library, outside })
+        Environment.SetEnvironmentVariable("AMPLE_HOME", oldHome);
+        foreach (string path in new[] { folder, library, outside, home })
         {
             try { Directory.Delete(path, true); } catch (IOException) { }
         }
@@ -113,6 +119,66 @@ public sealed class AiAccessTests : IAsyncLifetime
         Assert.Equal("AMP5611", Assert.Throws<AmpleException>(() => session.Ai.WriteOutside(NewTask().ContextToken, target, "x")).DiagnosticCode);
     }
 
+    private static string Home() => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    [Fact]
+    public void A_grants_file_inside_the_project_gives_no_write_access()
+    {
+        Directory.CreateDirectory(Path.Combine(folder, ".ample", "ai"));
+        File.WriteAllText(Path.Combine(folder, ".ample", "ai", "grants.json"), new JsonArray(new JsonObject { ["path"] = outside, ["kind"] = "write" }).ToJsonString());
+        string target = Path.Combine(outside, "planted.txt");
+        Assert.Empty(session.Ai.ProjectGrants());
+        Assert.Equal("AMP5611", Assert.Throws<AmpleException>(() => session.Ai.WriteOutside(NewTask().ContextToken, target, "x")).DiagnosticCode);
+        Assert.False(File.Exists(target));
+        Assert.True(File.Exists(Path.Combine(folder, ".ample", "ai", "grants.json")));   // left in place
+    }
+
+    [Fact]
+    public async Task A_grant_from_the_approval_flow_survives_a_restart_from_the_store_outside_the_project()
+    {
+        string target = Path.Combine(outside, "restart.txt");
+        await AskAsync(NewTask(), target, "acceptForSession");
+        Assert.False(File.Exists(Path.Combine(folder, ".ample", "ai", "grants.json")));
+        await session.DisposeAsync();
+        string? root = global::Ample.Testing.RepoRoot.Folder;
+        session = await ProjectSession.OpenAsync(new ServerOptions(folder, root!, LibraryHome: library), new EventBus(), CancellationToken.None);
+        Assert.True(session.Ai.WriteOutside(NewTask().ContextToken, target, "after restart")["written"]!.GetValue<bool>());
+        session.Ai.RevokeGrant(target);
+    }
+
+    [UnixFact]
+    public async Task A_path_behind_a_symlink_is_refused_whether_asked_for_or_stored()
+    {
+        string real = Path.Combine(outside, "real");
+        Directory.CreateDirectory(real);
+        string link = Path.Combine(outside, "link");
+        Directory.CreateSymbolicLink(link, real);
+        Assert.Equal("AMP5610", Assert.Throws<AmpleException>(() => session.Ai.WriteOutside(NewTask().ContextToken, Path.Combine(link, "x.txt"), "x")).DiagnosticCode);
+        Task<JsonObject> ask = session.Ai.RequestAccessAsync(NewTask().ContextToken, Path.Combine(link, "x.txt"), "why", "5", "write", CancellationToken.None);
+        Assert.Equal("AMP5610", (await Assert.ThrowsAsync<AmpleException>(() => ask)).DiagnosticCode);
+
+        // a grant that was stored for the folder before it became a link no longer counts
+        string later = Path.Combine(outside, "later");
+        Directory.CreateDirectory(later);
+        await AskAsync(NewTask(), later, "acceptForSession");
+        Directory.Delete(later);
+        Directory.CreateSymbolicLink(later, real);
+        Assert.DoesNotContain(session.Ai.ProjectGrants(), g => g.Path == later);
+        Assert.Equal("AMP5610", Assert.Throws<AmpleException>(() => session.Ai.WriteOutside(NewTask().ContextToken, Path.Combine(later, "x.txt"), "x")).DiagnosticCode);
+    }
+
+    [Theory]
+    [InlineData(".ssh/authorized_keys")]
+    [InlineData(".bashrc")]
+    [InlineData(".config/autostart/x.desktop")]
+    [InlineData(".local/share/x")]
+    public void The_settings_of_programs_in_the_profile_are_never_open(string rel)
+    {
+        string home = Home();
+        Assert.NotEmpty(home);
+        Assert.Equal("AMP5610", Assert.Throws<AmpleException>(() => session.Ai.WriteOutside(NewTask().ContextToken, Path.Combine(home, rel), "x")).DiagnosticCode);
+    }
+
     [Theory]
     [InlineData("accept30", true, false)]
     [InlineData("acceptForSession", false, true)]
@@ -184,7 +250,7 @@ public sealed class AiAccessTests : IAsyncLifetime
         AiTask task = NewTask();
         File.WriteAllBytes(Path.Combine(outside, "loop.bin"), [0, 1, 2, 3]);
         File.WriteAllBytes(Path.Combine(task.Workspace, "project", "real.bin"), [0, 9, 9]);
-        if (!Junction.TryCreate(Path.Combine(task.Workspace, "project", "jn"), outside)) return;   // no link could be made here: nothing to prove
+        TestLinks.Folder(Path.Combine(task.Workspace, "project", "jn"), outside);   // a junction on Windows, a symbolic link elsewhere (#2523)
         try
         {
             List<string> staged = session.Ai.StagedBinaries(task);

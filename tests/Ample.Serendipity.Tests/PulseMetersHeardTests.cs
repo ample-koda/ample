@@ -416,9 +416,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     // one look, every 10 ms on the WPF thread: the meter the panels get, whether it is one of the tree that plays, and the peak of the output's last buffer

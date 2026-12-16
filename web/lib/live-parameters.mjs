@@ -32,6 +32,7 @@ export const LIVE_PARAMETERS = {
   orbitkick: only('drop', 'shape', 'start', 'finish', 'threshold', 'mix'),
   galactic: only('replace', 'brightness', 'detune', 'bigness', 'mix'),
   'mda-loudness': only('loudness', 'output', 'link'),
+  'mda-subsynth': only('type', 'level', 'tune', 'dry', 'threshold', 'release'),
   'mda-leslie': only('speed', 'lo-width', 'lo-throb', 'hi-width', 'hi-depth', 'hi-throb', 'crossover', 'output', 'rotor-speed'),
   tape: only('input', 'tilt', 'shape', 'flutter', 'flutter-speed', 'bias', 'head-bump', 'head-frequency', 'output', 'dust'),
   mixer: only('gains', 'pan', 'mutes', 'solos', 'fader', 'fader-curve'),
@@ -42,6 +43,7 @@ export const LIVE_PARAMETERS = {
   click: { rebuild: '*' }, 'import-audio': { rebuild: '*' }, ambience: { rebuild: '*' }, join: { rebuild: '*' }, crossfade: { rebuild: '*' }, splitter: { rebuild: '*' },
   normalize: { rebuild: '*' }, autotune: { rebuild: '*' }, midi: { rebuild: '*' }, pitch: { rebuild: '*' }, vocoder: { rebuild: '*' }, trim: { rebuild: '*' }, silence: { rebuild: '*' }, stretch: { rebuild: '*' }, granular: { rebuild: '*' }, denoise: { rebuild: '*' }, sequencer: { rebuild: '*' }, synth: { rebuild: '*' }, piano: { rebuild: '*' }, bass: { rebuild: '*' }, guitar: { rebuild: '*' },
   transpose: { rebuild: '*' }, chord: { rebuild: '*' }, quantize: { rebuild: '*' }, 'midi-humanize': { rebuild: '*' }, arpeggiator: { rebuild: '*' }, strum: { rebuild: '*' },
+  marbles: { rebuild: '*' },
 };
 
 /** 'param' | 'rebuild' | 'offline' for one parameter of a block type. */
@@ -58,3 +60,6 @@ export const LIVE_BADGES = {
   rebuild: { text: 're-renders', title: 'Re-renders in the browser: you hear the change a moment after the knob stops' },
   offline: { text: 'needs build', title: 'Heard after a build: the browser cannot play this parameter live' },
 };
+
+// The template of a live block type: 'reverb nectar' is the live variant of the reverb block and has no template of its own (live-chain-model.mjs). One rule for the node test and the spec.
+export const templateOf = (type) => type.replace(/ nectar$/, '');

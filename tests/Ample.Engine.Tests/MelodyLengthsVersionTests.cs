@@ -12,7 +12,7 @@ public sealed class MelodyLengthsVersionTests
     private const string Melody = "c4:1/8 d4:1/2 r:3/8 e4:1/4 f4:2";
 
     private static string Song(int version, string melody, string extra = "") =>
-        $"composition \"m\" {{ ample {version}  tempo 120  master-seed 1 }}\n\nmidi-clip clip at 1 for 2 {{\n{extra}  melody \"{melody}\"\n}}\n";
+        $"composition \"m\" {{ ample {version}{(version >= 3 ? "  takes 16" : "")}  tempo 120  master-seed 1 }}\n\nmidi-clip clip at 1 for 2 {{\n{extra}  melody \"{melody}\"\n}}\n";
 
     private static async Task<byte[]> Notes(string song)
     {
@@ -30,7 +30,7 @@ public sealed class MelodyLengthsVersionTests
         byte[] played = await Notes(Song(1, Melody));
         Assert.Equal(await Notes(Song(2, "c4:1 d4:1 r:1 e4:1 f4:2")), played);   // the 0.1.32 reading: every fraction one beat
         string migrated = AmpleMigration.Plan(Song(1, Melody), EngineRig.Spec).Text;
-        Assert.Equal(Song(2, Melody, "  melody-lengths ample-legacy-v0.1.32\n"), migrated);
+        Assert.Equal(Song(AmpleVersions.Current, Melody, "  melody-lengths ample-legacy-v0.1.32\n"), migrated);
         Assert.Equal(played, await Notes(migrated));
         Assert.NotEqual(played, await Notes(Song(2, Melody)));   // ample 2 reads the note values
     }
@@ -40,7 +40,7 @@ public sealed class MelodyLengthsVersionTests
     {
         string song = Song(1, "c4:1/4 d4:2/8 e4:2");
         Assert.DoesNotContain(EngineRig.Parse(song).Diagnostics, d => d.Code == "AMP1133" && d.Message.Contains("read differently", StringComparison.Ordinal));
-        Assert.Equal(song.Replace("ample 1", "ample 2", StringComparison.Ordinal), AmpleMigration.Plan(song, EngineRig.Spec).Text);
+        Assert.Equal(song.Replace("ample 1", "ample 2", StringComparison.Ordinal), AmpleMigration.Plan(song, EngineRig.Spec, to: 2).Text);
     }
 
     [Fact]

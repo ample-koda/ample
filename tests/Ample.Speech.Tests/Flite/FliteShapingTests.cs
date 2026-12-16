@@ -159,7 +159,7 @@ public sealed class FliteShapingTests
     public void The_engine_without_options_gives_the_same_samples_as_before()
     {
         FliteRender render = Sample(out _, out _);
-        SpeechRequest plain = new("one two", 16_000, 1, 95) { Engine = "flite" };
+        SpeechRequest plain = new("one two", 16_000, 1, 95) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" };
 
         SpeechResult before = FliteSpeechEngine.Render(plain, new FixedPipeline(render), useCache: false, CancellationToken.None);
         SpeechResult explicitDefaults = FliteSpeechEngine.Render(plain with { }, new FixedPipeline(render), useCache: false, CancellationToken.None);
@@ -172,7 +172,7 @@ public sealed class FliteShapingTests
     public void The_engine_trims_and_scales_and_the_timings_are_in_the_rate_of_the_request()
     {
         FliteRender render = Sample(out _, out _);
-        SpeechRequest request = new("one two", 32_000, 1, 95) { Engine = "flite", LeadTrim = true, PauseScale = 0 };
+        SpeechRequest request = new("one two", 32_000, 1, 95) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite", LeadTrim = true, PauseScale = 0 };
 
         SpeechResult result = FliteSpeechEngine.Render(request, new FixedPipeline(render), useCache: false, CancellationToken.None);
 
@@ -188,7 +188,7 @@ public sealed class FliteShapingTests
     {
         FliteRender render = Sample(out _, out _);
         FixedPipeline pipeline = new(render);
-        SpeechRequest request = new("one two cached shaping", 16_000, 1, 95) { Engine = "flite" };
+        SpeechRequest request = new("one two cached shaping", 16_000, 1, 95) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" };
 
         SpeechResult exact = FliteSpeechEngine.Render(request, pipeline, useCache: true, CancellationToken.None);
         SpeechResult trimmed = FliteSpeechEngine.Render(request with { LeadTrim = true }, pipeline, useCache: true, CancellationToken.None);
@@ -209,7 +209,7 @@ public sealed class FliteShapingTests
     public void The_options_have_a_range(double pauseScale, double brightness)
     {
         FliteRender render = Sample(out _, out _);
-        SpeechRequest request = new("one", 16_000, 1, 95) { Engine = "flite", PauseScale = pauseScale, BrightnessDb = brightness };
+        SpeechRequest request = new("one", 16_000, 1, 95) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite", PauseScale = pauseScale, BrightnessDb = brightness };
 
         Assert.Throws<ArgumentOutOfRangeException>(() => FliteSpeechEngine.Render(request, new FixedPipeline(render), useCache: false, CancellationToken.None));
     }

@@ -1,11 +1,13 @@
 import { unitNumber } from './unit-values.mjs';
 import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
-import { cutoffAlpha } from './one-pole.mjs';
+import { cutoffAlpha, cutoffCoefficientCenti, pairCenti, highPairCenti, swungCenti } from './one-pole.mjs';
+import { floatAll } from './float-all.mjs';
 import { panPoints } from './live-pan-auto.mjs';
 import { curveAt } from './clientside-control-curves.mjs';
 import { createFilter } from './voice-filters.mjs';
 import { curvePerSample, curveValueAt } from './curve-reader.mjs';
+import { cos, pow, tan } from './engine-math.mjs';   // EngineMath of the build in every song version (the filter has no math word)
 
 /** How many samples share one drive, gain and vowel when they follow curves in the filter 2.0 (twin of AudioEffects.FilterCurveBlock). */
 export const FILTER_CURVE_BLOCK = 32;
@@ -35,15 +37,24 @@ export async function filterAudio(audio, params, tempo, firstBar, signal) {
   const type = params.type || 'lowpass', highpass = type === 'highpass', kind = ['bandpass', 'notch'].includes(type) ? type : '';
   const passes = { 24: 2, 36: 3, 48: 4 }[String(params.slope ?? '12').trim()] || 1, channels = [];
   const automatedResonance = Array.isArray(params.resonance) || /^\s*(auto|lfo|env)\(/.test(String(params.resonance ?? ''));
-  const resonance = automatedResonance ? 0 : number(String(params.resonance ?? '').replace('%', ''), 0, 0, 100), q = 10 ** (resonance * 0.18 / 20);
+  const resonance = automatedResonance ? 0 : number(String(params.resonance ?? '').replace('%', ''), 0, 0, 100), q = pow(10, resonance * 0.18 / 20);
   let k = 1 / q;
   // the cutoff of a sample: the written or automated cutoff, lifted by the LFO (the same law for 1.x and 2.0)
   const cutoffAt = (i) => {
     if (!(cycles > 0 && (depth > 0 || depths))) return cutoffs ? cutoffs[i] : base;
     const phase = (((origin + i) / barsamples * cycles) % 1 + 1) % 1;
     const wave = shape === 'triangle' ? phase < 0.5 ? phase * 2 : 2 - phase * 2
-      : shape === 'saw' ? phase : shape === 'square' ? phase < 0.5 ? 0 : 1 : 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
-    return Math.max(20, Math.min(20000, (cutoffs ? cutoffs[i] : base) * 2 ** (curveValueAt(depths, i, depth) * wave)));
+      : shape === 'saw' ? phase : shape === 'square' ? phase < 0.5 ? 0 : 1 : 0.5 - 0.5 * cos(2 * Math.PI * phase);
+    return Math.max(20, Math.min(20000, (cutoffs ? cutoffs[i] : base) * pow(2, curveValueAt(depths, i, depth) * wave)));
+  };
+  // float mode (ample 3): the cutoff in hundredths of a hertz as the build reads it, then the Q15 coefficients / 32768 as FilterSweepD and ResonantFilter.ProcessD
+  const fl = floatAll(), centiAt = (i) => {
+    const centi = Math.max(2000, Math.min(2000000, Math.round((cutoffs ? cutoffs[i] : base) * 100)));
+    if (!(cycles > 0 && (depth > 0 || depths))) return centi;
+    const phase = (((origin + i) / barsamples * cycles) % 1 + 1) % 1;
+    const wave = shape === 'triangle' ? phase < 0.5 ? phase * 2 : 2 - phase * 2
+      : shape === 'saw' ? phase : shape === 'square' ? phase < 0.5 ? 0 : 1 : 0.5 - 0.5 * cos(2 * Math.PI * phase);
+    return swungCenti(centi, pow(2, curveValueAt(depths, i, depth) * wave));
   };
   const model = String(params.model ?? '').trim();
   if (model) {
@@ -70,23 +81,36 @@ export async function filterAudio(audio, params, tempo, firstBar, signal) {
   for (const source of audio.channels) {
     let input = source;
     for (let pass = 0; pass < passes; pass++) {
-    const src = input, output = new Float32Array(source.length); let first = 0, second = 0, inFirst = 0, inSecond = 0, ic1 = 0, ic2 = 0;
+    const src = input, output = new (fl ? Float64Array : Float32Array)(source.length); let first = 0, second = 0, inFirst = 0, inSecond = 0, ic1 = 0, ic2 = 0;
     for (let start = 0; start < source.length; start += 65536) {
       signal?.throwIfAborted();
       const end = Math.min(source.length, start + 65536);
       for (let i = start; i < end; i++) {
-        const cutoff = cutoffAt(i);
-        if (resonances) k = 1 / 10 ** (resonances[i] * 0.18 / 20);
+        const centi = fl ? centiAt(i) : 0, cutoff = fl ? centi / 100 : cutoffAt(i);
+        if (resonances) k = 1 / pow(10, (fl ? Math.round(resonances[i] * 100) / 100 : resonances[i]) * 0.18 / 20);
         if (resonance > 0 || resonances || kind || passes > 1) {
           // two-pole state-variable filter, the same as the server (resonance 0 keeps the two one-pole stages)
-          const g = Math.tan(Math.PI * Math.min(cutoff, rate * 0.45) / rate), a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+          const g = tan(Math.PI * Math.min(cutoff, rate * 0.45) / rate), a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
           const v3 = src[i] - ic2, v1 = a1 * ic1 + a2 * v3, v2 = ic2 + a2 * ic1 + a3 * v3;
           ic1 = 2 * v1 - ic1; ic2 = 2 * v2 - ic2;
           output[i] = kind === 'bandpass' ? k * v1 : kind === 'notch' ? src[i] - k * v1 : highpass ? src[i] - k * v1 - v2 : v2;
           continue;
         }
         // as on the server (filter version 4): the pair is -3 dB at the cutoff; a low pass is two stages at 1.554 times it, a high pass two one-pole high passes at 0.644 times
-        if (highpass) {
+        if (fl) {
+          // the build's Q15 coefficients, the sums as FilterSweepD (nothing rounded)
+          if (highpass) {
+            const b = 32768 - cutoffCoefficientCenti(highPairCenti(centi), rate), g = (32768 + b) >> 1;
+            const stage = (g * (src[i] - inFirst) + b * first) / 32768; inFirst = src[i]; first = stage;
+            const out = (g * (stage - inSecond) + b * second) / 32768; inSecond = stage; second = out;
+            output[i] = out;
+          } else {
+            const coefficient = cutoffCoefficientCenti(pairCenti(centi, rate), rate) / 32768;
+            first += coefficient * (src[i] - first);
+            second += coefficient * (first - second);
+            output[i] = second;
+          }
+        } else if (highpass) {
           // two one-pole high passes, y = (1 + b) / 2 * (x - x1) + b * y1 with b = 1 - a: exactly 1 at the top, -3 dB together at the cutoff (as the server)
           const b = 1 - cutoffAlpha(Math.max(1, Math.trunc(cutoff * 644 / 1000)), rate), g = (1 + b) / 2;
           const stage = g * (src[i] - inFirst) + b * first; inFirst = src[i]; first = stage;
@@ -103,7 +127,7 @@ export async function filterAudio(audio, params, tempo, firstBar, signal) {
     }
     input = output;
     }
-    channels.push(input);
+    channels.push(fl ? Float32Array.from(input) : input);
   }
   return { sampleRate: rate, channels };
 }

@@ -94,7 +94,7 @@ public sealed class PulseStretchTests
     private static IStreamingEffect Stretch(string speed)
     {
         string Values(string name) => name switch { "speed" => speed, "enabled" => "on", _ => string.Empty };
-        return StreamingEffects.PulseApproximation("stretch", Values, Rate, 2, new StreamTiming(1, Bar, Rate, Rate))!;
+        return StreamingEffects.PulseApproximation("stretch", Values, Rate, 2, Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate))!;
     }
 
     private static int[] Run(IStreamingEffect effect, int[] input)
@@ -128,8 +128,7 @@ public sealed class PulseStretchTests
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "spec"))) dir = System.IO.Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         return dir ?? throw new System.IO.DirectoryNotFoundException("spec");
     }
 }

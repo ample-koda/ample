@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { processConvolutionBuffer } from '../clientside-convolution.mjs';
+import { PLATFORM } from '../sample-math.mjs';
 import { renderSequenceChannels } from '../clientside-sequencer.mjs';
 import { renderSampler2Channels } from '../clientside-sampler-two.mjs';
 import { gainCurvePlan, scaleByCurve, GAIN_SPECS } from '../gain-curve.mjs';
@@ -17,15 +18,15 @@ const tone = (seconds = 4) => Float32Array.from({ length: seconds * rate }, (_, 
 test('convolution: a mix curve goes from dry to wet, a level curve scales the wet sound, flat curves are the fixed values', () => {
   const impulse = new Float32Array(400); impulse[399] = 1;   // the wet sound is the input 399 samples later
   const input = [tone()], timing = { tempo: 120, firstBar: 1 }, others = { predelay: '0', level: '0' };
-  const dry = processConvolutionBuffer(input, impulse, { ...others, mix: '0' }, rate, undefined, timing)[0];
-  const curved = processConvolutionBuffer(input, impulse, { ...others, mix: 'auto(1:0, 3:100)' }, rate, undefined, timing)[0];
+  const dry = processConvolutionBuffer(input, impulse, { ...others, mix: '0' }, rate, PLATFORM, undefined, timing)[0];
+  const curved = processConvolutionBuffer(input, impulse, { ...others, mix: 'auto(1:0, 3:100)' }, rate, PLATFORM, undefined, timing)[0];
   assert.ok(energy(curved.map((v, i) => v - dry[i]), 0, 300) < 1e-4 * energy(dry, 0, 300));
-  const wet = processConvolutionBuffer(input, impulse, { ...others, mix: '100' }, rate, undefined, timing)[0], late = 4 * rate - 600;
+  const wet = processConvolutionBuffer(input, impulse, { ...others, mix: '100' }, rate, PLATFORM, undefined, timing)[0], late = 4 * rate - 600;
   assert.ok(energy(curved.map((v, i) => v - wet[i]), late, 500) < 0.01 * energy(wet, late, 500));
-  const quiet = processConvolutionBuffer(input, impulse, { mix: '100', predelay: '0', level: 'auto(1:-24, 3:0)' }, rate, undefined, timing)[0];
+  const quiet = processConvolutionBuffer(input, impulse, { mix: '100', predelay: '0', level: 'auto(1:-24, 3:0)' }, rate, PLATFORM, undefined, timing)[0];
   assert.ok(energy(quiet, 1000, 2000) < 0.05 * energy(wet, 1000, 2000));
-  const fixed = processConvolutionBuffer(input, impulse, { mix: '35', level: '-4.5', predelay: '0' }, rate, undefined, timing)[0];
-  const flat = processConvolutionBuffer(input, impulse, { mix: 'auto(1:35, 3:35)', level: 'auto(1:-4.5, 2:-4.5)', predelay: '0' }, rate, undefined, timing)[0];
+  const fixed = processConvolutionBuffer(input, impulse, { mix: '35', level: '-4.5', predelay: '0' }, rate, PLATFORM, undefined, timing)[0];
+  const flat = processConvolutionBuffer(input, impulse, { mix: 'auto(1:35, 3:35)', level: 'auto(1:-4.5, 2:-4.5)', predelay: '0' }, rate, PLATFORM, undefined, timing)[0];
   assert.deepEqual(flat, fixed);
 });
 

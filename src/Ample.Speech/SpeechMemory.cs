@@ -33,7 +33,13 @@ public static class SpeechMemory
         bool clustergen = engine == "flite" && FliteSpeechEngine.IsClustergen(voice);
         try
         {
-            SpeechRequest request = new(text ?? string.Empty, sampleRate, rate) { Engine = engine, Phonemes = string.IsNullOrWhiteSpace(phonemes) ? null : phonemes };
+            // legacy: a memory estimate, never a sample (with an exact block the render that follows misses the memo of this plan: time, not sound)
+            SpeechRequest request = new(text ?? string.Empty, sampleRate, rate)
+            {
+                Maths = SpeechMath.Legacy,
+                Engine = engine,
+                Phonemes = string.IsNullOrWhiteSpace(phonemes) ? null : phonemes,
+            };
             // the plan of a clustergen voice is its render: with the pitch and the range of the voice (what a block that writes none has) a render that follows finds it in the memo
             if (clustergen) request = request with { Voice = voice, PitchHz = FliteSpeechEngine.DefaultPitchHzOf(voice), PitchRangeHz = FliteSpeechEngine.DefaultPitchRangeHzOf(voice) };
             spoken = SpeechPlanner.Plan(request).OutputSamples;

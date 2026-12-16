@@ -26,7 +26,7 @@ public sealed class AmpleMigrationReviewTests
         AmpleDocument before = Parse(lf), after = Parse(plan.Text);
         // the editor offers the fix only where the song reads differently (AMP1133); the fix itself must exist for every song
         Assert.NotNull(AmpleMigration.MigrateFix(lf.Split('\n'), before.Project!, before.Blocks, Corpus.Spec, before));
-        Assert.Equal(2, after.Project!.Ample);
+        Assert.Equal(AmpleVersions.Current, after.Project!.Ample);
         Assert.Empty(Errors(after).Except(Errors(before)));
         Dictionary<string, Dictionary<string, string>> want = Read(AmpleVersions.ForBuild(before)), got = Read(after);
         Assert.Equal(want.Keys.Order(), got.Keys.Order());
@@ -36,14 +36,14 @@ public sealed class AmpleMigrationReviewTests
     [Fact]
     public void Probe_a_song_for_a_future_version_is_not_moved_down_by_migrate()
     {
-        const string future = "composition \"x\" { ample 3  tempo 100  master-seed 1 }\n\ndrums d at 1 for 1 {\n  pattern \"kick:x7..\"\n}\n";
+        string future = $"composition \"x\" {{ ample {AmpleVersions.Current + 1}  tempo 100  master-seed 1 }}" + "\n\ndrums d at 1 for 1 {\n  pattern \"kick:x7..\"\n}\n";
         Assert.Throws<InvalidOperationException>(() => AmpleMigration.Plan(future, Corpus.Spec));
     }
 
     [Fact]
     public void Probe_a_song_that_is_current_is_left_as_it_is()
     {
-        const string two = "composition \"x\" { ample 2  tempo 100  master-seed 1 }\n\ndrums d at 1 for 1 {\n  pattern \"kick:x7..\"\n}\n";
+        string two = $"composition \"x\" {{ {AmpleVersions.Stated}  tempo 100  master-seed 1 }}" + "\n\ndrums d at 1 for 1 {\n  pattern \"kick:x7..\"\n}\n";
         Assert.False(AmpleMigration.Plan(two, Corpus.Spec).Changed);
     }
 
@@ -79,10 +79,10 @@ public sealed class AmpleMigrationReviewTests
     [Fact]
     public void Probe_a_future_version_is_not_offered_the_current_one_as_a_fix()
     {
-        Diagnostic unknown = Assert.Single(Parse("composition \"x\" { ample 3  tempo 100  master-seed 1 }\n").Diagnostics, d => d.Code == "AMP1119");
+        Diagnostic unknown = Assert.Single(Parse($"composition \"x\" {{ ample {AmpleVersions.Current + 1}  tempo 100  master-seed 1 }}\n").Diagnostics, d => d.Code == "AMP1119");
         Assert.Null(unknown.Fix);
         Diagnostic zero = Assert.Single(Parse("composition \"x\" { ample 0  tempo 100  master-seed 1 }\n").Diagnostics, d => d.Code == "AMP1119");
-        Assert.Equal("Use 2", zero.Fix!.Label);
+        Assert.Equal($"Use {AmpleVersions.Current}", zero.Fix!.Label);
     }
 
     [Theory]

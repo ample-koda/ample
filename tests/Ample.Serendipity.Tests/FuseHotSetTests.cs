@@ -1,4 +1,3 @@
-using System.IO;
 using Ample.Docs;
 using Ample.Language;
 using Ample.Serendipity.Playback;
@@ -50,9 +49,7 @@ public sealed class FuseHotSetTests
 
     private static SpecData LoadSpec()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        return SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
     }
 
     private static AmpleDocument Parse() => Parser.Parse(Song, Spec, new ParseOptions { RequireProjectLine = false });

@@ -128,6 +128,7 @@ public sealed class ManifestTests
 }
 
 [Trait("Category", "Plugins")]
+[Collection("Plugin secret (process-wide environment variable)")]
 public sealed class HostTests : IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("ample-host-").FullName;
@@ -186,6 +187,7 @@ public sealed class HostTests : IDisposable
     [Fact]
     public async Task The_plugin_gets_a_clean_environment_and_only_the_secrets_it_declared()
     {
+        string? before = Environment.GetEnvironmentVariable("AMPLE_TEST_SECRET");
         Environment.SetEnvironmentVariable("AMPLE_TEST_SECRET", "leak-me");
         try
         {
@@ -197,7 +199,7 @@ public sealed class HostTests : IDisposable
         }
         finally
         {
-            Environment.SetEnvironmentVariable("AMPLE_TEST_SECRET", null);
+            Environment.SetEnvironmentVariable("AMPLE_TEST_SECRET", before);
         }
     }
 

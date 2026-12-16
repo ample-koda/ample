@@ -122,14 +122,13 @@ public sealed partial class SongDocument
         board.SelectionChanged += block => playlist.SelectBlock(block);
     }
 
-    // the blocks of a line into a group of the board, a new one, or out of every group; groups are view data (no Undo), as the board's own grouping
+    // the blocks of a line into a group of the board, a new one, or out of every group: written into the view block of the song, one step of Undo
     private void GroupLine(string lineId, string? groupId, string? title)
     {
         if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { } line) return;
-        SaveGroups(PlaylistLineEdits.Regroup(CurrentGroups(), line.Blocks, groupId, title));
-        ShowGrouped();
+        string done = groupId is null && title is null ? $"{line.Name} is in no group now." : $"{line.Name} is in the group now.";
+        SaveGroups(PlaylistLineEdits.Regroup(CurrentGroups(), line.Blocks, groupId, title), done);
         if (Parsed is { } doc) playlist.Show(doc, doc.Spec ?? session.Spec, CurrentGroups());
-        StatusChanged?.Invoke(groupId is null && title is null ? $"{line.Name} is in no group now." : $"{line.Name} is in the group now (a view of the Studio: the song is not changed).");
     }
 
     private TabItem? playlistTab;

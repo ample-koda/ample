@@ -25,11 +25,11 @@ public static class HumanicoCalibratedVoice
     }
 
     public static double[] RenderWord(string word, double pitchHz, double rate, ulong seed,
-        int maxFrames, CancellationToken token)
+        int maxFrames, ISpeechMath maths, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(word);
         token.ThrowIfCancellationRequested();
-        return RenderPhones(HumanicoFrontEnd.WordToPhones(word), pitchHz, rate, seed, maxFrames, token);
+        return RenderPhones(HumanicoFrontEnd.WordToPhones(word), pitchHz, rate, seed, maxFrames, maths, token);
     }
 
     public static IReadOnlyList<IReadOnlyDictionary<string, double>> PlanPhones(
@@ -39,8 +39,9 @@ public static class HumanicoCalibratedVoice
         return HumanicoTargetFrames.PlanStable(segments, rate, maxFrames, token);
     }
 
+    /// <summary>The calibrated Klatt voice of the phones; <paramref name="maths"/> is the block's (#2519), for the resonator coefficients.</summary>
     public static double[] RenderPhones(IReadOnlyList<SpeechPhone> phones, double pitchHz, double rate, ulong seed,
-        int maxFrames, CancellationToken token)
+        int maxFrames, ISpeechMath maths, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(phones);
         token.ThrowIfCancellationRequested();
@@ -61,6 +62,6 @@ public static class HumanicoCalibratedVoice
             noise[i] = (((z ^ (z >> 31)) >> 11) * (1.0 / (1UL << 53))) * 2 - 1;
         }
         double[] pitches = Enumerable.Repeat(pitchHz, frames.Count).ToArray();
-        return HumanicoTargetRenderer.Render(frames, pitches, noise, (int)samples, token);
+        return HumanicoTargetRenderer.Render(frames, pitches, noise, (int)samples, maths, token);
     }
 }

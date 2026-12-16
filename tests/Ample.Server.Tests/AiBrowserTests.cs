@@ -6,8 +6,20 @@ using Microsoft.Playwright;
 
 namespace Ample.Server.Tests;
 
-public sealed class AiBrowserTests
+[Collection("AMPLE_HOME env")]
+public sealed class AiBrowserTests : IDisposable
 {
+    private readonly string? oldHome = Environment.GetEnvironmentVariable("AMPLE_HOME");
+    private readonly string home = Directory.CreateTempSubdirectory("ample-browser-home-").FullName;
+
+    public AiBrowserTests() => Environment.SetEnvironmentVariable("AMPLE_HOME", home);
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("AMPLE_HOME", oldHome);
+        try { Directory.Delete(home, true); } catch (IOException) { }
+    }
+
     [Theory]
     [InlineData(true, null, null, false)]
     [InlineData(true, "", "", false)]
@@ -224,6 +236,10 @@ public sealed class AiBrowserTests
             restarted.SetBrowserAllowedForProject(false);
             Assert.False(new AssistantSessionStore(root).BrowserAllowedForProject());
             Assert.False(BrowserSafety.HasAccess(new AiTask(), now, false));
+
+            Directory.CreateDirectory(Path.Combine(root, ".ample", "ai"));
+            File.WriteAllText(Path.Combine(root, ".ample", "ai", "browser-access.json"), "true");
+            Assert.False(new AssistantSessionStore(root).BrowserAllowedForProject());   // a file inside the project is not a permission
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -330,8 +346,7 @@ public sealed class AiBrowserTests
 
     private static string FindRoot()
     {
-        string? directory = AppContext.BaseDirectory;
-        while (directory is not null && !File.Exists(Path.Combine(directory, "global.json"))) directory = Path.GetDirectoryName(directory);
+        string? directory = global::Ample.Testing.RepoRoot.Folder;
         return directory ?? throw new DirectoryNotFoundException("AMPLE repository root was not found.");
     }
 }

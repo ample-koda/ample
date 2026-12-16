@@ -48,7 +48,7 @@ public class FliteFloatPinTests
     [InlineData(48000, 200511, "29e60c692b4a7fdd")]
     public void The_resampling_gives_the_same_samples_on_every_machine(int rate, int length, string expected)
     {
-        SpeechResult made = FliteSpeechEngine.Render(new SpeechRequest(Sentence, rate, 1, 95) { Engine = "flite" });
+        SpeechResult made = FliteSpeechEngine.Render(new SpeechRequest(Sentence, rate, 1, 95) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" });
         Assert.Equal(length, made.Samples.Length);
         Assert.Equal(expected, Digest(made.Samples));
     }
@@ -88,7 +88,7 @@ public class FliteFloatPinTests
     {
         for (int midi = 0; midi <= 127; midi++)
         {
-            double mapped = HumanicoNotePitchMapper.Map(new SpeechNoteEvent(0, midi, 100, 0, midi), 57, 220).FundamentalHz;
+            double mapped = HumanicoNotePitchMapper.Map(new SpeechNoteEvent(0, midi, 100, 0, midi), 57, 220, Ample.Speech.SpeechMath.Legacy).FundamentalHz;
             double ours = FliteSpeechEngine.NotePitchHz(midi, 57, 220);
             Assert.True(Math.Abs(BitConverter.DoubleToInt64Bits(mapped) - BitConverter.DoubleToInt64Bits(ours)) <= 1, $"note {midi}: {mapped:R} against {ours:R}");
         }

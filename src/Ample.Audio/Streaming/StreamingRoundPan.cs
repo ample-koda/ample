@@ -10,7 +10,7 @@ namespace Ample.Audio.Streaming;
 public static partial class StreamingEffects
 {
     /// <summary>The mda RoundPan stream (see the class summary).</summary>
-    private sealed class RoundPanStream(bool off, int rate, float angle, float turn, int channels) : IStatefulEffect
+    private sealed class RoundPanStream(bool off, int rate, float angle, float turn, int channels) : IStatefulEffect, IFloatStreamingEffect, IFloatable
     {
         private readonly bool off = off;
         private readonly int rate = rate;
@@ -20,6 +20,36 @@ public static partial class StreamingEffects
         private long at;
 
         public string BlockType => "pan";
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the floats of the original, nothing rounded or clipped.</summary>
+        public bool Floats { get; set; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame >= 0 && takeFrame != at)
+            {
+                core = new MdaRoundPanCore(rate, angle, turn);
+                core.StartAt(takeFrame);
+                at = takeFrame;
+            }
+
+            if (!off && channels >= 2)
+            {
+                for (int f = 0; f < frames; f++)
+                {
+                    int i = f * 2;
+                    core.Step(interleaved[i], interleaved[i + 1], out float l, out float r);
+                    interleaved[i] = l;
+                    interleaved[i + 1] = r;
+                }
+            }
+
+            at += frames;
+        }
 
         public bool Exact => true;
 

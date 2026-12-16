@@ -56,9 +56,9 @@ test('follow: a threshold curve closes the gate along the curve, in both twins',
 
 test('a distortion tone curve that holds 500 Hz gives the fixed tone, then opens', async () => {
   const saw = mono((i) => 6000 * (((i * 220 / rate) % 1) * 2 - 1)), others = { drive: '6', mix: '100' };
-  const dark = (await distortionAudio(saw, { ...others, tone: '500' }, undefined, 120, 1)).channels[0];
-  const bright = (await distortionAudio(saw, { ...others, tone: '16000' }, undefined, 120, 1)).channels[0];
-  const curved = (await distortionAudio(saw, { ...others, tone: 'auto(1:500, 1.5:500, 3:16000)' }, undefined, 120, 1)).channels[0];
+  const dark = (await distortionAudio(saw, { ...others, tone: '500' }, undefined, 120, 1, 3)).channels[0];
+  const bright = (await distortionAudio(saw, { ...others, tone: '16000' }, undefined, 120, 1, 3)).channels[0];
+  const curved = (await distortionAudio(saw, { ...others, tone: 'auto(1:500, 1.5:500, 3:16000)' }, undefined, 120, 1, 3)).channels[0];
   const distance = (x, y, from) => { let d = 0; for (let i = from; i < from + 2000; i++) d += Math.abs(x[i] - y[i]); return d; };
   assert.ok(distance(curved, dark, 500) < 1e-6);
   const late = 4 * rate - 2500;

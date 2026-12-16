@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { renderSynth2Channels } from '../clientside-synth2.mjs';
 import { loadedSynthFiles } from '../voice-files.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths, as the C# twins play
 
 // A synth 2.0 plays a project WAV at the rate the WAV was recorded at, whatever the rate of the song (#1839); twin of SynthSampleRateTests.cs.
 const template = JSON.parse(readFileSync(new URL('../../../spec/templates/synth.json', import.meta.url), 'utf8'));
@@ -50,7 +51,7 @@ for (const fileRate of [22050, 48000]) {
 }
 
 test('a loaded sample keeps the rate of its file', () => {
-  const out = loadedSynthFiles({ samples: { 0: 'tone.wav' } }, { 'tone.wav': sine(48000) });
+  const out = loadedSynthFiles({ samples: { 0: 'tone.wav' } }, { 'tone.wav': sine(48000) }, undefined, EXACT);
   assert.equal(out.samples[0].rate, 48000);
   assert.equal(out.samples[0].frames.length, 48000);
 });

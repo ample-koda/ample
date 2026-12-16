@@ -106,8 +106,7 @@ public static class MachineSettings
         JsonObject all = Read(file);
         all[Key(projectRoot, request.Plugin)] = request.Hash;
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file + ".part", all.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
-        File.Move(file + ".part", file, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(file, all.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
 
     /// <summary>The requests of a project that nobody approved on this machine yet.</summary>

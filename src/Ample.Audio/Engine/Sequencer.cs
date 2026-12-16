@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -104,8 +105,12 @@ internal sealed class SequencerRenderer : IBlockRenderer
         SequenceFile seq = SequenceFile.Parse(sequenceText);
         IReadOnlyDictionary<int, string[]> lanes = seq.ParseLanes(Value("lanes"));
         int spb = r.SamplesPerBar, length = r.BarCount * spb;
-        int[] mixL = new int[length], mixR = new int[length];
-        Dictionary<int, (int[] L, int[] R)> laneBuffers = lanes.Keys.ToDictionary(k => k, _ => (new int[length], new int[length]));
+        // ample 3: the gain, the pan, the lane sums and the master gain are made in double and written as float takes (no clip); a channel is summed wide, without a clip (see ChannelBuf)
+        bool floating = InstrumentOut.Floats("sequencer", r);
+        double[] floatL = new double[floating ? length : 0], floatR = new double[floating ? length : 0];
+        Dictionary<int, (double[] L, double[] R)> floatLanes = floating ? lanes.Keys.ToDictionary(k => k, _ => (new double[length], new double[length])) : [];
+        int[] mixL = new int[floating ? 0 : length], mixR = new int[floating ? 0 : length];
+        Dictionary<int, (int[] L, int[] R)> laneBuffers = lanes.Keys.ToDictionary(k => k, _ => (new int[floating ? 0 : length], new int[floating ? 0 : length]));
         Dictionary<string, short[]> cache = new(StringComparer.Ordinal);
         bool anySolo = seq.Channels.Any(c => c.Get("solo") == "on");
         List<SeqChannel> playing = seq.Channels.Where(c => c.Get("mute") != "on" && (!anySolo || c.Get("solo") == "on")).ToList();
@@ -116,26 +121,56 @@ internal sealed class SequencerRenderer : IBlockRenderer
             if (channel.Get("mute") == "on" || (anySolo && channel.Get("solo") != "on")) continue;
             // a long score is one block: say which channel is being rendered, so the build shows how far it is
             r.Report?.Invoke(new ProgressReport((double)rendered / playing.Count, $"{channel.Name} ({rendered + 1}/{playing.Count})", 0));
-            short[] mono = RenderChannel(r, seq, channel, length, cache, cancellationToken);
+            ChannelBuf mono = RenderChannel(r, seq, channel, length, cache, floating, cancellationToken);
             rendered++;
             r.Report?.Invoke(new ProgressReport((double)rendered / playing.Count, $"{channel.Name} ({rendered}/{playing.Count})", 1));
             int gain = FixedAudio.GainFromCentiDb(Math.Clamp(Decibels.Hundredths(channel.Get("vol"), 0), -6000, 1200));
             int pan = Math.Clamp(Decibels.Hundredths(channel.Get("pan"), 0), -(PanTable.Range * 100), (PanTable.Range * 100));
             long left = (long)gain * PanTable.LeftGainCenti(pan) >> 15, right = (long)gain * PanTable.RightGainCenti(pan) >> 15;
+            if (floating)
+            {
+                (double[] L, double[] R)[] floatInto = [(floatL, floatR), .. lanes.Where(l => l.Value.Contains(channel.Name)).Select(l => floatLanes[l.Key])];
+                for (int i = 0; i < length; i++)
+                {
+                    double m = mono.At(i);
+                    if (m == 0) continue;
+                    double fl = m * (double)left / 32768.0, fr = m * (double)right / 32768.0;
+                    foreach ((double[] L, double[] R) target in floatInto) { target.L[i] += fl; target.R[i] += fr; }
+                }
+
+                continue;
+            }
+
             IEnumerable<(int[] L, int[] R)> targets = lanes.Where(l => l.Value.Contains(channel.Name)).Select(l => laneBuffers[l.Key]);
             (int[] L, int[] R)[] into = [(mixL, mixR), .. targets];
             for (int i = 0; i < length; i++)
             {
-                if (mono[i] == 0) continue;
-                int l = (int)(mono[i] * left >> 15), rr = (int)(mono[i] * right >> 15);
+                if (mono.Narrow![i] == 0) continue;
+                int l = (int)(mono.Narrow[i] * left >> 15), rr = (int)(mono.Narrow[i] * right >> 15);
                 foreach ((int[] L, int[] R) target in into) { target.L[i] += l; target.R[i] += rr; }
             }
         }
 
         int master = FixedAudio.GainFromCentiDb(Math.Clamp(Decibels.Hundredths(Value("gain"), 0), -6000, 1200));
+        if (floating)
+        {
+            byte[] FloatMix(double[] l, double[] rr) => FloatTake.Encode(ScaledFloat(l, master), ScaledFloat(rr, master), r.SampleRate);
+            List<RenderOutput> floated = [new RenderOutput("mix", FloatMix(floatL, floatR))];
+            foreach ((int lane, (double[] l, double[] rr)) in floatLanes.OrderBy(x => x.Key)) floated.Add(new RenderOutput("lane" + lane.ToString(CultureInfo.InvariantCulture), FloatMix(l, rr)));
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(floated);
+        }
+
         List<RenderOutput> outputs = [new RenderOutput("mix", Encode(mixL, mixR, master, r.SampleRate))];
         foreach ((int lane, (int[] l, int[] rr)) in laneBuffers.OrderBy(x => x.Key)) outputs.Add(new RenderOutput("lane" + lane.ToString(CultureInfo.InvariantCulture), Encode(l, rr, master, r.SampleRate)));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(outputs);
+    }
+
+    /// <summary>A float-mode sum at the 16-bit scale times the Q15 master gain, as float samples: <c>(float)(sum * gain / 32768 / 32768)</c>.</summary>
+    private static float[] ScaledFloat(double[] sum, int gainQ15)
+    {
+        float[] x = new float[sum.Length];
+        for (int i = 0; i < x.Length; i++) x[i] = (float)(sum[i] * gainQ15 / 32768.0 / 32768.0);
+        return x;
     }
 
     private static byte[] Encode(int[] left, int[] right, int gainQ15, int rate)
@@ -180,9 +215,9 @@ internal sealed class SequencerRenderer : IBlockRenderer
         }
     }
 
-    private static short[] RenderChannel(RenderRequest r, SequenceFile seq, SeqChannel channel, int length, Dictionary<string, short[]> cache, CancellationToken cancellationToken)
+    private static ChannelBuf RenderChannel(RenderRequest r, SequenceFile seq, SeqChannel channel, int length, Dictionary<string, short[]> cache, bool wide, CancellationToken cancellationToken)
     {
-        short[] buf = new short[length];
+        ChannelBuf buf = new(length, wide);
         int spb = r.SamplesPerBar;
         short[]? drum = channel.Type == "drum" ? Load(r, "sample", channel.Get("sample"), cache) : null;
         short[]? loop = channel.Type == "loop" ? Load(r, "file", channel.Get("file"), cache) : null;
@@ -196,6 +231,19 @@ internal sealed class SequencerRenderer : IBlockRenderer
             if (!channel.Get("set").Contains('/', StringComparison.Ordinal)) throw new AmpleException("AMP5350", $"The guitar channel '{channel.Name}' needs a sample folder: set=samples/<folder> (WAV files named by note: e2.wav, a2.wav, c3.wav...).");
             set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, channel.Get("set"), r.SampleRate, r.SampleChannel, sfzStereo: SampledInstruments.SfzStereo(r), where: ProjectFileWhere.Of(r));
             if (set.Stereo && r.Probe is { } setProbe) setProbe.Seen = true;
+            // a channel keeps the old pitch until it says tuning=exact (its sequence file is not migrated, as for limit=clean of a llama)
+            string tuningWord = channel.Get("tuning");
+            if (!Ample.Language.SetTuning.IsKnownWord(tuningWord))
+            {
+                throw new AmpleException("AMP5380", $"The tuning of the channel '{channel.Name}' must be exact or {Ample.Language.SetTuning.Legacy} (found '{tuningWord}').");
+            }
+
+            // the channel's own word decides, never the version: without it the old pitch
+            if (Ample.Language.SetTuning.IsExactWord(tuningWord, 0))
+            {
+                set = set.WithRootShift(Ample.Language.SetTuning.ShiftOf(channel.Get("set"), () => SampledInstruments.SetFingerprint(set)));
+            }
+
             instrument = SampledInstruments.Pitched(set, channel.Get("set"));
         }
 
@@ -339,14 +387,16 @@ internal sealed class SequencerRenderer : IBlockRenderer
         if (channel.Type == "gm" && gmDrumNotes.Count > 0) PlayGm(buf, r, channel, gmDrumNotes, windowBars, drum: true, mix: gmNotes.Count > 0, performance, cancellationToken);
         if (channel.Type == "llama")
         {
-            return SingLlama(r, channel, llamaNotes, bends, length, cancellationToken);
+            return SingLlama(r, channel, llamaNotes, bends, length, wide, cancellationToken);
         }
 
-        return PitchBend.Notes(buf, r.SampleRate, bends, cancellationToken);
+        if (wide) return new ChannelBuf(PitchBend.NotesWide(buf.Wide!, r.SampleRate, bends, SampleMath.Of(r), cancellationToken));
+        return new ChannelBuf(PitchBend.Notes(buf.Narrow!, r.SampleRate, bends, SampleMath.Of(r), cancellationToken));
     }
 
     // a Delay Llama channel: its settings are the words of the channel (vowel=30 voice=60 glide=120 unison=3 echo=20 ...); the bend of its notes is sung natively
-    private static short[] SingLlama(RenderRequest r, SeqChannel channel, List<DelayLlama.Note> notes, List<(int Start, int Length, int Bend)> bends, int length, CancellationToken cancellationToken)
+    private static ChannelBuf SingLlama(RenderRequest r, SeqChannel channel, List<DelayLlama.Note> notes, List<(int Start, int Length, int Bend)> bends, int length, bool wide,
+        CancellationToken cancellationToken)
     {
         DelayLlama.Settings defaults = new();
         DelayLlama.Settings settings = DelayLlama.Read(name => channel.Get(name)) with
@@ -354,6 +404,8 @@ internal sealed class SequencerRenderer : IBlockRenderer
             Vowel = DelayLlama.Shape(channel.Get("vowel"), defaults.Vowel, r, length, vowel: true).Value,
             Voice = DelayLlama.Shape(channel.Get("voice"), defaults.Voice, r, length).Value,
             Mouth = DelayLlama.Shape(channel.Get("mouth"), defaults.Mouth, r, length).Value,
+            // a channel lives in a sequence file the migration does not write, so it keeps the knee of ample 2 in every version until it says limit=clean
+            Knee = Ample.Language.LlamaLimit.IsLegacy(channel.Get("limit", Ample.Language.LlamaLimit.Legacy), Ample.Language.AmpleVersions.Current),
         };
         double[]? bend = null;
         if (bends.Count > 0)
@@ -366,7 +418,9 @@ internal sealed class SequencerRenderer : IBlockRenderer
         }
 
         (double[] left, double[] right) = DelayLlama.Render(notes, settings, r.SampleRate, length, r.Seed ^ LlamaSeed(channel.Name), bend: bend, cancellationToken: cancellationToken);
-        return [.. left.Select((v, i) => (short)Math.Clamp(Math.Round((v + right[i]) / 2 * 32767), short.MinValue, short.MaxValue))];
+        // ample 3: the mono mix at the 16-bit scale of a float take (x 32768, no round, no clamp)
+        if (wide) return new ChannelBuf(left.Select((v, i) => (v + right[i]) / 2 * 32768).ToArray());
+        return new ChannelBuf(left.Select((v, i) => (short)Math.Clamp(Math.Round((v + right[i]) / 2 * 32767), short.MinValue, short.MaxValue)).ToArray());
     }
 
     /// <summary>The seed part of a llama channel: a stable hash of its name (string.GetHashCode differs per process, so a take would sound different after a restart).</summary>
@@ -398,7 +452,8 @@ internal sealed class SequencerRenderer : IBlockRenderer
         return [pitch, pitch + third];
     }
 
-    private static void PlayStrums(short[] buf, Instrument instrument, Dictionary<(string, int), short[]> shifted, List<(int At, int[] Chord, bool Down, int Velocity, bool Mute)> events, int stagger, RenderRequest r)
+    private static void PlayStrums(ChannelBuf buf, Instrument instrument, Dictionary<(string, int), short[]> shifted, List<(int At, int[] Chord, bool Down, int Velocity, bool Mute)> events,
+        int stagger, RenderRequest r)
     {
         SampledInstruments.RoundRobins robins = new(r.Seed);
         for (int e = 0; e < events.Count; e++)
@@ -411,13 +466,14 @@ internal sealed class SequencerRenderer : IBlockRenderer
             {
                 int start = at + (i * stagger);
                 int length = Math.Max(1, until - start + (r.SampleRate / 8));
-                SampledInstruments.PlayNote(buf, instrument, shifted, order[i], velocity, robins.Next("notes"), start, length, (int)((long)velocity * 11 / 25), r.SampleRate);
+                SampledInstruments.PlayNote(buf.Sink, instrument, shifted, order[i], velocity, robins.Next("notes"), start, length, (int)((long)velocity * 11 / 25), r.SampleRate);
             }
         }
     }
 
     // the notes go to the General MIDI renderer of the gm block, with the soundfont, program and bank of the channel
-    private static void PlayGm(short[] buf, RenderRequest r, SeqChannel channel, List<object> notes, HashSet<int> windowBars, bool drum, bool mix, List<MidiPerformanceEvent> performance, CancellationToken cancellationToken)
+    private static void PlayGm(ChannelBuf buf, RenderRequest r, SeqChannel channel, List<object> notes, HashSet<int> windowBars, bool drum, bool mix,
+        List<MidiPerformanceEvent> performance, CancellationToken cancellationToken)
     {
         BlockNode block = new() { Type = "gm", Name = channel.Name };
         void Add(string name, string value) => block.Parameters.Add(new Parameter(name, value, 0));
@@ -430,21 +486,39 @@ internal sealed class SequencerRenderer : IBlockRenderer
         // the controllers and bends go along in the text too (the renderer reads only the notes of it), so a channel whose events changed is not taken from the cache
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(new { notes, events = performance.Select(e => new[] { e.Sample, (int)e.Kind, e.Data1, e.Data2 }) });
         // the General MIDI render is exact: the same notes, soundfont, program, bank and timing always give the same audio, so a channel that did not change is not rendered again
-        string? key = GmChannelCache.KeyFor(r, channel, json, windowBars, buf.Length, drum);
-        if (key is not null && GmChannelCache.TryGet(key, out short[]? cachedAudio, out bool cachedStereo))
+        // the cache holds the whole gm take (both sides), so the right pass of a stereo sequencer (SampledInstruments.Stereo) reads the take the left
+        // pass made instead of rendering the channel again; a wide channel (ample 3) is kept as its float take
+        string? key = GmChannelCache.KeyFor(r, channel, json, windowBars, buf.Length, drum, wide: buf.Wide is not null);
+        GmChannelCache.Asked();
+        if (key is null || !GmChannelCache.TryGet(key, out byte[]? gmAudio))
         {
-            if (cachedStereo && r.Probe is { } cachedProbe) cachedProbe.Seen = true;
-            Place(buf, cachedAudio!, mix);
+            // a 16-bit channel renders its gm part as a 16-bit take, whatever the song's take mode; a wide channel (ample 3) takes the float gm take
+            RenderRequest sixteen = buf.Wide is null ? r with { FloatTakes = false, FloatAll = false } : r;
+            RenderRequest request = sixteen with
+            {
+                Block = block,
+                ActiveBars = windowBars,
+                Inputs = new Dictionary<string, byte[]> { ["notes"] = json },
+                PerformanceEvents = performance.Count > 0 ? [.. performance.OrderBy(e => e.Sample)] : null,
+            };
+            IReadOnlyList<RenderOutput> outputs = new SampledInstruments.Gm().RenderAsync(request, cancellationToken).AsTask().GetAwaiter().GetResult();
+            gmAudio = outputs.First(o => o.Role == "audio").Data;
+            GmChannelCache.Counted();
+            if (key is not null) GmChannelCache.Put(key, gmAudio);
+        }
+
+        if (ChannelAudio.IsStereo(gmAudio!) && r.Probe is { } gmProbe) gmProbe.Seen = true;
+        if (buf.Wide is not null)
+        {
+            (float[] gl, float[] gr, bool gs, _) = FloatTake.Decode(gmAudio);
+            double[] mixed = new double[gl.Length];
+            for (int i = 0; i < mixed.Length; i++) mixed[i] = (gs && r.SampleChannel == 0 ? ((double)gl[i] + gr[i]) * 0.5 : r.SampleChannel == 2 && gs ? gr[i] : gl[i]) * 32768.0;
+            PlaceWide(buf.Wide, mixed, mix);
             return;
         }
 
-        RenderRequest request = r with { Block = block, ActiveBars = windowBars, Inputs = new Dictionary<string, byte[]> { ["notes"] = json }, PerformanceEvents = performance.Count > 0 ? [.. performance.OrderBy(e => e.Sample)] : null };
-        IReadOnlyList<RenderOutput> outputs = new SampledInstruments.Gm().RenderAsync(request, cancellationToken).AsTask().GetAwaiter().GetResult();
-        byte[] gmAudio = outputs.First(o => o.Role == "audio").Data;
-        if (ChannelAudio.IsStereo(gmAudio) && r.Probe is { } gmProbe) gmProbe.Seen = true;
         short[] audio = SampleSet.ReadWav(gmAudio, r.SampleRate, r.SampleChannel);
-        Place(buf, audio, mix);
-        if (key is not null) GmChannelCache.Put(key, audio, ChannelAudio.IsStereo(gmAudio));
+        Place(buf.Narrow!, audio, mix);
     }
 
     /// <summary>The audio of one General MIDI render goes into the channel's buffer: the first one is copied, the drum hits that follow are added to what is there.</summary>
@@ -455,21 +529,61 @@ internal sealed class SequencerRenderer : IBlockRenderer
         for (int i = 0; i < count; i++) buf[i] = FixedAudio.Clip((long)buf[i] + audio[i]);
     }
 
-    private static void MixSample(short[] buf, short[] sample, int start, int gain, int maxLength)
+    private static void PlaceWide(double[] buf, double[] audio, bool mix)
+    {
+        int count = Math.Min(audio.Length, buf.Length);
+        for (int i = 0; i < count; i++) buf[i] = mix ? buf[i] + audio[i] : audio[i];
+    }
+
+    private static void MixSample(ChannelBuf buf, short[] sample, int start, int gain, int maxLength)
     {
         int count = Math.Min(Math.Min(sample.Length, maxLength), buf.Length - start);
         for (int i = 0; i < count; i++)
         {
             int at = start + i;
-            if (at >= 0) buf[at] = FixedAudio.Clip(buf[at] + ((long)sample[i] * gain >> 15));
+            if (at < 0) continue;
+            if (buf.Wide is not null) buf.Wide[at] += (double)sample[i] * gain / 32768.0;
+            else buf.Add(at, (long)sample[i] * gain >> 15);
         }
     }
 
-    private static void PlaySet(short[] buf, Instrument instrument, Dictionary<(string, int), short[]> shifted, int midi, int velocity, int counter, int start, int length, int sampleRate) =>
-        SampledInstruments.PlayNote(buf, instrument, shifted, midi, velocity, counter, start, length, velocity * 160, sampleRate);
+    private static void PlaySet(ChannelBuf buf, Instrument instrument, Dictionary<(string, int), short[]> shifted, int midi, int velocity, int counter, int start, int length, int sampleRate) =>
+        SampledInstruments.PlayNote(buf.Sink, instrument, shifted, midi, velocity, counter, start, length, velocity * 160, sampleRate);
 
     // a built-in tone: a wave with a short attack and a release, so it needs no files
-    private static void PlayTone(short[] buf, string wave, int midi, int velocity, int start, int length, int rate)
+    /// <summary>One channel's sum: 16-bit with a clip at every add (as before), or wide (ample 3) with no clip, at the 16-bit scale.</summary>
+    private sealed class ChannelBuf
+    {
+        public ChannelBuf(int length, bool wide)
+        {
+            if (wide) Wide = new double[length];
+            else Narrow = new short[length];
+        }
+
+        public ChannelBuf(short[] narrow) => Narrow = narrow;
+
+        public ChannelBuf(double[] wide) => Floats = wide;
+
+        public short[]? Narrow { get; }
+
+        public double[]? Wide { get; }
+
+        public double[]? Floats { get; }
+
+        public int Length => Narrow?.Length ?? Wide?.Length ?? Floats!.Length;
+
+        public SampledInstruments.HitSink Sink => new(Narrow, Wide);
+
+        public double At(int i) => Floats is not null ? Floats[i] : Wide is not null ? Wide[i] : Narrow![i];
+
+        public void Add(int at, long v)
+        {
+            if (Wide is not null) Wide[at] += v;
+            else Narrow![at] = FixedAudio.Clip(Narrow[at] + v);
+        }
+    }
+
+    private static void PlayTone(ChannelBuf buf, string wave, int midi, int velocity, int start, int length, int rate)
     {
         uint inc = FixedAudio.Increment(midi, rate), phase = 0;
         int attack = Math.Max(1, rate * 4 / 1000), release = Math.Max(1, rate * 50 / 1000), total = length + release;
@@ -480,7 +594,8 @@ internal sealed class SequencerRenderer : IBlockRenderer
             if (start + i < 0) continue;
             int shape = wave switch { "saw" => FixedAudio.Saw(phase), "triangle" => FixedAudio.Triangle(phase), _ => FixedAudio.Square(phase) };
             long env = i < attack ? (long)i * 32768 / attack : i < length ? 32768 : (long)(total - i) * 32768 / release;
-            buf[start + i] = FixedAudio.Clip(buf[start + i] + (shape * amp >> 15) * env / 32768 * 4);
+            if (buf.Wide is not null) buf.Wide[start + i] += shape * (double)amp / 32768.0 * env / 32768.0 * 4;
+            else buf.Add(start + i, (shape * amp >> 15) * env / 32768 * 4);
         }
     }
 }
@@ -490,12 +605,12 @@ internal static class GmChannelCache
 {
     private const long BudgetBytes = 384L * 1024 * 1024;
     private static readonly object Gate = new();
-    private static readonly Dictionary<string, (short[] Audio, bool Stereo, LinkedListNode<string> Order)> Entries = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (byte[] Take, LinkedListNode<string> Order)> Entries = new(StringComparer.Ordinal);
     private static readonly LinkedList<string> Recent = new();
     private static long bytes;
 
     /// <summary>Everything that decides the audio of the channel, or null when the soundfont cannot be found (the renderer then reports it).</summary>
-    public static string? KeyFor(RenderRequest r, SeqChannel channel, byte[] notesJson, HashSet<int> windowBars, int length, bool drum)
+    public static string? KeyFor(RenderRequest r, SeqChannel channel, byte[] notesJson, HashSet<int> windowBars, int length, bool drum, bool wide)
     {
         string file = channel.Get("file", SoundFontAsset.GeneralMidi);
         string path = SoundFontAsset.Resolve(r.ProjectRoot, r.AmpleRoot, file);
@@ -504,7 +619,10 @@ internal static class GmChannelCache
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Put(string text) { hash.AppendData(Encoding.UTF8.GetBytes(text)); hash.AppendData([0]); }
         SampledInstruments.Gm renderer = new();
-        Put(drum ? "gm-channel/1/drum" : "gm-channel/1");
+        Put(drum ? "gm-channel/2/drum" : "gm-channel/2");   // 2: the whole take, both sides (not one side per pass)
+        Put(wide ? "float" : "16-bit");
+        Put(r.AmpleVersion.ToString(CultureInfo.InvariantCulture));
+        Put(wide && r.FloatAll ? "float-all" : string.Empty);
         Put(renderer.Id + "@" + renderer.Version);
         Put(FileHashCache.Sha256Hex(path));
         Put(channel.Get("program", "0"));
@@ -513,7 +631,6 @@ internal static class GmChannelCache
         Put(r.SamplesPerBar.ToString(CultureInfo.InvariantCulture));
         Put(r.FirstBar.ToString(CultureInfo.InvariantCulture));
         Put(r.BarCount.ToString(CultureInfo.InvariantCulture));
-        Put(r.SampleChannel.ToString(CultureInfo.InvariantCulture));
         Put(length.ToString(CultureInfo.InvariantCulture));
         Put(string.Join(',', windowBars.Order()));
         Put(r.MidiTempoMap is { Count: > 0 } tempos ? string.Join(';', tempos.Select(t => t.Tick.ToString(CultureInfo.InvariantCulture) + ':' + t.MicrosecondsPerQuarter.ToString(CultureInfo.InvariantCulture))) : string.Empty);
@@ -522,7 +639,26 @@ internal static class GmChannelCache
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    public static bool TryGet(string key, out short[]? audio, out bool stereo)
+    /// <summary>Gets or sets a counter of the gm renders in this flow (tests: how many times a channel was rendered); null counts nothing.</summary>
+    internal static AsyncLocal<StrongBox<int>?> Renders { get; } = new();
+
+    /// <summary>Gets or sets a counter of the times a gm channel was played in this flow (rendered or found again); null counts nothing.</summary>
+    internal static AsyncLocal<StrongBox<int>?> Asks { get; } = new();
+
+    /// <summary>Counts one gm channel that was played, in the counter of this flow, if there is one.</summary>
+    internal static void Asked()
+    {
+        if (Asks.Value is { } box) Interlocked.Increment(ref box.Value);
+    }
+
+    /// <summary>Counts one gm render in the counter of this flow, if there is one.</summary>
+    internal static void Counted()
+    {
+        if (Renders.Value is { } box) Interlocked.Increment(ref box.Value);
+    }
+
+    /// <summary>Gets the gm take of a channel; the caller only reads it.</summary>
+    public static bool TryGet(string key, out byte[]? take)
     {
         lock (Gate)
         {
@@ -530,30 +666,30 @@ internal static class GmChannelCache
             {
                 Recent.Remove(entry.Order);
                 Recent.AddFirst(entry.Order);
-                (audio, stereo) = (entry.Audio, entry.Stereo);
+                take = entry.Take;
                 return true;
             }
         }
 
-        (audio, stereo) = (null, false);
+        take = null;
         return false;
     }
 
-    public static void Put(string key, short[] audio, bool stereo)
+    public static void Put(string key, byte[] take)
     {
-        long size = (long)audio.Length * sizeof(short);
+        long size = take.Length;
         if (size > BudgetBytes / 2) return;   // one channel that big would push everything else out
         lock (Gate)
         {
             if (Entries.ContainsKey(key)) return;
             while (bytes + size > BudgetBytes && Recent.Last is { } oldest)
             {
-                bytes -= (long)Entries[oldest.Value].Audio.Length * sizeof(short);
+                bytes -= Entries[oldest.Value].Take.Length;
                 Entries.Remove(oldest.Value);
                 Recent.RemoveLast();
             }
 
-            Entries[key] = ((short[])audio.Clone(), stereo, Recent.AddFirst(key));
+            Entries[key] = ((byte[])take.Clone(), Recent.AddFirst(key));
             bytes += size;
         }
     }

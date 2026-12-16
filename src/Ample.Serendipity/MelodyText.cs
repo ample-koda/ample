@@ -51,7 +51,12 @@ public static partial class MelodyText
     /// <summary>The levels of the dynamics words.</summary>
     public static readonly IReadOnlyDictionary<string, int> Levels = new Dictionary<string, int>(StringComparer.Ordinal)
     {
-        ["pp"] = 32, ["p"] = 48, ["mp"] = 64, ["mf"] = 80, ["f"] = 96, ["ff"] = 112,
+        ["pp"] = 32,
+        ["p"] = 48,
+        ["mp"] = 64,
+        ["mf"] = 80,
+        ["f"] = 96,
+        ["ff"] = 112,
     };
 
     /// <summary>The qualities a person picks from (suffix, label), as in the web editor.</summary>
@@ -68,10 +73,36 @@ public static partial class MelodyText
 
     private static readonly Dictionary<string, string> Qualities = new(StringComparer.Ordinal)
     {
-        [string.Empty] = "major", ["maj"] = "major", ["M"] = "major", ["m"] = "minor", ["min"] = "minor", ["-"] = "minor", ["dim"] = "dim", ["aug"] = "aug", ["+"] = "aug",
-        ["sus2"] = "sus2", ["sus4"] = "sus4", ["sus"] = "sus4", ["7"] = "dom7", ["maj7"] = "maj7", ["M7"] = "maj7", ["m7"] = "min7", ["min7"] = "min7",
-        ["m7b5"] = "min7b5", ["dim7"] = "dim7", ["6"] = "maj6", ["m6"] = "min6", ["9"] = "dom9", ["maj9"] = "maj9", ["m9"] = "min9", ["add9"] = "add9",
-        ["7sus4"] = "7sus4", ["5"] = "power5", ["mMaj7"] = "minMaj7", ["11"] = "dom11", ["13"] = "dom13",
+        [string.Empty] = "major",
+        ["maj"] = "major",
+        ["M"] = "major",
+        ["m"] = "minor",
+        ["min"] = "minor",
+        ["-"] = "minor",
+        ["dim"] = "dim",
+        ["aug"] = "aug",
+        ["+"] = "aug",
+        ["sus2"] = "sus2",
+        ["sus4"] = "sus4",
+        ["sus"] = "sus4",
+        ["7"] = "dom7",
+        ["maj7"] = "maj7",
+        ["M7"] = "maj7",
+        ["m7"] = "min7",
+        ["min7"] = "min7",
+        ["m7b5"] = "min7b5",
+        ["dim7"] = "dim7",
+        ["6"] = "maj6",
+        ["m6"] = "min6",
+        ["9"] = "dom9",
+        ["maj9"] = "maj9",
+        ["m9"] = "min9",
+        ["add9"] = "add9",
+        ["7sus4"] = "7sus4",
+        ["5"] = "power5",
+        ["mMaj7"] = "minMaj7",
+        ["11"] = "dom11",
+        ["13"] = "dom13",
     };
 
     /// <summary>The MIDI number of a note name (c4 is 60, f#3, bb2), or null.</summary>

@@ -53,11 +53,58 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
+        if (FloatTake.Makes(BlockType, false, r.FloatMode) && FloatOf(r) is { } floating) return ValueTask.FromResult(floating);
         ImportTake take = TakeOf(r, WindowedReads);
         bool[] seam = new bool[take.Left.Length];
         short[] left = Placed(take.Left, seam);
         short[]? right = take.Right is { } other ? Placed(other, null) : null;
         return ValueTask.FromResult(Outputs(left, right, seam, r.SampleRate));
+    }
+
+    /// <summary>
+    /// The float path (ample 3): a WAV of 24 bits or more, or a float WAV, at the song's rate, played once (no loop, no crossfade) keeps its depth as a float take.
+    /// Other files (16 bit, another rate, a loop) go the 16-bit way, where the reading, the resampling and the loop maths are.
+    /// </summary>
+    private static IReadOnlyList<RenderOutput>? FloatOf(RenderRequest r)
+    {
+        string Param(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
+        if (Param("loop") == "on" || (AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.SamplesPerBar, r.BeatsPerBar) ?? 0) > 0) return null;
+        string? path = FileOf(r.ProjectRoot, r.Block);
+        if (path is null) return null;
+        (float[] Left, float[]? Right, int Rate, int Bits)? file = FloatWavReader.Read(File.ReadAllBytes(path));
+        if (file is not { } read || read.Rate != r.SampleRate || read.Bits < 24) return null;
+        (int Start, int End) range = AudioCut.Range(read.Left.Length, r.SampleRate, Param("start"), Param("end"), null, null);
+        int length = r.BarCount * r.SamplesPerBar;
+        int startBar = r.Block.Parts.Count > 0 ? r.Block.Parts[0].At : 1;
+        long offset = (long)(r.FirstBar - startBar) * r.SamplesPerBar;
+        string shiftText = Param("offset").Trim().Trim('"');
+        if (shiftText.Length > 0)
+        {
+            bool beats = shiftText.EndsWith("beats", StringComparison.OrdinalIgnoreCase) || shiftText.EndsWith("beat", StringComparison.OrdinalIgnoreCase);
+            string number = new([.. shiftText.TakeWhile(c => char.IsDigit(c) || c is '.' or '-' or '+')]);
+            if (double.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double shift))
+            {
+                offset -= (long)Math.Round(beats ? shift * r.SamplesPerBar / r.BeatsPerBar : shift * r.SampleRate);
+            }
+        }
+
+        float[] Place(float[] source)
+        {
+            float[] placed = new float[length];
+            for (int i = 0; i < length; i++)
+            {
+                long at = i - offset + range.Start;
+                if (at >= range.Start && at < range.End) placed[i] = source[at];
+            }
+
+            return placed;
+        }
+
+        float[] left = Place(read.Left);
+        float[]? right = read.Right is null ? null : Place(read.Right);
+        byte[] audio = FloatTake.Encode(left, right, r.SampleRate);
+        byte[] silent = FloatTake.Encode(new float[length], right is null ? null : new float[length], r.SampleRate);
+        return [new RenderOutput("audio", audio), new RenderOutput("body", audio), new RenderOutput("loop-region", silent)];
     }
 
     // Build's way of writing a placed channel: every place through the function the twin asks (W23)
@@ -112,6 +159,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         bool loop = Param("loop") == "on";
         int fade = Math.Min(AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.SamplesPerBar, r.BeatsPerBar) ?? 0, 10 * r.SampleRate);   // with loop on: the join of the repeat is crossfaded (seconds, beats or bars)
         AudioCut.FadeCurve curve = AudioCut.CurveOf(Param("crossfade_curve"));
+        SampleMath math = SampleMath.Of(r);
         // loop_start and loop_end (seconds in the file): what lies before repeats never (an intro), what lies after plays once at the end of the block
         (int From, int To) LoopOf((int Start, int End) kept)
         {
@@ -138,14 +186,14 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             {
                 StereoBuffer source = StereoWav.Decode(bytes).Buffer;
                 (int Start, int End) both = AudioCut.Range(source.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
-                AudioCut.Placement left = new(AudioCut.Take(source.Left, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To);
-                AudioCut.Placement right = new(AudioCut.Take(source.Right, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To);
+                AudioCut.Placement left = new(AudioCut.Take(source.Left, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To, math);
+                AudioCut.Placement right = new(AudioCut.Take(source.Right, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To, math);
                 return new ImportTake(left, right);
             }
 
             short[] mono = SampleSet.ReadWav(bytes, r.SampleRate);
             (int Start, int End) one = AudioCut.Range(mono.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
-            return new ImportTake(new AudioCut.Placement(AudioCut.Take(mono, one), offset, length, loop, fade, curve, LoopOf(one).From, LoopOf(one).To), null);
+            return new ImportTake(new AudioCut.Placement(AudioCut.Take(mono, one), offset, length, loop, fade, curve, LoopOf(one).From, LoopOf(one).To, math), null);
         }
         catch (InvalidDataException ex)
         {

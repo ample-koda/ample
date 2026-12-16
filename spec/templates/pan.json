@@ -116,6 +116,17 @@
       "min": 0,
       "max": 100,
       "doc": "mda-roundpan only: how fast the sound turns round, 0 to 100 %; 50 stands still, above 50 turns one way and below 50 the other. 80 % is 286 degrees a second."
+    },
+    {
+      "name": "crop",
+      "type": "text",
+      "default": "own",
+      "kind": "choice",
+      "options": [
+        "own",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

@@ -13,9 +13,7 @@ public sealed class SongLanguageTests
 
     private static string FindRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static SongLanguage Make() => new(Spec, t => Parser.Parse(t, Spec));
@@ -185,5 +183,40 @@ public sealed class SongLanguageTests
         using IDisposable gate = SyntaxGate.Use(SyntaxGate.Implemented);
         CodeAction action = Assert.Single(Make().Actions(Text, 5, 5), a => a.Title == "Write \"self on\"");
         Assert.Contains("  choke { self on }", action.NewText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_fix_of_a_problem_is_an_action_of_its_own_and_the_second_writes_the_second_edit()
+    {
+        // Alt+Enter listed only the first fix of a problem with two; the second (and the submenu of autofixes) now runs its own edit
+        const string Drums = "composition \"x\" { ample 2  tempo 100  master-seed 1 }\n\ndrums d at 1 for 4 {\n  pattern kick:x...x...x...x...\n}\n";
+        List<CodeAction> fixes = [.. Make().Actions(Drums, 3, 3).Where(a => a.Title.StartsWith("Write kit", StringComparison.Ordinal))];
+        Assert.Equal(["Write kit ample-circuit", "Write kit ample-legacy-v0.1.32"], fixes.Select(a => a.Title));
+        Assert.All(fixes, a => Assert.True(a.AutoFix));
+        Assert.Contains("  kit ample-legacy-v0.1.32\n", fixes[1].NewText, StringComparison.Ordinal);
+        Assert.DoesNotContain("ample-circuit", fixes[1].NewText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_span_hint_gives_one_autofix_and_a_suggestion()
+    {
+        const string Span = "composition \"x\" { ample 2  tempo 120  master-seed 1 }\nmidi-clip m {\n  notes 1:0:4:60:100 2:0:4:62:100\n}\n"
+            + "synth s at 1 for 3 {\n  wave sine\n  from m.notes -> notes\n}\n";
+        IReadOnlyList<CodeAction> actions = Make().Actions(Span, 5, 5);
+        CodeAction tail = Assert.Single(actions, a => a.Title == "Add tail 1bar");
+        CodeAction auto = Assert.Single(actions, a => a.Title == "Use auto span");
+        Assert.True(tail.AutoFix);
+        Assert.False(auto.AutoFix);
+        Assert.Equal(1, QuickItem.AutoFixCount(actions.Select(a => new QuickItem(a.Title, () => { }, a.Preferred, a.AutoFix))));
+        Assert.Contains("synth s at 1 for auto {", auto.NewText, StringComparison.Ordinal);
+        Assert.Equal("Auto fixes available (2)", QuickItem.GroupTitle(2));
+    }
+
+    [Fact]
+    public void A_song_without_a_version_lists_the_migration_first_and_the_plain_version_second()
+    {
+        // owner 2026-12-15: writing the current version alone can change the sound, so the migration (sound stays) comes first in the Studio
+        IReadOnlyList<CodeAction> actions = Make().Actions("composition \"x\" { tempo 120  master-seed 1 }\n", 1, 1);
+        Assert.Equal([$"Migrate to {AmpleVersions.Stated} (sound stays)", $"Add {AmpleVersions.Stated} (sound may change)"], actions.Select(a => a.Title).Take(2));
     }
 }

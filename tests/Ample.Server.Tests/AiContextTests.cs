@@ -91,4 +91,11 @@ public sealed class AiContextTests
         Assert.Contains("MIDI notes need no block: the Notes operator `shift(length)`", AiService.SkillText, StringComparison.Ordinal);
         Assert.Contains("For audio use a `shift` block", AiService.SkillText, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void The_skill_text_writes_new_songs_in_the_current_version()
+    {
+        Assert.Contains("`composition \"Name\" { " + Ample.Language.AmpleVersions.Stated + "  tempo 92", AiService.SkillText, StringComparison.Ordinal);
+        Assert.DoesNotContain("@AMPLE@", AiService.SkillText, StringComparison.Ordinal);
+    }
 }

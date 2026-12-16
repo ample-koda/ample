@@ -10,6 +10,10 @@ set -eu
 
 PINNED_SF_SHA256="ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3"
 VERSION=""; PROGRAM=""; OUT=""; SOUNDFONT=""; LICENCE=""
+# the version of ample-soundfont: 1.0 was built with other bytes for every release; 1.1 is the first reproducible one (#2472).
+# Raise it whenever the package's content changes: tools/apt-server-update.sh refuses a pool file whose name exists with other bytes.
+SFVERSION="1.1"
+. "$(dirname "$0")/deb-reproducible.sh"
 
 die() { printf 'build-deb: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is required but was not found."; }
@@ -25,7 +29,7 @@ while [ $# -gt 0 ]; do
     *) die "Unknown option: $1" ;;
   esac
 done
-for tool in dpkg-deb sha256sum md5sum xargs find mktemp tr sed cp mkdir ln chmod rm du cut grep; do need "$tool"; done
+for tool in dpkg-deb sha256sum md5sum xargs find mktemp touch awk tr sed cp mkdir ln chmod rm cut grep; do need "$tool"; done
 
 # the version: 1.2.3 or 1.3.0-rc.1 (a pre-release); in Debian a pre-release sorts BEFORE the release with a tilde
 case "$VERSION" in
@@ -66,7 +70,7 @@ if [ -n "$LICENCE" ]; then
 else
   printf 'AMPLE is released under the MIT licence. See https://github.com/ample-koda/ample\n' > "$ROOT/usr/share/doc/ample-koda/copyright"
 fi
-SIZE="$(du -sk "$ROOT/usr" | cut -f1)"
+SIZE="$(deb_installed_size "$ROOT/usr")"
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: ample-koda
 Version: $DEBVERSION
@@ -89,8 +93,8 @@ Description: AMPLE, songs as reproducible text (beta)
  Without the ICU libraries the program still runs when the environment
  variable DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 is set.
 EOF
-( cd "$ROOT" && find usr -type f -print0 | xargs -0 md5sum > DEBIAN/md5sums )   # what dpkg --verify reads
-dpkg-deb --root-owner-group --build "$ROOT" "$OUT/ample-koda_${DEBVERSION}_amd64.deb" >/dev/null
+( cd "$ROOT" && find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums )   # what dpkg --verify reads
+deb_build "$ROOT" "$OUT/ample-koda_${DEBVERSION}_amd64.deb"
 printf 'built %s\n' "$OUT/ample-koda_${DEBVERSION}_amd64.deb"
 
 # ---- ample-soundfont (only when the file is given, and only when it is the pinned one)
@@ -100,10 +104,10 @@ if [ -n "$SOUNDFONT" ]; then
   mkdir -p "$SROOT/DEBIAN" "$SFDIR" "$SROOT/usr/share/doc/ample-soundfont"
   cp "$SOUNDFONT" "$SFDIR/MuseScore_General.sf2"; chmod 644 "$SFDIR/MuseScore_General.sf2"
   printf 'MuseScore General (MIT). https://musescore.org/en/handbook/3/soundfonts-and-sfz-files\n' > "$SROOT/usr/share/doc/ample-soundfont/copyright"
-  SSIZE="$(du -sk "$SROOT/usr" | cut -f1)"
+  SSIZE="$(deb_installed_size "$SROOT/usr")"
   cat > "$SROOT/DEBIAN/control" <<EOF
 Package: ample-soundfont
-Version: 1.0
+Version: $SFVERSION
 Architecture: all
 Maintainer: AMPLE packages <packages@ample-koda.dev>
 Installed-Size: $SSIZE
@@ -115,6 +119,6 @@ Description: General MIDI SoundFont for AMPLE (MuseScore General)
  verified against a pinned SHA-256 when this package was built.
  A person can still override it with their own: ample packs install soundfont
 EOF
-  dpkg-deb --root-owner-group --build "$SROOT" "$OUT/ample-soundfont_1.0_all.deb" >/dev/null
-  printf 'built %s\n' "$OUT/ample-soundfont_1.0_all.deb"
+  deb_build "$SROOT" "$OUT/ample-soundfont_${SFVERSION}_all.deb"
+  printf 'built %s\n' "$OUT/ample-soundfont_${SFVERSION}_all.deb"
 fi

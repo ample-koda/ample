@@ -87,7 +87,10 @@ public static class PlaylistDetailRows
                 // a song the editor cannot read is never rewritten from here
                 rows.Add(new(PlaylistDetailKind.Drums, block, block + " patterns")
                 {
-                    Parameter = "song", Sections = sections, Patterns = DrumPatternSet.SectionNames(patterns), Start = start,
+                    Parameter = "song",
+                    Sections = sections,
+                    Patterns = DrumPatternSet.SectionNames(patterns),
+                    Start = start,
                 });
             }
         }

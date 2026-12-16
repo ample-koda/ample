@@ -211,7 +211,7 @@ public sealed class FuseRoutingTwinTests : IAsyncLifetime
 
     private AmpleDocument Parse() => session!.Parse(Song);
 
-    private Func<string, string> Reader(string name) => FuseParameters.Of(Parse().Blocks.Single(b => b.Name == name), session!.Spec);
+    private Func<string, string> Reader(string name) => FuseParameters.Of(Parse().Blocks.Single(b => b.Name == name), session!.Spec, Ample.Language.AmpleVersions.Of(Parse()));
 
     private async Task<(short[][] Channels, int Rate)> TakeOf(string block)
     {
@@ -234,8 +234,6 @@ public sealed class FuseRoutingTwinTests : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

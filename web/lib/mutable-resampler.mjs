@@ -4,7 +4,7 @@
 import { sin, cos } from './deterministic-math.mjs';
 
 export const HALF_WIDTH = 16;
-const PHASES = 1024;
+export const PHASES = 1024;
 const tablesByRates = new Map();
 
 function table(sourceRate, rate) {

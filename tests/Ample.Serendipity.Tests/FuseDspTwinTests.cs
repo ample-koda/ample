@@ -142,7 +142,7 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
     public async Task A_normalize_with_the_gain_measured_on_its_input_take_gives_the_engines_samples(string block)
     {
         (short[][] input, int rate) = await TakeOf("lead");
-        await AssertTwin(block, "lead", text => StreamingEffects.Normalize(text, StreamingEffects.Analyse(input, rate), 2, FusePlan.TimingOf(Parse(), rate)));
+        await AssertTwin(block, "lead", text => StreamingEffects.Normalize(text, StreamingEffects.Analyse(input, rate, Ample.Audio.Engine.SampleMath.Legacy), 2, FusePlan.TimingOf(Parse(), rate)));
         Assert.Null(StreamingEffects.Create("normalize", Reader(block), rate, 2));   // without the analysis there is no twin
     }
 
@@ -153,9 +153,9 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
         AmpleDocument doc = Parse();
         BlockNode loud = doc.Blocks.First(b => b.Name == "loud");
         FusePlan plan = FusePlan.For(doc, session!.Spec, "loud")!;
-        Func<string, string> plain = FuseParameters.Of(loud, session.Spec);
+        Func<string, string> plain = FuseParameters.Of(loud, session.Spec, Ample.Language.AmpleVersions.Of(doc));
         Func<string, string> limited = name => name == "limit" ? "on" : plain(name);
-        Dictionary<string, NormalizeAnalysis> measured = new() { ["loud"] = StreamingEffects.Analyse(input, rate) };
+        Dictionary<string, NormalizeAnalysis> measured = new() { ["loud"] = StreamingEffects.Analyse(input, rate, Ample.Audio.Engine.SampleMath.Legacy) };
         Assert.NotNull(FuseChainHost.MakeEffect(loud, plain, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured));
         Assert.Null(FuseChainHost.MakeEffect(loud, limited, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured));
     }
@@ -499,7 +499,7 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
 
     private BlockNode Block(string name) => Parse().Blocks.Single(b => b.Name == name);
 
-    private Func<string, string> Reader(string name) => FuseParameters.Of(Block(name), session!.Spec);
+    private Func<string, string> Reader(string name) => FuseParameters.Of(Block(name), session!.Spec, Ample.Language.AmpleVersions.Of(Parse()));
 
     private static double Rms(short[] x) => Math.Sqrt(x.Sum(v => (double)v * v) / Math.Max(1, x.Length));
 
@@ -544,8 +544,6 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

@@ -1,6 +1,7 @@
 // Koda's backend on the server: a Codex task of the kind "koda" (the pet lane: its own login when linked, one thing at a time, a short profile and a low effort). A question comes back as an answer, an instruction as a draft
 // made of the changes of the task; Yes applies them through the same accept as the assistant, one undo step. @ample:koda
 import { api } from './api.js';
+import { putWorkingCopy } from '../lib/working-copy.mjs';
 import { requestParts } from './koda-model.js';
 import { S, applyText, flat, flushEditor, reloadDoc } from './store.js';
 import { KodaBusy, KodaUnavailable } from './koda-backend.js';
@@ -173,7 +174,7 @@ async function keepAsUnsaved(task, changes) {
       if (files.some((f) => f.path === c.path)) base = (await api.get(`/api/file?path=${encodeURIComponent(c.path)}`)).text ?? '';
       else await api.put('/api/file', { path: c.path, text: '' });
       saveRecoveryDraft(localStorage, S.project?.id || '', c.path, text, base, Date.now());
-      await api.put('/api/wc', { path: c.path, text });   // the working copy too: the tab shows the unsaved mark, a build reads it
+      await putWorkingCopy(api, c.path, text);   // the working copy too: the tab shows the unsaved mark, a build reads it
       paths.push(c.path);
     }
   } catch { return null; }

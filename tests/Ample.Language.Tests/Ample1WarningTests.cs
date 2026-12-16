@@ -12,23 +12,25 @@ public class Ample1WarningTests
         Diagnostic w = Assert.Single(Parse(Plain).Diagnostics, d => d.Code == "AMP1133");
         Assert.Equal(Severity.Warning, w.Severity);
         Assert.Contains("most likely not on purpose", w.Message, StringComparison.Ordinal);
-        Assert.Equal("Migrate to ample 2", w.Fix!.Label);
+        Assert.Equal($"Migrate to {AmpleVersions.Stated}", w.Fix!.Label);
         Fix quiet = Assert.Single(w.Alternatives!);
         Assert.Equal("# ample-ignore AMP1133\n", quiet.Text);
         Assert.Equal(1, quiet.Line);
     }
 
     [Fact]
-    public void A_song_without_a_version_gets_the_same_level()
+    public void A_song_without_a_version_is_an_error_and_has_no_ignore_fix()
     {
-        Diagnostic w = Assert.Single(Parse("composition \"x\" { tempo 100  master-seed 1 }\n").Diagnostics, d => d.Code == "AMP1118");
-        Assert.Equal(Severity.Warning, w.Severity);
-        Assert.Contains(w.Alternatives!, f => f.Text == "# ample-ignore AMP1118\n");
+        // owner 2026-12-14: the version is required, so the ignore comment is not offered (it cannot silence an error)
+        Diagnostic e = Assert.Single(Parse("composition \"x\" { tempo 100  master-seed 1 }\n").Diagnostics, d => d.Code == "AMP1118");
+        Assert.Equal(Severity.Error, e.Severity);
+        Assert.DoesNotContain(e.Alternatives!, f => f.Text.Contains("ample-ignore", StringComparison.Ordinal));
+        // an ignore comment written by hand (or kept from before) does not silence it either
+        Assert.Contains(Parse("# ample-ignore AMP1118\ncomposition \"x\" { tempo 100  master-seed 1 }\n").Diagnostics, d => d.Code == "AMP1118" && d.Severity == Severity.Error);
     }
 
     [Theory]
     [InlineData("ample 1  ", "AMP1133")]
-    [InlineData("", "AMP1118")]
     public void The_ignore_comment_above_the_composition_line_silences_it(string version, string code)
     {
         string line = $"composition \"x\" {{ {version}tempo 100  master-seed 1 }}\n";

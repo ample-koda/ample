@@ -147,7 +147,6 @@ public sealed class CompressorTwoTests
         StereoBuffer without = await Render(body, steps);
         StereoBuffer with = await Render(body + "  detector { lookahead 10 ms }\n", steps);
         Assert.Equal(1000, without.Left[1950]);
-        Near(1000 * 20000 * 0 / 1 + with.Left[1950], with.Left[1950]);
         Assert.True(with.Left[1950] < 1000, "the gain is down 50 frames before the step");
         Assert.Equal(1000, with.Left[1900]);
     }

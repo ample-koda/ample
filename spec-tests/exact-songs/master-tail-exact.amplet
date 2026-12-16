@@ -1,0 +1,38 @@
+composition "Old song master-tail a2" { ample 3  takes 16  tempo 120  master-seed 2515 }
+
+# exact-songs (#2519): master-tail-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+# master tail: a delay and a reverb after the mixer, tail on (the default of ample 2): the song runs on until the sound stays below -90 dBFS.
+
+midi-clip phrase at 1 for 1 {
+  bars 1
+  notes 1:0:1:60:100 1:2:1:67:100
+}
+
+synth source at 1 for 1 {
+  math exact
+  wave triangle
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+mixer mix {
+  from source.audio -> audio1
+}
+
+delay echo {
+  time 300 ms
+  feedback 80 %
+  mix 60 %
+  from mix.audio -> audio
+}
+
+reverb room {
+  size 95
+  mix 40
+  from echo.audio -> audio
+}
+
+master master {
+  from room.audio -> audio
+}

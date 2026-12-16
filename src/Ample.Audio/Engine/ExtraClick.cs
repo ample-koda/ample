@@ -20,6 +20,8 @@ public static class ClickBlock
         public string Determinism => "machine-exact";
 
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", FrameSources.Encode(new ClickTake(r), r.SampleRate, cancellationToken))]);
+            ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", InstrumentOut.Floats(BlockType, r)
+                ? FrameSources.EncodeFloat(new ClickTake(r), r.SampleRate, cancellationToken)   // ample 3: the burst without the integer step
+                : FrameSources.Encode(new ClickTake(r), r.SampleRate, cancellationToken))]);
     }
 }

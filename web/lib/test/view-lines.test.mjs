@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseView, writeView } from '../view-lines.mjs';
 
 const song = 'composition "x" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n';
@@ -63,4 +64,19 @@ test('a line this file cannot read, and a comment, in the view block survive a s
   const again = writeView(text, back.groups, back.sizes, back.pins, back);
   assert.ok(again.includes('  # my note\n') && again.includes('  colour red\n') && again.includes('  section "Drop" at 33 for 32\n') && again.includes('  pin kick\n'));
   assert.equal(writeView(again, back.groups, back.sizes, back.pins, parseView(again)), again);
+});
+
+// the shared corpus: the C# reader and writer of the native Studio (src/Ample.Language/ViewLines.cs) give the same (tests/Ample.Language.Tests/ViewLinesTests.cs)
+const corpus = JSON.parse(readFileSync(new URL('../../../spec-tests/view-lines/cases.json', import.meta.url), 'utf8'));
+
+test('every case of the shared view corpus is read and written as the corpus says', () => {
+  for (const c of corpus.cases) {
+    const parsed = parseView(c.text);
+    assert.deepEqual(JSON.parse(JSON.stringify(parsed)), c.parsed, c.name);
+    assert.equal(writeView(c.text, parsed.groups, parsed.sizes, parsed.pins, parsed), c.written, c.name);
+  }
+  for (const c of corpus.writes) {
+    const parsed = parseView(c.text);
+    assert.equal(writeView(c.text, c.groups, parsed.sizes, parsed.pins, parsed), c.written, c.name);
+  }
 });

@@ -1,3 +1,4 @@
+ample 1
 /** Repeats the notes it is given, one spacing apart. */
 #[DisplayName("Triple notes")]
 #[Category("Notes")]

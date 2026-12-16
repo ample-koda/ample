@@ -84,6 +84,29 @@ internal static class SamplerVoice
     /// <returns>The frames.</returns>
     public static long WorstLength(long frames, bool bends) => bends ? (frames * MaxBendStretch) + 16 : frames;
 
+    /// <summary>The fastest a note reads its sample: 2 to the power of <see cref="MaxBendUp"/>/12 (two octaves up).</summary>
+    public const int MaxReadSpeed = 4;
+
+    /// <summary>
+    /// The part of the sample of a held note that can reach its hit (#2443). The hit ends <c>gate + 4 x release</c> after its start
+    /// (<see cref="EnvelopeSamplerHit"/>), <see cref="Shape"/> reads the sample at most <see cref="MaxReadSpeed"/> times faster and only
+    /// ahead (every frame depends on the frames before it), so the frames after that, plus two for the interpolation, are never heard. A note
+    /// costed and shaped at this length gives the same samples as at the whole sample; a 16 s sample no longer costs its whole length per note.
+    /// </summary>
+    /// <param name="pitched">The note at its pitch (the sample, or its loop made long).</param>
+    /// <param name="gate">The sample the note is let go at, or long.MaxValue for a note that plays its whole sample.</param>
+    /// <param name="amp">The amp envelope of the hit, or null.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <returns>The sample, or its first part.</returns>
+    public static short[] Heard(short[] pitched, long gate, EnvelopeSpec? amp, int rate)
+    {
+        ArgumentNullException.ThrowIfNull(pitched);
+        if (gate == long.MaxValue || amp is null) return pitched;
+        long hit = gate + (long)Math.Ceiling(amp.Release * 4 * rate / 1000.0);
+        long needed = (hit * MaxReadSpeed) + 2;
+        return needed >= pitched.Length ? pitched : pitched[..(int)needed];
+    }
+
     /// <summary>Adds the frames of a note that is about to be made to the frames of the block and refuses it when the block would pass its budget.</summary>
     /// <param name="used">The frames reserved so far.</param>
     /// <param name="frames">The frames the note can take at most.</param>

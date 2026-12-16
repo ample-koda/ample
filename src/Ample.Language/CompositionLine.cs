@@ -18,19 +18,22 @@ public static partial class CompositionLine
     /// <param name="AmpleIndex">The column of the AMPLE version, or -1.</param>
     /// <param name="MeterTop">The top number of the meter as written, or null.</param>
     /// <param name="MeterBottom">The bottom number of the meter as written, or null.</param>
-    /// <param name="Takes">The take format as written (<c>takes float</c>), or null: 16-bit takes.</param>
+    /// <param name="Takes">The take format as written (<c>takes float</c>, <c>takes 16</c>, <c>takes float ample-legacy-v0.2.2</c>), or null.</param>
     /// <param name="TakesIndex">The column of the take format, or -1.</param>
     /// <param name="Strict">strict as written (<c>strict on</c>, <c>strict off</c>), or null: the project decides.</param>
     /// <param name="StrictIndex">The column of the strict value, or -1.</param>
+    /// <param name="Features">What is written inside <c>features { ... }</c> in the braces, or null: the feature switches of the song, as in a <c>features</c> line.</param>
+    /// <param name="FeaturesIndex">The column of the text inside the features braces, or -1.</param>
     public sealed record Parts(string Word, string Name, string Tempo, string Seed, string? Ample, int AmpleIndex, string? MeterTop, string? MeterBottom, string? Takes = null, int TakesIndex = -1,
-        string? Strict = null, int StrictIndex = -1);
+        string? Strict = null, int StrictIndex = -1, string? Features = null, int FeaturesIndex = -1);
 
     [GeneratedRegex("^(project|composition)\\s*(\"(?:[^\"\\\\]|\\\\.)*\")\\s*\\{(?<body>.*)\\}\\s*$", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex Shape();
 
     [GeneratedRegex(
         "\\G[\\s;]*(?:(?<key>ample)\\s+(?<value>\\d+)|(?<key>tempo)\\s+(?<value>\\d+(?:\\.\\d+)?)|(?<key>meter)\\s+(?<value>\\d+/\\d+)|(?<key>master-seed)\\s+(?<value>\\d+)"
-            + "|(?<key>takes|strict)\\s+(?<value>[A-Za-z0-9-]+))"
+            + "|(?<key>takes)\\s+(?<value>[A-Za-z0-9-]+(?:[ \\t]+ample-legacy-v[0-9][0-9.]*)?)"
+            + "|(?<key>strict)\\s+(?<value>[A-Za-z0-9-]+)|(?<key>features)\\s*\\{(?<value>[^{}]*)\\})"
             + "(?=[\\s;]|$)",
         RegexOptions.None,
         matchTimeoutMilliseconds: 2000)]
@@ -47,6 +50,7 @@ public static partial class CompositionLine
         (string Value, int Index)? ample = found.TryGetValue("ample", out (string Value, int Index) a) ? a : null;
         (string Value, int Index)? takes = found.TryGetValue("takes", out (string Value, int Index) k) ? k : null;
         (string Value, int Index)? strict = found.TryGetValue("strict", out (string Value, int Index) s) ? s : null;
+        (string Value, int Index)? features = found.TryGetValue("features", out (string Value, int Index) f) ? f : null;
         return new Parts(
             shape.Groups[1].Value,
             shape.Groups[2].Value,
@@ -59,7 +63,9 @@ public static partial class CompositionLine
             takes?.Value,
             takes?.Index ?? -1,
             strict?.Value,
-            strict?.Index ?? -1);
+            strict?.Index ?? -1,
+            features?.Value,
+            features?.Index ?? -1);
     }
 
     /// <summary>
@@ -110,6 +116,7 @@ public static partial class CompositionLine
         string meter = parts.MeterTop is null ? string.Empty : "meter " + parts.MeterTop + "/" + parts.MeterBottom + "  ";
         string takes = parts.Takes is null ? string.Empty : "takes " + parts.Takes + "  ";
         string strict = parts.Strict is null ? string.Empty : "strict " + parts.Strict + "  ";
-        return $"{parts.Word} {parts.Name} {{ {ample}{takes}{strict}tempo {parts.Tempo}  {meter}master-seed {parts.Seed} }}";
+        string features = parts.Features is null ? string.Empty : "  features { " + parts.Features.Trim() + " }";
+        return $"{parts.Word} {parts.Name} {{ {ample}{takes}{strict}tempo {parts.Tempo}  {meter}master-seed {parts.Seed}{features} }}";
     }
 }

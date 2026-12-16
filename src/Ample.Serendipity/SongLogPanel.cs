@@ -140,9 +140,15 @@ public sealed class SongLogPanel : DockPanel
         IReadOnlyList<SongLogRow> rows = SongLogModel.Rows(events, shown);
         if (rows.Count == 0)
         {
-            list.Children.Add(new TextBlock { Text = SongLogModel.EmptyText(events, built),
+            list.Children.Add(new TextBlock
+            {
+                Text = SongLogModel.EmptyText(events, built),
                 Foreground = Muted,
-                FontFamily = UiFont, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10) });
+                FontFamily = UiFont,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(10)
+            });
             return;
         }
 

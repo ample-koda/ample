@@ -39,6 +39,12 @@ export const PROBE_OVERRIDES = {
   'deesser.ratio': { a: '1', b: '16', base: { frequency: '3100 Hz', threshold: '-40 dB' } },
   'deesser.enabled': { base: { frequency: '3100 Hz', threshold: '-40 dB', ratio: '8' } },
   'tremolo.pattern': { skip: 'a gate on the audio clock (live-clock-gate), covered by live-preview-gaps.spec.ts' },
+  // the other knobs sit on their far values, which hides these: link on cancels a raised output against the loudness, and a stopped Leslie has no rotor to widen, throb or speed up
+  'mda-loudness.output': { base: { link: 'off' } },
+  'mda-leslie.lo-width': { base: { speed: 'fast' } },
+  'mda-leslie.hi-throb': { base: { speed: 'fast' } },
+  'mda-leslie.rotor-speed': { base: { speed: 'fast' } },
+  'mda-subsynth.release': { base: { type: 'oscillator', threshold: '-50 dB' } },   // only the oscillator type has an envelope that falls
   'tremolo.sync': { skip: 'a gate on the audio clock (live-clock-gate), covered by live-preview-gaps.spec.ts' },
 };
 

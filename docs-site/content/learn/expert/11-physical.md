@@ -14,6 +14,12 @@ The `physical` block plays physical models of the Synthesis ToolKit (STK) by Per
 - FM instruments of four operators: `rhodey` (Fender Rhodes), `wurley` (Wurlitzer), `tubebell`, `beethree` (an organ), `hevymetl`, `percflut` (a percussive flute) and `fmvoices` (a sung vowel). `modulation` is the level of the modulators, `crossfade` the balance of the operator pairs, `vowel` the vowel of `fmvoices`.
 - `modalbar`: a struck bar. `preset` picks marimba, vibraphone, agogo, wood1, reso, wood2, beats, two-fixed or clump; `hardness`, `position` and `stick` change the strike.
 - `bandedwg`: banded waveguides, `preset` bar, tuned-bar, glass or bowl. Plucked by default; a `pressure` in percent bows it.
+- `flute` presets, each a finished flute sound from C4 to E6 (legato, one voice):
+  - `velvet`: breath noise only in the attack, almost no vibrato.
+  - `velvet-pure`: velvet without breath noise.
+  - `crystal`: a steady breath noise and a clear vibrato.
+
+  An option written next to `preset` overrides the preset's value.
 - `voicform`: a sung voice, a pulse and noise through four formants. `vowel`, `noise`, `vibrato`.
 - `mesh2d`: a struck 2D mesh, a drum head. `size` and `position`; the pitch of a note is not used.
 - `resonate`: noise through a resonance at the pitch of the note. `resonance` sets how narrow it is.
@@ -72,6 +78,26 @@ mixer mix {
 
 master output {
   from mix.audio -> audio
+}
+{{/amplet}}
+
+{{amplet A flute preset with more vibrato}}
+composition "velvet flute" { ample 3  tempo 96  master-seed 5 }
+
+midi-clip tune {
+  melody "a4:1 b4:1 c5:1 d5:1 e5:2 d5:2"
+  bars 2
+}
+
+physical flute {
+  from tune.notes -> notes
+  model flute
+  preset velvet-pure
+  vibrato 20 %
+}
+
+master output {
+  from flute.audio -> audio
 }
 {{/amplet}}
 

@@ -8,7 +8,7 @@ namespace Ample.Core.Tests;
 /// <summary>strict in the project file reaches the build parse (<see cref="ModuleService"/>), and the check directives work on the lines of a song that uses a module.</summary>
 public sealed class StrictProjectTests : IDisposable
 {
-    private const string Groove = "module groove version 1.2\ninput chords\noutput audio mix.mix\n\nbass bass {\n  from in.chords -> notes\n}\nmixer mix {\n  from bass.audio -> audio1\n}\n";
+    private const string Groove = "module groove version 1.2\nample 1\ninput chords\noutput audio mix.mix\n\nbass bass {\n  from in.chords -> notes\n}\nmixer mix {\n  from bass.audio -> audio1\n}\n";
 
     // line 10 is the directive, line 11 the gain it switches off, line 14 the gain it leaves
     private const string Song = "composition \"demo\" { ample 2  tempo 120  master-seed 7 }\nlint { L001 off L002 off }\nmidi-clip chords at 1 for 4 {\n  chords Am F C G\n}\n"

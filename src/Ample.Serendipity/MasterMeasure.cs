@@ -48,12 +48,23 @@ public sealed record MasterMeasure(double? Lufs, double PeakDb, double? ShortTer
 
         if (Ample.Audio.Engine.FloatTake.Is(header))
         {
-            // the float take of an ample 2 block (a block measured by the assistant): measured as the 16-bit step the next block reads
+            // a float take (ample 2 and later): measured as it is, without a step to 16 bits
             using MemoryStream all = new();
             wav.Position = 0;
             wav.CopyTo(all);
-            using MemoryStream rounded = new(Ample.Audio.Engine.FloatTake.AsPcm16(all.ToArray()), writable: false);
-            return Measure(rounded, cancellationToken);
+            (float[] left, float[] right, bool floatStereo, int floatRate) = Ample.Audio.Engine.FloatTake.Decode(all.ToArray());
+            LoudnessMeter floatMeter = new(floatStereo ? 2 : 1, floatRate);
+            for (int done = 0; done < left.Length;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int count = Math.Min(4096, left.Length - done);
+                float[] l = left.AsSpan(done, count).ToArray();
+                float[][] chunk = floatStereo ? [l, right.AsSpan(done, count).ToArray()] : [l];
+                floatMeter.Add(chunk, count);
+                done += count;
+            }
+
+            return new MasterMeasure(floatMeter.IntegratedLufs, DbOf(floatMeter.SamplePeakExact / 32768.0), floatMeter.ShortTermMaxLufs, floatMeter.TruePeakDb);
         }
 
         int channels = BinaryPrimitives.ReadInt16LittleEndian(header.AsSpan(22)) == 2 ? 2 : 1;

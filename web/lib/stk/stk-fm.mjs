@@ -1,7 +1,7 @@
 // The FM instruments of STK for the live twin of the `physical` block: the JS of src/Ample.Audio/Stk/StkFm.cs, line for line (same operations in the same
 // order, so the samples equal the C#). Ported from the Synthesis ToolKit in C++ (STK) by Perry R. Cook and Gary P. Scavone, thestk/stk commit 6aacd35,
 // MIT-like licence (LICENSES/stk.txt): FM, Rhodey, Wurley, TubeBell, BeeThree, HevyMetl, PercFlut, FMVoices, TwoZero, FileLoop. A modification. @ample:physical
-import { Adsr, SineWave } from './stk-core.mjs';
+import { Adsr, SineWave, VOICE_OUT } from './stk-core.mjs';
 import { Sinewave, Fwavblnk, formantFrequency } from './stk-tables.mjs';
 
 const ONE_OVER_128 = 0.0078125;
@@ -9,13 +9,14 @@ export const FILE_RATE = 22050.0;
 
 /** TwoZero: a two-zero filter with an input gain (FM's feedback, b2 only). */
 export class TwoZero {
-  constructor() { this.b0 = 1.0; this.b1 = 0; this.b2 = 0; this.in1 = 0; this.in2 = 0; this.gain = 1.0; this.last = 0; }
-  tick(input) {
+  constructor() { this.in = 0; this.out = 0; this.b0 = 1.0; this.b1 = 0; this.b2 = 0; this.in1 = 0; this.in2 = 0; this.gain = 1.0; this.last = 0; }
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() { const input = this.in;
     const in0 = this.gain * input;
     this.last = (this.b2 * this.in2) + (this.b1 * this.in1) + (this.b0 * in0);
     this.in2 = this.in1;
     this.in1 = in0;
-    return this.last;
+    this.out = this.last;
   }
 }
 
@@ -51,16 +52,20 @@ export function interpolate(data, frame) {
 /** FileLoop: a rawwave in a loop at a frequency, with a phase offset. */
 export class FileLoop {
   constructor(raw, sampleRate) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.data = table(raw);
     this.fileSize = raw.length;
     this.sampleRate = sampleRate;
-    this.time = 0; this.rate = 0; this.phaseOffset = 0; this.interpolate = false;
+    this.time = 0; this.rate = 0; this.phaseOffset = 0; this.interpolate = false; this.wanted = 0;
     this.setRate(FILE_RATE / sampleRate);
   }
   setRate(r) { this.rate = r; this.interpolate = r % 1.0 !== 0.0; }
-  setFrequency(frequency) { this.setRate(this.fileSize * frequency / this.sampleRate); }
+  setFrequency(frequency) { this.wanted = frequency; this.retune(); }
+  // setFrequency(f) with f in this.wanted: the sample path calls it with no number argument (#2744)
+  retune() { const r = this.fileSize * this.wanted / this.sampleRate; this.rate = r; this.interpolate = r % 1.0 !== 0.0; }
   addPhaseOffset(angle) { this.phaseOffset = this.fileSize * angle; }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     const n = this.fileSize;
     while (this.time < 0.0) this.time += n;
     while (this.time >= n) this.time -= n;
@@ -70,9 +75,14 @@ export class FileLoop {
       while (tyme < 0.0) tyme += n;
       while (tyme >= n) tyme -= n;
     }
-    const last = this.interpolate ? interpolate(this.data, tyme) : this.data[Math.trunc(tyme)];
+    let last;
+    if (this.interpolate) {   // interpolate(this.data, tyme), written out (no number boxed per sample)
+      const i = Math.trunc(tyme), alpha = tyme - i;
+      last = this.data[i];
+      if (alpha > 0.0) last += alpha * (this.data[i + 1] - last);
+    } else last = this.data[Math.trunc(tyme)];
     this.time += this.rate;
-    return last;
+    this.out = last;
   }
 }
 
@@ -82,6 +92,7 @@ const FM_SUS = (() => { const s = new Float64Array(16); let t = 1.0; for (let i 
 /** FM: four operators (three sinewaves and fwavblnk), their ADSRs, a vibrato and a two-zero feedback. */
 class Fm {
   constructor(sampleRate) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = sampleRate;
     this.twozero = new TwoZero();
     this.twozero.b2 = -1.0;
@@ -121,18 +132,18 @@ class Fm {
   }
   algorithm5Tick() {
     const { opGains: g, adsr: a, waves: w } = this;
-    let temp = g[1] * a[1].tick() * w[1].tick();
+    let temp = g[1] * (a[1].run(), a[1].out) * (w[1].run(), w[1].out);
     temp *= this.control1;
-    w[0].addPhaseOffset(temp);
-    w[3].addPhaseOffset(this.twozero.last);
-    temp = g[3] * a[3].tick() * w[3].tick();
-    this.twozero.tick(temp);
-    w[2].addPhaseOffset(temp);
-    temp = (1.0 - (this.control2 * 0.5)) * g[0] * a[0].tick() * w[0].tick();
-    temp += this.control2 * 0.5 * g[2] * a[2].tick() * w[2].tick();
-    const temp2 = this.vibrato.tick() * this.modDepth;
+    w[0].phaseOffset = w[0].fileSize * temp;
+    w[3].phaseOffset = w[3].fileSize * this.twozero.last;
+    temp = g[3] * (a[3].run(), a[3].out) * (w[3].run(), w[3].out);
+    this.twozero.in = temp; this.twozero.run();
+    w[2].phaseOffset = w[2].fileSize * temp;
+    temp = (1.0 - (this.control2 * 0.5)) * g[0] * (a[0].run(), a[0].out) * (w[0].run(), w[0].out);
+    temp += this.control2 * 0.5 * g[2] * (a[2].run(), a[2].out) * (w[2].run(), w[2].out);
+    const temp2 = (this.vibrato.run(), this.vibrato.out) * this.modDepth;
     temp *= 1.0 + temp2;
-    return temp * 0.5;
+    this.out = VOICE_OUT[0] = temp * 0.5;
   }
   setGains(amplitude, g0, g1, g2, g3) {
     this.opGains[0] = amplitude * FM_GAINS[g0];
@@ -158,7 +169,8 @@ export class Rhodey extends Fm {
     for (let i = 0; i < 4; i++) this.waves[i].setFrequency(this.baseFrequency * this.ratios[i]);
   }
   noteOn(frequency, amplitude) { this.setGains(amplitude, 99, 90, 99, 67); this.setFrequency(frequency); this.keyOn(); }
-  tick() { return this.algorithm5Tick(); }
+  tick() { this.run(); return this.out; }
+  run() { this.algorithm5Tick(); }
 }
 
 export class Wurley extends Fm {
@@ -181,7 +193,8 @@ export class Wurley extends Fm {
     this.waves[3].setFrequency(this.ratios[3]);
   }
   noteOn(frequency, amplitude) { this.setGains(amplitude, 99, 82, 82, 68); this.setFrequency(frequency); this.keyOn(); }
-  tick() { return this.algorithm5Tick(); }
+  tick() { this.run(); return this.out; }
+  run() { this.algorithm5Tick(); }
 }
 
 export class TubeBell extends Fm {
@@ -197,7 +210,8 @@ export class TubeBell extends Fm {
     this.vibrato.setFrequency(2.0);
   }
   noteOn(frequency, amplitude) { this.setGains(amplitude, 94, 76, 99, 71); this.setFrequency(frequency); this.keyOn(); }
-  tick() { return this.algorithm5Tick(); }
+  tick() { this.run(); return this.out; }
+  run() { this.algorithm5Tick(); }
 }
 
 export class BeeThree extends Fm {
@@ -212,20 +226,21 @@ export class BeeThree extends Fm {
     this.twozero.gain = 0.1;
   }
   noteOn(frequency, amplitude) { this.setGains(amplitude, 95, 95, 99, 95); this.setFrequency(frequency); this.keyOn(); }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     const { opGains: g, adsr: a, waves: w } = this;
     let temp;
     if (this.modDepth > 0.0) {
-      temp = 1.0 + (this.modDepth * this.vibrato.tick() * 0.1);
-      for (let i = 0; i < 4; i++) w[i].setFrequency(this.baseFrequency * temp * this.ratios[i]);
+      temp = 1.0 + (this.modDepth * (this.vibrato.run(), this.vibrato.out) * 0.1);
+      for (let i = 0; i < 4; i++) { w[i].wanted = this.baseFrequency * temp * this.ratios[i]; w[i].retune(); }
     }
-    w[3].addPhaseOffset(this.twozero.last);
-    temp = this.control1 * 2.0 * g[3] * a[3].tick() * w[3].tick();
-    this.twozero.tick(temp);
-    temp += this.control2 * 2.0 * g[2] * a[2].tick() * w[2].tick();
-    temp += g[1] * a[1].tick() * w[1].tick();
-    temp += g[0] * a[0].tick() * w[0].tick();
-    return temp * 0.125;
+    w[3].phaseOffset = w[3].fileSize * this.twozero.last;
+    temp = this.control1 * 2.0 * g[3] * (a[3].run(), a[3].out) * (w[3].run(), w[3].out);
+    this.twozero.in = temp; this.twozero.run();
+    temp += this.control2 * 2.0 * g[2] * (a[2].run(), a[2].out) * (w[2].run(), w[2].out);
+    temp += g[1] * (a[1].run(), a[1].out) * (w[1].run(), w[1].out);
+    temp += g[0] * (a[0].run(), a[0].out) * (w[0].run(), w[0].out);
+    this.out = VOICE_OUT[0] = temp * 0.125;
   }
 }
 
@@ -243,20 +258,21 @@ export class HevyMetl extends Fm {
     this.modDepth = 0.0;
   }
   noteOn(frequency, amplitude) { this.setGains(amplitude, 92, 76, 91, 68); this.setFrequency(frequency); this.keyOn(); }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     const { opGains: g, adsr: a, waves: w } = this;
-    let temp = this.vibrato.tick() * this.modDepth * 0.2;
-    for (let i = 0; i < 4; i++) w[i].setFrequency(this.baseFrequency * (1.0 + temp) * this.ratios[i]);
-    temp = g[2] * a[2].tick() * w[2].tick();
-    w[1].addPhaseOffset(temp);
-    w[3].addPhaseOffset(this.twozero.last);
-    temp = (1.0 - (this.control2 * 0.5)) * g[3] * a[3].tick() * w[3].tick();
-    this.twozero.tick(temp);
-    temp += this.control2 * 0.5 * g[1] * a[1].tick() * w[1].tick();
+    let temp = (this.vibrato.run(), this.vibrato.out) * this.modDepth * 0.2;
+    for (let i = 0; i < 4; i++) { w[i].wanted = this.baseFrequency * (1.0 + temp) * this.ratios[i]; w[i].retune(); }
+    temp = g[2] * (a[2].run(), a[2].out) * (w[2].run(), w[2].out);
+    w[1].phaseOffset = w[1].fileSize * temp;
+    w[3].phaseOffset = w[3].fileSize * this.twozero.last;
+    temp = (1.0 - (this.control2 * 0.5)) * g[3] * (a[3].run(), a[3].out) * (w[3].run(), w[3].out);
+    this.twozero.in = temp; this.twozero.run();
+    temp += this.control2 * 0.5 * g[1] * (a[1].run(), a[1].out) * (w[1].run(), w[1].out);
     temp *= this.control1;
-    w[0].addPhaseOffset(temp);
-    temp = g[0] * a[0].tick() * w[0].tick();
-    return temp * 0.5;
+    w[0].phaseOffset = w[0].fileSize * temp;
+    temp = g[0] * (a[0].run(), a[0].out) * (w[0].run(), w[0].out);
+    this.out = VOICE_OUT[0] = temp * 0.5;
   }
 }
 
@@ -272,7 +288,8 @@ export class PercFlut extends Fm {
     this.twozero.gain = 0.0;
     this.modDepth = 0.005;
   }
-  setFrequency(frequency) { this.baseFrequency = frequency; }
+  // exact: the carrier runs at 1.5 times the base, so the base is the note / 1.5 (PhysicalTuning); STK plays a fifth up
+  setFrequency(frequency) { this.baseFrequency = this.exact ? frequency / 1.5 : frequency; }
   noteOn(frequency, amplitude) {
     this.opGains[0] = amplitude * FM_GAINS[99] * 0.5;
     this.opGains[1] = amplitude * FM_GAINS[71] * 0.5;
@@ -281,20 +298,21 @@ export class PercFlut extends Fm {
     this.setFrequency(frequency);
     this.keyOn();
   }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     const { opGains: g, adsr: a, waves: w } = this;
-    let temp = this.vibrato.tick() * this.modDepth * 0.2;
-    for (let i = 0; i < 4; i++) w[i].setFrequency(this.baseFrequency * (1.0 + temp) * this.ratios[i]);
-    w[3].addPhaseOffset(this.twozero.last);
-    temp = g[3] * a[3].tick() * w[3].tick();
-    this.twozero.tick(temp);
-    w[2].addPhaseOffset(temp);
-    temp = (1.0 - (this.control2 * 0.5)) * g[2] * a[2].tick() * w[2].tick();
-    temp += this.control2 * 0.5 * g[1] * a[1].tick() * w[1].tick();
+    let temp = (this.vibrato.run(), this.vibrato.out) * this.modDepth * 0.2;
+    for (let i = 0; i < 4; i++) { w[i].wanted = this.baseFrequency * (1.0 + temp) * this.ratios[i]; w[i].retune(); }
+    w[3].phaseOffset = w[3].fileSize * this.twozero.last;
+    temp = g[3] * (a[3].run(), a[3].out) * (w[3].run(), w[3].out);
+    this.twozero.in = temp; this.twozero.run();
+    w[2].phaseOffset = w[2].fileSize * temp;
+    temp = (1.0 - (this.control2 * 0.5)) * g[2] * (a[2].run(), a[2].out) * (w[2].run(), w[2].out);
+    temp += this.control2 * 0.5 * g[1] * (a[1].run(), a[1].out) * (w[1].run(), w[1].out);
     temp *= this.control1;
-    w[0].addPhaseOffset(temp);
-    temp = g[0] * a[0].tick() * w[0].tick();
-    return temp * 0.5;
+    w[0].phaseOffset = w[0].fileSize * temp;
+    temp = g[0] * (a[0].run(), a[0].out) * (w[0].run(), w[0].out);
+    this.out = VOICE_OUT[0] = temp * 0.5;
   }
 }
 
@@ -347,20 +365,21 @@ export class FmVoices extends Fm {
     else if (number === 1) this.setModulationDepth(v);
     else if (number === 128) { this.tilt[0] = v; this.tilt[1] = v * v; this.tilt[2] = this.tilt[1] * v; }
   }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     const { opGains: g, adsr: a, waves: w } = this;
-    let temp = g[3] * a[3].tick() * w[3].tick();
-    const temp2 = this.vibrato.tick() * this.modDepth * 0.1;
-    for (let i = 0; i < 4; i++) w[i].setFrequency(this.baseFrequency * (1.0 + temp2) * this.ratios[i]);
-    w[0].addPhaseOffset(temp * this.mods[0]);
-    w[1].addPhaseOffset(temp * this.mods[1]);
-    w[2].addPhaseOffset(temp * this.mods[2]);
-    w[3].addPhaseOffset(this.twozero.last);
-    this.twozero.tick(temp);
-    temp = g[0] * this.tilt[0] * a[0].tick() * w[0].tick();
-    temp += g[1] * this.tilt[1] * a[1].tick() * w[1].tick();
-    temp += g[2] * this.tilt[2] * a[2].tick() * w[2].tick();
-    return temp * 0.33;
+    let temp = g[3] * (a[3].run(), a[3].out) * (w[3].run(), w[3].out);
+    const temp2 = (this.vibrato.run(), this.vibrato.out) * this.modDepth * 0.1;
+    for (let i = 0; i < 4; i++) { w[i].wanted = this.baseFrequency * (1.0 + temp2) * this.ratios[i]; w[i].retune(); }
+    w[0].phaseOffset = w[0].fileSize * (temp * this.mods[0]);
+    w[1].phaseOffset = w[1].fileSize * (temp * this.mods[1]);
+    w[2].phaseOffset = w[2].fileSize * (temp * this.mods[2]);
+    w[3].phaseOffset = w[3].fileSize * this.twozero.last;
+    this.twozero.in = temp; this.twozero.run();
+    temp = g[0] * this.tilt[0] * (a[0].run(), a[0].out) * (w[0].run(), w[0].out);
+    temp += g[1] * this.tilt[1] * (a[1].run(), a[1].out) * (w[1].run(), w[1].out);
+    temp += g[2] * this.tilt[2] * (a[2].run(), a[2].out) * (w[2].run(), w[2].out);
+    this.out = VOICE_OUT[0] = temp * 0.33;
   }
 }
 

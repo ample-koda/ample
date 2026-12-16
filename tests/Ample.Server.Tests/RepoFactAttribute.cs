@@ -19,14 +19,6 @@ public sealed class RepoFactAttribute : FactAttribute
 
     private static string? FindRoot()
     {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "spec")) && Directory.Exists(Path.Combine(dir.FullName, "src")))
-            {
-                return dir.FullName;
-            }
-        }
-
-        return null;
+        return global::Ample.Testing.RepoRoot.FolderOrNull;
     }
 }

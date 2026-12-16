@@ -5,7 +5,8 @@ import { synthOneVoices } from './synth-one.mjs';
 import { renderSeed } from './stable-rng.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { knobsOf, PhysicalPlayer } from './stk/stk-models.mjs';
-import { blockText, gainOf } from './physical-stream.mjs';
+import { blockText, gainOf, withTuning } from './physical-stream.mjs';
+import { songVersionOf } from './statements.mjs';
 
 export { blockText, gainOf };
 
@@ -26,7 +27,7 @@ export function renderSongPhysical(song, template = null, rate = 44100, bars = 1
     const m = /^\s*([a-z-]+)\s+(.*?)\s*$/.exec(lines[i]);
     if (m) written[m[1]] = m[2];
   }
-  const text = blockText(written, template ? Object.fromEntries(template.parameters.map((p) => [p.name, String(p.default ?? '')])) : undefined);
+  const text = blockText(withTuning(written, songVersionOf(lines)), template ? Object.fromEntries(template.parameters.map((p) => [p.name, String(p.default ?? '')])) : undefined);
   const samplesPerBar = Math.floor(4 * 60 * rate * 1000 / Math.round(songTempo(song) * 1000)), length = bars * samplesPerBar;
   const left = new Float32Array(length);
   const { voices } = synthOneVoices(songNotes(song), { firstBar: 1, barCount: bars, samplesPerBar, beatsPerBar: 4, rate });

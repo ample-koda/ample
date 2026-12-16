@@ -24,6 +24,20 @@ public static class FloatMaster
         return StereoWav.Encode(new StereoBuffer(l, r), rate);
     }
 
+    /// <summary>
+    /// Limits a mix to a ceiling and keeps it float (ample 3): the same limiter as <see cref="Render"/>, but no rounding to 16 bits and no dither, so the master take
+    /// is a float take. The 16-bit step, with dither, happens in the 16-bit export (<see cref="FloatExport"/>) and in the player. A 16-bit mix is read as samples / 32768.
+    /// </summary>
+    /// <param name="mix">The take of the mix.</param>
+    /// <param name="ceilingCentiDb">The ceiling in hundredths of a decibel (-100 is -1 dB), -2400 to 0.</param>
+    /// <returns>The float master take.</returns>
+    public static byte[] RenderFloat(byte[] mix, int ceilingCentiDb)
+    {
+        (float[] left, float[] right, bool stereo, int rate) = FloatTake.Decode(mix);
+        float[][] limited = stereo ? Limit(ceilingCentiDb, rate, left, right) : Limit(ceilingCentiDb, rate, left);
+        return FloatTake.Encode(limited[0], stereo ? limited[1] : null, rate);
+    }
+
     /// <summary>The ceiling of the float limiter as the 16-bit limiter has it (a Q15 gain of full scale), so the two agree on where the ceiling is.</summary>
     /// <param name="ceilingCentiDb">The ceiling in hundredths of a decibel.</param>
     /// <returns>The ceiling (1.0 is full scale).</returns>

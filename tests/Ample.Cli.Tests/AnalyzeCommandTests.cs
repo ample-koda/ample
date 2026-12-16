@@ -5,6 +5,7 @@ using Ample.Storage.Takes;
 namespace Ample.Cli.Tests;
 
 [Trait("Category", "Analysis")]
+[Collection("Working directory")]
 public sealed class AnalyzeCommandTests : IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("ample-cli-analyze-").FullName;
@@ -66,7 +67,7 @@ public sealed class AnalyzeCommandTests : IDisposable
         (code, text) = Run("analyze", id, "--project", project);
         Assert.Equal(1, code);
 
-        string plugins = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "plugins"));
+        string plugins = Path.GetFullPath(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "plugins"));
         Assert.True(Directory.Exists(plugins));
         string cwd = Directory.GetCurrentDirectory();
         Directory.SetCurrentDirectory(Path.GetDirectoryName(plugins)!);

@@ -2,13 +2,14 @@
 // line (same operations in the same order, so the samples equal the C#). Ported from the Synthesis ToolKit in C++ (STK) by Perry R. Cook and Gary P. Scavone,
 // thestk/stk commit 6aacd35, MIT-like licence (LICENSES/stk.txt): Modal, ModalBar, BandedWG, BowTable, VoicForm, SingWave, Modulate, FormSwep, Mesh2D,
 // Resonate, BiQuad, OnePole, FileWvIn. A modification. @ample:physical
-import { M, PI, TWO_PI, ONE_OVER_128, StkRandom, Envelope, SineWave, OneZero, OnePoleGain, DelayL, Adsr } from './stk-core.mjs';
+import { M, PI, TWO_PI, ONE_OVER_128, StkRandom, Envelope, SineWave, OneZero, OnePoleGain, DelayL, Adsr, REGISTER, powCore, sinCosCore, VOICE_OUT } from './stk-core.mjs';
 import { Marmstk1, Impuls20, PhonemeNames, voiceGain, noiseGain, formantFrequency, formantRadius, formantGain } from './stk-tables.mjs';
-import { FileLoop, FILE_RATE, table, interpolate } from './stk-fm.mjs';
+import { FileLoop, FILE_RATE, table } from './stk-fm.mjs';
 
 /** BiQuad with an input gain, a resonance (two poles) and a notch (two zeros), as STK's BiQuad and Filter. */
 export class Reso {
   constructor(sampleRate) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = sampleRate;
     this.b0 = 1.0; this.b1 = 0; this.b2 = 0; this.a1 = 0; this.a2 = 0; this.in1 = 0; this.in2 = 0; this.out1 = 0; this.out2 = 0;
     this.gain = 1.0; this.last = 0;
@@ -28,19 +29,21 @@ export class Reso {
     this.a2 = 0.0;
   }
   clear() { this.in1 = this.in2 = this.out1 = this.out2 = 0; this.last = 0; }
-  tick(input) {
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() { const input = this.in;
     const in0 = this.gain * input;
     let y = (this.b0 * in0) + (this.b1 * this.in1) + (this.b2 * this.in2);
     y -= (this.a2 * this.out2) + (this.a1 * this.out1);
     this.in2 = this.in1; this.in1 = in0; this.out2 = this.out1; this.out1 = y;
     this.last = y;
-    return y;
+    this.out = y;
   }
 }
 
 /** FileWvIn: a rawwave played once at a rate (linear interpolation when the rate is not whole). */
 export class WvIn {
   constructor(raw, sampleRate) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.data = table(raw);
     this.fileSize = raw.length;
     this.time = 0; this.rate = 0; this.interpolate = false; this.finished = false;
@@ -53,18 +56,25 @@ export class WvIn {
     this.interpolate = this.rate % 1.0 !== 0.0;
   }
   reset() { this.time = 0.0; this.finished = false; }
-  tick() {
-    if (this.finished) return 0.0;
-    if (this.time < 0.0 || this.time > this.fileSize - 1.0) { this.finished = true; return 0.0; }
-    const last = this.interpolate ? interpolate(this.data, this.time) : this.data[Math.trunc(this.time)];
+  tick() { this.run(); return this.out; }
+  run() {
+    if (this.finished) { this.out = 0.0; return; }
+    if (this.time < 0.0 || this.time > this.fileSize - 1.0) { this.finished = true; { this.out = 0.0; return; } }
+    let last;
+    if (this.interpolate) {   // interpolate(this.data, this.time), written out (no number boxed per sample)
+      const i = Math.trunc(this.time), alpha = this.time - i;
+      last = this.data[i];
+      if (alpha > 0.0) last += alpha * (this.data[i + 1] - last);
+    } else last = this.data[Math.trunc(this.time)];
     this.time += this.rate;
-    return last;
+    this.out = last;
   }
 }
 
 /** Modal: a strike (a rawwave through a one-pole) into resonant two-pole filters, one per mode. */
 class Modal {
   constructor(sampleRate, modes) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = sampleRate;
     this.modes = modes;
     this.onepole = new OnePoleGain();
@@ -102,24 +112,25 @@ class Modal {
     this.envelope.rate = 1.0;
     this.envelope.setTarget(amplitude);
     this.onepole.setPole(1.0 - amplitude);
-    this.envelope.tick();
+    this.envelope.run();
     this.wave.reset();
     for (let i = 0; i < this.modes; i++) this.filters[i].setResonance(this.modeFrequency(i), this.radii[i]);
   }
   noteOn(frequency, amplitude) { this.strike(amplitude); this.setFrequency(frequency); }
   noteOff(amplitude) { this.damp(1.0 - (amplitude * 0.03)); }
   damp(amplitude) { for (let i = 0; i < this.modes; i++) this.filters[i].setResonance(this.modeFrequency(i), this.radii[i] * amplitude); }
-  tick() {
-    let temp = this.masterGain * this.onepole.tick(this.wave.tick() * this.envelope.tick());
+  tick() { this.run(); return this.out; }
+  run() {
+    let temp = this.masterGain * (this.onepole.in = (this.wave.run(), this.wave.out) * (this.envelope.run(), this.envelope.out), this.onepole.run(), this.onepole.out);
     let temp2 = 0.0;
-    for (let i = 0; i < this.modes; i++) temp2 += this.filters[i].tick(temp);
+    for (let i = 0; i < this.modes; i++) temp2 += (this.filters[i].in = temp, this.filters[i].run(), this.filters[i].out);
     temp2 -= temp2 * this.directGain;
     temp2 += this.directGain * temp;
     if (this.vibratoGain !== 0.0) {
-      temp = 1.0 + (this.vibrato.tick() * this.vibratoGain);
+      temp = 1.0 + ((this.vibrato.run(), this.vibrato.out) * this.vibratoGain);
       temp2 = temp * temp2;
     }
-    return temp2;
+    this.out = VOICE_OUT[0] = temp2;
   }
 }
 
@@ -182,6 +193,7 @@ const BANDED_MAX_MODES = 20, BANDED_MAX_DELAY = 4095;
 /** BandedWG: banded waveguides (uniform bar, tuned bar, glass harmonica, Tibetan bowl), plucked or bowed. */
 export class BandedWG {
   constructor(sampleRate) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = sampleRate;
     this.adsr = new Adsr(sampleRate);
     this.bandpass = []; this.delay = [];
@@ -244,7 +256,7 @@ export class BandedWG {
   pluck(amplitude) {
     const minLength = this.delays[this.nModes - 1];
     for (let i = 0; i < this.nModes; i++) {
-      for (let j = 0; j < Math.trunc(this.delays[i] / minLength); j++) this.delay[i].tick(this.excitation[i] * amplitude / this.nModes);
+      for (let j = 0; j < Math.trunc(this.delays[i] / minLength); j++) (this.delay[i].in = this.excitation[i] * amplitude / this.nModes, this.delay[i].run(), this.delay[i].out);
     }
   }
   noteOn(f, amplitude) {
@@ -253,7 +265,8 @@ export class BandedWG {
     else this.startBowing(amplitude, amplitude * 0.001);
   }
   noteOff(amplitude) { if (!this.doPluck) this.stopBowing((1.0 - amplitude) * 0.005); }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     let input = 0.0;
     if (!this.doPluck) {
       this.velocityInput = this.integrationConstant === 0.0 ? 0.0 : this.integrationConstant * this.velocityInput;
@@ -263,19 +276,24 @@ export class BandedWG {
         this.bowVelocity += this.bowTarget;
         this.bowTarget *= 0.995;
       } else {
-        this.bowVelocity = this.adsr.tick() * this.maxVelocity;
+        this.bowVelocity = (this.adsr.run(), this.adsr.out) * this.maxVelocity;
       }
       input = this.bowVelocity - this.velocityInput;
-      input *= this.bow(input);
+      const sample = input * this.bowSlope;   // bow(input), written out with the maths' core: no number boxed per sample
+      REGISTER[0] = Math.abs(sample) + 0.75; REGISTER[1] = -4.0; powCore();
+      let bowed = REGISTER[0];
+      if (bowed < 0.01) bowed = 0.01;
+      if (bowed > 0.98) bowed = 0.98;
+      input *= bowed;
       input /= this.nModes;
     }
     let data = 0.0;
     for (let k = 0; k < this.nModes; k++) {
-      this.bandpass[k].tick(input + (this.gains[k] * this.delay[k].last));
-      this.delay[k].tick(this.bandpass[k].last);
+      this.bandpass[k].in = input + (this.gains[k] * this.delay[k].last); this.bandpass[k].run();
+      this.delay[k].in = this.bandpass[k].last; this.delay[k].run();
       data += this.bandpass[k].last;
     }
-    return data * 4;
+    this.out = VOICE_OUT[0] = data * 4;
   }
   controlChange(number, value) {
     const v = value * ONE_OVER_128;
@@ -294,20 +312,12 @@ export class BandedWG {
       default: break;
     }
   }
-  // BowTable: (|input x slope| + 0.75)^-4, between 0.01 and 0.98 (offset 0)
-  bow(input) {
-    const sample = input * this.bowSlope;
-    let last = Math.abs(sample) + 0.75;
-    last = M.pow(last, -4.0);
-    if (last < 0.01) last = 0.01;
-    if (last > 0.98) last = 0.98;
-    return last;
-  }
 }
 
 /** FormSwep: a two-pole formant filter that sweeps to a target frequency, radius and gain. */
 export class FormSwep {
   constructor(sampleRate) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = sampleRate;
     this.frequency = 0; this.radius = 0; this.gain = 1.0;
     this.startFrequency = 0; this.startRadius = 0; this.startGain = 0; this.targetFrequency = 0; this.targetRadius = 0; this.targetGain = 1.0;
@@ -317,11 +327,12 @@ export class FormSwep {
   }
   setSweepRate(rate) { this.sweepRate = rate; }
   clear() { this.in1 = this.in2 = this.out1 = this.out2 = 0; }
-  setResonance(f, r) {
-    this.radius = r;
-    this.frequency = f;
+  setResonance(f, r) { this.radius = r; this.frequency = f; this.resonate(); }
+  resonate() {   // setResonance(this.frequency, this.radius), with no number argument or result (#2744)
+    const r = this.radius, f = this.frequency;
     this.a2 = r * r;
-    this.a1 = -2.0 * r * M.cos(TWO_PI * f / this.sampleRate);
+    REGISTER[0] = TWO_PI * f / this.sampleRate; sinCosCore();
+    this.a1 = -2.0 * r * REGISTER[1];
     this.b0 = 0.5 - (0.5 * this.a2);
     this.b1 = 0.0;
     this.b2 = -this.b0;
@@ -333,7 +344,8 @@ export class FormSwep {
     this.deltaFrequency = f - this.frequency; this.deltaRadius = r - this.radius; this.deltaGain = g - this.gain;
     this.sweepState = 0.0;
   }
-  tick(input) {
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() { const input = this.in;
     if (this.dirty) {
       this.sweepState += this.sweepRate;
       if (this.sweepState >= 1.0) {
@@ -345,19 +357,20 @@ export class FormSwep {
         this.frequency = this.startFrequency + (this.deltaFrequency * this.sweepState);
         this.gain = this.startGain + (this.deltaGain * this.sweepState);
       }
-      this.setResonance(this.frequency, this.radius);
+      this.resonate();
     }
     const in0 = this.gain * input;
     let y = (this.b0 * in0) + (this.b1 * this.in1) + (this.b2 * this.in2);
     y -= (this.a2 * this.out2) + (this.a1 * this.out1);
     this.in2 = this.in1; this.in1 = in0; this.out2 = this.out1; this.out1 = y;
-    return y;
+    this.out = y;
   }
 }
 
 /** Modulate: a vibrato plus a random wobble (a noise value held for 330 samples at 22050 Hz, through a one-pole). */
 export class Modulate {
   constructor(sampleRate, random) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.random = random;
     this.vibrato = new SineWave(sampleRate);
     this.vibrato.setFrequency(6.0);
@@ -373,11 +386,12 @@ export class Modulate {
   setVibratoRate(rate) { this.vibrato.setFrequency(rate); }
   setVibratoGain(gain) { this.vibratoGain = gain; }
   setRandomGain(gain) { this.filter.gain = gain; }
-  tick() {
-    let last = this.vibratoGain * this.vibrato.tick();
-    if (this.noiseCounter++ >= this.noiseRate) { this.noiseLast = this.random.noise(); this.noiseCounter = 0; }
-    last += this.filter.tick(this.noiseLast);
-    return last;
+  tick() { this.run(); return this.out; }
+  run() {
+    let last = this.vibratoGain * (this.vibrato.run(), this.vibrato.out);
+    if (this.noiseCounter++ >= this.noiseRate) { this.noiseLast = (this.random.noiseRun(), this.random.out); this.noiseCounter = 0; }
+    last += (this.filter.in = this.noiseLast, this.filter.run(), this.filter.out);
+    this.out = last;
   }
 }
 
@@ -387,6 +401,7 @@ export const SING_START_SEED = 7;
 /** SingWave: a looped rawwave (a glottal pulse) with vibrato, a random pitch wobble, a pitch sweep and a gain envelope. */
 export class SingWave {
   constructor(raw, sampleRate, random) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = sampleRate;
     this.fileSize = raw.length;
     this.wave = new FileLoop(raw, sampleRate);
@@ -400,8 +415,8 @@ export class SingWave {
     this.modulator.setRandomGain(0.005);
     this.setFrequency(75.0);
     this.pitchEnvelope.rate = 1.0;
-    this.tick();
-    this.tick();
+    this.run();
+    this.run();
     this.pitchEnvelope.rate = this.sweepRate * this.rate;
     this.modulator.use(random);
   }
@@ -418,19 +433,21 @@ export class SingWave {
   setGainRate(r) { this.envelope.rate = r; }
   setGainTarget(t) { this.envelope.setTarget(t); }
   noteOff() { this.envelope.setTarget(0.0); }
-  tick() {
-    let newRate = this.pitchEnvelope.tick();
-    newRate += newRate * this.modulator.tick();
-    this.wave.setRate(newRate);
-    let last = this.wave.tick();
-    last *= this.envelope.tick();
-    return last;
+  tick() { this.run(); return this.out; }
+  run() {
+    let newRate = (this.pitchEnvelope.run(), this.pitchEnvelope.out);
+    newRate += newRate * (this.modulator.run(), this.modulator.out);
+    this.wave.rate = newRate; this.wave.interpolate = newRate % 1.0 !== 0.0;   // this.wave.setRate(newRate), written out (no number argument, #2744)
+    let last = (this.wave.run(), this.wave.out);
+    last *= (this.envelope.run(), this.envelope.out);
+    this.out = last;
   }
 }
 
 /** VoicForm: a sung voice, a glottal pulse and noise through four sweeping formant filters (32 phonemes). */
 export class VoicForm {
   constructor(sampleRate, random) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.random = random;
     this.voiced = new SingWave(Impuls20, sampleRate, random);
     this.noiseEnv = new Envelope();
@@ -476,14 +493,15 @@ export class VoicForm {
     else if (number === 1) this.voiced.setVibratoGain(v * 0.2);
     else if (number === 128) { this.voiced.setGainTarget(v); this.onepole.setPole(0.97 - (v * 0.2)); }
   }
-  tick() {
-    let temp = this.onepole.tick(this.onezero.tick(this.voiced.tick()));
-    temp += this.noiseEnv.tick() * this.random.noise();
-    let last = this.filters[0].tick(temp);
-    last += this.filters[1].tick(temp);
-    last += this.filters[2].tick(temp);
-    last += this.filters[3].tick(temp);
-    return last;
+  tick() { this.run(); return this.out; }
+  run() {
+    let temp = (this.onepole.in = (this.onezero.in = (this.voiced.run(), this.voiced.out), this.onezero.run(), this.onezero.out), this.onepole.run(), this.onepole.out);
+    temp += (this.noiseEnv.run(), this.noiseEnv.out) * (this.random.noiseRun(), this.random.out);
+    let last = (this.filters[0].in = temp, this.filters[0].run(), this.filters[0].out);
+    last += (this.filters[1].in = temp, this.filters[1].run(), this.filters[1].out);
+    last += (this.filters[2].in = temp, this.filters[2].run(), this.filters[2].out);
+    last += (this.filters[3].in = temp, this.filters[3].run(), this.filters[3].out);
+    this.out = VOICE_OUT[0] = last;
   }
   // the four formants of a phoneme (the foot control scales the frequencies), its voiced and noise gains
   targets(i, factor) {
@@ -498,6 +516,7 @@ const NX_MAX = 12, NY_MAX = 12, V_SCALE = 0.5;
 /** Mesh2D: a two-dimensional rectilinear waveguide mesh (a drum head or a plate), struck at the input position; junctions [x, y] at x * NY_MAX + y. */
 export class Mesh2D {
   constructor(nX = 10, nY = 10) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.nx = 0; this.ny = 0; this.xInput = 0; this.yInput = 0; this.counter = 0;
     const n = NX_MAX * NY_MAX;
     this.v = new Float64Array(n);
@@ -522,12 +541,11 @@ export class Mesh2D {
     else { this.vxp[i] += amplitude; this.vyp[i] += amplitude; }
   }
   noteOff() {}
-  tick() {
-    const last = (this.counter & 1) !== 0
-      ? this.step(this.vxp1, this.vxm1, this.vyp1, this.vym1, this.vxp, this.vxm, this.vyp, this.vym)
-      : this.step(this.vxp, this.vxm, this.vyp, this.vym, this.vxp1, this.vxm1, this.vyp1, this.vym1);
-    this.counter++;
-    return last;
+  tick() { this.run(); return this.out; }
+  run() {
+    if ((this.counter & 1) !== 0) this.step(this.vxp1, this.vxm1, this.vyp1, this.vym1, this.vxp, this.vxm, this.vyp, this.vym);
+    else this.step(this.vxp, this.vxm, this.vyp, this.vym, this.vxp1, this.vxm1, this.vyp1, this.vym1);
+    this.counter++;   // step() left the output in this.out
   }
   controlChange(number, value) {
     const n = value * ONE_OVER_128;
@@ -553,20 +571,21 @@ export class Mesh2D {
       }
     }
     for (let y = 0; y < ny - 1; y++) {
-      xp1[y] = this.filterY[y].tick(xm[y]);
+      xp1[y] = (this.filterY[y].in = xm[y], this.filterY[y].run(), this.filterY[y].out);
       xm1[((nx - 1) * S) + y] = xp[((nx - 1) * S) + y];
     }
     for (let x = 0; x < nx - 1; x++) {
-      yp1[x * S] = this.filterX[x].tick(ym[x * S]);
+      yp1[x * S] = (this.filterX[x].in = ym[x * S], this.filterX[x].run(), this.filterX[x].out);
       ym1[(x * S) + ny - 1] = yp[(x * S) + ny - 1];
     }
-    return xp[((nx - 1) * S) + ny - 2] + yp[((nx - 2) * S) + ny - 1];
+    this.out = VOICE_OUT[0] = xp[((nx - 1) * S) + ny - 2] + yp[((nx - 2) * S) + ny - 1];   // the output (no number returned per sample)
   }
 }
 
 /** Resonate: noise through a resonant two-pole filter at the note's frequency, under an ADSR. */
 export class Resonate {
   constructor(sampleRate, random) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = sampleRate;
     this.random = random;
     this.adsr = new Adsr(sampleRate);
@@ -586,9 +605,10 @@ export class Resonate {
     else if (number === 1) this.setNotch(this.zeroFrequency, v);
     else if (number === 128) this.adsr.setTarget(v);
   }
-  tick() {
-    let last = this.filter.tick(this.random.noise());
-    last *= this.adsr.tick();
-    return last;
+  tick() { this.run(); return this.out; }
+  run() {
+    let last = (this.filter.in = (this.random.noiseRun(), this.random.out), this.filter.run(), this.filter.out);
+    last *= (this.adsr.run(), this.adsr.out);
+    this.out = VOICE_OUT[0] = last;
   }
 }

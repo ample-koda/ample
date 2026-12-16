@@ -109,6 +109,7 @@ public sealed class SfzDocumentTests
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         AmpleException refused = Assert.Throws<AmpleException>(() => Parse(text.ToString()));
         Assert.Equal("AMP5395", refused.DiagnosticCode);
+        // test-pattern-ok: a liveness bound: the refused input must not expand until memory runs out; the 10 s limit is orders above the work, not a budget
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed.TotalSeconds:0.0} s");
     }
 
@@ -125,6 +126,7 @@ public sealed class SfzDocumentTests
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         AmpleException refused = Assert.Throws<AmpleException>(() => Parse("#include \"i0.sfz\"", includes));
         Assert.Equal("AMP5395", refused.DiagnosticCode);
+        // test-pattern-ok: a liveness bound: the refused input must not expand until memory runs out; the 10 s limit is orders above the work, not a budget
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed.TotalSeconds:0.0} s");
     }
 

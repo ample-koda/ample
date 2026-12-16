@@ -38,7 +38,7 @@ public sealed partial class SongDocument
         if (Queries.OwnerAt(doc, line) is not { } block) return "Not in a block";
         if (play.Kind == "note") return null;   // a note that no instrument plays sounds as the fallback tone (NotePreview), as in the piano roll
         if (block.Type != "drums") return "Only a drums block plays its lanes";
-        return StreamingInstruments.TakeReason(block, ProjectRoot) is { } why ? "No live sound: " + why : null;
+        return StreamingInstruments.TakeReason(block, ProjectRoot, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks)) is { } why ? "No live sound: " + why : null;
     }
 
     /// <summary>Plays a value of the hover once or in a loop at its own length.</summary>

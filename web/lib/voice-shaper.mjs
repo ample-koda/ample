@@ -1,6 +1,7 @@
 // The waveshaper of a synth or sampler 2.0 voice (plan instrument-depth M8): the JavaScript twin of Ample.Audio.Voice.Waveshaper.
 // The curves are cubic pieces with exact antiderivatives, so the first-order antiderivative anti-aliasing needs no logarithm. @ample:voice-shaper
 import { forKind, one, AmpleError } from './voice-synth-patch.mjs';
+import { requireMath } from './sample-math.mjs';
 
 const CURVES = ['soft', 'hard', 'fold', 'tube', 'asym'];
 export const soft = (x) => { const u = Math.min(1, Math.max(-1, x)); return 1.5 * u - 0.5 * u * u * u; };
@@ -45,16 +46,18 @@ export const shaperActive = (s) => !!s && s.mix > 0;
  * One channel through a shaper, a sample at a time: f(x), or f(x, driveDb, bias, mix) with the values the matrix moves (twin of Waveshaper.Process).
  * With the three values given, mix 0 lets the input through and the curve still runs.
  */
-export function createShaper(spec) {
+// M: the block's maths (sample-math.mjs, #2515; EngineMath.Exp10 under exact), required (#2707)
+export function createShaper(spec, M) {
+  requireMath(M);
   const isCurve = CURVES.includes(spec.type);
-  let gain = 10 ** (spec.driveDb / 20), bias = spec.bias / 100, rest = isCurve ? curve(spec.type, bias) : 0, lastDrive = spec.driveDb, lastBias = spec.bias;
+  let gain = M.exp10(spec.driveDb / 20), bias = spec.bias / 100, rest = isCurve ? curve(spec.type, bias) : 0, lastDrive = spec.driveDb, lastBias = spec.bias;
   let prevIn = 0, prevInt = 0, held = 0, count = 0, started = false;
   return (x, driveDb, biasPercent, mixPercent) => {
     if (driveDb === undefined) {
       if (spec.mix <= 0) return x;
       driveDb = spec.driveDb; biasPercent = spec.bias; mixPercent = spec.mix;
     }
-    if (driveDb !== lastDrive) { gain = 10 ** (driveDb / 20); lastDrive = driveDb; }
+    if (driveDb !== lastDrive) { gain = M.exp10(driveDb / 20); lastDrive = driveDb; }
     if (biasPercent !== lastBias) { bias = biasPercent / 100; rest = isCurve ? curve(spec.type, bias) : 0; lastBias = biasPercent; }
     const wet = Math.min(1, Math.max(0, mixPercent / 100));
     const u = x * gain + bias;
@@ -72,7 +75,7 @@ export function createShaper(spec) {
       count = (count + 1) % Math.max(1, spec.downsample);
       y = Math.min(1, Math.max(-1, held));
     } else {
-      const levels = spec.type === 'bits' ? 2 ** (Math.min(16, Math.max(1, spec.bits)) - 1) : spec.steps / 2;
+      const levels = spec.type === 'bits' ? 2 ** (Math.min(16, Math.max(1, spec.bits)) - 1) : spec.steps / 2;   // sample-math-ok: a whole power of two is exact
       y = Math.floor(Math.min(1, Math.max(-1, u - bias)) * levels + 0.5) / levels;
     }
     return x * (1 - wet) + y * wet;

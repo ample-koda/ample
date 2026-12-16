@@ -226,6 +226,21 @@ public sealed class MdaRePsycho
         return channels.Length > 1 ? [left, right] : [left];
     }
 
+    /// <summary>The block on float channels (ample 3): the same steps, the samples stay float (no rounding, no clamp).</summary>
+    /// <param name="channels">The channels (1.0 is full scale).</param>
+    /// <param name="effect">The effect, fresh.</param>
+    /// <returns>The channels.</returns>
+    public static float[][] RenderFloat(float[][] channels, MdaRePsycho effect)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        ArgumentNullException.ThrowIfNull(effect);
+        int n = channels[0].Length;
+        float[] second = channels.Length > 1 ? channels[1] : channels[0];
+        float[] left = new float[n], right = new float[n];
+        for (int i = 0; i < n; i++) (left[i], right[i]) = effect.Step(channels[0][i], second[i], i);
+        return channels.Length > 1 ? [left, right] : [left];
+    }
+
     /// <summary>A float sample of the original as a 16-bit sample: times 32768, rounded half away from zero, clamped (the same rule as the mda De-ess).</summary>
     /// <param name="y">The sample.</param>
     /// <returns>The 16-bit sample.</returns>

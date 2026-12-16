@@ -1,7 +1,7 @@
 namespace Ample.Speech;
 
 /// <summary>Deterministic impulse-train source matching the pinned Humanico glottal model's clock contract.</summary>
-public sealed class HumanicoKlattSource(int sampleRate = 10_000)
+public sealed class HumanicoKlattSource(ISpeechMath maths, int sampleRate = 10_000)
 {
     private double _phase;
     private double _lowpass;
@@ -18,7 +18,7 @@ public sealed class HumanicoKlattSource(int sampleRate = 10_000)
             _phase -= period;
             impulse = amplitude;
         }
-        double coefficient = 1 - Math.Exp(-2 * Math.PI * bandwidthHz / sampleRate);
+        double coefficient = 1 - maths.Exp(-2 * Math.PI * bandwidthHz / sampleRate);
         _lowpass += coefficient * (impulse - _lowpass);
         return _lowpass;
     }

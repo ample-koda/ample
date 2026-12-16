@@ -96,7 +96,7 @@ public static class PitchBend
             }
 
             short[][] source = stereo ? [channels.Left, channels.Right] : [channels.Left];
-            double[][] bent = Autotune.Spectral(source, rate, position => curve[(int)Math.Clamp(position, 0, curve.Length - 1)], false, cancellationToken);
+            double[][] bent = Autotune.Spectral(source, rate, position => curve[(int)Math.Clamp(position, 0, curve.Length - 1)], false, SampleMath.Of(r), cancellationToken);
             short[][] clipped = [.. bent.Select(channel => channel.Select(v => (short)Math.Clamp(Math.Round(v), short.MinValue, short.MaxValue)).ToArray())];
             result.Add(output with { Data = stereo ? StereoWav.Encode(new StereoBuffer(clipped[0], clipped[1]), rate) : Wav.Encode(clipped[0], rate, cancellationToken) });
             changed = true;
@@ -105,8 +105,25 @@ public static class PitchBend
         return changed ? result : outputs;
     }
 
+    /// <summary>The same bend on a wide channel sum (ample 3): the samples are not rounded or clamped back to 16 bits.</summary>
+    internal static double[] NotesWide(double[] buffer, int rate, IReadOnlyList<(int Start, int Length, int Bend)> bends, SampleMath math, CancellationToken cancellationToken)
+    {
+        double[] plain = [.. buffer];
+        if (bends.Count == 0) return plain;
+        double[] curve = new double[buffer.Length];
+        foreach ((int start, int length, int bend) in bends)
+        {
+            for (int i = Math.Max(0, start); i < Math.Min(buffer.Length, start + length); i++)
+            {
+                curve[i] += Math.Clamp(bend, -2400, 2400) / 100.0 * (i - start) / Math.Max(1, length);
+            }
+        }
+
+        return Autotune.SpectralD([plain], rate, position => curve[(int)Math.Clamp(position, 0, curve.Length - 1)], false, math, cancellationToken)[0];
+    }
+
     /// <summary>Bends one channel buffer of the sequencer by the bends of its notes: (start, length in samples, bend in cents).</summary>
-    internal static short[] Notes(short[] buffer, int rate, IReadOnlyList<(int Start, int Length, int Bend)> bends, CancellationToken cancellationToken)
+    internal static short[] Notes(short[] buffer, int rate, IReadOnlyList<(int Start, int Length, int Bend)> bends, SampleMath math, CancellationToken cancellationToken)
     {
         if (bends.Count == 0)
         {
@@ -122,7 +139,7 @@ public static class PitchBend
             }
         }
 
-        double[] bent = Autotune.Spectral([buffer], rate, position => curve[(int)Math.Clamp(position, 0, curve.Length - 1)], false, cancellationToken)[0];
+        double[] bent = Autotune.Spectral([buffer], rate, position => curve[(int)Math.Clamp(position, 0, curve.Length - 1)], false, math, cancellationToken)[0];
         return [.. bent.Select(v => (short)Math.Clamp(Math.Round(v), short.MinValue, short.MaxValue))];
     }
 }

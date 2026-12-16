@@ -18,6 +18,9 @@ public static class MasterTail
     /// <summary>The level under which the sound counts as quiet, in dBFS (RMS).</summary>
     public const double QuietDb = -90;
 
+    // 10^(QuietDb / 20), written out as the platform maths of 0.2.2 gave it on x64, so every machine cuts at the same sample (#2515)
+    internal const double QuietGain = 3.1622776601683795E-05;
+
     /// <summary>Gets whether a master block asks for its tail: <c>tail on</c> or no <c>tail</c> (a block read as ample 1 has <c>tail off</c> written by <see cref="AmpleVersions.ForBuild"/>), and no slice (a slice says where the sound ends).</summary>
     /// <param name="master">The master block.</param>
     /// <returns>True when the song runs on.</returns>
@@ -47,7 +50,7 @@ public static class MasterTail
         long cap = Math.Min(length, songEnd + (long)Math.Round(CapSeconds * sampleRate));
         if (songEnd >= cap) return Math.Min(songEnd, length);
         int window = Math.Max(1, (int)Math.Round(QuietSeconds * sampleRate));
-        double full = 32768.0 * Math.Pow(10, QuietDb / 20);
+        double full = 32768.0 * QuietGain;
         double limit = full * full * window;   // a sum of squares under this over the window: the RMS is under QuietDb
         double[] sums = new double[channels.Count];
         for (long p = songEnd; p < cap; p++)
@@ -73,6 +76,43 @@ public static class MasterTail
         return cap;
     }
 
+    /// <summary>The same as <see cref="End"/> for float channels (ample 3): the samples are read at the 16-bit scale (times 32768), so the quiet level is the same.</summary>
+    /// <param name="channels">The channels (one or two).</param>
+    /// <param name="songEnd">The first sample after the last bar.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <returns>The length to keep.</returns>
+    public static long EndFloat(IReadOnlyList<float[]> channels, long songEnd, int sampleRate)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        long length = channels.Count == 0 ? 0 : channels.Min(c => (long)c.Length);
+        long cap = Math.Min(length, songEnd + (long)Math.Round(CapSeconds * sampleRate));
+        if (songEnd >= cap) return Math.Min(songEnd, length);
+        int window = Math.Max(1, (int)Math.Round(QuietSeconds * sampleRate));
+        double full = 32768.0 * QuietGain;
+        double limit = full * full * window;
+        double[] sums = new double[channels.Count];
+        for (long p = songEnd; p < cap; p++)
+        {
+            if (p == songEnd)
+            {
+                for (int c = 0; c < channels.Count; c++)
+                    for (long i = p; i < Math.Min(length, p + window); i++) sums[c] += (double)channels[c][i] * 32768.0 * channels[c][i] * 32768.0;
+            }
+            else
+            {
+                for (int c = 0; c < channels.Count; c++)
+                {
+                    double gone = channels[c][p - 1] * 32768.0, added = p + window - 1 < length ? channels[c][p + window - 1] * 32768.0 : 0;
+                    sums[c] += added * added - gone * gone;
+                }
+            }
+
+            if (sums.All(s => s < limit)) return p;
+        }
+
+        return cap;
+    }
+
     /// <summary>Cuts a master take (16-bit WAV, mono or stereo) where its tail ends.</summary>
     /// <param name="wav">The take, made over the song and the tail bars.</param>
     /// <param name="songEnd">The first sample after the last bar.</param>
@@ -80,6 +120,15 @@ public static class MasterTail
     public static byte[] Cut(byte[] wav, long songEnd)
     {
         ArgumentNullException.ThrowIfNull(wav);
+        if (FloatTake.Is(wav))
+        {
+            // ample 3: a float master take is cut the same way, and stays float
+            (float[] left, float[] right, bool floatStereo, int floatRate) = FloatTake.Decode(wav);
+            long floatEnd = EndFloat(floatStereo ? [left, right] : [left], songEnd, floatRate);
+            if (floatEnd >= left.Length) return wav;
+            return FloatTake.Encode(left.AsSpan(0, (int)floatEnd).ToArray(), floatStereo ? right.AsSpan(0, (int)floatEnd).ToArray() : null, floatRate);
+        }
+
         (StereoBuffer both, int rate) = ChannelAudio.Decode(wav);
         bool stereo = ChannelAudio.IsStereo(wav);
         short[][] channels = stereo ? [both.Left, both.Right] : [both.Left];

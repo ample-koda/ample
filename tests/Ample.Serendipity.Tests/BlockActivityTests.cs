@@ -162,8 +162,7 @@ public sealed class BlockActivityTests
     [Fact]
     public void Every_block_type_of_the_templates_has_a_visual_character()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         // a template the release rules keep private (release-paths.txt) is not named in this public file
         SpecRoot at = SpecRoot.At(dir!);
         string[] names = [.. Directory.GetFiles(Path.Combine(dir!, "spec", "templates"), "*.json").Select(f => Path.GetFileNameWithoutExtension(f)!)

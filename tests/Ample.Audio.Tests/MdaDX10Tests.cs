@@ -58,8 +58,7 @@ public sealed class MdaDX10Tests
 
     private static string Root()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "Ample.sln"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         return dir!;
     }
 

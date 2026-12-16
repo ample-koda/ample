@@ -1,5 +1,6 @@
 import { barBeats } from './meter.mjs';
 import { gainCurvePlan } from './gain-curve.mjs';
+import { floatAll } from './float-all.mjs';
 
 export function samplerWorkingSetBytes(frames, channels, sampleFrames, sampleChannels) { return frames * channels * 8 + sampleFrames * sampleChannels * 12; }
 
@@ -20,7 +21,7 @@ export async function renderSamplerChannels(sampleChannels, sourceRate, notes, p
       worker.onerror = (event) => reject(new Error(event.message || 'The local sampler preview failed.'));
       const channels = sampleChannels.map((input) => input.slice());
       const buffers = channels.map((channel) => channel.buffer);
-      worker.postMessage({ channels: buffers, sourceRate, notes, params, sampleRate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats() }, buffers);
+      worker.postMessage({ channels: buffers, sourceRate, notes, params, sampleRate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), floatAll: floatAll() }, buffers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

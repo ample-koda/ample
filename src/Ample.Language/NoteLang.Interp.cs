@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -115,7 +116,9 @@ public static partial class NotePipeline
 
         public Evaluation Legacy { get; }
 
-        public string? EvalText(Node ast)
+        public string? EvalText(Node ast) => EvaluationStack.Run(() => EvalTextHere(ast));
+
+        private string? EvalTextHere(Node ast)
         {
             try
             {
@@ -141,6 +144,14 @@ public static partial class NotePipeline
         public long Fuel => fuel;
 
         public PipeValue? Run(Node ast, out string? recipe)
+        {
+            string? made = null;
+            PipeValue? value = EvaluationStack.Run(() => RunHere(ast, out made));
+            recipe = made;
+            return value;
+        }
+
+        private PipeValue? RunHere(Node ast, out string? recipe)
         {
             recipe = null;
             try
@@ -175,6 +186,14 @@ public static partial class NotePipeline
 
         /// <summary>Evaluates a property expression and gives the value in the form the block takes (a number in the unit of the template).</summary>
         public string? RunValue(Node ast, PropertyShape shape, out string? failure)
+        {
+            string? failed = null;
+            string? value = EvaluationStack.Run(() => RunValueHere(ast, shape, out failed));
+            failure = failed;
+            return value;
+        }
+
+        private string? RunValueHere(Node ast, PropertyShape shape, out string? failure)
         {
             failure = null;
             try
@@ -243,6 +262,14 @@ public static partial class NotePipeline
 
         private void Tick(Node n)
         {
+            // every evaluation and statement step passes here: the real stack can run out (nested expressions inside a helper that recurses) before limits.stack-depth does
+            if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            {
+                throw new LangFailure(
+                    "stack-depth",
+                    $"The nesting of the expressions and the recursion of the helpers together are too deep (at most {DepthLimit} helper calls; shorten the nesting)",
+                    n);
+            }
             context.Cancellation.ThrowIfCancellationRequested();
             CheckObserverTime(n);
             if (++fuel > FuelLimit) throw new LangFailure("fuel", $"The helper code used more than {FuelLimit} evaluation steps (the limit of the song is limits.fuel)", n);
@@ -748,6 +775,10 @@ public static partial class NotePipeline
                         marks |= DeepMarks(name) & ValueMarks.Sensitive;
                         return new CallNode("stable", [new StringNode(name is StrV s ? s.V : ValText(name), c.Args[0].Start, c.Args[0].End)], c.Start, c.End, c.NameEnd);
                     }
+
+                // stable() or stable(a, b): evaluating it would call Seed again on the same node, without end (a stack overflow took the process down)
+                case CallNode { Name: "stable" } c:
+                    throw new LangFailure("seed-error", "stable takes one name: stable(\"name\")", c);
 
                 case CallNode { Name: "random-seed" }: return n;
                 case MethodNode { Name: "fork" } m:

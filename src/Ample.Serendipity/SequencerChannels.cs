@@ -31,7 +31,8 @@ public static class SequencerChannels
             "guitar" => [
                 new("set", "Set (a folder of guitar notes)", string.Empty),
                 new("voicing", "Voicing", "open", Options: ["open", "triad", "power"]),
-                new("stagger", "Stagger in ms", "22", 0, 80)],
+                new("stagger", "Stagger in ms", "22", 0, 80),
+                new("tuning", "Tuning of the set", "ample-legacy-v0.2.2", Options: ["ample-legacy-v0.2.2", "exact"])],
             "gm" => [
                 new("file", "SoundFont (.sf2; empty: the General MIDI pack)", string.Empty),
                 new("program", "Program (0 to 127 or a name)", "0", 0, 127),
@@ -39,7 +40,8 @@ public static class SequencerChannels
             "notes" or "bass" or "piano" => [
                 new("wave", "Tone", type == "bass" ? "saw" : type == "piano" ? "triangle" : "square", Options: ["square", "triangle", "saw"]),
                 new("set", "Set (a folder of notes; empty: the tone)", string.Empty),
-                new("shift", "Shift in semitones", type == "bass" ? "-12" : "0", -48, 48)],
+                new("shift", "Shift in semitones", type == "bass" ? "-12" : "0", -48, 48),
+                new("tuning", "Tuning of the set", "ample-legacy-v0.2.2", Options: ["ample-legacy-v0.2.2", "exact"])],
             _ => [],
         };
         list.Add(new ChannelSetting("vol", "Level in dB", "0", -60, 12));

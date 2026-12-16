@@ -6,7 +6,7 @@ public class FliteMarkupTests
     [Fact]
     public void The_plain_text_has_no_tags_and_entities_are_decoded_and_places_map_back()
     {
-        FliteMarkup m = FliteMarkup.Parse("a <emph>b &amp; c</emph> d &lt; e", 95);
+        FliteMarkup m = FliteMarkup.Parse("a <emph>b &amp; c</emph> d &lt; e", 95, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal("a b & c d < e", m.Plain);
         Assert.Equal("a <emph>".Length, m.SourceStart(2));   // b stands after the tag
@@ -16,7 +16,7 @@ public class FliteMarkupTests
     [Fact]
     public void A_less_than_that_is_not_a_tag_stays_a_character()
     {
-        FliteMarkup m = FliteMarkup.Parse("5 < 6 and 7 <8", 95);
+        FliteMarkup m = FliteMarkup.Parse("5 < 6 and 7 <8", 95, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal("5 < 6 and 7 <8", m.Plain);
         Assert.False(m.HasMarkup);
@@ -26,8 +26,8 @@ public class FliteMarkupTests
     [Fact]
     public void Pitch_in_hertz_or_semitones_becomes_a_factor_of_the_pitch_of_the_block()
     {
-        FliteMarkup hz = FliteMarkup.Parse("<pitch 190>x</pitch>", 95);
-        FliteMarkup st = FliteMarkup.Parse("<pitch +12st>x</pitch>", 95);
+        FliteMarkup hz = FliteMarkup.Parse("<pitch 190>x</pitch>", 95, Ample.Speech.SpeechMath.Legacy);
+        FliteMarkup st = FliteMarkup.Parse("<pitch +12st>x</pitch>", 95, Ample.Speech.SpeechMath.Legacy);
 
         Assert.True(hz.TokenFeatures(0, out _, out float shiftHz, out _));
         Assert.True(st.TokenFeatures(0, out _, out float shiftSt, out _));
@@ -38,7 +38,7 @@ public class FliteMarkupTests
     [Fact]
     public void Rate_nests_by_multiplying_and_emph_raises_and_lengthens()
     {
-        FliteMarkup m = FliteMarkup.Parse("<rate 2>a <rate 2>b</rate> <emph>c</emph></rate> d", 95);
+        FliteMarkup m = FliteMarkup.Parse("<rate 2>a <rate 2>b</rate> <emph>c</emph></rate> d", 95, Ample.Speech.SpeechMath.Legacy);
 
         Assert.True(m.TokenFeatures(0, out float outer, out _, out _));
         Assert.Equal(0.5f, outer, 4);
@@ -53,7 +53,7 @@ public class FliteMarkupTests
     [Fact]
     public void A_break_keeps_its_place_and_length()
     {
-        FliteMarkup m = FliteMarkup.Parse("one<break 300ms/> two <break 0.5s/>three", 95);
+        FliteMarkup m = FliteMarkup.Parse("one<break 300ms/> two <break 0.5s/>three", 95, Ample.Speech.SpeechMath.Legacy);
 
         Assert.Equal("one two three", m.Plain);
         Assert.Equal([new MarkupBreak(3, 300), new MarkupBreak(8, 500)], m.Breaks);
@@ -77,7 +77,7 @@ public class FliteMarkupTests
     [InlineData("<pitch 100", "not closed with '>'")]
     public void A_wrong_tag_says_what_is_wrong(string text, string message)
     {
-        ArgumentException error = Assert.Throws<ArgumentException>(() => FliteMarkup.Parse(text, 95));
+        ArgumentException error = Assert.Throws<ArgumentException>(() => FliteMarkup.Parse(text, 95, Ample.Speech.SpeechMath.Legacy));
 
         Assert.Contains(message, error.Message, StringComparison.Ordinal);
     }
@@ -88,7 +88,7 @@ public class FliteMarkupTests
         string deep = string.Concat(Enumerable.Repeat("<emph>", FliteMarkup.MaxDepth + 1)) + "x";
         string many = string.Concat(Enumerable.Repeat("a<break 10ms/>", FliteMarkup.MaxBreaks + 1));
 
-        Assert.Contains("open at the same time", Assert.Throws<ArgumentException>(() => FliteMarkup.Parse(deep, 95)).Message, StringComparison.Ordinal);
-        Assert.Contains("breaks", Assert.Throws<ArgumentException>(() => FliteMarkup.Parse(many, 95)).Message, StringComparison.Ordinal);
+        Assert.Contains("open at the same time", Assert.Throws<ArgumentException>(() => FliteMarkup.Parse(deep, 95, Ample.Speech.SpeechMath.Legacy)).Message, StringComparison.Ordinal);
+        Assert.Contains("breaks", Assert.Throws<ArgumentException>(() => FliteMarkup.Parse(many, 95, Ample.Speech.SpeechMath.Legacy)).Message, StringComparison.Ordinal);
     }
 }

@@ -461,6 +461,13 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(peaks);
         masterWave = peaks.TryGetValue(string.Empty, out WavePeaks? master) && master.Columns >= 2 ? new WavePyramid(master) : null;
+        clipWaves.Clear();
+        clipShapes.Clear();
+        foreach ((string block, WavePeaks p) in peaks)
+        {
+            if (block.Length > 0 && p.Columns >= 2) clipWaves[block] = new WavePyramid(p);
+        }
+
         // the part that is new since the last call fades in: a take that is still being read grows softly instead of in hard steps
         double read = master?.ReadPart ?? 1;
         solidPart = masterWave is null || read < readPart ? 0 : readPart;
@@ -735,7 +742,7 @@ public sealed partial class PlaylistView : FrameworkElement
                         string mark = string.Create(CultureInfo.InvariantCulture, $"{shownState.State}: {level:0.##}");
                         dc.DrawText(Text(mark, SmallFace, 10, level > 0 ? TextBrush : Muted, dpi, 160), new Point(HeaderWidth + 4, top + 2));
                     }
-   // a line the preview leaves out
+                    // a line the preview leaves out
                     break;
                 case RowKind.Sub when row.Line is { } line && row.Block is { } block:
                     DrawSubBar(dc, row, line, block, w, dpi);
@@ -763,7 +770,7 @@ public sealed partial class PlaylistView : FrameworkElement
             dc.DrawText(Text(empty, SmallFace, 12, Muted, dpi, Math.Max(20, areaWidth - 24)), new Point(HeaderWidth + 12, RulerHeight + 12 + ContentHeight - scrollY));
         }
 
-        if (IsKeyboardFocused && keyboardUsed) dc.DrawRectangle(null, SelectedPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));
+        if (ShotFocus.Shows(this) && keyboardUsed) dc.DrawRectangle(null, SelectedPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));
     }
 
     private void DrawClips(DrawingContext dc, Row row, PlaylistLine line, double w, double dpi)
@@ -776,12 +783,61 @@ public sealed partial class PlaylistView : FrameworkElement
             (Brush fill, Pen edge) = ClipColours(types.GetValueOrDefault(clip.Block) ?? string.Empty);
             bool chosen = selectedClip is { } c && c.Block == clip.Block && c.Index == clip.Index;
             dc.DrawRoundedRectangle(clip.Implicit ? ImplicitFill : fill, chosen ? SelectedPen : clip.Implicit ? ImplicitEdge : edge, box, 4, 4);
+            bool waved = showClipWaves && box.Height >= 24 && clipWaves.TryGetValue(clip.Block, out WavePyramid? wave) && DrawClipWave(dc, line, clip, at, length, box, wave, w);
             string name = clip.Name.Length > 0 ? clip.Name : clip.Block;
             if (clip.Implicit) name += " (whole song)";
             else if (clip.Auto && length == clip.Length) name += " (auto)";
             double left = Math.Max(box.Left, HeaderWidth) + 6, room = box.Right - 6 - left;
-            if (room >= 14) dc.DrawText(Text(name, SmallFace, 11.5, TextBrush, dpi, room), new Point(left, box.Top + ((box.Height - 16) / 2)));
+            if (room >= 14) dc.DrawText(Text(name, SmallFace, 11.5, TextBrush, dpi, room), new Point(left, waved ? box.Top : box.Top + ((box.Height - 16) / 2)));   // over its wave: at the top
         }
+    }
+
+    // the waveforms of the blocks of the built song, for their clips (FL): a placed block's take starts at its first clip (TimelineView.ClipWaveSpan)
+    private readonly Dictionary<string, WavePyramid> clipWaves = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string, double, double, Rect, int), StreamGeometry> clipShapes = [];
+    private bool showClipWaves = true;
+
+    /// <summary>Shows or hides the waveforms in the clips (the master row keeps its own).</summary>
+    /// <param name="shown">True to show them.</param>
+    public void ShowClipWaves(bool shown)
+    {
+        showClipWaves = shown;
+        InvalidateVisual();
+    }
+
+    /// <summary>The seconds of its block's take that a clip shows: from the clip's bar, counted from the first clip of the block (where its take starts).</summary>
+    internal static (double From, double To) ClipWaveSeconds(PlaylistLine line, PlaylistClip clip, int at, int length, double barSeconds)
+    {
+        int takeStart = clip.Implicit ? 1 : int.MaxValue;
+        if (!clip.Implicit)
+        {
+            foreach (PlaylistClip other in line.Clips)
+            {
+                if (other.Block == clip.Block && !other.Implicit) takeStart = Math.Min(takeStart, other.At);
+            }
+        }
+
+        return TimelineView.ClipWaveSpan(at, length, takeStart == int.MaxValue ? 1 : takeStart, barSeconds);
+    }
+
+    private bool DrawClipWave(DrawingContext dc, PlaylistLine line, PlaylistClip clip, int at, int length, Rect box, WavePyramid wave, double width)
+    {
+        Rect inner = new(box.Left + 1, box.Top + 14, Math.Max(1, box.Width - 2), Math.Max(4, box.Height - 16));
+        (double from, double to) = ClipWaveSeconds(line, clip, at, length, beatsPerBar * 60 / waveTempo);
+        double left = Math.Max(inner.Left, HeaderWidth), right = Math.Min(inner.Right, width);
+        if (right - left < 2 || to <= from || to <= 0 || from >= wave.Seconds) return false;
+        int level = wave.LevelFor(to - from, inner.Width);
+        (string, double, double, Rect, int) key = (clip.Block, from, to, inner, level);
+        if (!clipShapes.TryGetValue(key, out StreamGeometry? shape))
+        {
+            if (clipShapes.Count > 512) clipShapes.Clear();   // zooming and scrolling make new boxes: start again instead of growing
+            shape = TimelineView.ClipShape(wave, level, from, to, inner, left, right);
+            clipShapes[key] = shape;
+        }
+
+        (Brush fill, Pen outline) = WaveColors.For(clip.Block);
+        dc.DrawGeometry(fill, outline, shape);
+        return true;
     }
 
     // a block of an open chain: a thin bar over the bars of its line's clips
@@ -1623,7 +1679,8 @@ public sealed partial class PlaylistView : FrameworkElement
             (muted.Contains(key) ? "Unmute (preview)" : "Mute (preview)", Keys("pl-mute"), true, () => ToggleMute(line.Id)),
             (soloed.Contains(key) ? "Take the solo away (preview)" : "Solo (preview)", Keys("pl-solo"), true, () => ToggleSolo(line.Id)),
             ("Hear the preview", Keys("pl-hear"), true, () => PreviewRequested?.Invoke(MutedLines, SoloedLines)),
-            ("Play this line on its own", string.Empty, line.TakeBlock is not null, () => { if (line.TakeBlock is { } b) ClipPlayRequested?.Invoke(b); }),
+            ("Play this line on its own", string.Empty, line.TakeBlock is not null, () => { if (line.TakeBlock is { } b) ClipPlayRequested?.Invoke(b); }
+        ),
             ("Show in the source editor", string.Empty, line.NameBlock.Length > 0, () => BlockOpened?.Invoke(line.NameBlock)),
             ("Game score states...", string.Empty, HasGameScore?.Invoke() == true, () => StatesRequested?.Invoke()));
         if (line.TakeBlock is { } last && menuOpen is { } menu)
@@ -1637,7 +1694,8 @@ public sealed partial class PlaylistView : FrameworkElement
         if (clip.Implicit)
         {
             ShowMenu(
-                ($"{clip.Block} has no placement: it plays the whole song", string.Empty, false, () => { }),
+                ($"{clip.Block} has no placement: it plays the whole song", string.Empty, false, () => { }
+            ),
                 ("Give it a placement...", string.Empty, true, () => PlaceRequested?.Invoke(clip.Block)),
                 ("Show in the source editor", string.Empty, true, () => BlockOpened?.Invoke(clip.Block)));
             return;
@@ -1648,11 +1706,13 @@ public sealed partial class PlaylistView : FrameworkElement
         ShowMenu(
             (string.Create(CultureInfo.InvariantCulture, $"Edit timing · bar {clip.At}, {clip.Length} bars"), Keys("arr-timing"), true, () => TimingRequested?.Invoke(clip.Block, clip.Index)),
             (splitAt is { } s ? string.Create(CultureInfo.InvariantCulture, $"Split at bar {s}") : "Split (the clip is one bar)", Keys("arr-split"), splitAt is not null,
-                () => { if (splitAt is { } bar) ClipSplitRequested?.Invoke(clip.Block, clip.Index, bar); }),
+                () => { if (splitAt is { } bar) ClipSplitRequested?.Invoke(clip.Block, clip.Index, bar); }
+        ),
             ("Copy after it", Keys("arr-copy"), true, () => ClipCopyRequested?.Invoke(clip.Block, clip.Index)),
             ("Play this block on its own", Keys("arr-play-block"), true, () => ClipPlayRequested?.Invoke(clip.Block)),
             ("Show in the source editor", Keys("arr-show-source"), true, () => BlockOpened?.Invoke(clip.Block)),
-            ("Copy clip", "Ctrl+C", true, () => { copiedClip = (clip.Block, clip.Length); UpdateStatus(); }),
+            ("Copy clip", "Ctrl+C", true, () => { copiedClip = (clip.Block, clip.Length); UpdateStatus(); }
+        ),
             ("Delete clip", "Del", parts > 1, () => PartRemoveRequested?.Invoke(clip.Block, clip.Index)));
         if (menuOpen is { } menu)
         {
@@ -1692,7 +1752,8 @@ public sealed partial class PlaylistView : FrameworkElement
             {
                 SectionsChanged?.Invoke([.. sections, new SongSection(name, at, length)]);
             }
-        }));
+        }
+        ));
     }
 
     private void RenameSection(int index)

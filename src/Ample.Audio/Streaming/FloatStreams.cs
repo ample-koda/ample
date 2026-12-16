@@ -24,9 +24,27 @@ public interface IFloatStreamingEffect : IStreamingEffect
 }
 
 /// <summary>
+/// A live instrument whose build writes a float take (ample 2, <see cref="FloatTake.Makes(string, bool, FloatMode)"/>: a synth 2.0 with takes float): it gives the build's float samples
+/// to a reader of floats, and to <see cref="IStreamingInstrument.Render"/> the 16-bit steps a 16-bit block reads from that take (<see cref="FloatTake.Round"/>).
+/// </summary>
+public interface IFloatInstrument : IStreamingInstrument
+{
+    /// <summary>Gets whether this twin gives floats (its build writes a float take); false: it gives the build's 16-bit samples only.</summary>
+    bool GivesFloat { get; }
+
+    /// <summary>Writes the next frames as floats (interleaved for <paramref name="channels"/>, 1.0 is full scale), the samples of the float take; it moves on as
+    /// <see cref="IStreamingInstrument.Render"/> does.</summary>
+    /// <param name="interleaved">The samples.</param>
+    /// <param name="frames">How many frames (not past the end of the take).</param>
+    /// <param name="channels">The channels of the buffer.</param>
+    void RenderFloat(Span<float> interleaved, int frames, int channels);
+}
+
+/// <summary>
 /// The master live (ample 2): a 16-bit mix goes through the 16-bit limiter as before; a float mix through the float limiter of the build
 /// (<see cref="FloatMaster"/>, the same steps sample by sample from the first frame of the take) and one dithered rounding keyed by the frame of the song.
 /// From the start of the take it gives the build's samples; after a seek the warm-up brings the limiter's state close, not to the bit.
+/// In ample 3 (<c>keepsFloat</c>) the master gives the limited floats as they are, like <see cref="FloatMaster.RenderFloat"/>: no rounding and no dither.
 /// </summary>
 public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
 {
@@ -35,6 +53,7 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
     private readonly int release;
     private readonly int channels;
     private readonly StreamTiming? timing;
+    private readonly bool keepsFloat;
     private readonly uint key = FloatTake.DitherKey(0);   // the master is seed-free, as in the build
     private readonly long[] queueIndex;
     private readonly double[] queueNeed;
@@ -53,8 +72,10 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
     /// <param name="rate">The song's rate.</param>
     /// <param name="channels">The channels of the chain.</param>
     /// <param name="timing">The song's timing (the frame of the song of a take frame).</param>
-    public FloatMasterTwin(IStreamingEffect inner, int ceilingCentiDb, int rate, int channels, StreamTiming? timing)
+    /// <param name="keepsFloat">Whether the master take stays float (ample 3): the floats leave unrounded.</param>
+    public FloatMasterTwin(IStreamingEffect inner, int ceilingCentiDb, int rate, int channels, StreamTiming? timing, bool keepsFloat = false)
     {
+        this.keepsFloat = keepsFloat;
         this.inner = inner ?? throw new ArgumentNullException(nameof(inner));
         ceiling = FloatMaster.Ceiling(ceilingCentiDb);
         look = FloatMaster.LookFrames(rate);
@@ -77,10 +98,10 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
     public int LatencyFrames => look;
 
     /// <inheritdoc/>
-    public bool GivesFloat => false;
+    public bool GivesFloat => keepsFloat;
 
     /// <inheritdoc/>
-    public bool TakesFloat(bool inputFloat) => inputFloat;
+    public bool TakesFloat(bool inputFloat) => keepsFloat || inputFloat;
 
     /// <inheritdoc/>
     public void Process(Span<int> interleaved, int frames) => inner.Process(interleaved, frames);
@@ -121,6 +142,13 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
             if (k < 0)
             {
                 for (int ch = 0; ch < c; ch++) interleaved[(f * c) + ch] = 0;
+                continue;
+            }
+
+            if (keepsFloat)
+            {
+                interleaved[f * c] = left;
+                if (c > 1) interleaved[(f * c) + 1] = right;
                 continue;
             }
 

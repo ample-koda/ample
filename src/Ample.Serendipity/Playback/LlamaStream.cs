@@ -1,3 +1,5 @@
+using Ample.Audio.Engine;
+
 namespace Ample.Serendipity.Playback;
 
 /// <summary>The settings of the live Delay Llama voice, in the units of web/lib/clientside-delay-llama.mjs (DEFAULTS): places 0..1, times in ms, gain in dB.</summary>
@@ -54,10 +56,14 @@ public sealed record LlamaSettings
     /// <summary>Gets the leveler (0..1).</summary>
     public double Leveler { get; init; } = 0.5;
 
+    /// <summary>Gets a value indicating whether the output passes the soft knee of ample 1 and 2 instead of the clean limit (LlamaLimit).</summary>
+    public bool Knee { get; init; }
+
     /// <summary>The settings of a block from its parameters as written in the song (the twin of <c>llamaSettings</c>); a curve gives the default.</summary>
     /// <param name="value">Gives the value of a parameter, or null.</param>
+    /// <param name="blockVersion">The version the block is read as (AmpleVersions.OfBlock): the limit of a block without a limit line follows it.</param>
     /// <returns>The settings.</returns>
-    public static LlamaSettings From(Func<string, string?> value)
+    public static LlamaSettings From(Func<string, string?> value, int blockVersion)
     {
         ArgumentNullException.ThrowIfNull(value);
         LlamaSettings d = new();
@@ -71,12 +77,24 @@ public sealed record LlamaSettings
             ? fallback : vowel ? LlamaPad.VowelOf(value(name)) : Math.Clamp(LlamaPad.KnobValue(value(name), fallback * 100) / 100, 0, 1);
         return new LlamaSettings
         {
-            Vowel = Place("vowel", d.Vowel, true), Voice = Place("voice", d.Voice, false), Mouth = Place("mouth", d.Mouth, false),
-            GlideMs = Num("glide", d.GlideMs, 0, 2000), Vibrato = Num("vibrato", 30, 0, 100) / 100, VibratoHz = Num("vibrato_rate", d.VibratoHz, 0.5, 12),
-            Breath = Num("breath", 50, 0, 100) / 100, Unison = (int)Math.Round(Num("unison", 1, 1, 7)), DetuneCents = Num("detune", d.DetuneCents, 0, 100),
-            Spread = Num("spread", 60, 0, 100) / 100, AttackMs = Num("attack", d.AttackMs, 0, 5000), DecayMs = Num("decay", d.DecayMs, 0, 5000),
-            Sustain = Num("sustain", 85, 0, 100) / 100, ReleaseMs = Num("release", d.ReleaseMs, 0, 8000), GainDb = Num("gain", d.GainDb, -48, 12),
-            Echo = Num("echo", 0, 0, 100) / 100, Leveler = Num("leveler", 50, 0, 100) / 100,
+            Vowel = Place("vowel", d.Vowel, true),
+            Voice = Place("voice", d.Voice, false),
+            Mouth = Place("mouth", d.Mouth, false),
+            GlideMs = Num("glide", d.GlideMs, 0, 2000),
+            Vibrato = Num("vibrato", 30, 0, 100) / 100,
+            VibratoHz = Num("vibrato_rate", d.VibratoHz, 0.5, 12),
+            Breath = Num("breath", 50, 0, 100) / 100,
+            Unison = (int)Math.Round(Num("unison", 1, 1, 7)),
+            DetuneCents = Num("detune", d.DetuneCents, 0, 100),
+            Spread = Num("spread", 60, 0, 100) / 100,
+            AttackMs = Num("attack", d.AttackMs, 0, 5000),
+            DecayMs = Num("decay", d.DecayMs, 0, 5000),
+            Sustain = Num("sustain", 85, 0, 100) / 100,
+            ReleaseMs = Num("release", d.ReleaseMs, 0, 8000),
+            GainDb = Num("gain", d.GainDb, -48, 12),
+            Echo = Num("echo", 0, 0, 100) / 100,
+            Leveler = Num("leveler", 50, 0, 100) / 100,
+            Knee = Ample.Language.LlamaLimit.IsLegacy(value("limit"), blockVersion),
         };
     }
 }
@@ -101,6 +119,7 @@ public sealed class LlamaStream
     private int heldCount, active = 1, echoPos;
     private long sample;
     private double leveler, vowel, voice, mouth, bend, bendTarget;
+    private DelayLlama.OutputStage stage;   // the build's knee or clean limit (one rule): made again when the knee changes
     private LlamaSettings s = new();
 
     /// <summary>Initializes a new instance of the <see cref="LlamaStream"/> class.</summary>
@@ -118,6 +137,7 @@ public sealed class LlamaStream
         attack = 1 - Math.Exp(-1 / (this.rate * 0.01));
         release = 1 - Math.Exp(-1 / (this.rate * 0.25));
         smooth = 1 - Math.Exp(-1 / (this.rate * 0.012));
+        stage = new DelayLlama.OutputStage(s.Knee, this.rate);
         Apply(new LlamaSettings());
         (vowel, voice, mouth) = (s.Vowel, s.Voice, s.Mouth);
     }
@@ -148,6 +168,7 @@ public sealed class LlamaStream
     {
         ArgumentNullException.ThrowIfNull(next);
         bool spread = Math.Clamp(next.Unison, 1, 7) != active || next.DetuneCents != s.DetuneCents || next.Spread != s.Spread;
+        if (next.Knee != s.Knee) stage = new DelayLlama.OutputStage(next.Knee, rate);
         s = next;
         if (!spread) return;
         active = Math.Clamp(next.Unison, 1, 7);
@@ -256,13 +277,12 @@ public sealed class LlamaStream
             double peak = Math.Max(Math.Abs(l), Math.Abs(r));
             leveler += (peak > leveler ? attack : release) * (peak - leveler);
             double g = 1 - (level * (1 - (leveler > 0.3 ? 0.3 / leveler : 1)));
-            left[i] = (float)Soft(l * g);
-            right[i] = (float)Soft(r * g);
+            (double outLeft, double outRight) = stage.Next(l * g, r * g);
+            left[i] = (float)outLeft;
+            right[i] = (float)outRight;
             sample++;
         }
     }
-
-    private static double Soft(double x) => Math.Abs(x) < 0.8 ? x : Math.Sign(x) * (0.8 + (0.2 * Math.Tanh((Math.Abs(x) - 0.8) / 0.2)));
 
     private void RemoveHeld(int at)
     {

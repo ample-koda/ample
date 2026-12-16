@@ -40,11 +40,29 @@ internal static class EndDeclick
     internal static int FadeOf(int length, int sampleRate) => Math.Min(length, sampleRate * Milliseconds / 1000);
 
     /// <summary>A sample at place <paramref name="k"/> of the fade (one rule for Build and the streaming twins).</summary>
-    internal static long Faded(long value, int k, int fade)
+    internal static long Faded(long value, int k, int fade) => value * GainOf(k, fade) / 32768;
+
+    /// <summary>The Q15 gain at place <paramref name="k"/> of a fade of <paramref name="fade"/> samples.</summary>
+    internal static long GainOf(int k, int fade)
     {
         long x = (long)(fade - 1 - k) * 32768 / (fade - 1);   // 1.0 at the start of the fade, 0 at the last sample (fifteen bits behind the point)
-        long gain = ((3 * x * x) - (2 * x * x * x / 32768)) / 32768;
-        return value * gain / 32768;
+        return ((3 * x * x) - (2 * x * x * x / 32768)) / 32768;
+    }
+
+    /// <summary>The same fade on a float-mode sum (ample 3): the same gains and the same test, the samples keep their fractions (no integer step).</summary>
+    internal static void ApplyFloat(double[]? buffer, int length, int sampleRate)
+    {
+        if (buffer is null || length < 2) return;
+        int fade = FadeOf(length, sampleRate);
+        if (fade < 2) return;
+        bool sounding = false;
+        for (int i = Math.Max(0, length - Watched); i < length; i++) sounding |= buffer[i] != 0;
+        if (!sounding) return;
+        for (int k = 0; k < fade; k++)
+        {
+            int at = length - fade + k;
+            buffer[at] = buffer[at] * GainOf(k, fade) / 32768.0;
+        }
     }
 
     /// <summary>The number of samples at the end that decide whether the fade is applied (one of them is not 0).</summary>

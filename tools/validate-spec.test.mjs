@@ -1,5 +1,5 @@
 // Tests for validate-spec.mjs: the real spec passes, and deliberate breakage is reported. Run: node --test ample/tools/validate-spec.test.mjs
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,9 +10,18 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ample = path.join(here, '..');
 const run = root => spawnSync(process.execPath, [path.join(here, 'validate-spec.mjs')], { env: { ...process.env, AMPLE_ROOT: root }, encoding: 'utf8' });
+// every copy is about 180 MB: they are removed when the file's tests end (they were left in the temp folder, one per test, every check-all run)
+const made = [];
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const copy = () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ample-spec-'));
+  made.push(tmp);
   for (const d of ['spec', 'spec-tests', path.join('docs', 'language'), path.join('tests', 'Ample.Language.Tests')]) fs.cpSync(path.join(ample, d), path.join(tmp, d), { recursive: true });
+  // the language docs link to plan pages that only the working repository has (the public tree has no such links): copy them where present, or every broken copy also
+  // reports two dead links (the link check is tested by the real spec above)
+  for (const f of [path.join('plan', 'README.md'), path.join('plan', '12-help-generator.md')]) {
+    if (fs.existsSync(path.join(ample, f))) fs.cpSync(path.join(ample, f), path.join(tmp, f));
+  }
   return tmp;
 };
 
@@ -32,6 +41,13 @@ test('a code without an invalid case or a wrong example is reported', () => {
   j.diagnostics.find((d) => d.code === 'AMP2010').wrongExample = ''; fs.writeFileSync(catalog, JSON.stringify(j));
   fs.rmSync(path.join(tmp, 'spec-tests', 'invalid', 'AMP2010-cycle.expected-diagnostics.json'));
   fs.rmSync(path.join(tmp, 'spec-tests', 'invalid', 'AMP2010-cycle.amplet'));
+  // another invalid case may expect AMP2010 too (AMP2017-tangled-note-graph does): take the code out of every expected file, so nothing covers it
+  const invalid = path.join(tmp, 'spec-tests', 'invalid');
+  for (const f of fs.readdirSync(invalid).filter((x) => x.endsWith('.expected-diagnostics.json'))) {
+    const expected = JSON.parse(fs.readFileSync(path.join(invalid, f), 'utf8'));
+    const kept = expected.filter((d) => d.code !== 'AMP2010');
+    if (kept.length !== expected.length) fs.writeFileSync(path.join(invalid, f), JSON.stringify(kept));
+  }
   const r = run(tmp); assert.notEqual(r.status, 0); assert.match(r.stderr, /AMP2010/);
 });
 

@@ -67,10 +67,9 @@ public sealed class ExportFormatTests
         Assert.Contains("s32", ExportOptions.FfmpegArguments("i", "o", ExportFormat.Flac, new ExportFormatOptions()));
     }
 
-    [Fact]
+    [FfmpegFact]
     public async Task Each_format_is_written_with_a_header_and_a_length()
     {
-        if (SongExport.FindFfmpeg() is null) return;   // ffmpeg is not on the PATH of this machine: nothing to encode with
         string root = Directory.CreateTempSubdirectory("export").FullName;
         try
         {
@@ -91,5 +90,12 @@ public sealed class ExportFormatTests
             Assert.InRange(new FileInfo(Path.Combine(root, "out.wav")).Length, 264_600, 264_800);   // 2 s, mono, 24 bit, plus the header
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    /// <summary>A test that encodes with ffmpeg: Skipped with the reason where it is not on the PATH (#2523: was a silent return).</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class FfmpegFactAttribute : FactAttribute
+    {
+        public override string? Skip { get => base.Skip ?? (SongExport.FindFfmpeg() is null ? "ffmpeg is not on the PATH of this machine: nothing to encode with" : null); set => base.Skip = value; }
     }
 }

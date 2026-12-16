@@ -115,6 +115,12 @@ Autocomplete (`Ctrl+Space`, the grey suggestion) stays local and never calls Cod
 
 `/api/ai/policy` is reachable with the token of a project, and the token of a project is not the administrator of the machine. So over the API the policy can only be **tightened**: a capability can be switched off, never on, `unsafeNoSandbox` can be switched off but never on, and the program that is started as Codex (`codexPath`) cannot be changed at all (error AMP5459). Allowing more is done by editing the policy file `%LOCALAPPDATA%ampleai-policy.json` (or setting `AMPLE_CODEX`), which requires access to the machine. The settings page shows a switch that is off as disabled, with that explanation.
 
+## When the policy file cannot be used
+
+A missing `ai-policy.json` means the defaults (everything allowed). A file that exists but cannot be used does not: after three short tries for a transient read error, a file that cannot be read, is empty or truncated, or is not a JSON object turns every assistant and mode off and `unsafeNoSandbox` off. A flag that is present but not true or false is off, the other settings of the file stay as written. The reason is written to the server log and returned as `error` by `/api/ai/policy` (diagnostic AMP5466). Fix or remove the file to restore the policy.
+
+While the file is unusable, `POST /api/ai/policy` changes nothing (AMP5466), so the API cannot replace a broken file. The server writes the file through a temporary file that is moved over the old one, and one lock covers reading, checking and writing a request, so a reader sees either the old or the new policy.
+
 ## "Changeset only": what it is and why it is not a separate mode
 
 The idea (owner, 2026-10-09): Codex starts with **no ability to write anywhere** and its output is a **changeset** (a list of file changes) that AMPLE shows, checks and applies after approval.

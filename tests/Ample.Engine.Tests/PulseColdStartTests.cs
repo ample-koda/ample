@@ -220,6 +220,7 @@ public sealed class PulseColdStartTests(ITestOutputHelper output)
         quick?.Dispose();
         if (Env("AMPLE_CS_OUT") is { } wav) WriteWav(wav, wavL, wavR);
         if (Env("AMPLE_CS_REF") is not { } reference) return;
+        // test-pattern-ok: only on a measuring run that names AMPLE_CS_REF; the rest of the run then reads that listen cache on purpose
         Environment.SetEnvironmentVariable("AMPLE_PULSE_LISTEN_CACHE", reference);
         PulseSeekListenTests.Scenario full = await PulseSeekListenTests.BuildSongAsync(song, output);
         long differ = 0, total = 0;

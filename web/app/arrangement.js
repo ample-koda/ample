@@ -11,6 +11,7 @@ import { sectionsOf } from './store.js';
 import { seamSpans, seamText } from '../lib/seam-spans.mjs';
 import { drawControl } from './control-lane.js';
 import { masterTakeOf } from '../lib/transport-model.mjs';
+import { drawWave, fitCanvas, addClipWave } from './wave-draw.js';
 import { download, drawPeaks, onPlayer, peaksOf, play, playerState, seekFraction, setLoop, stop, toggle } from './player.js';
 import { focusNode } from './canvas.js';
 import { gotoSource } from './panels.js';
@@ -112,6 +113,7 @@ const BAR_KEYS = 'Arrow keys move it, Shift with the arrows changes its length, 
 const barLabel = (title, kind, at, length) => `${title}${kind ? `, ${kind}` : ''}, bar ${at}, ${length} bars. ${BAR_KEYS}`;
 
 export function renderArrangement() {
+  lastTransport = null;   // the players are new elements
   const box = $('#b-arr');
   if (!box) return;
   const scrollBars = ($('#arr')?.scrollLeft || 0) / Number($('#arr')?.dataset.barWidth || bw);
@@ -166,9 +168,11 @@ export function renderArrangement() {
   if (!take) wave.setAttribute('aria-disabled', 'true');
   wave.dataset.secondsPerBar = String(barBeats() * 60 / tempo);
   wave.dataset.firstBar = '1';
-  const cvs = el('canvas', { width: 800, height: 44, style: 'position:absolute;height:100%;display:block' });
-  const head = el('div', { id: 'tp-head', style: 'position:absolute;top:0;bottom:0;width:2px;background:var(--acc);left:0;pointer-events:none' });
-  wave.append(cvs, head);
+  // the song as FL shows it: the waveform dim, the part already played bright (a copy clipped at the play position), and a handle to scrub with
+  const cvs = el('canvas', { width: 800, height: 44, className: 'tp-wave-rest', style: 'position:absolute;height:100%;display:block' });
+  const played = el('canvas', { width: 800, height: 44, id: 'tp-played', className: 'tp-wave-played', style: 'position:absolute;height:100%;display:block' });
+  const head = el('div', { id: 'tp-head', className: 'tp-head' }, [el('span', { className: 'tp-handle', 'aria-hidden': 'true' })]);
+  wave.append(cvs, played, head);
   const scrub = (e) => {
     if (!take) return;
     const seconds = (e.clientX - wave.getBoundingClientRect().left) / bw * Number(wave.dataset.secondsPerBar) - (Number(wave.dataset.firstBar) - 1) * Number(wave.dataset.secondsPerBar);
@@ -195,11 +199,18 @@ export function renderArrangement() {
     if (!wave.isConnected) return;
     const firstBar = Number(record.plan?.settings?.firstBar) || 1;
     wave.dataset.firstBar = String(firstBar);
-    cvs.style.left = `${(firstBar - 1) * bw}px`;
-    cvs.width = Math.max(1, Math.ceil(p.seconds / Number(wave.dataset.secondsPerBar) * bw));
-    cvs.style.width = `${cvs.width}px`;
-    wave.style.width = `${Math.max(W, (firstBar - 1) * bw + cvs.width)}px`;
-    drawPeaks(cvs, p.peaks, getComputedStyle(document.documentElement).getPropertyValue('--acc').trim());
+    const cssWidth = Math.max(1, Math.ceil(p.seconds / Number(wave.dataset.secondsPerBar) * bw));
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim();
+    for (const [canvas, color] of [[cvs, accent], [played, accent]]) {
+      canvas.style.left = `${(firstBar - 1) * bw}px`;
+      canvas.style.width = `${cssWidth}px`;
+      fitCanvas(canvas, cssWidth, wave.clientHeight || 44);
+      drawWave(canvas, p.peaks, { color });
+    }
+    wave.dataset.waveLeft = String((firstBar - 1) * bw);
+    wave.dataset.waveWidth = String(cssWidth);
+    wave.style.width = `${Math.max(W, (firstBar - 1) * bw + cssWidth)}px`;
+    lastTransport = null;
     updateTransport(playerState());
   }).catch(() => {});
   else wave.title = 'Build the song to see its waveform';
@@ -328,6 +339,8 @@ export function renderArrangement() {
       b.style.left = `${(p.at - 1) * bw}px`;
       b.style.width = `${p.length * bw - 2}px`;
       b.append(el('span', { textContent: p.name || n.params.chords || n.title, style: 'pointer-events:none' }));
+      // a block with an audio output shows its sound in the clip, in its own colour (FL); MIDI-only and text clips keep their plain colour
+      if (n.outs.some((o) => o[1] === 'audio')) addClipWave(b, { take: (S.build.takes || {})[n.id], block: n.id, at: p.at, length: p.length, secondsPerBar: barBeats() * 60 / tempo, barWidth: bw });
       b.append(el('span', { className: 'h l', ariaHidden: 'true' }), el('span', { className: 'h r', ariaHidden: 'true' }));
       b.onclick = () => { select(n.id); notify(); focusNode(n); };
       b.ondblclick = () => editPartTiming(n, parts, Number(b.dataset.part));
@@ -500,48 +513,87 @@ function attachExpand(bar, track, node) {
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
+// what the last call of updateTransport saw: the players are looked up and their buttons written only when this changes;
+// between two changes (every frame while a song plays) only the head, the time and the players of the take that plays move
+let lastTransport = null;
+let playingParts = { bars: [], nodes: [] };
+const setText = (e, v) => { if (e && e.textContent !== v) e.textContent = v; };
+const setAttr = (e, k, v) => { if (e && e.getAttribute(k) !== v) e.setAttribute(k, v); };
+const setStyle = (e, k, v) => { if (e && e.style[k] !== v) e.style[k] = v; };
+
 /** Moves the playhead and the node players without rebuilding anything. */
 export function updateTransport(st) {
-  const head = $('#tp-head');
   const take = masterTake();
-  const wave = $('#tp-wave');
-  if (head) head.style.left = take && st.take === take && wave ? `${((Number(wave.dataset.firstBar) - 1) + st.time / Number(wave.dataset.secondsPerBar)) * bw}px` : '0';
-  const time = $('#tp-time');
-  if (time) time.textContent = take && st.take === take ? `${fmt(st.time)} / ${fmt(st.duration)}` : '0:00 / 0:00';
-  if (wave) {
-    const here = take && st.take === take && st.duration;
-    wave.setAttribute('aria-valuenow', String(here ? Math.round(st.time / st.duration * 100) : 0));
-    wave.setAttribute('aria-valuetext', here ? `${fmt(st.time)} of ${fmt(st.duration)}` : 'Not playing');
+  const head = $('#tp-head'), wave = $('#tp-wave');
+  const mineSong = take && st.take === take;
+  const x = mineSong && wave ? ((Number(wave.dataset.firstBar) - 1) + st.time / Number(wave.dataset.secondsPerBar)) * bw : 0;
+  setStyle(head, 'transform', `translateX(${x.toFixed(1)}px)`);
+  // the played part of the song: the bright copy of the waveform, cut at the head
+  const played = $('#tp-played');
+  if (played && wave) {
+    const width = Number(wave.dataset.waveWidth) || 0, left = Number(wave.dataset.waveLeft) || 0;
+    const cut = Math.max(0, Math.min(width, x - left));
+    setStyle(played, 'clipPath', `inset(0 ${(width - cut).toFixed(1)}px 0 0)`);
   }
-  const pb = $('#tp-play');
-  if (pb) { const on = take && st.take === take && st.playing; pb.textContent = on ? '⏸' : '▶'; if (take) { pb.title = on ? 'Pause the song' : 'Play the built song'; pb.setAttribute('aria-label', on ? 'Pause the song' : 'Play the song'); } }
-  document.querySelectorAll('.bar-ex').forEach((ex) => {
-    const take = (S.build.takes || {})[ex.dataset.block];
-    const mine = take && st.take === take;
-    const exb = ex.querySelector('button'); exb.textContent = mine && st.playing ? '⏸' : '▶'; exb.title = mine && st.playing ? 'Pause this block' : 'Play this block'; exb.setAttribute('aria-label', exb.title);
-    ex.querySelector('.bar-head').style.left = mine && st.duration ? `${st.time / st.duration * 100}%` : '0';
-    const exSlider = ex.querySelector('.bar-wv');
-    const exPercent = mine && st.duration ? Math.round(st.time / st.duration * 100) : 0;
-    exSlider?.setAttribute('aria-valuenow', String(exPercent));
-    exSlider?.setAttribute('aria-valuetext', mine ? `${fmt(st.time)} of ${fmt(st.duration)}` : 'Not playing');
-  });
-  document.querySelectorAll('.node .player').forEach((pl) => {
-    const mine = pl.dataset.take === st.take;
-    const percent = mine && st.duration ? Math.round(st.time / st.duration * 100) : 0;
-    const slider = pl.querySelector('.plbg');
-    if (slider) { slider.setAttribute('aria-valuenow', String(percent)); slider.setAttribute('aria-valuetext', `${percent}%`); }
-    const played = pl.querySelector('.pl-played'), nodeHead = pl.querySelector('.plhead');
-    if (played) played.style.width = `${percent}%`;
-    if (nodeHead) nodeHead.style.left = `${percent}%`;
-    const b = pl.querySelector('button');
-    if (b) {
-      const loading = st.loading === pl.dataset.take;
-      b.textContent = loading ? '◌' : mine && st.playing ? '⏸' : '▶';
-      b.title = loading ? 'Loading audio... Click to cancel' : mine && st.playing ? 'Pause this block' : 'Play this block';
-      b.setAttribute('aria-label', b.title);
-      b.setAttribute('aria-busy', String(loading));
+  setText($('#tp-time'), mineSong ? `${fmt(st.time)} / ${fmt(st.duration)}` : '0:00 / 0:00');
+  if (wave) {
+    const here = mineSong && st.duration;
+    setAttr(wave, 'aria-valuenow', String(here ? Math.round(st.time / st.duration * 100) : 0));
+    setAttr(wave, 'aria-valuetext', here ? `${fmt(st.time)} of ${fmt(st.duration)}` : 'Not playing');
+  }
+  const key = `${take}|${st.take}|${st.playing}|${st.loading}|${Object.keys(S.build.takes || {}).length}`;
+  if (key !== lastTransport) {
+    lastTransport = key;
+    const pb = $('#tp-play');
+    if (pb) {
+      const on = mineSong && st.playing;
+      setText(pb, on ? '⏸' : '▶');
+      if (take) { setAttr(pb, 'title', on ? 'Pause the song' : 'Play the built song'); setAttr(pb, 'aria-label', on ? 'Pause the song' : 'Play the song'); }
     }
-  });
+    playingParts = { bars: [], nodes: [] };
+    document.querySelectorAll('.bar-ex').forEach((ex) => {
+      const exTake = (S.build.takes || {})[ex.dataset.block];
+      const mine = exTake && st.take === exTake;
+      if (mine) playingParts.bars.push(ex);
+      const exb = ex.querySelector('button');
+      setText(exb, mine && st.playing ? '⏸' : '▶');
+      setAttr(exb, 'title', mine && st.playing ? 'Pause this block' : 'Play this block');
+      setAttr(exb, 'aria-label', exb?.title ?? '');
+      barProgress(ex, mine, st);
+    });
+    document.querySelectorAll('.node .player').forEach((pl) => {
+      const mine = pl.dataset.take === st.take;
+      if (mine) playingParts.nodes.push(pl);
+      nodeProgress(pl, mine, st);
+      const b = pl.querySelector('button');
+      if (b) {
+        const loading = st.loading === pl.dataset.take;
+        setText(b, loading ? '◌' : mine && st.playing ? '⏸' : '▶');
+        setAttr(b, 'title', loading ? 'Loading audio... Click to cancel' : mine && st.playing ? 'Pause this block' : 'Play this block');
+        setAttr(b, 'aria-label', b.title);
+        setAttr(b, 'aria-busy', String(loading));
+      }
+    });
+    return;
+  }
+  for (const ex of playingParts.bars) if (ex.isConnected) barProgress(ex, true, st);
+  for (const pl of playingParts.nodes) if (pl.isConnected) nodeProgress(pl, true, st);
+}
+
+function barProgress(ex, mine, st) {
+  setStyle(ex.querySelector('.bar-head'), 'left', mine && st.duration ? `${st.time / st.duration * 100}%` : '0');
+  const exSlider = ex.querySelector('.bar-wv');
+  setAttr(exSlider, 'aria-valuenow', String(mine && st.duration ? Math.round(st.time / st.duration * 100) : 0));
+  setAttr(exSlider, 'aria-valuetext', mine ? `${fmt(st.time)} of ${fmt(st.duration)}` : 'Not playing');
+}
+
+function nodeProgress(pl, mine, st) {
+  const percent = mine && st.duration ? Math.round(st.time / st.duration * 100) : 0;
+  const slider = pl.querySelector('.plbg');
+  setAttr(slider, 'aria-valuenow', String(percent));
+  setAttr(slider, 'aria-valuetext', `${percent}%`);
+  setStyle(pl.querySelector('.pl-played'), 'width', `${percent}%`);
+  setStyle(pl.querySelector('.plhead'), 'left', `${percent}%`);
 }
 
 export function initArrangement() {

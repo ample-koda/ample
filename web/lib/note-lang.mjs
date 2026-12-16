@@ -811,6 +811,8 @@ export function runLang(ast, kit) {
       const name = evalNode(n.args[0], env);
       return { kind: 'call', name: 'stable', args: [{ kind: 'string', value: name.k === 'str' ? name.v : valText(name), start: n.args[0].start, end: n.args[0].end }], start: n.start, end: n.end, nameEnd: n.nameEnd };
     }
+    // stable() or stable(a, b): evaluating it would ask for its seed again, without end (the C# twin overflowed its stack)
+    if (n.kind === 'call' && n.name === 'stable') throw new Failure('seed-error', 'stable takes one name: stable("name")', n);
     if (n.kind === 'call' && n.name === 'random-seed') return n;
     if (n.kind === 'method' && n.name === 'fork') {
       let result = seedTree(n.target, env);
@@ -1446,7 +1448,10 @@ export function runLang(ast, kit) {
     if (v.k !== 'notes') throw new Failure('type-mismatch', `The notes of a clip must be Notes, this expression is ${typeName(v)}`, ast);
     result.value = v.v;
     result.tainted = deepTainted(v);
-  } catch (e) {
+  } catch (raw) {
+    // the real stack can run out (nested expressions inside a recursing helper) before limits.stack-depth does: the same stack-depth error as the C# layer
+    const tooDeep = `The nesting of the expressions and the recursion of the helpers together are too deep (at most ${depthLimit} helper calls; shorten the nesting)`;
+    const e = raw instanceof RangeError ? new Failure('stack-depth', tooDeep, ast) : raw;
     if (!(e instanceof Failure)) throw e;
     if (e.id !== 'reported') errors.push({ id: e.id, message: e.message, start: e.node?.start ?? 0, end: e.node?.end ?? text.length, ...(e.suggestion ? { suggestion: e.suggestion } : {}) });
   }

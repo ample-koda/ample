@@ -109,6 +109,7 @@ internal sealed class MdaDX10Renderer : IBlockRenderer
                 engine.Render(mono.AsSpan(frame, n), Span<float>.Empty);
             }
 
+            if (FloatTake.Makes("mda-dx10", false, r.FloatMode)) return ValueTask.FromResult(InstrumentFloat.Out(mono, null, gain, r.SampleRate));
             for (int i = 0; i < length; i++) left[i] = right[i] = FixedAudio.Clip((int)Math.Round(mono[i] * gain, MidpointRounding.AwayFromZero));
         }
 
@@ -130,7 +131,7 @@ internal sealed class MdaDX10Renderer : IBlockRenderer
         if (notes is not null && notes.AsSpan().IndexOf("\"bend\""u8) >= 0) return null;
         string text = string.Join(';', r.Block.Parameters.Select(p => p.Name + "=" + p.Value));
         (Engine? engine, double gain) = Setup(r, length) is ({ } e, double g) ? (e, g) : (null, 0);
-        return new Streaming.MdaStream(Type, engine, gain, length, stereo: false, text);
+        return new Streaming.MdaStream(Type, engine, gain, length, stereo: false, text, InstrumentOut.Floats(r.Block.Type, r));
     }
 
     // the engine and the gain of a block as the build reads them; null for a block that is off (silence)
@@ -211,6 +212,7 @@ internal sealed class MdaDX10Renderer : IBlockRenderer
             Notes = notes;
             // update()
             float ifs = 1.0f / rate;
+            // sample-math-ok: ScaleB(1, n) is the exact power of two 2^n, as 2^n by multiplication would be
             tune = (float)(8.175798915644 * ifs * Math.ScaleB(1.0, (int)Math.Floor(param[11] * 6.9) - 2));
             float rati = (float)Math.Floor(40.1f * param[3] * param[3]);
             float ratf;

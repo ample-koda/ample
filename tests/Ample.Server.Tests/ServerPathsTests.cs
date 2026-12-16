@@ -66,4 +66,36 @@ public sealed class ServerPathsTests
         Assert.Equal(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar), ServerPaths.Folder(Path.GetTempPath(), "x").TrimEnd(Path.DirectorySeparatorChar));
         Assert.NotNull(ServerPaths.Folder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "x"));
     }
+
+    [Fact]
+    public void A_file_in_an_ordinary_folder_is_allowed_and_comes_back_full()
+    {
+        string file = Temp("exports", "song.zip");
+        Assert.Equal(Path.GetFullPath(file), ServerPaths.File(file, "export file"));
+    }
+
+    [Fact]
+    public void A_file_that_is_relative_climbs_is_private_or_names_no_file_is_refused()
+    {
+        string[] bad =
+        [
+            "",
+            "song.zip",
+            "exports/song.zip",
+            Temp("a", "..", "song.zip"),
+            Temp("project", ".ample", "song.zip"),
+            Temp("project", ".AMPLE", "exports", "song.zip"),
+            Temp("project", ".ample"),
+            Temp("exports") + Path.DirectorySeparatorChar,
+            Temp("exports", ".."),
+            Temp("exports", "."),
+            Temp("bad\nname.zip"),
+            OperatingSystem.IsWindows() ? "C:\\song.zip" : "/song.zip",
+            OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\song.zip" : "/etc/song.zip",
+        ];
+        foreach (string path in bad)
+        {
+            Assert.Equal("AMP5285", Assert.Throws<AmpleException>(() => ServerPaths.File(path, "export file")).DiagnosticCode);
+        }
+    }
 }

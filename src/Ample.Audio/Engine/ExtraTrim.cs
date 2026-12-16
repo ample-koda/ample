@@ -41,8 +41,9 @@ public static class TrimBlock
                 (left, right, rate) = (samples, samples, monoRate);
             }
 
+            SampleMath m = SampleMath.Of(r);
             double thresholdDb = ControlBlocks.Fixed(ControlBlocks.Text(r, "threshold"), -45000) / 1000.0;
-            int amplitude = (int)Math.Clamp(32768 * Math.Pow(10, thresholdDb / 20), 1, 32767);
+            int amplitude = (int)Math.Clamp(32768 * m.Pow(10, thresholdDb / 20), 1, 32767);
             int gapMs = Math.Max(1, ControlBlocks.Milliseconds(ControlBlocks.Text(r, "gap"), 400));
             int paddingMs = Math.Max(0, ControlBlocks.Milliseconds(ControlBlocks.Text(r, "padding"), 50));
             string mode = ControlBlocks.Text(r, "sections");
@@ -62,7 +63,7 @@ public static class TrimBlock
                     if (centi != lastCenti)
                     {
                         lastCenti = centi;
-                        amplitude = (int)Math.Clamp(32768 * Math.Pow(10, centi / 2000.0), 1, 32767);
+                        amplitude = (int)Math.Clamp(32768 * m.Pow(10, centi / 2000.0), 1, 32767);
                     }
                 }
 
@@ -110,6 +111,16 @@ public static class TrimBlock
             }
 
             byte[] output = stereo ? StereoWav.Encode(new StereoBuffer(cutLeft, cutRight), rate) : Wav.Encode(cutLeft, rate, cancellationToken);
+            if (FloatTake.Makes(BlockType, false, r.FloatMode))
+            {
+                // ample 3: the stretch is found on the rounded take (as above) and cut out of the float take, with the same fades in float
+                (float[] fl, float[] fr, bool _, int _) = FloatTake.Decode(input);
+                float[] floatLeft = fl[from..to], floatRight = stereo ? fr[from..to] : floatLeft;
+                int fadeIn = FadeLength(ControlBlocks.Text(r, "fadein"), floatLeft.Length, rate);
+                FadeFloat(floatLeft, stereo ? floatRight : null, fadeIn, FadeLength(ControlBlocks.Text(r, "fadeout"), floatLeft.Length, rate));
+                output = FloatTake.Encode(floatLeft, stereo ? floatRight : null, rate);
+            }
+
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", output), new RenderOutput("audio", output), new RenderOutput("report", Encoding.UTF8.GetBytes(report.ToString()))]);
         }
 
@@ -119,6 +130,26 @@ public static class TrimBlock
             string t = text.Trim();
             if (t.EndsWith('%') && double.TryParse(t[..^1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent)) return (int)Math.Clamp(length * Math.Clamp(percent, 0, 100) / 100, 0, length);
             return (int)Math.Min(length, (long)ControlBlocks.Milliseconds(t, 0) * rate / 1000);
+        }
+
+        private static void FadeFloat(float[] left, float[]? right, int inLength, int outLength)
+        {
+            inLength = Math.Min(left.Length, inLength);
+            outLength = Math.Min(left.Length, outLength);
+            for (int i = 0; i < inLength; i++)
+            {
+                float gain = (float)((long)i * 65536 / inLength) / 65536f;
+                left[i] *= gain;
+                if (right is not null) right[i] *= gain;
+            }
+
+            for (int i = 0; i < outLength; i++)
+            {
+                int at = left.Length - 1 - i;
+                float gain = (float)((long)i * 65536 / outLength) / 65536f;
+                left[at] *= gain;
+                if (right is not null) right[at] *= gain;
+            }
         }
 
         private static void Fade(short[] left, short[]? right, int rate, int inLength, int outLength)

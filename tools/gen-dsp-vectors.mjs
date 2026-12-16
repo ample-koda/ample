@@ -1,5 +1,5 @@
 // Conformance vectors (local-preview chunk 6.5): renders the deterministic test signal through each block with the real server engine (the CLI, no server process) and stores the result in
-// web/lib/dsp-vectors.json. The offline JS port and the live graph are then checked against it (web/lib/test/dsp-conformance.test.mjs, spec-tests/parity/dsp-conformance.spec.ts), and
+// web/lib/dsp-vectors/. The offline JS port and the live graph are then checked against it (web/lib/test/dsp-conformance.test.mjs, spec-tests/parity/dsp-conformance.spec.ts), and
 // tools/dsp-deviations.mjs lists the distance per block. The three implementations stay separate on purpose (owner decision, 2026-11-12); this is how they are kept in sync.
 //   node tools/gen-dsp-vectors.mjs [type ...]     regenerate all (or some) vectors; needs a built CLI (AMPLE_CLI_DLL, or the newest of the Debug and Release builds)
 //   Each case runs in a project folder of its own, AMPLE_VECTORS_JOBS CLI processes at once (default cores - 2); --only <prefix,...> is a dev mode that
@@ -10,14 +10,17 @@ import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cliBuild, describeBuild } from './cli-build.mjs';
-import { testSignal, impulseFixture, IMPULSE_FILE, SEEDED_OFFLINE, CONFORMANCE_PARAMS, ENGINE_ONLY_PARAMS, ENGINE_ONLY_SOURCES, CONFORMANCE_SECONDS, CONFORMANCE_TEMPO, CASE_INPUTS } from '../web/lib/dsp-references.mjs';
+import { readVectors, writeVectors } from '../web/lib/dsp-vectors-store.mjs';
+import { testSignal, impulseFixture, IMPULSE_FILE, SEEDED_OFFLINE, CONFORMANCE_PARAMS, ENGINE_ONLY_PARAMS, ENGINE_ONLY_SOURCES, CONFORMANCE_SECONDS, CONFORMANCE_TEMPO, CASE_INPUTS,
+  ODD_CONTEXTS, ODD_CASES, ODD_SECONDS, oddRate, AMPLE_TWO_CASES } from '../web/lib/dsp-references.mjs';
 import { roundSample } from '../web/lib/float-take.mjs';
+import { CURRENT_AMPLE } from '../web/lib/drum-kit-names.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url)), target = root + 'web/lib/dsp-vectors.json';
+const root = fileURLToPath(new URL('..', import.meta.url)), target = root + 'web/lib/dsp-vectors/';
 
 /** The signal as the 16-bit values the server reads (also what the JS side is checked on, so the input is identical bit for bit). */
-export function quantizedSignal() {
-  const signal = testSignal(CONFORMANCE_SECONDS);
+export function quantizedSignal(seconds = CONFORMANCE_SECONDS, rate = undefined) {
+  const signal = testSignal(seconds, rate);
   const ints = signal.channels.map((channel) => Int16Array.from(channel, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32768)))));
   return { sampleRate: signal.sampleRate, ints, channels: ints.map((c) => Float32Array.from(c, (v) => v / 32768)) };
 }
@@ -180,23 +183,29 @@ export async function roomForAnother(free = () => freemem() / 2 ** 30, busy = ()
   while (busy() && free() < RESERVE_GB + GB_PER_WORKER) await pause(250);
 }
 
-async function render(cli, type, params, signal, work) {
+// the vectors compare the twins on 16-bit takes (the JS ports run 16-bit here); from ample 3 a song says takes 16 for that, the float paths have their own tests
+const takes16 = (ample) => (ample >= 3 ? '  takes 16' : '');
+
+async function render(cli, type, params, signal, work, context = null, ample = CURRENT_AMPLE) {
   // '$sections' is the text of the sections of a 2.0 block, written as it stands (see ENGINE_ONLY_PARAMS in dsp-references.mjs)
   const lines = Object.entries(params).map(([k, v]) => (k === '$sections' ? v : `  ${k} ${v}`)).join(String.fromCharCode(10));
   mkdirSync(join(work, 'recordings'), { recursive: true });
   writeFileSync(join(work, 'recordings', 'in.wav'), wavOf(signal));
   // the impulse response of the convolution cases (mono): one channel of a WAV made like the input
   if (Object.values(params).includes(IMPULSE_FILE)) writeFileSync(join(work, IMPULSE_FILE), monoWav(impulseFixture(signal.sampleRate), signal.sampleRate));
-  writeFileSync(join(work, 'vec.amplet'), `composition "vec" { ample 2  tempo ${CONFORMANCE_TEMPO}  master-seed 17 }\n\nimport-audio src at 1 for 1 {\n  file recordings/in.wav\n}\n\n`
+  // an odd context (#2517): its tempo, meter and start bar in the song, and the preview rate for the build
+  const head = context ? `tempo ${context.tempo}  meter ${context.meter.join('/')}` : `tempo ${CONFORMANCE_TEMPO}`;
+  const at = context?.firstBar ?? 1;
+  writeFileSync(join(work, 'vec.amplet'), `composition "vec" { ample ${ample}${takes16(ample)}  ${head}  master-seed 17 }\n\nimport-audio src at ${at} for 1 {\n  file recordings/in.wav\n}\n\n`
     + `${type} fx {\n${lines}\n  from src.audio -> ${CASE_INPUTS[type] ?? 'audio'}\n}\n\nmaster master {\n  from fx.audio -> audio\n}\n`);
   const out = join(work, 'out.wav');
-  await cli(['build', 'vec.amplet', '--block', 'fx', '--out', out, '--spec', join(root, 'spec'), '--docs', join(root, 'docs')], work);
+  await cli(['build', 'vec.amplet', '--block', 'fx', ...(context?.preview ? ['--preview', 'all'] : []), '--out', out, '--spec', join(root, 'spec'), '--docs', join(root, 'docs')], work);
   return readWav(readFileSync(out), signal.ints[0].length);
 }
 
 const base64 = (ch) => Buffer.from(ch.buffer, ch.byteOffset, ch.byteLength).toString('base64');
 
-const drumsSong = (body) => `composition "vec" { ample 2  tempo ${CONFORMANCE_TEMPO}  master-seed 17 }
+const drumsSong = (body) => `composition "vec" { ample ${CURRENT_AMPLE}${takes16(CURRENT_AMPLE)}  tempo ${CONFORMANCE_TEMPO}  master-seed 17 }
 
 ${body}
 master master {
@@ -218,13 +227,32 @@ function jobs(only) {
     list.push({
       key: type, store: type in ENGINE_ONLY_PARAMS ? 'engineOnly' : 'cases', picked: !only.length || only.includes(type),
       async make({ cli, seedOf }, work) {
-        const out = await render(cli, type.split('~')[0], params, signal, work);
+        // an ample 2 case (#2517): the song writes what an ample 2 song writes; the vector keeps what the twin reads (params, after stepParams)
+        const two = AMPLE_TWO_CASES[type];
+        const out = two ? await render(cli, type.split('~')[0], two, signal, work, null, 2) : await render(cli, type.split('~')[0], params, signal, work);
         const entry = { params, tempo: CONFORMANCE_TEMPO, sampleRate: out.sampleRate, frames: out.channels[0].length, channels: out.channels.map(base64) };
         // a block that draws from its seed (granular): the seed the build gave it, for the twin
         if (SEEDED_OFFLINE.has(type.split('~')[0])) entry.seed = await seedOf('vec.amplet', work);
         return { entry, line: `${type}: ${out.channels.length} channel(s), ${out.channels[0].length} frames` };
       },
     });
+  }
+  // the odd contexts (#2517): a case per tempo/meter/bar family in another meter and tempo, with the source at a later bar, and at the preview rate;
+  // "odd" as a type picks them all; --only odd- picks them too
+  for (const [name, context] of Object.entries(ODD_CONTEXTS)) {
+    const input = quantizedSignal(ODD_SECONDS, oddRate(context));
+    for (const [type, base] of Object.entries(ODD_CASES)) {
+      const params = base;
+      list.push({
+        key: `${name}:${type}`, store: 'oddContext', picked: !only.length || only.includes('odd'),
+        async make({ cli, seedOf }, work) {
+          const out = await render(cli, type.split('~')[0], params, input, work, context);
+          const entry = { params, context, tempo: context.tempo, sampleRate: out.sampleRate, frames: out.channels[0].length, channels: out.channels.map(base64) };
+          if (SEEDED_OFFLINE.has(type.split('~')[0])) entry.seed = await seedOf('vec.amplet', work);
+          return { entry, line: `${name}:${type}: ${out.channels.length} channel(s), ${out.channels[0].length} frames` };
+        },
+      });
+    }
   }
   // instruments of the 2.0 blocks: a song of its own, the block 'fx' is rendered (stored under engineOnly until the browser twin exists)
   const songCases = Object.fromEntries(Object.entries(CONFORMANCE_PARAMS).filter(([, p]) => p.song !== undefined));
@@ -314,11 +342,11 @@ export function onlyPrefixes(argv) {
 }
 
 export const HELP = `node tools/gen-dsp-vectors.mjs [type ...] [--only <prefix,...>]
-  Renders every conformance case with the CLI into web/lib/dsp-vectors.json; needs a built CLI (AMPLE_CLI_DLL, or the newest of the Debug
+  Renders every conformance case with the CLI into web/lib/dsp-vectors/; needs a built CLI (AMPLE_CLI_DLL, or the newest of the Debug
   and Release builds). Cases run in parallel, AMPLE_VECTORS_JOBS processes at once (default: cores - 2, and no more than the free memory
   holds above a reserve, at least 1); a new process waits while the free memory is low; the file is the same byte for byte as with
   AMPLE_VECTORS_JOBS=1.
-  type ...          only these types (a song case by name, "drums", or drumkit:<feature>)
+  type ...          only these types (a song case by name, "drums", drumkit:<feature>, or "odd" for the odd contexts of #2517)
   --only a,b        DEV MODE: only the cases whose key starts with a or b (e.g. eq,synth~fm,drumkit:808:); the other cases keep their
                     stored output. This script never writes the engine hash: after an engine change tools/vectors-sync.mjs --check
                     still says stale, and the full node tools/vectors-sync.mjs is still needed before a merge.`;
@@ -347,7 +375,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   if (prefixes && !todo.length) { console.error(`--only ${prefixes.join(',')}: no case key starts with that`); process.exit(1); }
   if (prefixes) console.log(`DEV MODE (--only): ${todo.length} case(s); the others keep their stored output. The engine hash is not written: `
     + 'after an engine change tools/vectors-sync.mjs --check stays stale until a full run.');
-  const existing = existsSync(target) ? JSON.parse(readFileSync(target, 'utf8')) : { cases: {} };
+  const existing = readVectors(target) ?? { cases: {} };
   const base = mkdtempSync(join(tmpdir(), 'ample-vec-')), started = Date.now();
   const results = new Array(todo.length);
   let printed = 0;
@@ -381,9 +409,12 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   } finally { rmSync(base, { recursive: true, force: true }); }
   // into the JSON in the order of the list (the order of a sequential run); a failed case keeps what was stored
   todo.forEach((job, i) => { if (results[i]?.entry) (existing[job.store] ||= {})[job.key] = results[i].entry; });
+  // an odd case that is no longer in the list goes (the store is generated from ODD_CONTEXTS and ODD_CASES only)
+  const oddKeys = new Set(jobs([]).filter((j) => j.store === 'oddContext').map((j) => j.key));
+  for (const key of Object.keys(existing.oddContext || {})) if (!oddKeys.has(key)) delete existing.oddContext[key];
   existing.signal = { seconds: CONFORMANCE_SECONDS, note: 'testSignal() of web/lib/dsp-references.mjs, quantized to 16 bit (the server input)' };
   existing.generator = 'node tools/gen-dsp-vectors.mjs';
-  writeFileSync(target, JSON.stringify(existing));
+  writeVectors(existing, target);   // throws, naming the shard, when one is over 50 MB (#2483)
   const seconds = (Date.now() - started) / 1000, failed = results.filter((r) => r?.error).length;
   console.log(`${todo.length} case(s) in ${seconds.toFixed(1)} s with ${Math.min(workers, todo.length)} worker(s) (${(seconds / Math.max(1, todo.length)).toFixed(2)} s per case)`
     + `${failed ? `, ${failed} FAILED` : ''}`);

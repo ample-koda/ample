@@ -59,5 +59,6 @@ test('the scan of a long song splits it once (no time per line that grows with t
   const found = inlineNoteLines(big);
   const ms = performance.now() - t0;
   assert.equal(found.length, 300);
+  // test-pattern-ok: quadratic scan is seconds for 300 clips, this takes about 5 ms alone: 1 s is a 200x margin, a bound on a hang
   assert.ok(ms < 1000, `took ${ms.toFixed(1)} ms for ${noteLinesOf(big).length} lines`);
 });

@@ -35,7 +35,7 @@ public static class MidiModuleExporter
 
         if (meterNumerator is < 1 or > 16 || meterDenominator is not (2 or 4 or 8 or 16)) (meterNumerator, meterDenominator) = (4, 4);
         string meter = meterNumerator.ToString(CultureInfo.InvariantCulture) + "/" + meterDenominator.ToString(CultureInfo.InvariantCulture);
-        AmpleDocument document = Parser.Parse("composition \"midi-export\" { ample 2  tempo 100  meter " + meter + "  master-seed 1 }\n" + definition.Body, spec);
+        AmpleDocument document = Parser.Parse("composition \"midi-export\" { " + AmpleVersions.Stated + "  tempo 100  meter " + meter + "  master-seed 1 }\n" + definition.Body, spec);
         if (document.Diagnostics.Any(d => d.Severity == Severity.Error)) throw new AmpleException("AMP5504", "The MIDI module contains language errors.");
 
         string? header = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').FirstOrDefault(line => line.StartsWith("# midi-source ", StringComparison.Ordinal));

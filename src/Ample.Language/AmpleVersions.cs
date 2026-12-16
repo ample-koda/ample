@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Ample.Language;
 
 /// <summary>
-/// The version of the language and of the built-in blocks ("AMPLE 2"): a whole number that only goes up when a change could alter how an existing song sounds or reads.
+/// The version of the language and of the built-in blocks ("AMPLE 4"): a whole number that only goes up when a change could alter how an existing song sounds or reads.
 /// A file states the one it was written for (<c>ample N</c> in the composition line); a song that says nothing is read as <see cref="Unstated"/>.
 /// A song is never upgraded behind its author's back: an older song is carried to the current version in memory, block by block, by its <see cref="UpgradeStep"/>s
 /// (<see cref="ForBuild"/>, used by everything that plays or builds), and its text only changes when its author migrates it (<see cref="AmpleMigration"/>, the same steps).
@@ -13,7 +13,30 @@ namespace Ample.Language;
 public static class AmpleVersions
 {
     /// <summary>Gets the version this AMPLE writes and builds.</summary>
-    public const int Current = 2;
+    public const int Current = 3;
+
+    /// <summary>The words that state the current version in a composition line or a file (<c>ample 3</c>): what every writer of a new song or file puts there.</summary>
+    public static string Stated => "ample " + Current.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The version a block with sections is read as at least: no block of 0.1.32 had sections (except trim), so such a block was written for ample 2 or later.
+    /// The steps of ample 1 never reach it; the steps from ample 2 on do (a distortion with saturation { model ample } in an ample 2 song).
+    /// </summary>
+    public const int SectionsSince = 2;
+
+    /// <summary>
+    /// The first version whose songs get only a note (AMP1150), and only where a block reads differently now; an older song gets the warning AMP1133.
+    /// </summary>
+    public const int NotesOnlyFrom = 2;
+
+    /// <summary>
+    /// The first version whose takes are float everywhere (ample 3): every block that has a float path (<c>TakePrecision</c>) keeps its samples as 32-bit float between
+    /// blocks, unless the song says <c>takes 16</c>; <c>takes float ample-legacy-v0.2.2</c> keeps the four blocks of ample 2 (mixer, bus, volume, synth with sections).
+    /// </summary>
+    public const int FloatAllFrom = 3;
+
+    /// <summary>The word after takes float that keeps the float takes of ample 2 (four blocks) in an ample 3 song; the last release that had them is v0.2.2.</summary>
+    public const string LegacyFloat = "ample-legacy-v0.2.2";
 
     /// <summary>The oldest version this AMPLE still reads.</summary>
     public const int Oldest = 1;
@@ -29,6 +52,7 @@ public static class AmpleVersions
     private static readonly HashSet<string> TieTypes = new(StringComparer.Ordinal) { "sampler", "piano", "bass", "synth", "gm", "midi-render", "arpeggiator", "strum", "midi-humanize" };
     private static readonly HashSet<string> LegacyTieTypes = new(StringComparer.Ordinal) { "synth", "gm", "midi-render" };
     private static readonly HashSet<string> MasterType = new(StringComparer.Ordinal) { "master" };
+    private static readonly HashSet<string> DistortionType = new(StringComparer.Ordinal) { "distortion" };
     private static readonly HashSet<string> SpeechType = new(StringComparer.Ordinal) { "speech" };
     private static readonly HashSet<string> MeterTypes = new(StringComparer.Ordinal) { "midi-humanize", "quantize" };
 
@@ -109,6 +133,65 @@ public static class AmpleVersions
             "A master block without tail ends the song at its last bar in ample 1; ample 2 lets it run on until it is quiet (tail on): the step writes tail off",
             MasterType,
             KeepNoTail),
+
+        // ---- ample 2 -> 3: one entry per block rule (a block with sections is reached too, SectionsSince) ----
+        new UpgradeStep(
+            2,
+            "A delay-llama keeps its peaks clean in ample 3 (limit clean: the voice is turned down for a moment); ample 2 bent them with a soft knee: "
+            + "the step writes limit " + LlamaLimit.Legacy + " into every delay-llama that says nothing",
+            LlamaLimit.Types,
+            LlamaLimit.KeepKnee),
+        new UpgradeStep(
+            2,
+            "A physical string or wind plays at its note in ample 3 (tuning exact: the delays of the loop are taken off its length); ample 2 played the lengths "
+            + "of STK, flat or sharp: the step writes tuning " + PhysicalTuning.Legacy + " into every physical block of a model it changes that says nothing",
+            PhysicalTuning.Types,
+            PhysicalTuning.KeepLegacy),
+        new UpgradeStep(
+            2,
+            "A distortion shapes at four times the rate in ample 3 (oversample 4x), so the clipping folds no fizz back; ample 2 shaped four points on a line: "
+            + "the step writes oversample " + DistortionVersions.LegacyOversample + " (not with a saturation model)",
+            DistortionType,
+            DistortionVersions.KeepOldShaping),
+        new UpgradeStep(
+            2,
+            "The notes of a midi block and the notes a gm or midi-render plays count in bars of the song's meter in ample 3 (meter song); ample 2 counted bars of "
+            + "four quarters in every meter, so in 3/4 the notes of a midi block moved a beat later each bar: the step writes meter " + MidiMeter.Legacy
+            + " into every midi, gm and midi-render block that says nothing, in a song whose bar is not four quarters",
+            MidiMeter.Types,
+            MidiMeter.KeepLegacy) { Song = MidiMeter.KeepLegacy },
+        new UpgradeStep(
+            2,
+            "A bass, piano or guitar plays a sample set whose note names are an octave off the sound (growlybass) at the sound in ample 3 (tuning exact); ample 2 read the names "
+            + "as written: the step writes tuning " + SetTuning.Legacy + " into every such block that says nothing",
+            SetTuning.Types,
+            b => SetTuning.KeepLegacy(b, null)) { Song = SetTuning.KeepLegacy },
+        new UpgradeStep(
+            2,
+            "Humanize moves the built-in beat-A and beat-B of the sound of 0.1.32 in ample 3 (feel all); ample 2 kept them on the step: the step writes feel "
+            + DrumFeel.Legacy + " into every drums block of that sound that humanizes and says nothing (#2601)",
+            DrumsType,
+            DrumFeel.KeepLegacy),
+        new UpgradeStep(
+            2,
+            "An effect with at/for that reads an arranged sound (after a mixer, a bus or the master) plays only its own bars in ample 3 (crop own); ample 2 played over the "
+            + "whole input: the step writes crop " + EffectWindow.Legacy + " into every such effect that says nothing",
+            EffectWindow.Types,
+            EffectWindow.KeepNoWindow) { Song = EffectWindow.KeepNoWindow },
+        new UpgradeStep(
+            2,
+            "A block makes its samples with the engine's own maths in ample 3 (math exact: the same bits on every machine); ample 2 used the platform's C library: the step "
+            + "writes math " + MathReading.Legacy + " into every block of those types that says nothing (#2515)",
+            MathReading.Types,
+            MathReading.KeepLegacy),
+
+        // ---- ample 2 -> 3, takes: the song line carries the change, the blocks keep their text; the migration writes takes 16 or takes float ample-legacy-v0.2.2 ----
+        new UpgradeStep(
+            2,
+            "Takes are 32-bit float between every block that has a float path in ample 3 (takes float is the default); ample 2 kept 16-bit takes, or float in four "
+            + "blocks with takes float: the step writes takes 16 into a song that says nothing, and takes float " + LegacyFloat + " into a song that says takes float",
+            new HashSet<string>(StringComparer.Ordinal),
+            b => b),
     ];
 
     // spec/templates drums.json, guitar.json: steps defaulted to 16 whatever the meter in ample 1; ample 2 uses four per beat (12 in 3/4, as the docs say)
@@ -239,6 +322,20 @@ public static class AmpleVersions
             ? b
             : WithParameters(b, [.. b.Parameters, new Parameter("kit", DrumKitCatalog.Legacy, b.Line)]);
 
+    /// <summary>
+    /// The first version where plugins are on unless the song says otherwise (owner, 2026-12-15: off by default before the float takes; 2026-12-16 the float
+    /// takes moved into ample 3).
+    /// </summary>
+    public const int PluginsOnByDefaultFrom = 3;
+
+    /// <summary>Whether a song has plugins switched on: <c>features { plugins on|off }</c>, else by its version.</summary>
+    /// <param name="doc">The song.</param>
+    public static bool PluginsOn(AmpleDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        return doc.Features.TryGetValue("plugins", out bool on) ? on : (doc.Project?.Ample ?? Unstated) >= PluginsOnByDefaultFrom;
+    }
+
     /// <summary>Whether <paramref name="version"/> is one this AMPLE knows.</summary>
     public static bool IsKnown(int version) => version >= Oldest && version <= Current;
 
@@ -321,6 +418,23 @@ public static class AmpleVersions
         return Unstated;
     }
 
+    /// <summary>The version the lines of a component file or song state: the <c>ample N</c> line of a file, else the composition line of a song, else <see cref="Unstated"/>.</summary>
+    /// <param name="lines">The lines of the text.</param>
+    public static int OfLines(IReadOnlyList<string> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        foreach (string line in lines)
+            if (line.Length > 0 && line[0] == 'a' && FileLine(line.Trim()) is { } n) return n;
+        foreach (string raw in lines)
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+            return CompositionLine.Read(line)?.Ample is { } stated && int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : Unstated;
+        }
+
+        return Unstated;
+    }
+
     private static readonly Regex FileLinePattern = new(@"^ample[ \t]+([0-9]{1,3})$", RegexOptions.None, TimeSpan.FromSeconds(1));
 
     /// <summary>The version a song states, or <see cref="Unstated"/>.</summary>
@@ -336,11 +450,16 @@ public static class AmpleVersions
 
     /// <summary>
     /// The version a block is read as: the version of the module or component file it was written in (<see cref="BlockNode.AmpleVersion"/>), else the song's;
-    /// the current one for a block with sections (<see cref="HasOldShape"/>).
+    /// at least <see cref="SectionsSince"/> for a block with sections (<see cref="HasOldShape"/>).
     /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="songVersion">The song's version.</param>
-    public static int OfBlock(BlockNode block, int songVersion) => HasOldShape(block) ? block.AmpleVersion ?? songVersion : Current;
+    public static int OfBlock(BlockNode block, int songVersion)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        int written = block.AmpleVersion ?? songVersion;
+        return HasOldShape(block) ? written : Math.Max(SectionsSince, written);
+    }
 
     /// <summary>
     /// The song as the build and the players read it: an older song with its blocks carried to the current version (the text, the lines and the diagnostics stay as written).
@@ -348,7 +467,8 @@ public static class AmpleVersions
     /// </summary>
     /// <param name="doc">The parsed song.</param>
     /// <param name="steps">The steps to use (the registered ones when null).</param>
-    public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null)
+    /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
+    public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null, Func<string, int>? setShift = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         if (doc.BlocksVersion is not null) return doc;   // carried already
@@ -358,7 +478,7 @@ public static class AmpleVersions
         Dictionary<int, List<UpgradeStep>> runs = [];
         List<UpgradeStep> RunFrom(int version) =>
             runs.TryGetValue(version, out List<UpgradeStep>? run) ? run : runs[version] = [.. (steps ?? Steps).Where(s => s.From >= version).OrderBy(s => s.From)];
-        SongFacts facts = SongFacts.Of(doc.Project, doc.Blocks, doc.Helpers);
+        SongFacts facts = SongFacts.Of(doc.Project, doc.Blocks, doc.Helpers) with { SetShift = setShift };
         bool changed = false;
         List<BlockNode> blocks = new(doc.Blocks.Count);
         foreach (BlockNode block in doc.Blocks)
@@ -391,10 +511,11 @@ public static class AmpleVersions
     private static BlockNode UpgradeBlock(BlockNode block, IReadOnlyList<UpgradeStep> run, SongFacts? song)
     {
         BlockNode result = block;
-        if (!HasOldShape(block)) return block;
+        bool oldShape = HasOldShape(block);
         foreach (UpgradeStep step in run)
         {
-            if (!step.TouchedTypes.Contains(result.Type)) continue;
+            // a block with sections was written for ample 2 or later: only the steps from there on reach it
+            if (!step.TouchedTypes.Contains(result.Type) || (!oldShape && step.From < SectionsSince)) continue;
             result = song is not null && step.Song is { } withSong ? withSong(result, song) : step.Block(result);
         }
 

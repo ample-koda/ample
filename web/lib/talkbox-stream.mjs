@@ -5,6 +5,7 @@
 // - level matched without one (a voice that is not a take): an estimate from the voice heard so far (LevelEstimate), an approximation.
 // Every buffer is made in the constructor: the worklet (talkbox-worklet.mjs) allocates nothing while it plays. @ample:talkbox
 import { TalkboxMachine, talkboxSettings, TALKBOX_TARGET_RMS } from './clientside-talkbox.mjs';
+import { exp } from './engine-math.mjs';
 
 /** The gain matchVoice gives the whole voice (TalkBox.MatchGain), or null for a silent voice. `voice` is mono, -1..1. */
 export function matchGain(voice, rate) {
@@ -30,6 +31,7 @@ export function voiceOf(channels) {
 }
 
 const WINDOW = 500;   // blocks of 20 ms: ten seconds
+const ONE = new Float64Array(1);   // the sample of LevelEstimate.step
 
 /**
  * A causal estimate of the level matchVoice brings a voice to (twin of StreamingEffects.LevelEstimate): the same rule over the 20 ms blocks heard so far
@@ -39,7 +41,7 @@ export class LevelEstimate {
   constructor(rate) {
     this.block = Math.max(1, Math.floor(rate / 50));
     this.means = new Float64Array(WINDOW); this.sorted = new Float64Array(WINDOW);
-    this.smooth = 1 - Math.exp(-1 / (0.01 * rate));
+    this.smooth = 1 - exp(-1 / (0.01 * rate));   // the engine's own maths, as LevelEstimate (#2515)
     this.reset();
   }
   reset() { this.count = 0; this.next = 0; this.filled = 0; this.sum = 0; this.target = 1; this.gain = 1; }
@@ -59,7 +61,9 @@ export class LevelEstimate {
     }
     this.aim(loudest, n === 0 ? 0 : sorted[n >> 1]);
   }
-  step(v) {
+  // one sample of buf, in place (#2744: a number passed to or from a call that V8 does not inline is a box)
+  stepAt(buf, i) {
+    const v = buf[i];
     this.sum += v * v;
     if (++this.count === this.block) {
       this.means[this.next] = this.sum / this.block;
@@ -71,22 +75,25 @@ export class LevelEstimate {
       this.aim(this.sum / this.count, this.sum / this.count);   // the first block, as far as it was heard
     }
     this.gain += (this.target - this.gain) * this.smooth;
-    return Math.fround(v * this.gain);
+    buf[i] = Math.fround(v * this.gain);
   }
-  /** step() over the first `n` samples of a Float32Array, in place. */
-  run(buf, n) { for (let i = 0; i < n; i++) buf[i] = this.step(buf[i]); }
+  /** One sample in, the sample at the level out (for a caller off the audio thread). */
+  step(v) { ONE[0] = v; this.stepAt(ONE, 0); return ONE[0]; }
+  /** stepAt() over the first `n` samples of a Float32Array, in place. */
+  run(buf, n) { for (let i = 0; i < n; i++) this.stepAt(buf, i); }
 }
 
 /** The limit of limitVoice one sample at a time (it looks at no sample ahead). */
 class VoiceLimit {
-  constructor(rate, ceilingDb) { this.ceiling = TALKBOX_TARGET_RMS * 10 ** (ceilingDb / 20); this.back = 1 - Math.exp(-1 / (0.03 * rate)); this.gain = 1; }
+  constructor(rate, ceilingDb, m) { this.ceiling = TALKBOX_TARGET_RMS * m.pow(10, ceilingDb / 20); this.back = 1 - m.exp(-1 / (0.03 * rate)); this.gain = 1; }
   reset() { this.gain = 1; }
-  step(v) {
-    const a = Math.abs(v), want = a > this.ceiling ? this.ceiling / a : 1;
+  // one sample of buf, in place (#2744: no number into or out of the call)
+  stepAt(buf, i) {
+    const v = buf[i], a = Math.abs(v), want = a > this.ceiling ? this.ceiling / a : 1;
     this.gain = want < this.gain ? want : this.gain + (want - this.gain) * this.back;
-    return Math.fround(v * this.gain);
+    buf[i] = Math.fround(v * this.gain);
   }
-  run(buf, n) { for (let i = 0; i < n; i++) buf[i] = this.step(buf[i]); }
+  run(buf, n) { for (let i = 0; i < n; i++) this.stepAt(buf, i); }
 }
 
 export class TalkboxStream {
@@ -104,7 +111,7 @@ export class TalkboxStream {
     const s = talkboxSettings(params);
     this.s = s; this.voiceGain = voiceGain;
     this.machines = [new TalkboxMachine(this.rate, s), new TalkboxMachine(this.rate, s)];
-    this.limit = s.limit ? new VoiceLimit(this.rate, s.ceiling) : null;
+    this.limit = s.limit ? new VoiceLimit(this.rate, s.ceiling, s.math) : null;
     this.level = s.level === 'raw' || voiceGain !== undefined ? null : new LevelEstimate(this.rate);
     this.gain = s.level === 'raw' ? 1 : voiceGain ?? 1;
   }

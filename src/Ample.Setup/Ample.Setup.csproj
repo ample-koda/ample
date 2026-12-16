@@ -21,6 +21,8 @@
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the one rule for the Run value of the tray (the hub compiles the same file) -->
+    <Compile Include="../Ample.Hub.Core/RunEntryPolicy.cs" Link="RunEntryPolicy.cs" />
     <EmbeddedResource Include="banner.png" LogicalName="Ample.Setup.banner.png" />
   </ItemGroup>
   <ItemGroup>

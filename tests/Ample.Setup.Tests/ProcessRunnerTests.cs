@@ -45,6 +45,7 @@ public class ProcessRunnerTests
         Assert.Equal(0, code);
         Assert.True(stdout.Length > 1_000_000, "stdout was read to its end: " + stdout.Length);
         Assert.True(stderr.Length > 1_000_000, "stderr was read to its end: " + stderr.Length);
+        // test-pattern-ok: a liveness bound: the child ends or is stopped at its deadline (120 s and 1 s); this limit only shows the call did not hang
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(100));
     }
 
@@ -63,6 +64,7 @@ public class ProcessRunnerTests
         Assert.NotNull(problem);
         Assert.Contains("did not finish within 1 seconds", problem, StringComparison.Ordinal);
         Assert.Equal(-1, code);
+        // test-pattern-ok: a liveness bound: the child ends or is stopped at its deadline (120 s and 1 s); this limit only shows the call did not hang
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15), "the deadline was kept: " + clock.Elapsed);
         Assert.NotNull(stdout);
     }

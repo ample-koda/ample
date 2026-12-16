@@ -288,7 +288,8 @@ public sealed partial class MelodyEditorWindow : Window
                 {
                     Content = new TextBlock
                     {
-                        Text = bars[b][i].Name + Environment.NewLine + MelodyText.Roman(bars[b][i], keyRoot, minor), TextAlignment = TextAlignment.Center,
+                        Text = bars[b][i].Name + Environment.NewLine + MelodyText.Roman(bars[b][i], keyRoot, minor),
+                        TextAlignment = TextAlignment.Center,
                     },
                     IsChecked = at == chosenChord,
                     MinWidth = 54,

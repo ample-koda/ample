@@ -4,8 +4,12 @@
 // are the build's, bit for bit (spec-tests/sf2-twin). Sf2TakeStream plays the same take a frame at a time (the twin of SoundFontStream.Part), with live
 // notes added at the take's level. @ample:sf2-twin
 import { hundredths, gainFromCentiDb } from './fixed-math.mjs';
+import { barFraction } from './meter.mjs';
 import { resolvePreset, choosePreset } from './sf2-twin-font.mjs';
-import { Sf2Voice, blankFrame, controlLane } from './sf2-twin-voice.mjs';
+import { Sf2Voice, blankFrame, controlLane, prepareFilters } from './sf2-twin-voice.mjs';
+import { sampleMath } from './sample-math.mjs';
+import { mathIsExact } from './ample-steps.mjs';
+import { floatAll } from './float-all.mjs';
 
 const INT_MAX = 2147483647;
 /** Live notes: the most voices that sound at once (a MuseScore piano note is four), the slots, and the fades of a let-go and a stolen note. */
@@ -52,7 +56,7 @@ function microbeats(value) {
 /**
  * The plan of a gm take (Gm.PlanOf). `font`: readSf2(...) of the font (or of its subset); `params`: the block's values as written (program, bank,
  * channel, gain, limiter, level); `input`: the notes input ({ notes: [...] } as the build hands it); `events`: the performance events
- * [{ sample, kind: 'cc' | 'bend' | 'pressure' | 'poly', channel, data1, data2 }]; `timing`: { rate, samplesPerBar, firstBar, barCount, tieFrames }.
+ * [{ sample, kind: 'cc' | 'bend' | 'pressure' | 'poly', channel, data1, data2 }]; `timing`: { rate, samplesPerBar, firstBar, barCount, tieFrames, barBeats }.
  */
 export function planGm(font, params, input, events = [], timing = {}) {
   const rate = timing.rate ?? 44100, samplesPerBar = timing.samplesPerBar ?? 88200, firstBar = timing.firstBar ?? 1, barCount = timing.barCount ?? 1;
@@ -76,6 +80,8 @@ export function planGm(font, params, input, events = [], timing = {}) {
   for (const e of performance) { if (!lanes.has(e.channel)) lanes.set(e.channel, []); lanes.get(e.channel).push(e); }
   for (const [key, list] of lanes) lanes.set(key, controlLane(list));
   const pending = [], slideNotes = [], portNotes = [], slidePaths = new Map(), tieFrames = timing.tieFrames ?? TIE_FRAMES;
+  // the bar the beats of a note count in (MidiMeter.BarOf): timing.barBeats quarters (the song's meter from ample 3 on, nodeBarBeats), 4 by default
+  const { quarters: barQuarters, over } = barFraction(timing.barBeats ?? 4);
   for (const note of rawNotes) {
     const bar = note.bar;
     if (bar < firstBar || bar >= firstBar + barCount) continue;
@@ -86,15 +92,16 @@ export function planGm(font, params, input, events = [], timing = {}) {
     let beat, beats, ppq;
     if (note.tick !== undefined && note.ticks !== undefined && note.ppq !== undefined) {
       beat = note.tick; beats = note.ticks; ppq = note.ppq;
-      if (ppq < 1 || ppq > 1_000_000 || beat < 0 || beat >= 4 * ppq || beats < 1 || beats > 4 * ppq - beat) {
+      if (ppq < 1 || ppq > 1_000_000 || beat < 0 || beat * over >= barQuarters * ppq || beats < 1 || (beat + beats) * over > barQuarters * ppq) {
         throw new Error('AMP5502: The note input has invalid exact MIDI ticks.');
       }
     } else {
       beat = note.beat !== undefined ? microbeats(note.beat) : 0; beats = microbeats(note.beats); ppq = MICROBEATS;
     }
     if (timing.tempoMap) throw new Error('A MIDI tempo map is not played by the browser twin.');
-    const start = Math.trunc((bar - firstBar) * samplesPerBar + Math.trunc(beat * samplesPerBar / (4 * ppq)));
-    const duration = Math.max(1, Math.trunc(beats * samplesPerBar / (4 * ppq)));
+    const barTicks = barQuarters * ppq;   // in 1/over of a tick
+    const start = Math.trunc((bar - firstBar) * samplesPerBar + Math.trunc(beat * over * samplesPerBar / barTicks));
+    const duration = Math.max(1, Math.trunc(beats * over * samplesPerBar / barTicks));
     const noteChannel = note.channel ?? channel, lane = lanes.get(noteChannel) ?? null, tied = note.tie === true;
     if (slide) { slideNotes.push({ start, end: start + duration, pitch, channel: noteChannel, tied }); continue; }
     let previous = -1;
@@ -156,7 +163,7 @@ export function planGm(font, params, input, events = [], timing = {}) {
       });
     }
   }
-  return { font, regions, notes, length: barCount * samplesPerBar, stereo, gainQ15, softLimit: limiter === 'soft', levelAuto: level !== 'raw', rate, warnings };
+  return { font, regions, notes, length: barCount * samplesPerBar, stereo, gainQ15, softLimit: limiter === 'soft', levelAuto: level !== 'raw', rate, warnings, math: sampleMath(mathIsExact(params)) };
 }
 
 // OrderBy of LINQ is a stable sort (Array.prototype.sort is stable too; the name says why it matters here)
@@ -189,6 +196,7 @@ export function renderGm(plan) {
     }
   }
   const all = [left, right, sendLeft, sendRight, chorusLeft, chorusRight];
+  if (plan.float ?? floatAll()) return floatGm(plan, { all, refLeft, refRight, length, rate, right, sendLeft, sendRight, chorusLeft, chorusRight });
   if (plan.levelAuto) {
     let peak = 0;
     for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(refLeft[i]));
@@ -202,11 +210,51 @@ export function renderGm(plan) {
   return { audio: right ? [limited(left), limited(right)] : [limited(left)], send: send(sendLeft, sendRight), chorus: send(chorusLeft, chorusRight), warnings: plan.warnings };
 }
 
+/** The level auto factor of a plan (SamplerRenderers.Gm.LevelFactor): 16423 over the peak of the reference at unity gain, 1 without level auto. */
+function levelFactor(plan, refLeft, refRight, length) {
+  if (!plan.levelAuto || !refLeft) return 1;
+  let peak = 0;
+  for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(refLeft[i]));
+  if (refRight) for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(refRight[i]));
+  const unity = plan.gainQ15 > 0 ? Math.trunc(peak * 32768 / plan.gainQ15) : 0;
+  return unity > 0 ? 16423 / unity : 1;
+}
+
+/** EndDeclick.ApplyFloat: the fade of the last 40 ms on a float-mode sum, the samples keep their fractions. */
+export function endDeclickFloat(buffer, length, rate) {
+  if (!buffer || length < 2) return;
+  const fade = fadeOf(length, rate);
+  if (fade < 2) return;
+  let sounding = false;
+  for (let i = Math.max(0, length - 8); i < length; i++) if (buffer[i] !== 0) { sounding = true; break; }
+  if (!sounding) return;
+  for (let k = 0; k < fade; k++) {
+    const x = Math.trunc((fade - 1 - k) * 32768 / (fade - 1)), gain = Math.trunc((3 * x * x - Math.trunc(2 * x * x * x / 32768)) / 32768);
+    buffer[length - fade + k] = buffer[length - fade + k] * gain / 32768;
+  }
+}
+
+/** Gm in a float song (SamplerRenderers.Gm.FloatOut): factor, fade, sum / 32768 as floats, no limiter, no clip. The result has `float: true`. */
+function floatGm(plan, s) {
+  const { length, rate } = s, factor = levelFactor(plan, s.refLeft, s.refRight, length);
+  const scaled = (b) => {
+    if (!b) return null;
+    const d = new Float64Array(length);
+    for (let i = 0; i < length; i++) d[i] = b[i] * factor;
+    endDeclickFloat(d, length, rate);
+    return Float32Array.from(d, (v) => Math.fround(v / 32768));
+  };
+  const send = (l, r) => (!l || (!l.some((v) => v !== 0) && !(r && r.some((v) => v !== 0))) ? null : r ? [scaled(l), scaled(r)] : [scaled(l)]);
+  const audio = s.right ? [scaled(s.all[0]), scaled(s.right)] : [scaled(s.all[0])];
+  return { audio, send: send(s.sendLeft, s.sendRight), chorus: send(s.chorusLeft, s.chorusRight), warnings: plan.warnings, float: true };
+}
+
 /**
  * Renderers.RenderMidiAudio: the parts (each a gm take of one bank, program and channel, rendered with its own level) summed and limited again; a stereo
  * part makes the sum stereo from there on, unless the block asks for mono. `parts`: [Int16Array[]] as renderGm gives them.
  */
 export function sumMidiParts(parts, length, soft, monoAsked = false) {
+  if (parts.some((p) => p[0] instanceof Float32Array)) return sumMidiPartsFloat(parts, length, monoAsked);
   const mixed = new Float64Array(length);
   let mixedRight = null;
   for (const part of parts) {
@@ -224,12 +272,33 @@ export function sumMidiParts(parts, length, soft, monoAsked = false) {
   return mixedRight ? [limited(mixed), limited(mixedRight)] : [limited(mixed)];
 }
 
+/** RenderMidiAudio in a float song: the float parts summed in double at the 16-bit scale, no limiter, written as sum / 32768 floats. */
+export function sumMidiPartsFloat(parts, length, monoAsked = false) {
+  const mixed = new Float64Array(length);
+  let mixedRight = null;
+  for (const part of parts) {
+    if (!monoAsked && part.length === 2) {
+      mixedRight ??= Float64Array.from(mixed);
+      for (let i = 0; i < length; i++) { mixed[i] += Math.fround(part[0][i]) * 32768; mixedRight[i] += Math.fround(part[1][i]) * 32768; }
+      continue;
+    }
+    for (let i = 0; i < length; i++) {
+      const v = part.length === 2 ? (part[0][i] + part[1][i]) * 0.5 * 32768 : part[0][i] * 32768;
+      mixed[i] += v;
+      if (mixedRight) mixedRight[i] += v;
+    }
+  }
+  const out = (b) => Float32Array.from(b, (v) => Math.fround(v / 32768));
+  return mixedRight ? [out(mixed), out(mixedRight)] : [out(mixed)];
+}
+
 /**
  * A gm take a frame at a time (SoundFontStream.Part): its voices by start, the level and the end fade learned by a dry pass, the limiter; live notes
  * (noteOn/noteOff) are added before the level and fade out over 480 frames when let go. render() makes no garbage; noteOn makes the voices of the note.
  */
 export class Sf2TakeStream {
-  constructor(plan, { measure = true } = {}) {
+  constructor(plan, { measure = true, float = plan.float ?? floatAll() } = {}) {
+    this.float = float === true;   // ample 3: the take as floats, no limiter, no live notes (SoundFontStream.RenderFloat)
     this.plan = plan; this.length = plan.length; this.soft = plan.softLimit; this.stereo = plan.stereo;
     this.voices = plan.notes.map((n) => new Sf2Voice(plan, n, plan.length)).sort((a, b) => a.start - b.start);
     this.active = new Int32Array(Math.max(1, this.voices.length));
@@ -337,6 +406,7 @@ export class Sf2TakeStream {
    */
   prepareLive(perRegion = 2, rounds = 1000) {
     const regions = this.plan.regions, n = this.liveNote, f = blankFrame();
+    prepareFilters(this.plan.math, this.plan.rate);   // the filter tables of the maths and the rate, before any note (#2744)
     for (let zi = 0; zi < regions.length; zi++) {
       const z = regions[zi], pool = this.free[zi];
       n.region = z; n.pitch = z.keyLo; n.velocity = Math.max(1, z.velLo);
@@ -381,6 +451,7 @@ export class Sf2TakeStream {
 
   /** The next `frames` samples into outL and outR (each the 16-bit value / 32768). */
   render(outL, outR, frames) {
+    if (this.float) { this.renderFloat(outL, outR, frames); return; }
     const f = this.f;
     for (let i = 0; i < frames; i++, this.position++) {
       let liveLeft = 0, liveRight = 0;
@@ -405,6 +476,24 @@ export class Sf2TakeStream {
     }
   }
 
+  /** Part.FrameFloat: the level factor, the end fade in double, sum / 32768 as floats; no limiter, no clip. */
+  renderFloat(outL, outR, frames) {
+    const factor = this.unity > 0 ? 16423 / this.unity : 1;
+    for (let i = 0; i < frames; i++, this.position++) {
+      const at = this.position;
+      let l = 0, r = 0;
+      if (at < this.length) { const s = this.step(at); l = s[0] * factor; r = s[1] * factor; }
+      const k = at - (this.length - this.fade);
+      if (this.fade >= 2 && k >= 0 && at < this.length) {
+        const x = Math.trunc((this.fade - 1 - k) * 32768 / (this.fade - 1)), gain = Math.trunc((3 * x * x - Math.trunc(2 * x * x * x / 32768)) / 32768);
+        if (this.fadeLeft) l = l * gain / 32768;
+        if (this.fadeRight) r = r * gain / 32768;
+      }
+      outL[i] = Math.fround(l / 32768);
+      outR[i] = this.stereo ? Math.fround(r / 32768) : outL[i];
+    }
+  }
+
   level(v) { return this.unity > 0 ? Math.trunc(v * 16423 / this.unity) : v; }
 
   // after a frame: a let-go note fades, a note that is done leaves its place
@@ -420,7 +509,7 @@ export class Sf2TakeStream {
 }
 
 /** 16-bit channels as the page plays them (value / 32768), like the decoded WAV of the build. */
-export const toFloat = (channels) => channels.map((c) => { const out = new Float32Array(c.length); for (let i = 0; i < c.length; i++) out[i] = c[i] / 32768; return out; });
+export const toFloat = (channels) => channels.map((c) => { if (c instanceof Float32Array) return c; const out = new Float32Array(c.length); for (let i = 0; i < c.length; i++) out[i] = c[i] / 32768; return out; });
 
 /**
  * The note of POST /api/gm/audition, made here: the same block (file, bank, program, channel, gain, limiter) and notes, at 44.1 kHz with 88200

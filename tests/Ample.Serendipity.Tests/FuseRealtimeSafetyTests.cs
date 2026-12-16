@@ -150,7 +150,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
     public void The_audio_thread_does_not_allocate_while_instruments_play_a_take_full_of_hits()
     {
         // ZI3: a synth with many overlapping notes and a drums block with a busy pattern (a live bottom without notes), through a chain, across the loop of the take
-        StreamTiming timing = new(1, 96000, 48000, 48000);   // one bar is two seconds: the 240 renders below wrap the loop
+        StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, 96000, 48000, 48000);   // one bar is two seconds: the 240 renders below wrap the loop
         System.Text.StringBuilder json = new("{\"notes\":[");
         for (int i = 0; i < 64; i++)
         {
@@ -234,7 +234,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
         {
             BlockNode node = doc.Blocks.Single(b => b.Name == name);
             IStreamingEffect? twin = StreamingEffects.Create(
-                node.Type, FusePlan.Reader(node, session.Spec, null), Rate, 2, timing: FusePlan.TimingOf(doc, Rate), approximate: true,   // the pitch: W11
+                node.Type, FusePlan.Reader(node, session.Spec, null, Ample.Language.AmpleVersions.Of(doc)), Rate, 2, timing: FusePlan.TimingOf(doc, Rate), approximate: true,   // the pitch: W11
                 output: node.Type == "splitter" ? "left" : null);   // Z87: one channel of the splitter
             Assert.NotNull(twin);
             stages.Add((name, twin, new BlockMeter()));
@@ -278,7 +278,8 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
         foreach (string name in Blocks)
         {
             BlockNode node = doc.Blocks.Single(b => b.Name == name);
-            IStreamingEffect twin = StreamingEffects.Create(node.Type, FusePlan.Reader(node, session.Spec, null), SongRate, 2, timing: timing, approximate: true)!;
+            Func<string, string> reader = FusePlan.Reader(node, session.Spec, null, Ample.Language.AmpleVersions.Of(doc));
+            IStreamingEffect twin = StreamingEffects.Create(node.Type, reader, SongRate, 2, timing: timing, approximate: true)!;
             Assert.True(twin.Exact || name == "up", $"{name} is exact at the song's rate");   // the pitch is an approximation (W11) for another reason
             stages.Add((name, twin, new BlockMeter()));
         }
@@ -287,7 +288,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
         chain.SetOutputRate(Rate);
         Dictionary<string, string> values = new(StringComparer.Ordinal) { ["wave"] = "saw", ["release"] = "300" };
         byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"beat\":0,\"beats\":3,\"pitch\":48,\"velocity\":100}]}");
-        IStreamingInstrument synth = StreamingInstruments.Create("synth", n => values.GetValueOrDefault(n, string.Empty), notes, new(1, 88200, SongRate, SongRate), 1)!;
+        IStreamingInstrument synth = StreamingInstruments.Create("synth", n => values.GetValueOrDefault(n, string.Empty), notes, Ample.Testing.TwinTimings.Sixteen(1, 88200, SongRate, SongRate), 1)!;
         FuseChainVoice played = new(new InstrumentInput(synth, SongRate, 2), []);
         played.SetOutputRate(Rate);
         Assert.Equal(Rate, chain.OutputRate);
@@ -348,9 +349,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     // a sound whose first positioning waits for the test: the feeder cannot read ahead until the gate opens

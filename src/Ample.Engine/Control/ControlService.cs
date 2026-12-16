@@ -456,6 +456,16 @@ public sealed class ControlService : IBuildControl
     {
         byte[] x = Read(oldData);
         byte[] y = Read(newData);
+        if (x.Length > 44 && y.Length > 44 && x[0] == 'R' && y[0] == 'R' && (FloatTake.Is(x) || FloatTake.Is(y)))
+        {
+            // a float take: the samples are compared as they are, not as the 16-bit steps they round to
+            (float[] f1, _, _, _) = FloatTake.Decode(x);
+            (float[] f2, _, _, _) = FloatTake.Decode(y);
+            int common = Math.Min(f1.Length, f2.Length);
+            int changed = Enumerable.Range(0, common).Count(i => f1[i] != f2[i]);
+            return $"{role}: {changed.ToString(CultureInfo.InvariantCulture)} of {common.ToString(CultureInfo.InvariantCulture)} samples differ";
+        }
+
         if (x.Length > 44 && y.Length > 44 && x[0] == 'R' && y[0] == 'R')
         {
             (short[] s1, _) = Wav.Decode(x);
@@ -495,8 +505,12 @@ public sealed class ControlService : IBuildControl
         }
         catch (SqliteException ex)
         {
-            int at = ex.Message.IndexOf("AMP52", StringComparison.Ordinal);
-            throw at >= 0 ? new AmpleException(ex.Message.Substring(at, 7), ex.Message[(at + 9)..]) : ex;
+            if (AmpleException.FromTrigger(ex) is { } raised)
+            {
+                throw raised;
+            }
+
+            throw;
         }
     }
 

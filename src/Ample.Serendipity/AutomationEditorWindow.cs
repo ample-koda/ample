@@ -650,7 +650,7 @@ public sealed class AutoPlot : FrameworkElement
         drawingContext.DrawLine(line, previous, new Point(W - Right, previous.Y));
         for (int i = 0; i < points.Count; i++)
         {
-            Brush fill = i == chosen && IsKeyboardFocused ? EffectPlot.Paint(0xFF, 0x4F, 0xD8) : EffectPlot.Paint(0x2D, 0xE2, 0xFF);
+            Brush fill = i == chosen && ShotFocus.Shows(this) ? EffectPlot.Paint(0xFF, 0x4F, 0xD8) : EffectPlot.Paint(0x2D, 0xE2, 0xFF);
             drawingContext.DrawEllipse(fill, new Pen(back, 1.5), new Point(XOf(points[i].Bar), YOf(points[i].Value)), 6, 6);
         }
 

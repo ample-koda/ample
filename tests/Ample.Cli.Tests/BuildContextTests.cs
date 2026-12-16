@@ -16,12 +16,7 @@ public sealed class BuildContextTests : IDisposable
     {
         get
         {
-            for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            {
-                if (Directory.Exists(Path.Combine(dir.FullName, "spec")) && Directory.Exists(Path.Combine(dir.FullName, "src", "Ample.Cli"))) return dir.FullName;
-            }
-
-            throw new DirectoryNotFoundException("repository not found");
+            return global::Ample.Testing.RepoRoot.Folder;
         }
     }
 
@@ -270,7 +265,7 @@ public sealed class BuildContextTests : IDisposable
         Directory.CreateDirectory(outside);
         WriteWav(Path.Combine(outside, "outside.wav"));
         WriteWav(Path.Combine(Path.GetDirectoryName(sounds)!, "outside.wav"));
-        if (name == "snd/link/outside.wav" && !Ample.Audio.IO.Junction.TryCreate(Path.Combine(sounds, "link"), outside)) return;
+        if (name == "snd/link/outside.wav") TestLinks.Folder(Path.Combine(sounds, "link"), outside);   // a junction on Windows, a symbolic link elsewhere
         (int code, string text) = Run(["build", Path.Combine(plain, "song.amplet"), "--root", plain, "--out", Path.Combine(folder, "e.wav"), .. SpecArgs, "--folder", "snd=" + sounds]);
         string link = Path.Combine(sounds, "link");
         if (Directory.Exists(link)) Directory.Delete(link, false);

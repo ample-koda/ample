@@ -11,14 +11,10 @@ public sealed class Sf2SubsetTests
         return lookup.Path;
     }
 
-    [Fact]
+    [PackFact("licensed/musescore-general/MuseScore_General.sf2")]
     public void A_subset_gives_the_same_regions_and_the_same_sample_data_as_the_original()
     {
-        string? pack = Pack();
-        if (pack is null)
-        {
-            return;   // the pack is not installed on this machine
-        }
+        string pack = Pack()!;
 
         string target = Path.Combine(Path.GetTempPath(), "ample-subset-" + Guid.NewGuid().ToString("N") + ".sf2");
         try

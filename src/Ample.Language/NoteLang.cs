@@ -276,6 +276,9 @@ public static partial class NotePipeline
     /// <param name="labels">What to call each in the result (default: the expression).</param>
     /// <returns>The values.</returns>
     public static IReadOnlyList<(string Name, string Value)> ValuesOf(Context context, IEnumerable<string> expressions, IEnumerable<string>? labels = null)
+        => EvaluationStack.Run(() => ValuesOfHere(context, expressions, labels));   // one evaluation thread for all the expressions
+
+    private static List<(string Name, string Value)> ValuesOfHere(Context context, IEnumerable<string> expressions, IEnumerable<string>? labels)
     {
         List<(string Name, string Value)> values = [];
         Rat tempo = ParseDecimal(context.Tempo) ?? Rat.Of(120);
@@ -312,6 +315,9 @@ public static partial class NotePipeline
     /// <param name="includeNoParameterHelpers">Whether calls of dynamic helpers without parameters are sites too (for one block: the helper itself stays dynamic for the other blocks).</param>
     /// <returns>The sites and the calls that stay dynamic.</returns>
     public static (IReadOnlyList<BakeSite> Sites, IReadOnlyList<string> Left) BakeSitesIn(string text, Context context, bool includeNoParameterHelpers)
+        => EvaluationStack.Run(() => BakeSitesHere(text, context, includeNoParameterHelpers));
+
+    private static (IReadOnlyList<BakeSite> Sites, IReadOnlyList<string> Left) BakeSitesHere(string text, Context context, bool includeNoParameterHelpers)
     {
         List<BakeSite> sites = [];
         List<string> left = [];

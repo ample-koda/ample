@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { readVectors } from '../../web/lib/dsp-vectors-store.mjs';
 import { freshServerPerTest, openApp } from '../../web/tests/support';
 
 freshServerPerTest();
 
-// Local preview 6.5: the live graphs (Web Audio nodes and worklets) against the vectors the real server engine made (web/lib/dsp-vectors.json, tools/gen-dsp-vectors.mjs).
+// Local preview 6.5: the live graphs (Web Audio nodes and worklets) against the vectors the real server engine made (web/lib/dsp-vectors/, tools/gen-dsp-vectors.mjs).
 // The limits are the measured distances plus about 3 dB: a block may not get worse; when one gets better, lower its limit.
 const LIVE_LIMITS_DB: Record<string, number> = {
   basskit: -150, 'basskit~inverted': -150,
@@ -14,7 +15,7 @@ const LIVE_LIMITS_DB: Record<string, number> = {
   tape: -150, 'tape~hot-dusty': -150,   // an exact worklet (tape-core.mjs): the distance is the float rounding of the graph
   'chorus~deep': -56, 'volume~auto': -60, 'volume~fadeout': -60, 'volume~fadein': -60, 'volume~lfo': -60, 'volume~fractional': -60, 'delay~odd': -58, 'filter~highpass': -54, 'filter~sweep': -66, 'filter~resonant': -86, 'filter~slope24': -86, 'pan~lfo': -79, 'pan~auto': -78,
 };
-const vectors = JSON.parse(fs.readFileSync(new URL('../../web/lib/dsp-vectors.json', import.meta.url), 'utf8'));
+const vectors = readVectors();
 
 test('@audio live graphs against the server vectors', async ({ page }) => {
   page.on('console', (message) => { if (/worklet/i.test(message.text())) console.log('page:', message.text()); });

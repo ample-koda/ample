@@ -26,13 +26,16 @@ public static class FileKinds
         new("lyrics", "Lyrics file", [".lyr", ".lrc", ".amplelrc", ".txt"], "lyrics", "file"),
         new("sequence", "Sequence", [".ampleseq", ".seq"], "sequencer", "file"),
         new("module", "Module", [".module"], null, null),
-        new("song", "Song", [".amplet"], null, null),
+        new("song", "Song", [".amplet"], "import-amplet", "file"),
         new("folder", "Folder", [], "drums", "kit"),
     ];
 
     private static readonly Dictionary<string, string> UploadFolders = new(StringComparer.Ordinal)
     {
-        ["midi"] = "assets/midi", ["audio"] = "assets/audio", ["soundfont"] = "samples", ["lyrics"] = "lyrics",
+        ["midi"] = "assets/midi",
+        ["audio"] = "assets/audio",
+        ["soundfont"] = "samples",
+        ["lyrics"] = "lyrics",
     };
 
     /// <summary>The kind of a path, or null: a folder is the kind folder, a file goes by its extension.</summary>

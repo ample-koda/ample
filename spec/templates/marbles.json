@@ -1,0 +1,226 @@
+{
+  "id": "marbles",
+  "title": "Marbles",
+  "category": "MIDI effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
+  "plugin": null,
+  "description": "Marbles of Mutable Instruments (Emilie Gillet, MIT), its random section ported to C#: random but musical notes and rhythms, for generative and ambient music. The t section decides when a note plays (a coin toss, clusters, drum patterns, a Markov model), the x section which note (a spread of values around a bias, held to the degrees of a scale), and deja vu repeats what it played as a loop. Give it notes and each chord becomes a window it plays in, rooted at the lowest note of the chord; give it none and it plays everywhere from root. The same song always gives the same notes (the seed of the block). Adapted: it runs on the song's grid instead of its own clock, the jitter is approximate, each section has its own seeded generator, and the pelog and raag scales are rounded to semitones.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "notes",
+      "type": "midi"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the notes through untouched (bypass); without notes coming in it then plays nothing."
+    },
+    {
+      "name": "model",
+      "type": "text",
+      "default": "coin",
+      "kind": "choice",
+      "options": [
+        "coin",
+        "clusters",
+        "drums",
+        "independent",
+        "divider",
+        "three-states",
+        "markov"
+      ],
+      "doc": "The t section: coin tosses a coin at every step (t1 or t3, t-bias leans to one), clusters makes bursts of divided and multiplied steps, drums plays drum patterns of 8 steps, independent tosses a coin per voice, divider divides and multiplies the steps by fixed ratios (t-bias picks them), three-states plays t1, t3 or nothing, markov remembers the last 16 steps."
+    },
+    {
+      "name": "rate",
+      "type": "text",
+      "default": "1/8",
+      "kind": "choice",
+      "options": [
+        "1/4",
+        "1/8",
+        "1/16",
+        "1/32"
+      ],
+      "doc": "The length of one step of the clock (t2)."
+    },
+    {
+      "name": "t-bias",
+      "type": "text",
+      "default": "50",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "doc": "T BIAS in percent: with coin, low favours t1 and high t3; with clusters and drums, the distance from 50 makes it busier; with divider it picks the ratios."
+    },
+    {
+      "name": "jitter",
+      "type": "text",
+      "default": "0",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "doc": "JITTER in percent: from a steady clock to a drunken one (up to three octaves of tempo change per step, caught up over time)."
+    },
+    {
+      "name": "deja-vu",
+      "type": "text",
+      "default": "0",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "doc": "DEJA VU in percent: 0 is always new, around 50 loops the last length values exactly, above that it jumps at random through the loop."
+    },
+    {
+      "name": "deja-vu-on",
+      "type": "text",
+      "default": "both",
+      "kind": "choice",
+      "options": [
+        "both",
+        "t",
+        "x"
+      ],
+      "doc": "Where deja vu acts: both sections, only the rhythm (t) or only the notes (x)."
+    },
+    {
+      "name": "length",
+      "type": "text",
+      "default": "8",
+      "kind": "number",
+      "min": 1,
+      "max": 16,
+      "doc": "The length of the deja vu loop, in steps."
+    },
+    {
+      "name": "spread",
+      "type": "text",
+      "default": "50",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "doc": "SPREAD in percent: 0 always gives the bias, then a narrow then a wide bell, and near 100 only the two extremes."
+    },
+    {
+      "name": "x-bias",
+      "type": "text",
+      "default": "50",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "doc": "X BIAS in percent: where the notes lean, from the bottom to the top of the range."
+    },
+    {
+      "name": "steps",
+      "type": "text",
+      "default": "75",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "doc": "STEPS in percent: below 50 every semitone can play; from 50 up fewer and fewer degrees of the scale take part, by their weight (at 100 only the root)."
+    },
+    {
+      "name": "scale",
+      "type": "text",
+      "default": "major",
+      "kind": "choice",
+      "options": [
+        "major",
+        "minor",
+        "pentatonic",
+        "pelog",
+        "bhairav",
+        "shri"
+      ],
+      "doc": "The scale of the quantizer, with the weights of the module; pelog and the two raags are rounded to the nearest semitone."
+    },
+    {
+      "name": "range",
+      "type": "text",
+      "default": "narrow",
+      "kind": "choice",
+      "options": [
+        "narrow",
+        "positive",
+        "full"
+      ],
+      "doc": "The range of the notes: narrow two octaves up from the root, positive five up, full five down to five up."
+    },
+    {
+      "name": "root",
+      "type": "text",
+      "default": "48",
+      "kind": "number",
+      "min": 0,
+      "max": 127,
+      "doc": "The root note (MIDI number, 48 is C3) when no notes come in; with notes, the lowest note of each chord is the root."
+    },
+    {
+      "name": "voices",
+      "type": "text",
+      "default": "t1+t3",
+      "kind": "choice",
+      "options": [
+        "t1+t3",
+        "t1",
+        "t2",
+        "t3",
+        "all"
+      ],
+      "doc": "Which outputs make notes: t1 with X1, t2 (every step) with X2, t3 with X3; each has its own notes."
+    },
+    {
+      "name": "gate",
+      "type": "text",
+      "default": "50",
+      "kind": "number",
+      "min": 10,
+      "max": 100,
+      "doc": "How much of its step a note sounds, in percent."
+    },
+    {
+      "name": "velocity",
+      "type": "text",
+      "default": "90",
+      "kind": "number",
+      "min": 1,
+      "max": 127,
+      "doc": "The velocity of every note."
+    },
+    {
+      "name": "seed",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "7",
+      "doc": "A whole number for other notes and rhythms with the same settings. Empty: the seed of the block (from the master seed)."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Marbles preview\" { ample 2  tempo 84  master-seed 23 }\n\nmidi-clip roots {\n  bars 4\n  chords Dm Dm Am Am\n}\n\nmarbles drift {\n  model coin\n  rate 1/8\n  t-bias 40\n  spread 35\n  steps 80\n  scale pentatonic\n  deja-vu 50\n  length 8\n  from roots.notes -> notes\n}\n\nsynth glass {\n  wave triangle\n  gain -10 dB\n  from drift.notes -> notes\n}\n\nmaster master {\n  from glass.audio -> audio\n}\n",
+  "strictChoices": true
+}

@@ -1,0 +1,181 @@
+composition "tangled" { ample 3  tempo 120  master-seed 1 }
+
+# AMP2017: every note block takes the notes of both blocks of the level before, and a0 loops back from the last level,
+# so the walk that gives "play" its length from its notes passes the limit of a million steps
+midi-clip m at 1 for auto {
+  notes walk(C, minor, steps=16, step=0.5beat, octave=5, seed=7)
+}
+
+transpose a0 {
+  from m.notes -> notes
+  from a16.notes -> notes
+}
+
+transpose b0 {
+  from m.notes -> notes
+}
+
+transpose a1 {
+  from a0.notes -> notes
+  from b0.notes -> notes
+}
+
+transpose b1 {
+  from a0.notes -> notes
+  from b0.notes -> notes
+}
+
+transpose a2 {
+  from a1.notes -> notes
+  from b1.notes -> notes
+}
+
+transpose b2 {
+  from a1.notes -> notes
+  from b1.notes -> notes
+}
+
+transpose a3 {
+  from a2.notes -> notes
+  from b2.notes -> notes
+}
+
+transpose b3 {
+  from a2.notes -> notes
+  from b2.notes -> notes
+}
+
+transpose a4 {
+  from a3.notes -> notes
+  from b3.notes -> notes
+}
+
+transpose b4 {
+  from a3.notes -> notes
+  from b3.notes -> notes
+}
+
+transpose a5 {
+  from a4.notes -> notes
+  from b4.notes -> notes
+}
+
+transpose b5 {
+  from a4.notes -> notes
+  from b4.notes -> notes
+}
+
+transpose a6 {
+  from a5.notes -> notes
+  from b5.notes -> notes
+}
+
+transpose b6 {
+  from a5.notes -> notes
+  from b5.notes -> notes
+}
+
+transpose a7 {
+  from a6.notes -> notes
+  from b6.notes -> notes
+}
+
+transpose b7 {
+  from a6.notes -> notes
+  from b6.notes -> notes
+}
+
+transpose a8 {
+  from a7.notes -> notes
+  from b7.notes -> notes
+}
+
+transpose b8 {
+  from a7.notes -> notes
+  from b7.notes -> notes
+}
+
+transpose a9 {
+  from a8.notes -> notes
+  from b8.notes -> notes
+}
+
+transpose b9 {
+  from a8.notes -> notes
+  from b8.notes -> notes
+}
+
+transpose a10 {
+  from a9.notes -> notes
+  from b9.notes -> notes
+}
+
+transpose b10 {
+  from a9.notes -> notes
+  from b9.notes -> notes
+}
+
+transpose a11 {
+  from a10.notes -> notes
+  from b10.notes -> notes
+}
+
+transpose b11 {
+  from a10.notes -> notes
+  from b10.notes -> notes
+}
+
+transpose a12 {
+  from a11.notes -> notes
+  from b11.notes -> notes
+}
+
+transpose b12 {
+  from a11.notes -> notes
+  from b11.notes -> notes
+}
+
+transpose a13 {
+  from a12.notes -> notes
+  from b12.notes -> notes
+}
+
+transpose b13 {
+  from a12.notes -> notes
+  from b12.notes -> notes
+}
+
+transpose a14 {
+  from a13.notes -> notes
+  from b13.notes -> notes
+}
+
+transpose b14 {
+  from a13.notes -> notes
+  from b13.notes -> notes
+}
+
+transpose a15 {
+  from a14.notes -> notes
+  from b14.notes -> notes
+}
+
+transpose b15 {
+  from a14.notes -> notes
+  from b14.notes -> notes
+}
+
+transpose a16 {
+  from a15.notes -> notes
+  from b15.notes -> notes
+}
+
+transpose b16 {
+  from a15.notes -> notes
+  from b15.notes -> notes
+}
+
+gm play at 1 for auto {
+  file pack:musescore-general
+  from a16.notes -> notes
+}

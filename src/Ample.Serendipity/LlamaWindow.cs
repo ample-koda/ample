@@ -196,7 +196,9 @@ public sealed partial class LlamaWindow : Window
     internal bool LiveOn => live is not null;
 
     private Playback.LlamaSettings LiveSettings() =>
-        Playback.LlamaSettings.From(Value) with { Vowel = Place.Vowel, Mouth = Place.Mouth };
+        Playback.LlamaSettings.From(Value, Node is { } node ? AmpleVersions.OfBlock(node, AmpleVersions.Of(doc.Parsed?.Project)) : AmpleVersions.Current)
+            with
+        { Vowel = Place.Vowel, Mouth = Place.Mouth };
 
     private Playback.LlamaVoice? Live()
     {
@@ -307,7 +309,14 @@ public sealed partial class LlamaWindow : Window
     {
         Slider slider = new()
         {
-            Minimum = min, Maximum = max, Width = 120, Value = fallback, SmallChange = 1, LargeChange = Math.Max(1, (max - min) / 10), IsSnapToTickEnabled = true, TickFrequency = 1,
+            Minimum = min,
+            Maximum = max,
+            Width = 120,
+            Value = fallback,
+            SmallChange = 1,
+            LargeChange = Math.Max(1, (max - min) / 10),
+            IsSnapToTickEnabled = true,
+            TickFrequency = 1,
         };
         TextBlock value = new() { MinWidth = 50, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
         TextBlock title = new() { Text = label, Width = 60, VerticalAlignment = VerticalAlignment.Center };

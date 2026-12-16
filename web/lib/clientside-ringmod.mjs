@@ -1,6 +1,7 @@
 import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
+import { mathOf } from './sample-math.mjs';
 
 /** The one ring mod rule (twin of Ample.Audio.Voice.RingMod.Gain): the sound times this gain; the ringmod block and the oscillators of the voice engine use it. */
 export const ringGain = (tone, mix) => 1 - mix + mix * tone;
@@ -38,7 +39,7 @@ export async function ringmodAudio(audio, params, tempo, firstBar = 1, signal) {
   if (plain(params?.enabled) === 'off') return audio;
   if (ringmodNeedsServer(params)) throw new Error('This ring mod follows notes, a curve or a control: the preview takes it from the build.');
   const rate = audio.sampleRate, samplesPerBar = Math.floor(rate * (barBeats() * 60) / (tempo || 120));
-  const shape = ringmodSetting(params, 'shape');
+  const shape = ringmodSetting(params, 'shape'), M = mathOf(params);   // the block's maths (#2515): EngineMath under exact, as ExtraRingmod
   if (shape !== 'sine' && shape !== 'square') throw new Error(`Unsupported ring mod shape “${shape}”.`);
   const hz = clamp(number(ringmodSetting(params, 'frequency'), 440), 0.01, 5000), square = shape === 'square';
   const mix = clamp(number(ringmodSetting(params, 'mix'), 100), 0, 100) / 100;
@@ -57,7 +58,7 @@ export async function ringmodAudio(audio, params, tempo, firstBar = 1, signal) {
     if (!wobble) return hz;
     const depthNow = wobbleDepthCurve ? wobbleDepthCurve[frame] / 100 : wobbleDepth, w = wobbleRateCurve ? wobbleAcc : frame * wobbleHz / rate;
     if (wobbleRateCurve) wobbleAcc += wobbleRateCurve[frame] / rate;
-    return hz * (1 + depthNow * Math.sin(2 * Math.PI * (w - Math.floor(w))));
+    return hz * (1 + depthNow * M.sin(2 * Math.PI * (w - Math.floor(w))));
   };
   if (!wobble) { const start = origin * hz / rate; phase = start - Math.floor(start); }
   else for (let f = 0; f < origin; f++) { phase += Math.max(0, hzAt(f)) / rate; phase -= Math.floor(phase); }
@@ -66,7 +67,7 @@ export async function ringmodAudio(audio, params, tempo, firstBar = 1, signal) {
     const end = Math.min(length, start + 65536);
     for (let i = start; i < end; i++) {
       const f = hzAt(origin + i);
-      const tone = square ? (phase < 0.5 ? 1 : -1) : Math.sin(2 * Math.PI * phase), gain = ringGain(tone, mixCurve ? mixCurve[i] / 100 : mix);
+      const tone = square ? (phase < 0.5 ? 1 : -1) : M.sin(2 * Math.PI * phase), gain = ringGain(tone, mixCurve ? mixCurve[i] / 100 : mix);
       for (let c = 0; c < channels.length; c++) channels[c][i] = audio.channels[c][i] * gain;
       phase += Math.max(0, f) / rate;
       phase -= Math.floor(phase);

@@ -24,7 +24,7 @@ public sealed class SpeechLevelsTests(ITestOutputHelper output)
     ];
 
     private static SpeechRequest Request(string text, string engine) =>
-        new(text, Rate, 1, engine == "flite" ? FliteSpeechEngine.DefaultPitchHz : 105) { Engine = engine };
+        new(text, Rate, 1, engine == "flite" ? FliteSpeechEngine.DefaultPitchHz : 105) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = engine };
 
     /// <summary>The signal of the whole corpus for one engine: the sentences with half a second of silence between them.</summary>
     private static short[] Signal(string engine)
@@ -41,7 +41,8 @@ public sealed class SpeechLevelsTests(ITestOutputHelper output)
         return [.. signal];
     }
 
-    private static double Lufs(string engine) => Loudness.IntegratedLufs(Signal(engine), Rate) ?? throw new InvalidOperationException("The corpus of " + engine + " has no loudness.");
+    private static double Lufs(string engine) =>
+        Loudness.IntegratedLufs(Signal(engine), Rate, SampleMath.Legacy) ?? throw new InvalidOperationException("The corpus of " + engine + " has no loudness.");
 
     [Fact]
     public void The_offsets_make_the_three_engines_equally_loud()
@@ -68,7 +69,7 @@ public sealed class SpeechLevelsTests(ITestOutputHelper output)
             {
                 SpeechRequest request = Request(sentence, engine);
                 short[] samples = engine == "flite" ? FliteSpeechEngine.Render(request).Samples : HumanicoSpeechEngine.Render(request).Samples;
-                return Loudness.IntegratedLufs([.. samples, .. new short[Rate]], Rate) ?? -70.0;
+                return Loudness.IntegratedLufs([.. samples, .. new short[Rate]], Rate, SampleMath.Legacy) ?? -70.0;
             })];
             double spread = each.Max() - each.Min();
             output.WriteLine($"{engine}: per sentence {each.Min():F1} to {each.Max():F1} LUFS (spread {spread:F1} LU)");
@@ -90,7 +91,7 @@ public sealed class SpeechLevelsTests(ITestOutputHelper output)
                 signal.AddRange(new short[rate / 2]);
             }
 
-            return Loudness.IntegratedLufs([.. signal], rate) ?? -70.0;
+            return Loudness.IntegratedLufs([.. signal], rate, SampleMath.Legacy) ?? -70.0;
         }
 
         double at44 = Measure("humanico", 44_100) - Measure("flite", 44_100);

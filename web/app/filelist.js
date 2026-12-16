@@ -136,8 +136,13 @@ export function renderProjectFileList(host, items, query, accept, selected, onSe
 /* ---------- a play and stop button for audio files, to listen quickly ---------- */
 const AUDIO_FILE = /\.(wav|mp3|flac|ogg|aif|aiff)$/i;
 let playButtonsWired = false;
+let lastPlayKey = '';
 function refreshPlayButtons() {
   const state = playerState();
+  // called every frame while a song plays: the buttons change only with the file that plays
+  const key = `${state.playing}|${state.source}`;
+  if (key === lastPlayKey) return;
+  lastPlayKey = key;
   document.querySelectorAll('.file-play[data-play-path]').forEach((button) => {
     const on = state.playing && state.source === button.dataset.playPath;
     button.textContent = on ? '■' : '▶';
@@ -170,6 +175,6 @@ export function filePlayCell(item, tag = 'button') {
   button.onclick = activate;
   if (!isButton) button.onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(event); } };
   button.draggable = false;
-  queueMicrotask(refreshPlayButtons);
+  queueMicrotask(() => { lastPlayKey = ''; refreshPlayButtons(); });   // a new button learns the state at once
   return button;
 }

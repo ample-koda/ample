@@ -24,19 +24,19 @@ jobs:
       matrix:
         group: [server, engine, rest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
       - name: Keep the NuGet packages between runs
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
       - name: Keep the browser of the server tests between runs
         if: matrix.group == 'server'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-server-tests-${{ hashFiles('**/Directory.Packages.props') }}
@@ -49,10 +49,12 @@ jobs:
           pwsh tests/Ample.Server.Tests/bin/Release/net9.0/playwright.ps1 install --with-deps chromium
       - name: Cache the General MIDI SoundFont
         # the tests that play General MIDI (the Lite demos, the SoundFont renderer) need it; it is fetched once and kept between runs
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}/.ample-home/audio-packs
-          key: musescore-general-home-${{ hashFiles('tools/fetch-gm-soundfont.mjs') }}
+          # the folder also holds the audio packs of the Lite demos: the key changes with their digests, so a changed pack is kept again (#2522)
+          key: musescore-general-home-${{ hashFiles('tools/fetch-gm-soundfont.mjs', 'audio-packs/packs-index.json') }}
+          restore-keys: musescore-general-home-
       - name: Fetch the General MIDI SoundFont
         # into the library folder the tests use (AMPLE_HOME); the script checks the size and the pinned SHA-256 and does not download again when the file is there
         env:
@@ -73,8 +75,13 @@ jobs:
           esac
           for project in $projects; do
             [ -f "$project" ] || continue
-            dotnet test "$project" -c Release --nologo
+            # a .trx per project, so the skip report below can count what did not run and why (#2523)
+            dotnet test "$project" -c Release --nologo --logger trx --results-directory "test-results/$(basename "$project" .csproj)"
           done
+      - name: Report the skipped tests
+        # a skipped test says why (a Windows-only test here on Linux, a tool that is missing, a measurement that is off); the counts go to the run summary
+        if: always() && hashFiles('tools/test-skips.mjs') != ''
+        run: node tools/test-skips.mjs test-results --summary "$GITHUB_STEP_SUMMARY"
 
   serendipity-build:
     # Release guard, not a UI test: the release variant of Serendipity (the native Windows Studio, WPF) must build and hold no unfinished feature. The Serendipity tests are in ui-tests.yml.
@@ -83,12 +90,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
       - name: Keep the NuGet packages between runs
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-serendipity-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
@@ -103,3 +110,6 @@ jobs:
           if ($bytes.Contains('PerformanceWindow')) { throw 'Serendipity still holds Perform.' }
           $info = (Get-Item (Join-Path $out 'Ample.Serendipity.exe')).VersionInfo
           "product $($info.ProductName) $($info.ProductVersion), file $($info.FileVersion)"
+      - name: Build the Studio UI tests (build only, they need a desktop and run in ui-tests.yml)
+        shell: pwsh
+        run: dotnet build tests/Ample.Serendipity.UiTests/Ample.Serendipity.UiTests.csproj -warnaserror --nologo

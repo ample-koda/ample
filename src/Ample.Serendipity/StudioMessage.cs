@@ -40,6 +40,14 @@ public static class StudioMessage
         if (answers.Count == 0) throw new ArgumentException("A message needs at least one answer.", nameof(answers));
         if (Application.Current?.Dispatcher is { } ui && !ui.CheckAccess())   // the assistant asks from a worker thread
             return ui.Invoke(() => Ask(owner, title, message, answers, kind, defaultIndex, avoid));
+        if (ShotWindows.On)
+        {
+            // a picture run has nobody to answer (its windows lie beside the screens): the default answer, written to the trace of the picture
+            int given = Math.Clamp(defaultIndex, 0, answers.Count - 1);
+            ShotWindows.Trace("message \"" + title + "\": " + message.ReplaceLineEndings(" ") + " -> " + answers[given]);
+            return given;
+        }
+
         ChoiceDialog dialog = new(title, message, answers, null, null, kind, defaultIndex) { Owner = owner ?? ActiveWindow() };
         if (avoid is { } place) dialog.PlaceBeside(place);
         dialog.ShowDialog();

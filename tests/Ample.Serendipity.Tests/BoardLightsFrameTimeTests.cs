@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -20,9 +19,7 @@ public sealed class BoardLightsFrameTimeTests(ITestOutputHelper output)
 
     private static SpecData LoadSpec()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        return SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
     }
 
     /// <summary>A song of 40 blocks: drums and a chain of 39 reverbs, each fed by the one before.</summary>

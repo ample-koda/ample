@@ -44,14 +44,14 @@ public sealed partial class FuseChainVoice
     /// <param name="make">Makes one from the one that plays there now (each place needs its own); null when there is no twin.</param>
     /// <param name="notes">The new notes (kept with the instrument, so a knob makes its twin from them).</param>
     /// <returns>False when the block plays nowhere live, or its twin cannot start inside its take: the tree is then made again.</returns>
-    internal bool Renote(string block, Func<IStreamingInstrument, IStreamingInstrument?> make, byte[]? notes = null)
+    internal bool Renote(string block, Func<InstrumentInput, IStreamingInstrument?> make, byte[]? notes = null)
     {
+        if (FollowedBy(block)) return false;
         bool any = false;
         foreach (FuseChainVoice v in Tree())
         {
             if (v.SourceBlock != block || (v.input is PlacedInput placed ? placed.Inner : v.input) is not InstrumentInput played) continue;
-            if (make(played.Instrument) is not ISeekableInstrument fresh) return false;
-            played.Renote(fresh);
+            if (make(played) is not ISeekableInstrument fresh || !played.Renote(fresh)) return false;
             if (notes is not null) played.Notes = notes;
             any = true;
         }
@@ -59,6 +59,10 @@ public sealed partial class FuseChainVoice
         if (any) FuseBranch.MarkHot(Branches(), [block]);
         return any;
     }
+
+    // whether a synth 2.0 in this tree follows a key made from the block: its key take would stay the old one, so the tree is made again
+    private bool FollowedBy(string block) =>
+        Tree().Any(v => (v.input is PlacedInput placed ? placed.Inner : v.input) is InstrumentInput { KeyReads: { } reads } && reads.Contains(block));
 
     /// <summary>Gets the names of the instruments that play live in this tree (not from their take): a knob on one of them is turned while it plays.</summary>
     /// <returns>The block names.</returns>
@@ -78,11 +82,12 @@ public sealed partial class FuseChainVoice
     /// from the notes that place plays, and takes over at its next buffer (the sounding notes go on) or fades in. No build, no new tree.
     /// </summary>
     /// <param name="block">The instrument's block.</param>
-    /// <param name="make">Makes a twin of the new values from the notes of a place and the twin that plays there; null when the values have no twin.</param>
+    /// <param name="make">Makes a twin of the new values from a place (its notes and key) and the twin that plays there; null when the values have no twin.</param>
     /// <returns>False when the block plays nowhere live, or a place cannot take the twin (no twin, other channels or length): the tree is then made again.</returns>
-    internal bool RetuneInstrument(string block, Func<byte[]?, IStreamingInstrument, IStreamingInstrument?> make)
+    internal bool RetuneInstrument(string block, Func<InstrumentInput, IStreamingInstrument, IStreamingInstrument?> make)
     {
         ArgumentNullException.ThrowIfNull(make);
+        if (FollowedBy(block)) return false;
         List<InstrumentInput> places = [];
         foreach (FuseChainVoice v in Tree())
         {
@@ -93,7 +98,7 @@ public sealed partial class FuseChainVoice
         List<(InstrumentInput Place, IStreamingInstrument Twin)> made = [];
         foreach (InstrumentInput place in places)
         {
-            if (make(place.Notes, place.Instrument) is not { } fresh) return false;
+            if (make(place, place.Instrument) is not { } fresh) return false;
             made.Add((place, fresh));
         }
 

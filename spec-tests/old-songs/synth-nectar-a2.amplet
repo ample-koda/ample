@@ -1,0 +1,45 @@
+composition "Old song synth-nectar a2" { ample 2  tempo 100  master-seed 2515 }
+
+# synth 2.0 with the nectar Fast low-pass and the nectar SVF in turn (filter model nectar-fast, then nectar-svf).
+
+midi-clip phrase at 1 for 2 {
+  bars 2
+  notes 1:0:1:57:100 1:1:1:60:100 1:2:1:64:100 1:3:1:60:100 2:0:2:57:100 2:2:2:64:100
+}
+synth fast at 1 for 2 {
+  osc 1 {
+    wave saw
+  }
+  filter 1 {
+    type lowpass
+    model nectar-fast
+    cutoff 2400 Hz
+    resonance 40
+  }
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+synth svf at 1 for 2 {
+  osc 1 {
+    wave saw
+  }
+  filter 1 {
+    type lowpass
+    model nectar-svf
+    cutoff 1800 Hz
+    resonance 30
+  }
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+mixer mix {
+  from fast.audio -> audio1
+  from svf.audio -> audio2
+}
+
+master master {
+  tail off
+  from mix.audio -> audio
+}

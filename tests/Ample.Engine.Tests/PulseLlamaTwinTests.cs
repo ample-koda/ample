@@ -67,9 +67,12 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     private static IStreamingInstrument Twin(Built built, string block = "llama", int bars = Bars)
     {
         BlockNode node = built.Doc.Blocks.Single(b => b.Name == block);
-        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], built.Notes["tune"], new StreamTiming(1, P.Bar, P.Rate, P.Rate), bars,
+        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], built.Notes["tune"], TimingOf(built), bars,
             BuildEngine.SongSeed(built.Doc, node), string.Empty) ?? throw new InvalidOperationException("no twin");
     }
+
+    // the song's stated version, as Build hands it to the renderer
+    private static StreamTiming TimingOf(Built built) => new(1, P.Bar, P.Rate, P.Rate, 4, AmpleVersions.Of(built.Doc.Project), FloatTakes: false, FloatAll: false);
 
     // frames [from, to) in buffers of an odd size; a mono take is written on both channels
     private static short[][] Play(IStreamingInstrument twin, long from, long to, int buffer = 777)
@@ -102,6 +105,9 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
         "  attack auto(1:5, 4:300)\n  decay env(1, 2, 2, 1, 50, 400)\n  sustain auto(1:100, 5:30)\n  release lfo(2, 40, 900)\n  glide 300 ms\n  echo 100%\n",
         "  echo auto(1:0, 4:70)\n",
         "  enabled off\n",
+        // loud: the end of the voice works on every peak, the clean limit of ample 3 and the knee of ample 1 and 2 (the header is ample 1)
+        "  gain 6 dB\n  mouth 100\n  leveler 0%\n  limit clean\n",
+        "  gain 6 dB\n  mouth 100\n  leveler 0%\n",
     };
 
     [Theory]
@@ -148,6 +154,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     [Theory]
     [InlineData("")]
     [InlineData("  unison 3\n  echo 40%\n  vowel auto(1:10, 4:90)\n  vibrato_rate 7 Hz\n")]
+    [InlineData("  gain 6 dB\n  mouth 100\n  leveler 0%\n  limit clean\n")]
     [InlineData("  unison 5\n  detune 33\n  echo auto(1:20, 5:70)\n  gain auto(1:-20, 5:-8)\n  glide auto(1:10, 5:500)\n")]
     public async Task A_start_in_the_middle_from_the_saved_state_is_the_take(string llama)
     {
@@ -207,6 +214,8 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     [Theory]
     [InlineData("")]
     [InlineData("  unison 3\n  echo 40%\n  mouth auto(1:20, 5:90)\n  spread 90%\n")]
+    // loud: the planner hands the twin the song's version, so the knee of the ample 1 header is the one Build bent with
+    [InlineData("  gain 6 dB\n  mouth 100\n  leveler 0%\n")]
     public async Task The_planner_gives_any_range_exactly_from_the_start_a_checkpoint_and_through_the_master(string llama)
     {
         Built built = await BuildAsync(Song(llama));
@@ -334,10 +343,10 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
         Built built = await BuildAsync(P.Header() + "midi-clip tune at 1 for 2 {\n  notes \"1:0:2:60:100\"\n}\n"
             + "delay-llama llama at 1 for 2 {\n  vibrato 20%\n  from tune.notes -> notes\n}\nmaster master {\n  from llama.audio -> audio\n}\n");
         BlockNode node = built.Doc.Blocks.Single(b => b.Name == "llama");
-        Assert.NotNull(StreamingInstruments.Create(node, EngineRig.Spec.Templates["delay-llama"], built.Notes["tune"], new StreamTiming(1, P.Bar, P.Rate, P.Rate), 2, 1, string.Empty));
+        Assert.NotNull(StreamingInstruments.Create(node, EngineRig.Spec.Templates["delay-llama"], built.Notes["tune"], TimingOf(built), 2, 1, string.Empty));
         BlockNode curved = EngineRig.Parse(P.Header() + "midi-clip tune at 1 for 2 {\n  notes \"1:0:2:60:100\"\n}\n"
             + "delay-llama llama at 1 for 2 {\n  vibrato auto(1:zero, 2:3)\n  from tune.notes -> notes\n}\n").Blocks.Single(b => b.Name == "llama");
-        Assert.Null(StreamingInstruments.Create(curved, EngineRig.Spec.Templates["delay-llama"], built.Notes["tune"], new StreamTiming(1, P.Bar, P.Rate, P.Rate), 2, 1, string.Empty));
+        Assert.Null(StreamingInstruments.Create(curved, EngineRig.Spec.Templates["delay-llama"], built.Notes["tune"], TimingOf(built), 2, 1, string.Empty));
     }
 
     [Fact]

@@ -18,6 +18,11 @@ public static class SilenceBlock
 
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
+            if (FloatTake.Makes(BlockType, false, r.FloatMode))
+            {
+                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", FloatTake.Encode(new float[TakeOf(r).Length], null, r.SampleRate))]);
+            }
+
             byte[] audio = FrameSources.Encode(TakeOf(r), r.SampleRate, cancellationToken);
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", audio)]);
         }

@@ -24,11 +24,11 @@ public sealed class PulseGcProbeTests(Xunit.Abstractions.ITestOutputHelper outpu
 {
     private const int Buffer = 441;
 
-    [Fact]
+    [SongFileFact("AMPLE_GC_PROBE_SONG")]
+    [Trait("Category", "Benchmark")]
     public async Task A_paced_Pulse_run_of_a_real_song_with_the_GC_watched()
     {
-        string? original = Environment.GetEnvironmentVariable("AMPLE_GC_PROBE_SONG");
-        if (string.IsNullOrEmpty(original) || !File.Exists(original)) return;
+        string original = Environment.GetEnvironmentVariable("AMPLE_GC_PROBE_SONG")!;   // SongFileFact checked it names a file
         int seconds = int.TryParse(Environment.GetEnvironmentVariable("AMPLE_GC_PROBE_SECONDS"), out int s) && s > 0 ? s : 40;
         bool alloc = Environment.GetEnvironmentVariable("AMPLE_GC_PROBE_ALLOC") == "1";
         string folder = Path.Combine(Path.GetTempPath(), "ample-gcprobe-" + Guid.NewGuid().ToString("N"));
@@ -127,9 +127,7 @@ public sealed class PulseGcProbeTests(Xunit.Abstractions.ITestOutputHelper outpu
 
     private static string Root()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     // the runtime's own GC events: the pause of the managed threads is from the start of their suspension to their restart

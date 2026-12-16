@@ -1,10 +1,12 @@
-// Conformance of the browser implementations against the server's renders (local-preview chunk 6.5). Pure and node-safe: reads web/lib/dsp-vectors.json (made by tools/gen-dsp-vectors.mjs from the
+// Conformance of the browser implementations against the server's renders (local-preview chunk 6.5). Pure and node-safe: reads web/lib/dsp-vectors/ (made by tools/gen-dsp-vectors.mjs from the
 // real engine), renders the same input through the offline JS port, and measures the distance. The live graph is measured the same way in the browser (spec-tests/parity/dsp-conformance.spec.ts).
 import { readFileSync, existsSync } from 'node:fs';
-import { PARITY_REFERENCES, OFFLINE_REFERENCES, testSignal, CONFORMANCE_SECONDS, CONFORMANCE_TEMPO, blockOf } from './dsp-references.mjs';
+import { readVectors, VECTORS_DIR } from './dsp-vectors-store.mjs';
+import { setBarBeats, barBeats } from './meter.mjs';
+import { PARITY_REFERENCES, OFFLINE_REFERENCES, testSignal, CONFORMANCE_SECONDS, CONFORMANCE_TEMPO, blockOf, ODD_SECONDS, ODD_EFFECT_FIRST_BAR, oddRate, beatsOfMeter, samplesPerBarOf } from './dsp-references.mjs';
 
 /** The vectors file: { cases: { type: { params, tempo, sampleRate, frames, channels: [base64 Int16] } } }. */
-export function loadVectors(file = new URL('./dsp-vectors.json', import.meta.url)) { return JSON.parse(readFileSync(file, 'utf8')); }
+export function loadVectors(dir = VECTORS_DIR) { return readVectors(dir); }
 
 /** The sections of a template (spec/templates/<block>.json), for the twins of the 2.0 blocks that read sections; undefined when the block has none. */
 export function sectionSpecs(block) {
@@ -18,8 +20,8 @@ export function serverChannels(entry) {
 }
 
 /** The test signal as the server reads it: 16-bit quantized. */
-export function quantizedInput() {
-  const signal = testSignal(CONFORMANCE_SECONDS);
+export function quantizedInput(seconds = CONFORMANCE_SECONDS, rate = undefined) {
+  const signal = testSignal(seconds, rate);
   return { sampleRate: signal.sampleRate, channels: signal.channels.map((channel) => Float32Array.from(channel, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32768))) / 32768)) };
 }
 
@@ -40,10 +42,43 @@ export function deviationDb(server, candidate, rate, skip = 0.05) {
  * end of the bar. A block that looks ahead (autotune, a frame of 2048) or measures the whole take treats the end of the signal by what follows, so every
  * reference gets this take, never the bare signal; the result is cut back to the frames of the vector.
  */
-export function buildTake(input, tempo) {
-  const bar = Math.floor(4 * 60 * input.sampleRate * 1000 / Math.round(tempo * 1000)), length = Math.max(bar, input.channels[0].length);
+export function buildTake(input, tempo, meter = [4, 4]) {
+  const bar = samplesPerBarOf(input.sampleRate, tempo, meter), length = Math.max(bar, input.channels[0].length);
   return { sampleRate: input.sampleRate, channels: input.channels.map((c) => { const take = new Float32Array(length); take.set(c); return take; }) };
 }
+
+/** The references against the server for every odd-context vector (#2517): { 'context:case': deviationDb }, over the stored window of the take. */
+export async function oddDeviations(vectors = loadVectors()) {
+  const out = {};
+  for (const [key, entry] of Object.entries(vectors.oddContext || {})) {
+    const type = key.slice(key.indexOf(':') + 1), reference = PARITY_REFERENCES[blockOf(type)] ?? OFFLINE_REFERENCES[blockOf(type)], context = entry.context;
+    const audio = buildTake(quantizedInput(ODD_SECONDS, oddRate(context)), context.tempo, context.meter);
+    // the twins read the meter of the open song from meter.mjs, as in the app: set it for the case, and put the one that was there back
+    const before = barBeats();
+    setBarBeats(beatsOfMeter(context.meter));
+    let result;
+    try {
+      result = await reference(audio, entry.params, context.tempo, ODD_EFFECT_FIRST_BAR,
+        { specs: sectionSpecs(blockOf(type)), seed: entry.seed, beatsPerBar: beatsOfMeter(context.meter) });
+    } finally { setBarBeats(before); }
+    const server = serverChannels(entry);
+    out[key] = deviationDb(server, result.channels.map((c) => c.subarray(0, server[0].length)), entry.sampleRate);
+  }
+  return out;
+}
+
+/**
+ * The limit of an odd-context vector (#2517): the limit of its case in 4/4 at bar 1, so a twin may not do worse in another meter, tempo, start bar or rate.
+ * The exceptions below have a reason each and were measured on the vectors of 2026-12-14.
+ */
+export const ODD_LIMITS_DB = {
+  // a case that exists only in the odd set: measured -83.7 and -83.8
+  'odd-7-8:delay~synced': -80, 'odd-3-4-preview:delay~synced': -80,
+  // at the preview rate the engine reads the response at 44.1 kHz and resamples it band-limited; the app does that with the browser's resampler, this node
+  // reference has none and reads the file at 22.05 kHz (measured -48.1; the wet level is right, the highs of the response differ)
+  'odd-3-4-preview:convolution~curves': -45,
+};
+export const oddLimitDb = (key) => ODD_LIMITS_DB[key] ?? OFFLINE_LIMITS_DB[key.slice(key.indexOf(':') + 1)];
 
 /** Offline JS port against the server for every vector: { type: deviationDb }. */
 export async function offlineDeviations(vectors = loadVectors()) {
@@ -94,8 +129,13 @@ export const OFFLINE_LIMITS_DB = {
   // the mda-dx10 twin too
   'mda-dx10': -150, 'mda-dx10~organ-vibrato': -150, 'mda-dx10~knobs': -150, 'mda-dx10~off': -150,
   'piano~gain': -9, 'piano~gain-flat': -9, 'piano~gain-curve': -9, 'sequencer~gain': -200, 'sequencer~gain-flat': -200, 'sequencer~gain-curve': -200,
+  // a bend with the notes (#2789): the bend step of the song twins (pitch-bend.mjs) against PitchBend of the build, measured + 3 dB
+  'bass~bend': -236.7, 'bass~bend-notes': -235.6, 'macro~bend': -226.9, 'macro~bend-notes': -228.6, 'modal~bend': -211.8, 'mda-epiano~bend': -228.3,
+  'mda-dx10~bend-notes': -227.6, 'physical~bend': -238.1, 'sampler~bend': -212.7, 'sequencer~bend': -236.5,
   'delay~decimals': -82, 'distortion~decimals': -71, 'distortion~density3': -92, 'distortion~purestdrive': -87,
   'distortion~desk4': -86,
+  // the 4x oversampled distortion of ample 3 and its legacy word (#2486 added the cases without limits; measured -85.9, -84.9, -80.1 dB)
+  'distortion~4x-hard': -85, 'distortion~4x-soft-mix': -84, 'distortion~legacy': -79, 'distortion~ample2': -79,
   'distortion~mackity': -95, 'distortion~tube2': -90, 'distortion~peaksonly': -84, 'bitcrusher~bitglitter': -90, 'bitcrusher~derez5': -83, 'bitcrusher~pockey2': -86, 'chorus~decimals': -73,
   'flanger~decimals': -71, 'phaser~decimals': -67, 'pan~decimals': -78, 'width~decimals': -79, 'volume~decimals': -76,
   'pan~decimalcurve': -78, 'volume~decimalcurve': -74, 'width~curve': -80, 'volume~lrcurve': -72, 'distortion~curves': -40, 'tremolo~curves': -80,
@@ -103,6 +143,7 @@ export const OFFLINE_LIMITS_DB = {
   reverb: -70, gate: -60, limiter: -78, deesser: -50, eq: -55, peq: -80, filter: -55, compressor: -70, delay: -75, distortion: -70, chorus: -77, flanger: -70, phaser: -60, pan: -75, width: -75, volume: -70, tremolo: -75,
   ringmod: -81, 'ringmod~alien': -83, 'ringmod~radio': -87,
   // 2026-12-07 audit of the 1.x twins without vectors: the bitcrusher is integer for integer; the bass limit is set from the first measured run
+  'mda-subsynth': -150, 'mda-subsynth~divide': -150, 'mda-subsynth~oscillator': -150,   // the engine's float arithmetic: exact
   'mda-loudness': -150, 'mda-loudness~cut': -150, 'mda-loudness~link': -150,   // the engine's float arithmetic: exact
   'mda-leslie': -150, 'mda-leslie~slow': -150, 'mda-leslie~stop': -150,   // the engine's float arithmetic: exact (measured after the first sync)
   tape: -234.3, 'tape~hot-dusty': -234.2,   // measured -237.3 and -237.2 (exact), +3

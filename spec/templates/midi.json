@@ -117,6 +117,17 @@
         "stereo"
       ],
       "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
+    },
+    {
+      "name": "meter",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "The bar the note output is cut in. song (ample 3): bars of the song's meter, so an instrument after notes plays each note at its time in 3/4, 5/4 or 7/8. ample-legacy-v0.2.2: bars of four quarters in every meter, as ample 1 and 2 did (in 3/4 the notes moved a beat later each bar; migrating writes it where the song is not in 4/4). The block's own audio is the same either way."
     }
   ],
   "innerGraph": null,

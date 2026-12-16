@@ -8,6 +8,14 @@ internal static class EffectPreviewRange
     public static byte[] Cut(byte[] wav, int fromMs, int toMs)
     {
         ArgumentNullException.ThrowIfNull(wav);
+        if (FloatTake.Is(wav))
+        {
+            // a float take stays float: the effect preview works on the samples as they are
+            (float[] fl, float[] fr, bool floatStereo, int floatRate) = FloatTake.Decode(wav);
+            (int from0, int to0) = Bounds(fl.Length, floatRate, fromMs, toMs);
+            return FloatTake.Encode(fl[from0..to0], floatStereo ? fr[from0..to0] : null, floatRate);
+        }
+
         if (wav.Length >= 44 && System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(22)) == 2)
         {
             (StereoBuffer channels, int stereoRate) = StereoWav.Decode(wav);

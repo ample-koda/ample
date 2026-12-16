@@ -10,7 +10,9 @@ namespace Ample.Audio.Engine;
 public static class Automation
 {
     /// <summary>Gets a value indicating whether the text is an automation expression.</summary>
-    public static bool Is(string text) => text.TrimStart().StartsWith("auto(", StringComparison.Ordinal) || text.TrimStart().StartsWith("lfo(", StringComparison.Ordinal) || text.TrimStart().StartsWith("env(", StringComparison.Ordinal) || Fades.Is(text) || ControlBinding.Is(text);
+    public static bool Is(string text) =>
+        Ample.Language.NoteCatalog.CurveFunctions.Any(f => text.TrimStart().StartsWith(f + "(", StringComparison.Ordinal))
+        || Fades.Is(text) || ControlBinding.Is(text);
 
     /// <summary>
     /// Reads the points of an expression as sample positions: <c>auto(31.5s:-6, 5.5:0, 9:-60)</c> may write a point in seconds (<c>12s</c>) or in bars with decimals

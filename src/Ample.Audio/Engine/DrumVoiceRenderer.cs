@@ -53,6 +53,11 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         }
 
         bool patternWritten = r.Block.Parameters.Any(p => p.Name is "pattern" or "patterns");
+        if (InstrumentOut.Floats(r.Block.Type, r))
+        {
+            return await FloatNotesAsync(r, patternRequest, set, noteData!, map, sounds, patternWritten).ConfigureAwait(false);
+        }
+
         short[] mixed = new short[r.BarCount * r.SamplesPerBar];
         byte[] patternWarnings = [];   // what the pattern says (AMP5256 and the like) stays in the output with notes too
         short[]? right = null;   // a panned voice of the pattern makes the pattern stereo: the notes (centred) go into both channels
@@ -80,6 +85,64 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         return [new RenderOutput("audio", StereoWav.Encode(new StereoBuffer(mixed, right), r.SampleRate)), new RenderOutput("warnings", patternWarnings)];
 
     }
+    /// <summary>
+    /// The pattern and the notes of a drum-voice block in a float song (ample 3): the pattern take (float) and the notes are summed in double, without the clip of
+    /// the 16-bit take, and written as a float take. The voices themselves are 16-bit sample sets (known limit).
+    /// </summary>
+    private static async ValueTask<IReadOnlyList<RenderOutput>> FloatNotesAsync(
+        RenderRequest r, RenderRequest patternRequest, SampleSet set, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, bool patternWritten)
+    {
+        int length = r.BarCount * r.SamplesPerBar;
+        double[] left = new double[length];
+        double[]? right = null;
+        byte[] patternWarnings = [];
+        if (patternWritten)
+        {
+            IReadOnlyList<RenderOutput> played = await SampledInstruments.Drums(patternRequest, set.Folder, set).ConfigureAwait(false);
+            patternWarnings = played.FirstOrDefault(o => o.Role == "warnings")?.Data ?? [];
+            (float[] pl, float[] pr, bool stereo, _) = FloatTake.Decode(played.First(o => o.Role == "audio").Data);
+            for (int i = 0; i < Math.Min(left.Length, pl.Length); i++) left[i] = pl[i] * 32768.0;
+            if (stereo)
+            {
+                right = new double[length];
+                for (int i = 0; i < Math.Min(right.Length, pr.Length); i++) right[i] = pr[i] * 32768.0;
+            }
+        }
+
+        AddNotes(r, noteData, map, sounds, left, right);
+        return [new RenderOutput("audio", InstrumentOut.Float(left, right, length, r.SampleRate)), new RenderOutput("warnings", patternWarnings)];
+    }
+
+    /// <summary>The notes of a float song: summed first like the 16-bit overload, without the rounding of each hit and without the clip.</summary>
+    internal static void AddNotes(
+        RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, double[] into, double[]? also = null)
+    {
+        double[] sum = new double[into.Length];
+        using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(noteData);
+        double samplesPerBeat = r.SamplesPerBar / r.BeatsPerBar;
+        foreach (System.Text.Json.JsonElement n in doc.RootElement.GetProperty("notes").EnumerateArray())
+        {
+            string voice = DrumNoteMap.VoiceOf(n.GetProperty("pitch").GetInt32(), map);
+            if (!sounds.TryGetValue(voice, out short[]? sound)) continue;
+            double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel;
+            double beat = n.TryGetProperty("beat", out System.Text.Json.JsonElement b) ? b.GetDouble() : 0;
+            long start = (long)Math.Round((((n.GetProperty("bar").GetInt32() - r.FirstBar) * r.BeatsPerBar) + beat) * samplesPerBeat);
+            for (int i = 0; i < sound.Length; i++)
+            {
+                long at = start + i;
+                if (at < 0 || at >= into.Length) continue;
+                sum[at] += sound[i] * velocity;
+            }
+        }
+
+        for (int at = 0; at < sum.Length; at++)
+        {
+            if (sum[at] == 0) continue;
+            into[at] += sum[at];
+            if (also is not null) also[at] += sum[at];
+        }
+    }
+
     internal static async ValueTask<IReadOnlyList<RenderOutput>> WithWarnings(ValueTask<IReadOnlyList<RenderOutput>> played, IReadOnlyList<string> warnings)
     {
         IReadOnlyList<RenderOutput> outputs = await played.ConfigureAwait(false);

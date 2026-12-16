@@ -109,6 +109,7 @@ public class MpeExpressionTests
         events.Add(new SmfEvent(60_000, SmfEventKind.NoteOff, 1, 60, 0, null, []));
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         string line = NoteLine(MidiModuleConverter.Convert(Mpe(true, [.. events]), "busy").Text);
+        // test-pattern-ok: a liveness bound: the capped conversion of 60,000 events must not run away; 10 s is not a budget
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), clock.Elapsed.ToString());
         string curve = line[(line.IndexOf(";pitchcurve=", StringComparison.Ordinal) + 12)..].Split(' ', ';')[0];
         Assert.InRange(curve.Length, 5, 256);

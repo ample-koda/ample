@@ -53,10 +53,10 @@ public sealed class KitCymbalsStepTests
     public void The_migration_writes_the_name_of_the_kit()
     {
         string text = Song(1, "drums d at 1 for 1 {\n  kit 909\n  pattern \"crash:x... ride:..x.\"\n}\n");
-        string migrated = AmpleMigration.Plan(text, Corpus.Spec).Text;
+        string migrated = AmpleMigration.Plan(text, Corpus.Spec, to: 2).Text;
         Assert.Contains("ample 2", migrated, StringComparison.Ordinal);
         Assert.Contains("  kit 909 classic\n", migrated, StringComparison.Ordinal);
-        Assert.Equal(migrated, AmpleMigration.Plan(migrated, Corpus.Spec).Text);
+        Assert.Equal(migrated, AmpleMigration.Plan(migrated, Corpus.Spec, to: 2).Text);
     }
 
     [Fact]

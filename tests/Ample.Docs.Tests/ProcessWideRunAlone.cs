@@ -1,0 +1,8 @@
+// Tests that write a process-wide value run alone: a [Collection] only serializes the classes that name it, and every other class
+// of the assembly runs at the same time and reads the value (issue #2529). DisableParallelization makes the collection run after the parallel ones.
+
+namespace Ample.Docs.Tests;
+
+/// <summary>The tests that write the current directory of the process.</summary>
+[CollectionDefinition("Working directory", DisableParallelization = true)]
+public sealed class RunAlone0Definition;

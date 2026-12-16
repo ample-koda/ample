@@ -12,7 +12,7 @@ public sealed class FuseTransportTests
     private static InstrumentInput Input()
     {
         Dictionary<string, string> values = new(StringComparer.Ordinal) { ["wave"] = "saw", ["detune"] = "8" };
-        IStreamingInstrument synth = StreamingInstruments.Create("synth", n => values.GetValueOrDefault(n, string.Empty), Notes, new StreamTiming(1, 96000, 48000, 48000), 2)!;
+        IStreamingInstrument synth = StreamingInstruments.Create("synth", n => values.GetValueOrDefault(n, string.Empty), Notes, Ample.Testing.TwinTimings.Sixteen(1, 96000, 48000, 48000), 2)!;
         return new InstrumentInput(synth, 48000, 2);
     }
 

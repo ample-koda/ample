@@ -77,7 +77,7 @@ public sealed class UnitNotTakenTests
     [Fact]
     public void The_migration_drops_the_unit_and_writes_the_played_number()
     {
-        string migrated = AmpleMigration.Plan(Song(1, Blocks), Corpus.Spec).Text;
+        string migrated = AmpleMigration.Plan(Song(1, Blocks), Corpus.Spec, to: 2).Text;
         Assert.Equal(Song(2, "pan p {\n  pan 32\n}\n\nbitcrusher c {\n  bits 8\n}\n\ncompressor k {\n  threshold -20\n}\n"), migrated);
         Assert.DoesNotContain(Check(migrated), d => d.Code is "AMP2113" or "AMP2099" or "AMP2021" || d.Severity == Severity.Error);
     }
@@ -116,7 +116,7 @@ public sealed class UnitNotTakenTests
         string body = "import-audio a at 1 for 1 {\n  file a.wav\n  loop on\n  " + line + "\n}\n";
         Assert.DoesNotContain(Check(Song(2, body)), d => d.Code is "AMP2113" or "AMP2114" or "AMP2099" or "AMP2115");
         Assert.DoesNotContain(Check(Song(1, body)), d => d.Code is "AMP2113" or "AMP2114" or "AMP2099" or "AMP2115");
-        Assert.Equal(Song(2, body), AmpleMigration.Plan(Song(1, body), Corpus.Spec).Text);
+        Assert.Equal(Song(2, body), AmpleMigration.Plan(Song(1, body), Corpus.Spec, to: 2).Text);
     }
 
     [Theory]
@@ -128,6 +128,6 @@ public sealed class UnitNotTakenTests
         Diagnostic d = Assert.Single(Check(Song(2, body)), x => x.Code == "AMP2113");
         Assert.StartsWith(message, d.Message, StringComparison.Ordinal);
         Assert.Single(Check(Song(1, body)), x => x.Code == "AMP2099");
-        Assert.Contains("\n  " + line.Split(' ')[0] + " " + line.Split(' ')[1] + "\n", AmpleMigration.Plan(Song(1, body), Corpus.Spec).Text, StringComparison.Ordinal);
+        Assert.Contains("\n  " + line.Split(' ')[0] + " " + line.Split(' ')[1] + "\n", AmpleMigration.Plan(Song(1, body), Corpus.Spec, to: 2).Text, StringComparison.Ordinal);
     }
 }

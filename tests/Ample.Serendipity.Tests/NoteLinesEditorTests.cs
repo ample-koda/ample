@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -24,9 +23,7 @@ public sealed class NoteLinesEditorTests
 
     private static string FindRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static string ManyNotes(int count) =>
@@ -279,7 +276,7 @@ public sealed class NoteLinesEditorTests
                 Assert.Contains("Fold line", titles);
                 Assert.Contains("Hide note hints", titles);
 
-                (string _, Action hide, bool _) = editor.QuickActionItems(out _).First(a => a.Title == "Hide note hints");
+                Action hide = editor.QuickActionItems(out _).First(a => a.Title == "Hide note hints").Run;
                 bool? chosen = null;
                 Action<bool>? before = CodeEditor.NoteHintsChosen;
                 CodeEditor.NoteHintsChosen = on => chosen = on;

@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -85,20 +84,38 @@ public sealed partial class KodaLayer : StackPanel
     private readonly TextBlock subjectText = new() { Foreground = MutedBrush, FontFamily = UiFont, FontSize = 11.5, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock titleText = new()
     {
-        Foreground = TextBrush, FontFamily = UiFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed,
+        Foreground = TextBrush,
+        FontFamily = UiFont,
+        FontSize = 13.5,
+        FontWeight = FontWeights.SemiBold,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 6, 0, 0),
+        Visibility = Visibility.Collapsed,
     };
 
     private readonly TextBlock moreText = new()
     {
-        Foreground = MutedBrush, FontFamily = UiFont, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed,
+        Foreground = MutedBrush,
+        FontFamily = UiFont,
+        FontSize = 12,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 0, 0, 6),
+        Visibility = Visibility.Collapsed,
     };
 
     // where an answer comes from: a small "i" next to the title, its text on hover (or on a tap, for touch), never a line in the way
     private readonly TextBlock sourceText = new()
     {
-        Text = "\uE946", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = MutedBrush, Background = Brushes.Transparent, Cursor = Cursors.Hand,
-        VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 9, 0, 0), Padding = new Thickness(2), Visibility = Visibility.Collapsed,
+        Text = "\uE946",
+        FontFamily = new FontFamily("Segoe MDL2 Assets"),
+        FontSize = 12,
+        Foreground = MutedBrush,
+        Background = Brushes.Transparent,
+        Cursor = Cursors.Hand,
+        VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(8, 9, 0, 0),
+        Padding = new Thickness(2),
+        Visibility = Visibility.Collapsed,
     };
 
     private readonly ToolTip sourceTip = new() { MaxWidth = 260 };
@@ -146,7 +163,12 @@ public sealed partial class KodaLayer : StackPanel
     private readonly TextBlock pillText = new() { FontFamily = UiFont, FontSize = 9.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly System.Windows.Shapes.Ellipse dot = new()
     {
-        Width = 7, Height = 7, Opacity = 0.7, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+        Width = 7,
+        Height = 7,
+        Opacity = 0.7,
+        IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Bottom,
         Visibility = Visibility.Collapsed,
     };
 
@@ -641,7 +663,8 @@ public sealed partial class KodaLayer : StackPanel
 
         if (FuseChainHost.Shared is { Plan: { } fusePlan } fuse && now.Block.Length > 0)
         {
-            string sentence = KodaExplain.FuseSentence(fuse.States.TryGetValue(now.Block, out FuseKind kind) ? kind : null, fusePlan.Why, fuse.LookAheadMs);
+            string sentence = KodaExplain.FuseSentence(
+                fuse.States.TryGetValue(now.Block, out FuseKind kind) ? kind : null, fusePlan.Why, fuse.LookAheadMs, fuse.Measuring.GetValueOrDefault(now.Block));
             if (sentence.Length > 0) local = local with { Text = local.Text + " " + sentence };
         }
 

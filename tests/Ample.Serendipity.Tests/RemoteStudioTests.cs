@@ -4,9 +4,9 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using Ample.Language;
-using Ample.Server;
 using Ample.Serendipity.Playback;
 using Ample.Serendipity.Remote;
+using Ample.Server;
 using Ample.VisualStudio.Remote;
 
 namespace Ample.Serendipity.Tests;
@@ -98,9 +98,10 @@ public sealed class RemoteStudioTests : IAsyncLifetime, IDisposable
         remote.StartWatch(TimeSpan.FromMilliseconds(30));
         Assert.True(SpinWait.SpinUntil(() => Pings() >= 3, 10000), "the background ping did not run");
         remote.Dispose();   // disconnect
-        Thread.Sleep(150);
+        // the loop has ended once no ping can follow: wait for that, not for a time in which a hung timer would pass too
+        await remote.WatchLoop.WaitAsync(TimeSpan.FromSeconds(10));   // a TimeoutException fails the test: the loop did not end on disconnect
         int after = Pings();
-        Thread.Sleep(300);
+        Assert.True(remote.WatchLoop.IsCompleted);
         Assert.Equal(after, Pings());
     }
 
@@ -143,8 +144,10 @@ public sealed class RemoteStudioTests : IAsyncLifetime, IDisposable
         Assert.Equal(before, await PlayAsync(remote, "backlevel"));   // what the host does on ServerReachable(true)
         Assert.Empty(remote.StaleBlocks);
         Assert.Equal(FuseKind.Cached, FuseChainHost.OfflineStates(new(states), remote.StaleBlocks)["back"]);
-        Thread.Sleep(200);
-        lock (said) Assert.Equal(2, said.Count);   // no more lines while it stays up
+        // no more lines while it stays up: three more pings of the loop have answered (rounds, not a time)
+        int rounds = remote.PingRounds;
+        Assert.True(SpinWait.SpinUntil(() => remote.PingRounds >= rounds + 3, 15000), "the ping loop did not go on");
+        lock (said) Assert.Equal(2, said.Count);
     }
 
     [Fact]
@@ -403,9 +406,7 @@ public sealed class RemoteStudioTests : IAsyncLifetime, IDisposable
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private sealed record Call(string Uri, string? Token);

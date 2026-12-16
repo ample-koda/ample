@@ -17,12 +17,18 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../../src/Ample.Setup/ProcessRunner.cs" Link="Wizard/ProcessRunner.cs" />
     <Compile Include="../../src/Ample.Setup/LoadGate.cs" Link="Wizard/LoadGate.cs" />
     <Compile Include="../../src/Ample.Setup/PackOutcome.cs" Link="Wizard/PackOutcome.cs" />
     <Compile Include="../../src/Ample.Setup/HubSettingsMerge.cs" Link="Wizard/HubSettingsMerge.cs" />
+    <Compile Include="../../src/Ample.Setup/PackLicenceText.cs" Link="Wizard/PackLicenceText.cs" />
     <Compile Include="../../src/Ample.Setup/ExtrasResult.cs" Link="Wizard/ExtrasResult.cs" />
     <Compile Include="../../src/Ample.Setup/FixPolicy.cs" Link="Wizard/FixPolicy.cs" />
+    <Compile Include="../../src/Ample.Hub.Core/RunEntryPolicy.cs" Link="Wizard/RunEntryPolicy.cs" />
+    <Compile Include="../../src/Ample.Setup/ActionsLayout.cs" Link="Wizard/ActionsLayout.cs" />
     <Compile Include="../../src/Ample.Setup/StartPlan.cs" Link="Wizard/StartPlan.cs" />
   </ItemGroup>
 </Project>

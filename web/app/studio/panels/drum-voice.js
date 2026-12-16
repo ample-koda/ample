@@ -2,25 +2,30 @@
 // (commit of "voice.<voice>.<option>", the server's one section edit), Extract and Embed are one text change each. The audition, the waveform and the spectrum come
 // from the browser twin of the engine (renderDrumVoice of drumVoiceOf), the same voice the build plays.
 import { api } from '../../api.js';
-import { S, applyText } from '../../store.js';
+import { S, applyText, flat } from '../../store.js';
 import { ask, el, toast } from '../../ui.js';
 import { DRUM_VOICE_PRESETS, drumPattern, drumVoiceOf, renderDrumVoice } from '../../../lib/drum-voice.mjs';
 import { blockVoices, defaultPath, drumVoiceActions, embedVoices, extractVoices, isPath } from '../../../lib/drum-voice-file.mjs';
 import { explicitKey, seededStep } from '../../../lib/note-random.mjs';
 import { fft } from '../../../lib/voice-oscillators.mjs';
 import { control, plot, svg } from './helpers.js';
+import { mathIsExact, playedParams } from '../../../lib/ample-steps.mjs';
+import { songVersion } from '../../../lib/drum-grid.mjs';
+import { sampleMath } from '../../../lib/sample-math.mjs';
 import { registerStudioPanel } from './registry.js';
 
 const RATE = 44100;
 const headerOf = (block) => S.doc?.blocks.find((b) => b.name === block)?.line;
 const optionsOf = (voice) => Object.fromEntries(voice.params.map((p) => [p.name, p.value]));
+// the maths the block plays (#2515): the audition and the picture are made in it, as the build makes the voice
+const mathsOf = (context) => sampleMath(mathIsExact(playedParams(flat().nodes.find((n) => n.id === context.block) || { tpl: 'drum-voice' }, context.params, songVersion(S.doc?.project))));
 let audio = null;
 // the step row of every voice (block:voice -> 16 steps): only to try the voice, never written into the song; four on the beat to start with
 const patterns = new Map();
 const patternOf = (key) => { if (!patterns.has(key)) patterns.set(key, Array.from({ length: 16 }, (_, i) => i % 4 === 0)); return patterns.get(key); };
 
 // NT9: a row of 16 steps (sixteenths at the song's tempo) and Play pattern, to hear the voice in a groove
-function stepRow(context, name, spec) {
+function stepRow(context, name, spec, M) {
   const steps = patternOf(`${context.block ?? ''}:${name}`);
   const buttons = steps.map((on, i) => {
     const b = el('button', { type: 'button', className: 'drum-voice-step', textContent: String(i + 1), 'aria-pressed': String(on), 'aria-label': `Step ${i + 1} of ${name}` });
@@ -29,7 +34,7 @@ function stepRow(context, name, spec) {
   });
   const title = 'Plays the voice on the steps that are on (sixteenths at the song tempo); the steps are not saved in the song.';
   const playPattern = el('button', { type: 'button', textContent: 'Play pattern', disabled: !spec, title });
-  playPattern.onclick = () => play(Float32Array.from(drumPattern(renderDrumVoice(spec, 127, RATE, 1n), steps, Number(S.doc?.project?.tempo) || 120, RATE)));
+  playPattern.onclick = () => play(Float32Array.from(drumPattern(renderDrumVoice(spec, 127, RATE, 1n, M), steps, Number(S.doc?.project?.tempo) || 120, RATE)));
   return el('div', { className: 'drum-voice-steps', role: 'group', 'aria-label': `Step row of ${name}` }, [...buttons, playPattern]);
 }
 
@@ -48,7 +53,7 @@ const spectrumHz = (across) => 20 * (16000 / 20) ** across;
 const spectrumAcross = (hz) => Math.log(hz / 20) / Math.log(16000 / 20);
 
 // the waveform (top) and the spectrum (bottom, 20 Hz to 16 kHz, 0 to -90 dB) of one hit
-function picture(samples) {
+function picture(samples, M) {
   return plot('Waveform and spectrum of the voice', (graph) => {
     const step = Math.max(1, Math.floor(samples.length / 480)), wave = [];
     // both traces run from x 20 to 512 of the 520 wide plot (they ended about 30 px before the right edge)
@@ -57,7 +62,7 @@ function picture(samples) {
     graph.append(svg('polyline', { points: wave.join(' '), class: 'studio-graph-line' }));
     const n = 4096, re = new Float64Array(n), im = new Float64Array(n);
     for (let i = 0; i < n && i < samples.length; i++) re[i] = samples[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / n));
-    fft(re, im, false);
+    fft(re, im, false, M);
     const spectrum = [];
     for (let x = 0; x < 480; x++) {
       // between two bins the level is interpolated: low down the log scale spreads one bin over many pixels, which drew steps
@@ -89,7 +94,7 @@ function picture(samples) {
 const off = (knob, level) => { if (!(level > 0)) { knob.classList.add('drum-voice-off'); knob.title = 'Its layer is off: the value is kept, it sounds when the layer is on.'; } return knob; };
 
 function voiceCard(context, voice, refresh) {
-  const options = optionsOf(voice), name = voice.label;
+  const options = optionsOf(voice), name = voice.label, M = mathsOf(context);
   let spec = null, error = '';
   try { spec = drumVoiceOf(options, name, voice.sections); } catch (e) { error = e.message; }
   const commit = (option, value) => Promise.resolve(context.commit(`voice.${name}.${option}`, value)).then(refresh);
@@ -98,7 +103,7 @@ function voiceCard(context, voice, refresh) {
     [el('option', { value: '', textContent: '(no preset)' }), ...Object.keys(DRUM_VOICE_PRESETS).map((p) => el('option', { value: p, textContent: p, selected: p === options.preset }))]);
   presets.onchange = () => commit('preset', presets.value);
   const playButton = el('button', { type: 'button', textContent: 'Play', disabled: !spec, title: 'Plays one hit in the browser (the same voice the build makes).' });
-  playButton.onclick = () => play(Float32Array.from(renderDrumVoice(spec, 127, RATE, 1n)));
+  playButton.onclick = () => play(Float32Array.from(renderDrumVoice(spec, 127, RATE, 1n, M)));
   card.append(el('h4', { textContent: `voice ${name}` }), el('div', { className: 'studio-eq-controls' }, [presets, playButton]));
   if (error) { card.append(el('p', { className: 'note', textContent: error })); return card; }
   // the layers: a switch writes 0 % (off) or the level of the preset (on)
@@ -128,8 +133,8 @@ function voiceCard(context, voice, refresh) {
     control(voiceContext, shown, 'decay', 'Decay', 5, 4000, 'ms', 'log'), control(voiceContext, shown, 'drive', 'Drive', 0, 100, '%'),
     control(voiceContext, shown, 'level', 'Level', -30, 12, 'dB'),
   ]));
-  card.append(stepRow(context, name, spec));
-  card.append(picture(renderDrumVoice(spec, 127, RATE, 1n)));
+  card.append(stepRow(context, name, spec, M));
+  card.append(picture(renderDrumVoice(spec, 127, RATE, 1n, M), M));
   return card;
 }
 

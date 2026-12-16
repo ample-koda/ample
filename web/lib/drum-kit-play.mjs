@@ -11,6 +11,7 @@ import { gainQ15Wide } from './volume-auto.mjs';
 import { hundredths } from './fixed-math.mjs';
 import { shiftCents } from './voice-sampler.mjs';
 import { roundRobins, shapeHit } from './drum-sample-set.mjs';
+import { sumsToFloat } from './instrument-out.mjs';
 
 /** The most steps of a bar, the most bars of a song and the most hits of one take: the limits are checked before the work. */
 export const MAX_STEPS_PER_BAR = 64, MAX_SONG_BARS = 10_000, MAX_HITS = 400_000;
@@ -297,6 +298,27 @@ export function mixHitSamples(hit) {
     out[step] = clip16(Math.max(-(1 << 20), Math.min(1 << 20, v)));
   }
   return out;
+}
+
+/**
+ * The hits added up for ample 3 (InstrumentOut.Hits): each step as the server bounds it (plus or minus 2^20), added without a clip, as float samples
+ * (the sum divided by 32768).
+ */
+export function mixHitsFloat(hits, total) {
+  const sum = new Float64Array(total);
+  for (const hit of hits) {
+    const n = Math.max(0, Math.min(hit.samples.length, hit.length));
+    for (let step = 0; step < n; step++) {
+      const at = hit.start + step;
+      if (at >= total) break;
+      if (at < 0) continue;
+      // ample 3 (MixHit.SampleWide): the sample times the gain over 32768, the fade, no integer step and no bound
+      let v = hit.samples[step] * hit.gain / 32768;
+      if (hit.fade > 0 && step > n - hit.fade) v = (v * (n - step)) / hit.fade;
+      sum[at] += v;
+    }
+  }
+  return sumsToFloat(sum);
 }
 
 /** The hits added up into a take of `total` samples, each add clipped as the server does. */

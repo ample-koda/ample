@@ -56,7 +56,8 @@ public sealed partial class PropertiesPanel
         if (!holdHooked)
         {
             holdHooked = true;
-            AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler((_, _) => Dispatcher.BeginInvoke(new Action(ReleaseHold))), true);
+            // after the write of the release (queued at Normal by the control): a refresh that waited is then older than the text and is left to the check
+            AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler((_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(ReleaseHold))), true);
             AddHandler(Mouse.PreviewMouseMoveEvent, new MouseEventHandler((_, _) => { if (Held() is not null) NoteKnobMove(owner?.Revision ?? 0); }), true);
         }
 
@@ -122,6 +123,9 @@ public sealed partial class PropertiesPanel
         }
 
         waiting = null;
+        // a parse older than the text (the release wrote the knob's value) would show the value from before the drag until the next check: the check of the
+        // new text refreshes the panel
+        if (pending.Document is { } song && song.ParsedRevision < song.Revision) return;
         Show(pending.Node, pending.Spec, pending.Document);
     }
 }

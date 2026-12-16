@@ -50,7 +50,20 @@ Every `midi-clip` value gets a **span class** that the checker computes without 
 
 Hover shows the class and value (`for auto · derived: 16 × 0.5 beat = 2 bars`).
 
-**Downstream `for auto`:** an instrument (`gm`, `synth`, `piano`, `sampler`, `bass`, `guitar`, `delay-llama`) may say `for auto` and then inherits the span of the notes that feed it (the longest, rounded up to whole bars). A fixed `for N` that differs from the statically known or derived span of its only source gets info `AMP2049` ("the clip is 2 bars, this block says 4") with the fix *Use auto span* (S2: it can shorten a tail on purpose). A literal `for` is **not** nagged when the source is unresolved, and no aggressive warning is given when a derived span could simply have been written by hand.
+**Downstream `for auto`:** an instrument (`gm`, `synth`, `piano`, `sampler`, `bass`, `guitar`, `delay-llama`) may say `for auto` and then inherits the span of the notes that feed it (the longest, rounded up to whole bars). A fixed `for N` that differs from the statically known or derived span of its only source (plus its tail, below) gets info `AMP2049` ("the clip is 2 bars, this block says 4"). Its autofix is *Add tail ...* with the exact difference (or *Set tail to ...* when a tail is there); *Use auto span* is offered next to it as a suggestion, not an autofix, because it drops a ring-out. A literal `for` is **not** nagged when the source is unresolved, and no aggressive warning is given when a derived span could simply have been written by hand.
+
+A span is derived through a pipeline over other clips too: `a.notes |> repeat(8) |> merge(a.notes |> transpose(+12) |> shift(4bars)) |> concat(b.notes)` is derived when `a` and `b` are plain notes, chords or melody clips, or such pipelines themselves. A pipeline that reads a MIDI file, a component instance or anything dynamic stays unresolved: its span is not guessed, and AMP2049 says nothing.
+
+**`tail <length>`:** any block may say that it runs on past its last note on purpose (a ring-out of a reverb, a held arp), for example `synth arp at 1 for 24 { tail 1bar ... }`, `tail 2beats` or `tail 500ms` (a time is turned into beats with the song tempo). It never changes the sound and a song without it builds to the same bytes. What it does:
+
+| Part length | With `tail` |
+|---|---|
+| `for N` | AMP2049 compares N with the notes plus the tail, both in whole bars (rounded up): equal is no hint. |
+| `for auto` | The length is the notes plus the tail, rounded up to whole bars (2 bars of notes and `tail 2beats` give 3 bars). A `midi-clip ... for auto` counts its own tail the same way. |
+| tail longer than the part | AMP2049 (the notes plus the tail are longer than N); its autofix sets the tail to the exact difference, or, when the notes alone fill the part, only *Use auto span* is offered. |
+| no placement | A block without `at` follows notes longer than 8 bars; the tail counts there too. |
+
+A tail that is not a length (`tail 3st`, `tail 2`, `tail -1bar`) is error `AMP2268`. A block type with a `tail` option of its own (the master: `tail on|off`) keeps that meaning.
 
 ## 6. The typed catalogue (before / after)
 
@@ -90,7 +103,7 @@ gm m-play at 1 for 4 { from m.notes -> notes }
 #  transpose(+7.5)         AMP2048  a fractional interval needs microtonal support         (hover: +7.5st = 750 cents)
 #  velocity=300            AMP2044  300 is not a Velocity (1..=127)
 #  timing=20               AMP2046  a Duration needs a unit                                fix: 20ms
-#  gm m-play ... for 4     AMP2049  the clip is 2 bars (known), this block says 4          fix: Use auto span
+#  gm m-play ... for 4     AMP2049  the clip is 2 bars (known), this block says 4          fix: Add tail 2bars (or Use auto span)
 midi-clip m at 1 for auto {
   notes walk(C, minor, steps=16, step=0.5beat, octave=5, seed=stable("melody"))
     |> transpose(+7st)
@@ -120,5 +133,6 @@ notes chords("Cm Ab Xq Cm")      # AMP2044  "Xq" is not a chord symbol: it must 
 | M1 | `types` section and typed parameters in `spec/note-ops.json` (+ schema/validate-spec) | built |
 | M2 | C# static checker (`NoteTypes`): arity, names, vocabulary, refinements, units, ranges, seeds, chord strings, diagnostics AMP2044–AMP2050, fixes, invalid-corpus cases, tests | built |
 | M3 | span classes, `for auto` on instruments, AMP2049, `Use auto span` | built |
+| M3b | `tail <length>`, AMP2049 autofix *Add tail*, spans through pipelines, AMP2268 | built |
 | M4 | web: typed catalogue module, typed completion, signature help, hover (JS reads the same spec) | built |
 | M5 | `Scale` value, named intervals, microtonal pitch bend | not built |

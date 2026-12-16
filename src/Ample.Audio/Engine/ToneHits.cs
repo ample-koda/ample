@@ -32,6 +32,10 @@ internal abstract class ToneHit(long start, int total, int pitch)
     /// <returns>The sample to add.</returns>
     public int Step() => Sample(i++);
 
+    /// <summary>The next sample of the hit for a float take (ample 3): the same maths without the integer steps (no truncation, no rounding, no bound), at the 16-bit scale.</summary>
+    /// <returns>The sample to add.</returns>
+    public double StepWide() => SampleWide(i++);
+
     /// <summary>Adds the next samples of the hit onto a running sum, clipped at each add: the same as one <see cref="Step"/> and clip per sample.</summary>
     /// <param name="sum">The sums, one per sample; no longer than what the hit has left.</param>
     public virtual void AddTo(Span<int> sum)
@@ -72,6 +76,28 @@ internal abstract class ToneHit(long start, int total, int pitch)
         }
     }
 
+    /// <summary>Adds hits into a float-mode sum (ample 3): the wide samples of <see cref="StepWide"/>, added without the clip of the 16-bit take.</summary>
+    /// <param name="sum">The sum, one value per sample at the 16-bit scale (full scale is 32768).</param>
+    /// <param name="hits">The hits in the renderer's order.</param>
+    public static void AddInto(double[] sum, IReadOnlyList<ToneHit> hits)
+    {
+        foreach (ToneHit hit in hits) AddInto(sum, hit);
+    }
+
+    /// <summary>Adds one hit into a float-mode sum (no clip at the add).</summary>
+    /// <param name="sum">The sum.</param>
+    /// <param name="hit">The hit.</param>
+    public static void AddInto(double[] sum, ToneHit hit)
+    {
+        for (int s = 0; s < hit.Total; s++)
+        {
+            long at = hit.Start + s;
+            if (at >= sum.Length) break;
+            double v = hit.StepWide();
+            if (at >= 0) sum[at] += v;
+        }
+    }
+
     /// <summary>A sample to add, kept in the range of an int: beyond 2^20 the clipped sum is the same, so nothing that is heard changes.</summary>
     /// <param name="v">The sample.</param>
     /// <returns>The sample, bounded.</returns>
@@ -81,6 +107,11 @@ internal abstract class ToneHit(long start, int total, int pitch)
     /// <param name="step">The step.</param>
     /// <returns>The sample.</returns>
     protected abstract int Sample(int step);
+
+    /// <summary>The sample at step <paramref name="step"/> for a float take; a hit with integer maths of its own (a filter state) keeps them.</summary>
+    /// <param name="step">The step.</param>
+    /// <returns>The sample.</returns>
+    protected virtual double SampleWide(int step) => Sample(step);
 
     /// <summary>Puts the state of the hit back to its start.</summary>
     protected abstract void Restart();
@@ -99,6 +130,13 @@ internal sealed class BassHit(long start, int count, uint increment, uint startP
         return (int)(FixedAudio.Square(phase) * env / 20000);
     }
 
+    protected override double SampleWide(int step)
+    {
+        phase += increment;
+        double env = 20000.0 * (beat - step) / beat * loud / 32768;
+        return FixedAudio.Square(phase) * env / 20000;
+    }
+
     protected override void Restart() => phase = first;
 }
 
@@ -112,6 +150,13 @@ internal sealed class PianoHit(long start, int length, uint increment, int loud,
         phase += increment;
         long env = 9000L * (Total - step) / Total * loud / 32768;
         return (int)(((FixedAudio.Triangle(phase) + FixedAudio.Saw(phase)) / 2) * env / 32768);
+    }
+
+    protected override double SampleWide(int step)
+    {
+        phase += increment;
+        double env = 9000.0 * (Total - step) / Total * loud / 32768;
+        return (FixedAudio.Triangle(phase) + (double)FixedAudio.Saw(phase)) / 2 * env / 32768;
     }
 
     protected override void Restart() => phase = 0;
@@ -137,6 +182,18 @@ internal sealed class DrumHit(long start, int length, bool tonal, int amp, Stabl
         }
 
         return (int)(((long)(stream!.Next() >> 48) - 32768) * env / 32768);
+    }
+
+    protected override double SampleWide(int step)
+    {
+        double env = (double)amp * (Total - step) / Total;
+        if (tonal)
+        {
+            phase += (uint)(high - ((long)step * drop / Total));
+            return FixedAudio.Triangle(phase) * env / 32768;
+        }
+
+        return (((long)(stream!.Next() >> 48) - 32768) * env) / 32768;
     }
 
     protected override void Restart()
@@ -182,6 +239,13 @@ internal sealed class SamplerHit(long start, short[] pitched, int length, long n
         return (int)v;
     }
 
+    protected override double SampleWide(int step)
+    {
+        double v = pitched[step] * (double)noteGain / 32768;
+        if (hold && step > Total - fade) v = v * (Total - step) / fade;
+        return v;
+    }
+
     protected override void Restart()
     {
     }
@@ -198,6 +262,9 @@ internal sealed class EnvelopeSamplerHit(long start, short[] pitched, long noteG
     protected override int Sample(int step) =>
         (int)Math.Round(((long)pitched[step] * noteGain >> 15) * Envelope.Level(amp, step, gate, rate, velocity, Pitch));
 
+    protected override double SampleWide(int step) =>
+        pitched[step] * (double)noteGain / 32768 * Envelope.Level(amp, step, gate, rate, velocity, Pitch);
+
     protected override void Restart()
     {
     }
@@ -210,6 +277,12 @@ internal sealed class ChokedHit(ToneHit inner, int cutAt, int fade) : ToneHit(in
     {
         int value = inner.Step();
         return step < cutAt ? value : (int)((long)value * (fade - (step - cutAt)) / fade);
+    }
+
+    protected override double SampleWide(int step)
+    {
+        double value = inner.StepWide();
+        return step < cutAt ? value : value * (fade - (step - cutAt)) / fade;
     }
 
     protected override void Restart() => inner.Reset();
@@ -227,6 +300,13 @@ internal sealed class MixHit(long start, short[] sample, int gain, int maxLength
         long v = (long)sample[step] * gain >> 15;
         if (fade > 0 && step > Total - fade) v = v * (Total - step) / fade;
         return Bound(v);
+    }
+
+    protected override double SampleWide(int step)
+    {
+        double v = sample[step] * (double)gain / 32768;
+        if (fade > 0 && step > Total - fade) v = v * (Total - step) / fade;
+        return v;
     }
 
     protected override void Restart()

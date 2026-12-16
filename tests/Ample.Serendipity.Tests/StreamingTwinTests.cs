@@ -645,9 +645,9 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         AmpleDocument other = session!.Parse(MoreSong.Replace("cutoff 900", "cutoff 900" + Environment.NewLine + lines, StringComparison.Ordinal));
         BlockNode dark = other.Blocks.Single(b => b.Name == "dark");
         bool wobble = extra.StartsWith("lfo", StringComparison.Ordinal);
-        IStreamingEffect? alone = StreamingEffects.Create(dark.Type, FuseParameters.Of(dark, session.Spec), 48000, 2);
+        IStreamingEffect? alone = StreamingEffects.Create(dark.Type, FuseParameters.Of(dark, session.Spec, Ample.Language.AmpleVersions.Of(other)), 48000, 2);
         Assert.True(wobble ? alone is null : alone is not null, extra);   // W50: only the wobble needs to know where the take sits
-        Assert.NotNull(StreamingEffects.Create(dark.Type, FuseParameters.Of(dark, session.Spec), 48000, 2, timing: FusePlan.TimingOf(other, 48000)));
+        Assert.NotNull(StreamingEffects.Create(dark.Type, FuseParameters.Of(dark, session.Spec, Ample.Language.AmpleVersions.Of(other)), 48000, 2, timing: FusePlan.TimingOf(other, 48000)));
     }
 
     // every value that keeps its decimals sounds the same live as in the build (the live mix curve once did not: #1480)
@@ -680,6 +680,9 @@ public sealed class StreamingTwinTests : IAsyncLifetime
     [InlineData("bitcrusher", "bits 6|mix 70.5")]
     [InlineData("bitcrusher", "mix auto(1:10.5, 2:90.5)")]
     [InlineData("distortion", "drive 12.5|tone 8000.5|level -3.5|mix 80.5")]
+    [InlineData("distortion", "drive 12.5|tone 8000.5|level -3.5|mix 80.5|oversample 4x")]
+    [InlineData("distortion", "drive 13|mode hard|tone 16000|level -2|oversample 4x")]
+    [InlineData("distortion", "drive 13|mode hard|tone 16000|level -2|oversample ample-legacy-v0.2.2")]
     [InlineData("duck", "depth 10.5|release 160.5")]
     [InlineData("scratch", "bars 1 2|depth 120.5|mix 80.5")]
     public Task A_twin_of_a_value_with_decimals_gives_the_builds_samples(string type, string values)
@@ -696,7 +699,9 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         (short[][] input, int rate) = await TakeOf(source, song);
         (short[][] expected, _) = await TakeOf(block, song);
         BlockNode node = session!.Parse(song).Blocks.Single(b => b.Name == block);
-        IStreamingEffect twin = StreamingEffects.Create(node.Type, FuseParameters.Of(node, session!.Spec), rate, 2, input.Length == 1, FusePlan.TimingOf(session.Parse(song), rate))
+        AmpleDocument parsed = session!.Parse(song);   // as written: the reader follows the song's version (not stepped here)
+        IStreamingEffect twin = StreamingEffects.Create(
+                node.Type, FuseParameters.Of(node, session.Spec, songVersion: AmpleVersions.Of(parsed)), rate, 2, input.Length == 1, FusePlan.TimingOf(parsed, rate))
             ?? throw new InvalidOperationException("no twin for " + node.Type);
         Assert.True(twin.Exact);
         int frames = input[0].Length;
@@ -734,8 +739,8 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         AmpleDocument automated = session!.Parse(Song.Replace("gain 9", "gain auto(1:0, 2:9)", StringComparison.Ordinal)
             .Replace("time 130", "sync 1/8", StringComparison.Ordinal));
         BlockNode loud = automated.Blocks.Single(b => b.Name == "loud"), echo = automated.Blocks.Single(b => b.Name == "echo");
-        Assert.Null(StreamingEffects.Create(loud.Type, FuseParameters.Of(loud, session.Spec), 48000, 2));
-        Assert.Null(StreamingEffects.Create(echo.Type, FuseParameters.Of(echo, session.Spec), 48000, 2));
+        Assert.Null(StreamingEffects.Create(loud.Type, FuseParameters.Of(loud, session.Spec, Ample.Language.AmpleVersions.Of(automated)), 48000, 2));
+        Assert.Null(StreamingEffects.Create(echo.Type, FuseParameters.Of(echo, session.Spec, Ample.Language.AmpleVersions.Of(automated)), 48000, 2));
     }
 
     [Fact]
@@ -767,7 +772,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         foreach (string live in LiveBlocks)
         {
             BlockNode node = doc!.Blocks.Single(b => b.Name == live);
-            stages.Add((live, StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec), rate, 2)!, new BlockMeter()));
+            stages.Add((live, StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(doc!)), rate, 2)!, new BlockMeter()));
         }
 
         FuseChainVoice voice = new(source, stages);
@@ -794,7 +799,9 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         Stream wav = session.OpenBlockSound(lead!, CancellationToken.None);
         using TakeStream source = new(new WaveFileReader(wav), rate, 2, "lead");
         BlockNode node = session.Parse(MoreSong).Blocks.Single(b => b.Name == "swell");
-        IStreamingEffect twin = StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec), rate, 2, true, FusePlan.TimingOf(session.Parse(MoreSong), rate))!;
+        AmpleDocument more = session.Parse(MoreSong);
+        Func<string, string> read = FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(more));
+        IStreamingEffect twin = StreamingEffects.Create(node.Type, read, rate, 2, true, FusePlan.TimingOf(more, rate))!;
         FuseChainVoice voice = new(source, [("swell", twin, new BlockMeter())]);
         float[] scratch = new float[960];
         for (int i = 0; i < 20; i++)
@@ -827,7 +834,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         Stream wav = session.OpenBlockSound(squash!, CancellationToken.None);
         using TakeStream source = new(new WaveFileReader(wav), rate, 2, "squash");
         BlockNode node = session.Parse(MoreSong).Blocks.Single(b => b.Name == "wall");
-        IStreamingEffect twin = StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec), rate, 2)!;
+        IStreamingEffect twin = StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(session.Parse(MoreSong))), rate, 2)!;
         FuseChainVoice voice = new(source, [("wall", twin, new BlockMeter())]);
         Assert.Equal(4 * rate / 1000, voice.LatencyFrames);
         int frames = expected[0].Length - voice.LatencyFrames;   // the last look-ahead frames need what comes after the take
@@ -863,6 +870,53 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         };
         Assert.True(shape, plan.Why);
         await AssertBranch(MoreSong, target, parsed, plan);
+    }
+
+    // N1 of #2486: a block of an ample 3 component file in an ample 2 song is not stepped (it is already 3) and writes no oversample; the build reads its
+    // block's version (4x), and so must the live chain and Pulse, not the song's (2)
+    [Fact]
+    public async Task An_ample_3_component_distortion_in_an_ample_2_song_shapes_at_4x_in_the_build_live_and_Pulse()
+    {
+        const string Song = "composition \"n1\" { ample 2  tempo 120  master-seed 7 }\n\ndistortion d {\n  mode hard\n  drive 18 dB\n}\n";
+        BlockNode Block(string extra)
+        {
+            BlockNode b = session!.Parse(Song.Replace("drive 18 dB\n", "drive 18 dB\n" + extra, StringComparison.Ordinal)).Blocks.Single();
+            b.AmpleVersion = 3;   // written in a component file that says ample 3
+            return b;
+        }
+
+        BlockNode plain = Block(""), written4x = Block("  oversample 4x\n"), legacy = Block("  oversample ample-legacy-v0.2.2\n");
+        short[] input = [.. Enumerable.Range(0, 4000).Select(i => (short)Math.Round(0.7 * 32767 * Math.Sin(2 * Math.PI * 997 * i / 44100)))];
+
+        // the build
+        async Task<byte[]> Build(BlockNode b)
+        {
+            Ample.Audio.Engine.RenderRequest request = new(b, session!.Spec.Templates["distortion"], 44100, 44100, 1, 1, new HashSet<int> { 1 },
+                new Dictionary<string, byte[]> { ["in"] = Ample.Audio.Engine.Wav.Encode(input, 44100) }, 1, Path.GetTempPath())
+            { AmpleVersion = 2 };
+            IReadOnlyList<Ample.Audio.Engine.RenderOutput> outputs =
+                await Ample.Audio.Engine.BuiltInRenderers.All.Single(r => r.BlockType == "distortion").RenderAsync(request, CancellationToken.None);
+            return outputs.First(o => o.Role == "out").Data;
+        }
+
+        Assert.Equal(await Build(written4x), await Build(plain));
+        Assert.NotEqual(await Build(legacy), await Build(plain));
+
+        // the live chain (Fuse) and Pulse's segment twins read through the same rule with the song's version
+        StreamTiming timing = new StreamTiming(1, 88200, 44100, 44100, 4, 2, false, false);
+        int[] Live(BlockNode b, out int latency)
+        {
+            IStreamingEffect twin = StreamingEffects.Create("distortion", FuseParameters.Of(b, session!.Spec, songVersion: 2), 44100, 2, false, timing)!;
+            latency = twin.LatencyFrames;
+            int[] buffer = [.. input.SelectMany(x => new int[] { x, x })];
+            twin.Process(buffer, input.Length);
+            return buffer;
+        }
+
+        Assert.Equal(Live(written4x, out _), Live(plain, out int live));
+        Assert.Equal(24, live);
+        Ample.Engine.Pulse.TwinFact? facts = new Ample.Engine.Pulse.StreamingBlockFacts().TwinOf(plain, session!.Spec.Templates["distortion"]);
+        Assert.Equal(24, facts!.LatencyFrames);
     }
 
     private const string ComponentSong = """
@@ -1159,7 +1213,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
     public void A_drum_kit_the_twin_cannot_make_plays_from_its_take(string line)
     {
         string SongOf(string body) => "composition \"t\" { ample 1  tempo 120 }\n\ndrums beat at 1 for 2 {\n" + body + "  pattern \"kick:x...\"\n}\n";
-        StreamTiming timing = new(1, 88200, 44100, 44100);
+        StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, 88200, 44100, 44100);
         BlockNode block = session!.Parse(SongOf("  " + line + "\n")).Blocks.Single(b => b.Name == "beat");
         Assert.Null(StreamingInstruments.Create(block, session.Spec.Templates["drums"], null, timing, 2, 5, Path.GetTempPath()));
         BlockNode circuit = session.Parse(SongOf(string.Empty)).Blocks.Single(b => b.Name == "beat");
@@ -1285,8 +1339,6 @@ public sealed class StreamingTwinTests : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

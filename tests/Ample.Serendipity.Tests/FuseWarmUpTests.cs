@@ -4,6 +4,7 @@ using Ample.Serendipity.Playback;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The jump warm-up (off the audio thread) must never take the process down, whatever it meets.</summary>
+[Collection("Studio settings (process-wide AMPLE_STUDIO_SETTINGS)")]
 public sealed class FuseWarmUpTests
 {
     [Fact]

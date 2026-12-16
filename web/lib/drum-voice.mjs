@@ -4,6 +4,7 @@ import { renderOscillators } from './voice-oscillators.mjs';
 import { createFilter } from './voice-filters.mjs';
 import { envelopeLevel } from './voice-core.mjs';
 import { normalizeUnit } from './unit-values.mjs';
+import { requireMath } from './sample-math.mjs';
 
 export const MAX_SECONDS = 4;
 export const MAX_MODES = 6;
@@ -78,14 +79,14 @@ export const DRUM_VOICE_PRESETS = {
 
 const MAX = Number.MAX_SAFE_INTEGER;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const noteOf = (hz) => 69 + 12 * Math.log(Math.max(hz, 1) / 440) / Math.log(2);
+const noteOf = (hz, M) => 69 + 12 * M.log(Math.max(hz, 1) / 440) / M.log(2);
 // one envelope object per decay time, so envelopeLevel merges it once
 const DECAYS = new Map();
-const decay = (ms, frame, rate) => {
+const decay = (ms, frame, rate, M) => {
   const length = Math.max(0.1, ms);
   let e = DECAYS.get(length);
   if (!e) { e = { attack: 0, decay: length, sustain: 0, decayCurve: 'exponential' }; if (DECAYS.size < 256) DECAYS.set(length, e); }
-  return envelopeLevel(e, frame, MAX, rate);
+  return envelopeLevel(e, frame, MAX, rate, 127, 60, 0, M);
 };
 
 /** One hit, mono (twin of DrumVoice.Render); seed is a BigInt. */
@@ -97,7 +98,9 @@ export function drumPattern(hit, steps, bpm, rate, stepsPerBeat = 4) {
   return out;
 }
 
-export function renderDrumVoice(spec, velocity, rate, seed) {
+// M: the maths of the block that plays the voice (sample-math.mjs, #2515), required (#2707)
+export function renderDrumVoice(spec, velocity, rate, seed, M) {
+  requireMath(M);
   const v = { ...DEFAULT_DRUM_VOICE, ...spec }, bursts = clamp(Math.trunc(v.bursts), 1, 8);
   // the counts are checked before any work
   if ((v.modes?.length ?? 0) > MAX_MODES) throw new Error(`A voice has at most ${MAX_MODES} modes.`);
@@ -110,47 +113,48 @@ export function renderDrumVoice(spec, velocity, rate, seed) {
   const longest = Math.min(v.attackMs + v.decayMs, Math.max(Math.max(Math.max(tones, noises), extras), v.clickLevel > 0 ? v.clickMs : 0) + v.attackMs);   // the amp envelope ends it, or the last layer
   const frames = Math.trunc(Math.min(MAX_SECONDS * rate, Math.ceil(longest * rate / 1000) + 1)), output = new Float64Array(frames);
   const pitchFrames = Math.max(1e-3, v.pitchDecayMs) * rate / 1000, key = BigInt.asUintN(64, BigInt(seed));
-  const tonePitch = (f) => noteOf(v.pitchEnd + (v.pitchStart - v.pitchEnd) * Math.exp(-f / pitchFrames));
-  const tone = v.toneLevel > 0 ? renderOscillators([{ wave: v.toneWave }], tonePitch, frames, rate, key).left : null;
-  const modeBuffers = modes.map((m) => renderOscillators([{ wave: 'sine', ratio: clamp(m.ratio, 0.1, 16) }], tonePitch, frames, rate, key).left);
+  const tonePitch = (f) => noteOf(v.pitchEnd + (v.pitchStart - v.pitchEnd) * M.exp(-f / pitchFrames), M);
+  const tone = v.toneLevel > 0 ? renderOscillators([{ wave: v.toneWave }], tonePitch, frames, rate, key, 0, null, null, null, null, M).left : null;
+  const modeBuffers = modes.map((m) => renderOscillators([{ wave: 'sine', ratio: clamp(m.ratio, 0.1, 16) }], tonePitch, frames, rate, key, 0, null, null, null, null, M).left);
   const ratios = metal ? (metal.ratios ?? CLASSIC_METAL_RATIOS) : [];
   const top = 0.45 * rate, baseHz = clamp(metal?.baseHz ?? 0, 20, 20000);
-  const metalBuffer = metal ? renderOscillators(ratios.map((r) => ({ wave: 'square', fixedHz: Math.min(top, baseHz * clamp(r, 0.1, 64)) })), () => 60, frames, rate, key).left : null;
-  const metalHigh = metal && metal.highpassHz > 0 ? createFilter({ type: 'highpass', slope: 24, cutoff: metal.highpassHz, resonance: metal.highpassResonance }, rate) : null;
-  const metalBand = metal && metal.bandpassHz > 0 ? createFilter({ type: 'bandpass', cutoff: metal.bandpassHz, resonance: metal.bandpassResonance }, rate) : null;
+  const metalOscillators = ratios.map((r) => ({ wave: 'square', fixedHz: Math.min(top, baseHz * clamp(r, 0.1, 64)) }));
+  const metalBuffer = metal ? renderOscillators(metalOscillators, () => 60, frames, rate, key, 0, null, null, null, null, M).left : null;
+  const metalHigh = metal && metal.highpassHz > 0 ? createFilter({ type: 'highpass', slope: 24, cutoff: metal.highpassHz, resonance: metal.highpassResonance, maths: M }, rate) : null;
+  const metalBand = metal && metal.bandpassHz > 0 ? createFilter({ type: 'bandpass', cutoff: metal.bandpassHz, resonance: metal.bandpassResonance, maths: M }, rate) : null;
   const metalEnvelope = !metal ? null : metal.decayMs > 0
     ? { attack: metal.attackMs, decay: metal.decayMs, sustain: 0, decayCurve: 'exponential' }
     : { attack: metal.attackMs, decay: 0.1, sustain: 1 };
   const metalPunchFrames = Math.max(1e-3, metal?.punchDecayMs ?? 1) * rate / 1000, cutoffFrames = Math.max(1e-3, v.noiseCutoffDecayMs) * rate / 1000;
-  const noise = v.noiseLevel > 0 ? renderOscillators([{ wave: v.noiseColor }], () => 60, frames, rate, key ^ 0x5DEECE66Dn).left : null;
-  const click = v.clickLevel > 0 ? renderOscillators([{ wave: 'white' }], () => 60, frames, rate, key ^ 0xB5297A4Dn).left : null;
-  const noiseFilter = noise ? createFilter({ type: v.noiseFilter, cutoff: v.noiseCutoff, resonance: v.noiseResonance }, rate) : null;
-  const clickFilter = click ? createFilter({ type: 'highpass', cutoff: 3000 }, rate) : null;
+  const noise = v.noiseLevel > 0 ? renderOscillators([{ wave: v.noiseColor }], () => 60, frames, rate, key ^ 0x5DEECE66Dn, 0, null, null, null, null, M).left : null;
+  const click = v.clickLevel > 0 ? renderOscillators([{ wave: 'white' }], () => 60, frames, rate, key ^ 0xB5297A4Dn, 0, null, null, null, null, M).left : null;
+  const noiseFilter = noise ? createFilter({ type: v.noiseFilter, cutoff: v.noiseCutoff, resonance: v.noiseResonance, maths: M }, rate) : null;
+  const clickFilter = click ? createFilter({ type: 'highpass', cutoff: 3000, maths: M }, rate) : null;
   const amp = { attack: v.attackMs, decay: Math.max(0.1, v.decayMs), sustain: 0, decayCurve: 'exponential' };
-  const spread = Math.round(v.spreadMs * rate / 1000), d = 1 + clamp(v.drive, 0, 100) / 10, gain = 10 ** (v.levelDb / 20) * clamp(velocity, 1, 127) / 127;
+  const spread = Math.round(v.spreadMs * rate / 1000), d = 1 + clamp(v.drive, 0, 100) / 10, gain = M.exp10(v.levelDb / 20) * clamp(velocity, 1, 127) / 127;
   for (let i = 0; i < frames; i++) {
     let x = 0;
-    if (tone) x += tone[i] * v.toneLevel * decay(v.toneDecayMs, i, rate);
+    if (tone) x += tone[i] * v.toneLevel * decay(v.toneDecayMs, i, rate, M);
     if (noise) {
       let level = 0;
       for (let b = 0; b < bursts; b++) {
         const at = i - b * spread;
         if (at < 0) break;
-        level = Math.max(level, decay(b === bursts - 1 ? v.noiseDecayMs : Math.max(1, v.spreadMs * 0.6), at, rate));
+        level = Math.max(level, decay(b === bursts - 1 ? v.noiseDecayMs : Math.max(1, v.spreadMs * 0.6), at, rate, M));
       }
-      const cutoff = v.noiseCutoffEnd === null || v.noiseCutoffEnd === undefined ? v.noiseCutoff : v.noiseCutoffEnd + (v.noiseCutoff - v.noiseCutoffEnd) * Math.exp(-i / cutoffFrames);
+      const cutoff = v.noiseCutoffEnd === null || v.noiseCutoffEnd === undefined ? v.noiseCutoff : v.noiseCutoffEnd + (v.noiseCutoff - v.noiseCutoffEnd) * M.exp(-i / cutoffFrames);
       x += noiseFilter.process(noise[i], cutoff) * v.noiseLevel * level;
     }
-    if (click) x += clickFilter.process(click[i], 3000) * v.clickLevel * decay(v.clickMs, i, rate);
-    for (let m = 0; m < modeBuffers.length; m++) x += modeBuffers[m][i] * modes[m].level * (modes[m].decayMs > 0 ? decay(modes[m].decayMs, i, rate) : 1);
+    if (click) x += clickFilter.process(click[i], 3000) * v.clickLevel * decay(v.clickMs, i, rate, M);
+    for (let m = 0; m < modeBuffers.length; m++) x += modeBuffers[m][i] * modes[m].level * (modes[m].decayMs > 0 ? decay(modes[m].decayMs, i, rate, M) : 1);
     if (metalBuffer) {
       let bank = metalBuffer[i] / ratios.length;
       if (metalHigh) bank = metalHigh.process(bank, metal.highpassHz);
       if (metalBand) bank = metalBand.process(bank, metal.bandpassHz);
-      x += bank * metal.level * envelopeLevel(metalEnvelope, i, MAX, rate) * (1 + metal.punch * Math.exp(-i / metalPunchFrames));
+      x += bank * metal.level * envelopeLevel(metalEnvelope, i, MAX, rate, 127, 60, 0, M) * (1 + metal.punch * M.exp(-i / metalPunchFrames));
     }
-    x *= envelopeLevel(amp, i, MAX, rate);
-    if (v.drive > 0) x = Math.tanh(x * d) / Math.tanh(d);
+    x *= envelopeLevel(amp, i, MAX, rate, 127, 60, 0, M);
+    if (v.drive > 0) x = M.tanh(x * d) / M.tanh(d);
     output[i] = x * gain;
   }
   return output;

@@ -1,4 +1,3 @@
-using System.IO;
 using Ample.Audio.Streaming;
 using Ample.Docs;
 using Ample.Language;
@@ -102,7 +101,7 @@ public sealed class FuseGraphBudgetTests
         Assert.Equal(5 * Rate / 1000, fit.Frames);
         BlockNode wall = doc.Blocks.First(b => b.Name == "wall");
         IStreamingEffect effect = FuseChainHost.MakeEffect(
-            wall, FuseParameters.Of(wall, Spec), Rate, 2, false, FusePlan.TimingOf(doc, Rate), false, branch, new Dictionary<string, NormalizeAnalysis>())!;
+            wall, FuseParameters.Of(wall, Spec, Ample.Language.AmpleVersions.Of(doc)), Rate, 2, false, FusePlan.TimingOf(doc, Rate), false, branch, new Dictionary<string, NormalizeAnalysis>())!;
         Assert.Equal(Rate / 1000, effect.LatencyFrames);
     }
 
@@ -243,9 +242,7 @@ public sealed class FuseGraphBudgetTests
 
     private static string FindRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static AmpleDocument Parse(string text)

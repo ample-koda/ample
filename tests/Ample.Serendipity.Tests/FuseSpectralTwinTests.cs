@@ -236,7 +236,9 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
         (short[][] expected, int rate) = await TakeOf(target);
         int length = (await TakeOf(source)).Channels[0].Length;
         List<Stream> opened = [];
-        FuseChainVoice voice = (await FuseChainHost.SubVoiceAsync(session, songPath, Song, parsed, plan, rate, 2, opened))!;
+        FuseChainVoice? made = await FuseChainHost.SubVoiceAsync(session, songPath, Song, parsed, plan, rate, 2, opened);
+        Assert.True(made is not null, $"{target}: the branch could not be built (SubVoiceAsync gave null: a block without a twin, a take that is not there, or an analysis that failed)");
+        FuseChainVoice voice = made;
         try
         {
             // the last look-ahead frames need what comes after the take; a crossfade is compared over its inputs (its take adds silence to its bars)
@@ -266,6 +268,37 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
         {
             voice.RetireAll();
             foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(1, false, false)]   // an ample 1 song reads the legacy maths: the twin and the scales measured for it must both be legacy (#2732)
+    [InlineData(2, false, false)]
+    [InlineData(1, true, true)]     // the block says math exact in an old song: both exact
+    [InlineData(3, false, true)]    // an ample 3 song reads math exact by itself
+    public async Task The_vocoder_twin_takes_the_scales_that_were_measured_for_it_in_every_song_version(int ample, bool writeExact, bool exact)
+    {
+        string text = Song.Replace("composition \"spectral twins\" { ample 1 ", $"composition \"spectral twins\" {{ ample {ample} ", StringComparison.Ordinal);
+        if (writeExact) text = text.Replace("sibilance 50\n", "sibilance 50\n          math exact\n", StringComparison.Ordinal);
+        AmpleDocument parsed = session!.Parse(text);
+        Assert.Equal(ample, AmpleVersions.Of(parsed));
+        BlockNode robot = parsed.Blocks.Single(b => b.Name == "robot");
+        FusePlan plan = FusePlan.For(parsed, session.Spec, "afterrobot")!;
+        Func<string, string> reader = FuseParameters.Of(robot, session.Spec, AmpleVersions.Of(parsed));
+        Assert.Equal(exact ? MathReading.Exact : MathReading.Legacy, reader("math"));
+        Dictionary<string, NormalizeAnalysis>? measured = await FuseChainHost.AnalysesAsync(session, songPath, text, parsed, plan);
+        Assert.NotNull(measured);
+        VocoderInput scales = measured["robot"].Vocoder!;
+        Assert.Equal(exact, scales.Settings.Exact);                                  // the analysis measured in the song's maths
+        Assert.Equal(Vocoder.Settings.Of(reader), scales.Settings);                  // ... the ones the twin is made with
+        Assert.NotNull(StreamingEffects.Vocoder(reader, scales, 2));                 // so the twin accepts them
+        List<Stream> opened = [];
+        FuseChainVoice? voice = await FuseChainHost.SubVoiceAsync(session, songPath, text, parsed, plan, 44100, 2, opened);
+        try { Assert.NotNull(voice); }
+        finally
+        {
+            voice?.RetireAll();
+            foreach (Stream stream in opened) stream.Dispose();
         }
     }
 
@@ -427,7 +460,7 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
         {
             case "convolution":
                 {
-                    ConvolutionImpulse impulse = ConvolutionImpulse.Load(session!.ProjectRoot, node, null, Reader(block), rate);
+                    ConvolutionImpulse impulse = ConvolutionImpulse.Load(session!.ProjectRoot, node, null, Reader(block), rate, SampleMath.Of(Reader(block)));
                     return (StreamingEffects.Convolution(Reader(block), impulse, 2, timing)!, (await TakeOf(Below("in"))).Channels, null);
                 }
 
@@ -504,7 +537,7 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
 
     private BlockNode Block(string name) => Parse().Blocks.Single(b => b.Name == name);
 
-    private Func<string, string> Reader(string name) => FuseParameters.Of(Block(name), session!.Spec);
+    private Func<string, string> Reader(string name) => FuseParameters.Of(Block(name), session!.Spec, Ample.Language.AmpleVersions.Of(Parse()));
 
     private static double Rms(short[] x) => Math.Sqrt(x.Sum(v => (double)v * v) / Math.Max(1, x.Length));
 
@@ -531,8 +564,6 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

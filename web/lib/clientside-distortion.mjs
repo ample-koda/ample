@@ -4,8 +4,9 @@ import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { mixPercent } from './clientside-control-curves.mjs';
 
-/** Applies AMPLE's hard/soft transfer, tone low-pass and wet/dry blend with floating-point buffers (the core is shared with the live worklet). */
-export async function distortionAudio(audio, params, signal, tempo = 120, firstBar = 1) {
+/** blockVersion: the version the block is read as (blockVersion of drum-grid.mjs), needed when params write no oversample.
+ * Applies AMPLE's hard/soft transfer, tone low-pass and wet/dry blend with floating-point buffers (the core is shared with the live worklet). */
+export async function distortionAudio(audio, params, signal, tempo = 120, firstBar = 1, blockVersion = undefined) {
   if (params.enabled === 'off') return audio;
   const rate = audio.sampleRate, length = audio.channels[0]?.length ?? 0, samplesPerBar = Math.floor(rate * (barBeats() * 60) / (Number(tempo) || 120));
   // a curve on drive (dB), level (dB), tone (Hz) or mix (percent, in whole bars as the server) follows every sample
@@ -17,15 +18,18 @@ export async function distortionAudio(audio, params, signal, tempo = 120, firstB
   };
   const channels = [];
   for (const source of audio.channels) {
-    const output = new Float32Array(source.length), core = new DistortionCore(audio.sampleRate, 1);
-    core.configure(params);
+    const core = new DistortionCore(audio.sampleRate, 1);
+    core.configure(params, blockVersion);   // the oversample of a block without the line follows its version
     core.curves = curves.drive || curves.level || curves.tone || curves.mix ? curves : null;
-    for (let start = 0; start < source.length; start += 65536) {
+    // the 4x shaping is late by core.latency frames: feed that many zeros after the end and drop as many at the start (the build does the same)
+    const late = core.latency, input = late ? new Float32Array(source.length + late) : source, output = new Float32Array(input.length);
+    if (late) input.set(source);
+    for (let start = 0; start < input.length; start += 65536) {
       signal?.throwIfAborted();
-      core.process([source], [output], start, Math.min(source.length, start + 65536));
+      core.process([input], [output], start, Math.min(input.length, start + 65536));
       await pause();
     }
-    channels.push(output);
+    channels.push(late ? output.slice(late) : output);
   }
   return { sampleRate: audio.sampleRate, channels };
 }

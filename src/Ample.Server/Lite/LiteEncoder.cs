@@ -39,7 +39,8 @@ public static class LiteEncoder
     {
         ArgumentNullException.ThrowIfNull(wav);
         ArgumentNullException.ThrowIfNull(limits);
-        ProcessStartInfo info = new(Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured ? configured : "ffmpeg")
+        // the program by the one rule (#2542); this encoder keeps its own run for the pipes, the size cap and its Remix codes
+        ProcessStartInfo info = new(Ample.Plugins.Ffmpeg.Program())
         {
             UseShellExecute = false,
             RedirectStandardInput = true,

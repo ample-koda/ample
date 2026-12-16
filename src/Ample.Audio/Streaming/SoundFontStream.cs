@@ -10,7 +10,7 @@ namespace Ample.Audio.Streaming;
 /// once, when it is made, by running its own voices through the take (a dry pass, a frame at a time, no take buffer), and plays from frame 0 with it. Exact
 /// against Build at the song's rate; an SF3 font (engine float) is machine-exact like its Build.
 /// </summary>
-internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
+internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument, IFloatInstrument
 {
     // a let-go live note fades out over this many frames (no click)
     private const int Fade = 480;
@@ -25,6 +25,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
     internal static int EstimateFrames { get; set; }
 
     private readonly Part[] parts;
+    private readonly bool floats;
     private readonly bool summed;
     private readonly bool stereo;
     private readonly bool softLimit;
@@ -61,16 +62,19 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
     /// <param name="length">The frames of the take.</param>
     /// <param name="live">True when live notes may be played (the plan of a gm player).</param>
     /// <param name="measured">What the dry pass of the same take learned before (<see cref="TwinMeasures"/>), one per plan, or null to learn it now.</param>
+    /// <param name="floats">Whether the build writes the take as floats (ample 3): the level auto and the end fade in double, no limiter, no clip, no live notes.</param>
     public SoundFontStream(
-        string blockType, IReadOnlyList<Sf2Plan> plans, bool summed, bool softLimit, bool stereo, long length, bool live, IReadOnlyList<TwinMeasure>? measured = null)
+        string blockType, IReadOnlyList<Sf2Plan> plans, bool summed, bool softLimit, bool stereo, long length, bool live, IReadOnlyList<TwinMeasure>? measured = null,
+        bool floats = false)
     {
+        this.floats = floats;
         BlockType = blockType;
         this.summed = summed;
         this.stereo = stereo;
         this.softLimit = softLimit;
         LengthFrames = length;
-        parts = [.. plans.Select((p, i) => new Part(p, measured is { } known && known.Count == plans.Count ? known[i] : null))];
-        livePlan = live && plans.Count == 1 ? plans[0] : null;
+        parts = [.. plans.Select((p, i) => new Part(p, measured is { } known && known.Count == plans.Count && !floats ? known[i] : null, floats))];
+        livePlan = live && plans.Count == 1 && !floats ? plans[0] : null;
     }
 
     /// <summary>Gets what the dry pass of each part learned (to keep for the next twin of the same take).</summary>
@@ -105,8 +109,78 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
 
     public void Bend(double semitones) => bend.Set(semitones);
 
+    /// <inheritdoc/>
+    public bool GivesFloat => floats;
+
+    /// <summary>
+    /// Writes the next frames as the floats of the build's take: each part is the level auto and the end fade of its sums in double, as a float; a MIDI player adds the
+    /// parts as the build does (every part as a float times 32768, in double), with no limiter and no clip.
+    /// </summary>
+    /// <param name="interleaved">The samples.</param>
+    /// <param name="frames">How many frames.</param>
+    /// <param name="channels">The channels of the buffer.</param>
+    public void RenderFloat(Span<float> interleaved, int frames, int channels)
+    {
+        if (!floats) throw new InvalidOperationException("this twin gives no floats");
+        for (int i = 0; i < frames; i++, Position++)
+        {
+            int at = (int)Position;
+            float left, right;
+            if (summed)
+            {
+                double mixed = 0, mixedRight = 0;
+                foreach (Part part in parts)
+                {
+                    (double dl, double dr) = part.FrameFloat(at);
+                    double l = (float)(dl / 32768.0) * 32768.0, r = (float)(dr / 32768.0) * 32768.0;   // the part as the build's take holds it
+                    if (stereo)
+                    {
+                        mixed += l;
+                        mixedRight += part.Stereo ? r : l;
+                    }
+                    else
+                    {
+                        mixed += part.Stereo ? (l + r) * 0.5 : l;   // a stereo part as its mono mix
+                    }
+                }
+
+                left = (float)(mixed / 32768.0);
+                right = stereo ? (float)(mixedRight / 32768.0) : left;
+            }
+            else
+            {
+                (double dl, double dr) = parts.Length == 0 ? (0.0, 0.0) : parts[0].FrameFloat(at);
+                left = (float)(dl / 32768.0);
+                right = (float)(dr / 32768.0);
+            }
+
+            int o = i * channels;
+            interleaved[o] = left;
+            for (int ch = 1; ch < channels; ch++) interleaved[o + ch] = right;
+        }
+    }
+
+    // the 16-bit step a 16-bit reader gets from the float take (FloatTake.Round), a few hundred frames at a time
+    private void RenderRounded(Span<int> interleaved, int frames, int channels)
+    {
+        Span<float> piece = stackalloc float[256 * Math.Max(1, channels)];
+        for (int done = 0; done < frames;)
+        {
+            int n = Math.Min(256, frames - done);
+            RenderFloat(piece[..(n * channels)], n, channels);
+            for (int k = 0; k < n * channels; k++) interleaved[(done * channels) + k] = FloatTake.Round(piece[k]);
+            done += n;
+        }
+    }
+
     public void Render(Span<int> interleaved, int frames, int channels)
     {
+        if (floats)
+        {
+            RenderRounded(interleaved, frames, channels);
+            return;
+        }
+
         TakeLive();
         bend.Begin(frames, 48000);   // the smoothing only needs the rate roughly
         Sf2Frame f = default;
@@ -243,11 +317,13 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         private readonly long unity;
         private readonly bool fadeLeft;
         private readonly bool fadeRight;
+        private readonly bool floats;
         private int activeCount;
         private int next;
 
-        public Part(Sf2Plan plan, TwinMeasure? known)
+        public Part(Sf2Plan plan, TwinMeasure? known, bool floats = false)
         {
+            this.floats = floats;
             length = plan.Length;
             soft = plan.SoftLimit;
             Stereo = plan.Stereo;
@@ -294,8 +370,9 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
             }
 
             unity = plan.LevelAuto && plan.GainQ15 > 0 ? peak * 32768 / plan.GainQ15 : 0;
-            fadeLeft = lastLeft.Any(v => Level(v) != 0);
-            fadeRight = Stereo && lastRight.Any(v => Level(v) != 0);
+            // the build's float take tests the scaled sums (EndDeclick.ApplyFloat): a sum that is not 0 stays not 0
+            fadeLeft = lastLeft.Any(v => floats ? v != 0 : Level(v) != 0);
+            fadeRight = Stereo && lastRight.Any(v => floats ? v != 0 : Level(v) != 0);
             Measured = new TwinMeasure(unity, fadeLeft, fadeRight);
 
             Restart();
@@ -427,6 +504,22 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
 
             short left = FixedAudio.Limit(l, soft);
             return (left, Stereo ? FixedAudio.Limit(r, soft) : left);
+        }
+
+        /// <summary>The take's samples at a frame in a float take (<c>SampledInstruments.Gm.FloatOut</c>): the sums times the level factor, then the end fade, at the 16-bit scale.</summary>
+        public (double Left, double Right) FrameFloat(int at)
+        {
+            (long l, long r, _, _) = Sum(at);
+            double factor = unity > 0 ? 16423.0 / unity : 1.0;
+            double left = l * factor, right = r * factor;
+            int k = at - (length - fade);
+            if (fade >= 2 && k >= 0)
+            {
+                if (fadeLeft) left = left * EndDeclick.GainOf(k, fade) / 32768.0;
+                if (fadeRight) right = right * EndDeclick.GainOf(k, fade) / 32768.0;
+            }
+
+            return (left, Stereo ? right : left);
         }
 
         private long Level(long v) => unity > 0 ? v * 16423 / unity : v;

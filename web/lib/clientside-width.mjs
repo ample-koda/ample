@@ -2,6 +2,8 @@ import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { readWidth, sectionsOfText } from './effect-sections.mjs';
+import { floatAll } from './float-all.mjs';
+import { exp } from './engine-math.mjs';   // EngineMath of the build (WidthTwo.cs) in every song version (no math word)
 
 /** Applies AMPLE's mid/side width matrix to stereo input; mono remains unchanged. */
 export async function widthAudio(audio, params, signal, tempo = 120, firstBar = 1, options = {}) {
@@ -10,12 +12,17 @@ export async function widthAudio(audio, params, signal, tempo = 120, firstBar = 
   const parsed = Number.parseFloat(params.width), width = Math.max(0, Math.min(200, Number.isFinite(parsed) ? parsed : 100));
   const samplesPerBar = Math.floor(audio.sampleRate * (barBeats() * 60) / (Number(tempo) || 120));
   const curve = curvePerSample(params.width, samplesPerBar, audio.sampleRate, firstBar, audio.channels[0].length, 0, 200);   // a curve on the width: percent per sample
+  // ample 3 (float-all): the build's order of Effects.WidthD (the side times the width in hundredths over 20000, or the curve in percent over 200);
+  // a 16-bit song keeps the order it always had (side times the percent over 200), so its bytes do not move
+  const fl = floatAll(), hundredths = Math.round(width * 100);
   const left = new Float32Array(audio.channels[0].length), right = new Float32Array(audio.channels[1].length);
   for (let start = 0; start < left.length; start += 65536) {
     signal?.throwIfAborted();
     const end = Math.min(left.length, start + 65536);
     for (let i = start; i < end; i++) {
-      const mid = (audio.channels[0][i] + audio.channels[1][i]) / 2, side = (audio.channels[0][i] - audio.channels[1][i]) * (curve ? curve[i] : width) / 200;
+      const mid = (audio.channels[0][i] + audio.channels[1][i]) / 2;
+      const side = !fl ? (audio.channels[0][i] - audio.channels[1][i]) * (curve ? curve[i] : width) / 200
+        : curve ? (audio.channels[0][i] - audio.channels[1][i]) * curve[i] / 200 : (audio.channels[0][i] - audio.channels[1][i]) * hundredths / 20000;
       left[i] = mid + side; right[i] = mid - side;
     }
     await pause();
@@ -38,7 +45,7 @@ async function widthWithSections(audio, params, signal, tempo, firstBar, options
     fixed = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(number) ? Number(number) : NaN;
     if (!(fixed >= 0 && fixed <= 1000)) throw new Error(`width: image: width ${text} is a number from 0 to 1000 or a curve`);
   }
-  const cut = patch.monoBelowHz > 0 ? 1 - Math.exp(-2 * Math.PI * Math.min(patch.monoBelowHz, rate * 0.49) / rate) : 0;
+  const cut = patch.monoBelowHz > 0 ? 1 - exp(-2 * Math.PI * Math.min(patch.monoBelowHz, rate * 0.49) / rate) : 0;
   let low1 = 0, low2 = 0;
   const left = new Float32Array(frames), right = new Float32Array(frames), [a, b] = audio.channels;
   for (let start = 0; start < frames; start += 65536) {

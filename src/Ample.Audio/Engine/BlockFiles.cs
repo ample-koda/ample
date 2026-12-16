@@ -51,6 +51,11 @@ public static class BlockFiles
         {
             Add(BuiltInRenderers.LyricsFile(projectRoot, block));
             if (block.Type is "import-audio" or "sampler" or "convolution" or "ambience") Add(ImportAudioRenderer.FileOf(projectRoot, block));
+            // the song an import-amplet block builds (the files that song reads: P3 of plan/amplet-render-block)
+            if (block.Type == "import-amplet" && Value("file") is { Length: > 0 } song)
+            {
+                Add(EngineFiles.Resolve(projectRoot, song.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase) ? song : song + ".amplet"));
+            }
             foreach (string name in Ample.Audio.Voice.SynthFiles.Of(block)) Add(EngineFiles.Resolve(projectRoot, name));
             if (block.Type == "sampler" && block.Sections.Count > 0 && spec is not null && spec.Templates.TryGetValue("sampler", out TemplateSpec? samplerTemplate))
                 foreach ((string samplerPath, _) in Ample.Audio.Voice.SamplerFiles.Of(projectRoot, block, samplerTemplate.Sections)) Add(EngineFiles.Resolve(projectRoot, samplerPath));

@@ -18,8 +18,7 @@ public sealed class MdaReferenceTests(ITestOutputHelper output)
 
     private static string FindRoot()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !Directory.Exists(Path.Combine(root, "spec-tests"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         return root ?? throw new InvalidOperationException("spec-tests not found");
     }
 
@@ -293,5 +292,123 @@ public sealed class MdaReferenceTests(ITestOutputHelper output)
         }
 
         Assert.Empty(wrong);
+    }
+
+    // the SubSynth over a whole input in pieces of odd sizes (the host blocks are its own), the last one ends the take
+    private static (float[] Left, float[] Right) SubSynth(float[] knobs, short[] inL, short[] inR)
+    {
+        int length = inL.Length;
+        float[] a = [.. inL.Select(x => x / 32768f)], b = [.. inR.Select(x => x / 32768f)], l = new float[length], r = new float[length];
+        MdaSubSynthCore core = new(knobs);
+        int at = 0;
+        foreach (int piece in new[] { 1, 63, 100, 7777 })
+        {
+            int n = Math.Min(piece, length - at);
+            core.Process(a.AsSpan(at, n), b.AsSpan(at, n), l.AsSpan(at, n), r.AsSpan(at, n));
+            at += n;
+        }
+
+        core.Process(a.AsSpan(at), b.AsSpan(at), l.AsSpan(at), r.AsSpan(at), last: true);
+        return (l, r);
+    }
+
+    [Fact]
+    public void The_subsynth_plays_what_the_compiled_original_plays()
+    {
+        foreach (JsonElement c in Load("subsynth-reference.json").GetProperty("cases").EnumerateArray())
+        {
+            int[] input = [.. c.GetProperty("input").EnumerateArray().Select(v => v.GetInt32())];
+            (short[] inL, short[] inR) = FxInput(c.GetProperty("length").GetInt32(), input[0], input[1], input[2]);
+            (float[] l, float[] r) = SubSynth(Params(c), inL, inR);
+            Assert.Equal(0, Compare(c, l, r));
+            Assert.Equal(c.GetProperty("hash").GetString(), Hash(l, r));
+        }
+    }
+
+    [Fact]
+    public void The_subsynth_text_cases_give_the_stored_takes()
+    {
+        List<string> wrong = [];
+        foreach (JsonElement c in Load("subsynth-cases.json").GetProperty("cases").EnumerateArray())
+        {
+            Dictionary<string, string> text = c.GetProperty("text").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
+            int[] input = [.. c.GetProperty("input").EnumerateArray().Select(v => v.GetInt32())];
+            (short[] left, short[] right) = FxInput(c.GetProperty("length").GetInt32(), input[0], input[1], input[2]);
+            if (text.GetValueOrDefault("enabled") != "off")
+            {
+                (float[] l, float[] r) = SubSynth(MdaSubSynthRenderer.KnobsOf(text.GetValueOrDefault, c.GetProperty("rate").GetInt32()), left, right);
+                left = [.. l.Select(MdaSubSynthRenderer.ToSample)];
+                right = [.. r.Select(MdaSubSynthRenderer.ToSample)];
+            }
+
+            string hash = Hash(left, right), name = c.GetProperty("name").GetString()!;
+            output.WriteLine($"{name}: {hash}");
+            if (hash != c.GetProperty("hash").GetString()) wrong.Add($"{name}: {hash}");
+        }
+
+        Assert.Empty(wrong);
+    }
+
+    [Fact]
+    public void The_subsynth_knobs_of_the_defaults_are_the_originals_program()
+    {
+        // type 0, level 0.3, tune 0.6, dry 1.0, thresh 0.6 are exact; tune (80 Hz) and release (140 ms) are the program's within a part in a thousand
+        float[] k = MdaSubSynthRenderer.KnobsOf(_ => null, 44100);
+        Assert.Equal(0.3f, k[1]);
+        Assert.Equal(1.0f, k[3]);
+        Assert.Equal(0.6f, k[4], 5);
+        Assert.Equal(0.6f, k[2], 2);
+        Assert.Equal(0.65f, k[5], 2);
+        Assert.Equal(0, (int)(3.5 * k[0]));
+    }
+
+    [Fact]
+    public void Subsynth_fast_sine_is_the_correctly_rounded_float_of_the_exact_sine()
+    {
+        // the oscillator takes the library sine and checks the rounding; the bits must be those of the double-double routine on every phase it can reach
+        System.Random random = new(7);
+        int different = 0;
+        for (int i = 0; i < 300_000; i++)
+        {
+            float x = (float)(random.NextDouble() * 6.283185);
+            if (MdaSubSynthCore.SineOfFloat(x) != (float)DeterministicMath.Sin(x)) different++;
+        }
+
+        foreach (float x in new[] { 0f, 1e-30f, 1.5707964f, 3.1415927f, 3.1415925f, 6.283185f, 4.712389f })
+        {
+            Assert.Equal((float)DeterministicMath.Sin(x), MdaSubSynthCore.SineOfFloat(x));
+        }
+
+        Assert.Equal(0, different);
+    }
+
+    [Theory]
+    [InlineData(0x3ef3830fu)]
+    [InlineData(0x3dcf5597u)]
+    public void Subsynth_fast_sine_uses_the_exact_routine_near_a_float_midpoint(uint bits)
+    {
+        // phases found by a scan of every float in 0..2 pi: the library sine lies within 5e-16 (relative) of the midpoint of two floats, so the guard must send them to the
+        // exact routine, and the bits must still be those of the exact routine
+        float x = BitConverter.UInt32BitsToSingle(bits);
+        float fast = MdaSubSynthCore.SineOfFloatChecked(x, out bool exact);
+        Assert.True(exact, "the fallback did not run");
+        Assert.Equal((float)DeterministicMath.Sin(x), fast);
+    }
+
+    [Theory]
+    [InlineData(0x3ef3830fu)]
+    [InlineData(0x3dcf5597u)]
+    public void Subsynth_fast_sine_guard_catches_a_library_value_a_few_ulp_off(uint bits)
+    {
+        // a library that is 3 units of the last place off, near a float midpoint, must not decide: the guard sends the value to the exact routine
+        float x = BitConverter.UInt32BitsToSingle(bits);
+        double exactValue = DeterministicMath.Sin(x);
+        foreach (int ulps in new[] { -3, 3 })
+        {
+            double off = exactValue + (ulps * Math.Abs(exactValue) * Math.Pow(2, -52));
+            float result = MdaSubSynthCore.SineOfFloatChecked(x, off, out bool exact);
+            Assert.True(exact, "the fallback did not run for a value " + ulps + " ulp off");
+            Assert.Equal((float)exactValue, result);
+        }
     }
 }

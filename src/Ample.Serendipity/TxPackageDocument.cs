@@ -66,9 +66,22 @@ public sealed record TxOverview(string File, IReadOnlyList<string> Summary, IRea
             string file = System.IO.Path.Combine(tmpFolder, master.Sha256 + ".wav");   // the name is the checked hash, never a name from the package
             if (!System.IO.File.Exists(file))
             {
-                string part = file + ".part";
-                using (FileStream target = new(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20)) p.CopyTo(master, target);
-                System.IO.File.Move(part, file, true);
+                string part;
+                using (FileStream target = Ample.Audio.IO.AtomicFile.CreateTemp(file, out part))   // a random name made exclusively (issue #2546)
+                {
+                    try
+                    {
+                        p.CopyTo(master, target);
+                    }
+                    catch
+                    {
+                        target.Dispose();
+                        Ample.Audio.IO.AtomicFile.TryDelete(part);
+                        throw;
+                    }
+                }
+
+                Ample.Audio.IO.AtomicFile.MoveOrDelete(part, file, overwrite: true);
             }
 
             masterFile = file;
@@ -150,8 +163,11 @@ public sealed class TxPackageDocument : UserControl, IStudioDocument, IBinaryVie
         {
             TextBox song = new()
             {
-                Text = text, IsReadOnly = true, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Text = text,
+                IsReadOnly = true,
+                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             };
             System.Windows.Automation.AutomationProperties.SetName(song, "The song in the package");
             tabs.Items.Add(new TabItem { Header = "Song", Content = song });

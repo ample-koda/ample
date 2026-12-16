@@ -92,7 +92,9 @@ public sealed class SamplesWindow : Window
         setFiles.Children.Add(new TextBlock
         {
             Text = $"{s.Files.Count} voice(s){(s.Notes > 0 ? $", {s.Notes} named after a note (a pitched set)" : string.Empty)}; up to {s.Layers} layer(s) and {s.RoundRobins} round robin(s).",
-            TextWrapping = TextWrapping.Wrap, Opacity = 0.85, Margin = new Thickness(0, 2, 0, 6),
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.85,
+            Margin = new Thickness(0, 2, 0, 6),
         });
         setFiles.Children.Add(Act("Use this set for the chosen block", "Use the set for the chosen block", () => Use(s.Folder, file: false)));
         foreach (string name in s.Files)

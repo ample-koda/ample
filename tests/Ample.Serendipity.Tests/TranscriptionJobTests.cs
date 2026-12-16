@@ -111,8 +111,7 @@ public sealed class TranscriptionJobTests : IDisposable
     [Fact]
     public async Task The_studio_copies_the_stems_into_the_project_and_refuses_a_stored_path_that_climbs()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         using StudioSession session = await StudioSession.OpenAsync(Path.Combine(root, "project"), dir!);
         StoredAudioTranscription done = await AudioTranscriptionJob.RunAsync(
             session.ProjectRoot,

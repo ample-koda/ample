@@ -177,8 +177,7 @@ public partial class MainWindow
         {
             open.Stop();
             VisualiserWindow window = OpenVisualiser();
-            window.Left = SystemParameters.VirtualScreenLeft + 40;
-            window.Top = SystemParameters.VirtualScreenTop + 40;
+            ShotWindows.Aside(window);   // drawn beside the screens like every window of a picture run
             window.Engine.Select(scene);
             DispatcherTimer settle = new() { Interval = TimeSpan.FromSeconds(2.5) };
             settle.Tick += (_, _) =>

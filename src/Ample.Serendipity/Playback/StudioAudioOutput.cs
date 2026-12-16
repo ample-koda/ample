@@ -130,6 +130,21 @@ public sealed partial class StudioAudioOutput : IDisposable
         return Add(voice);   // the output is open: a moment under the gate (it opens again here only when it closed meanwhile)
     }
 
+    /// <summary>Puts one voice in the place of another in one step (<see cref="AudioMix.Replace"/>); nothing opens.</summary>
+    /// <param name="old">The voice that leaves.</param>
+    /// <param name="voice">The voice that comes in.</param>
+    /// <returns>False when the output is closed or the old voice is not in it.</returns>
+    public bool Replace(IAudioVoice old, IAudioVoice voice)
+    {
+        lock (gate)
+        {
+            if (mix is null || !mix.Replace(old, voice)) return false;
+        }
+
+        VoiceAdded?.Invoke(voice);
+        return true;
+    }
+
     /// <summary>Takes a voice out; the output closes when no voice is left (the device is let go off the calling thread).</summary>
     /// <param name="voice">The voice.</param>
     public void Remove(IAudioVoice voice)

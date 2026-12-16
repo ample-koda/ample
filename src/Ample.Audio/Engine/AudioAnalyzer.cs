@@ -55,6 +55,7 @@ public static class AudioAnalyzer
         return result;
     }
 
+    // sample-math-ok: analysis for the assistant, reported as facts, never in a sample
     private static double Db(double v) => Math.Round(20 * Math.Log10(Math.Max(v, 1e-9)), 1);
 
     private static void Fft(double[] re, double[] im)
@@ -71,6 +72,7 @@ public static class AudioAnalyzer
         for (int len = 2; len <= n; len <<= 1)
         {
             double angle = -2 * Math.PI / len;
+            // sample-math-ok: analysis for the assistant, reported as facts, never in a sample
             double wr = Math.Cos(angle), wi = Math.Sin(angle);
             for (int i = 0; i < n; i += len)
             {
@@ -91,6 +93,7 @@ public static class AudioAnalyzer
     private static double[] Spectrum(double[] x, int start, int size)
     {
         double[] re = new double[size], im = new double[size];
+        // sample-math-ok: analysis for the assistant, reported as facts, never in a sample
         for (int i = 0; i < size && start + i < x.Length; i++) re[i] = x[start + i] * (0.5 - (0.5 * Math.Cos(2 * Math.PI * i / (size - 1))));
         Fft(re, im);
         double[] mag = new double[size / 2];
@@ -180,6 +183,7 @@ public static class AudioAnalyzer
         double hz = rate / refined;
         double confidence = Math.Clamp(1 - cmnd[found], 0, 1);
         if (confidence < 0.7) return null;
+        // sample-math-ok: analysis for the assistant, reported as facts, never in a sample
         double midiExact = 69 + (12 * Math.Log2(hz / 440.0));
         int midi = (int)Math.Round(midiExact);
         return new JsonObject { ["pitched"] = true, ["hz"] = Math.Round(hz, 2), ["note"] = NoteName(midi), ["midi"] = midi, ["cents"] = (int)Math.Round((midiExact - midi) * 100), ["confidence"] = Math.Round(confidence, 2) };
@@ -198,6 +202,7 @@ public static class AudioAnalyzer
             {
                 double hz = k * rate / (double)size;
                 if (hz < 60 || hz > 2200) continue;
+                // sample-math-ok: analysis for the assistant, reported as facts, never in a sample
                 int pc = (((int)Math.Round(69 + (12 * Math.Log2(hz / 440.0))) % 12) + 12) % 12;
                 chroma[pc] += Math.Sqrt(mag[k]);
             }
@@ -249,6 +254,7 @@ public static class AudioAnalyzer
         {
             double e = 0;
             for (int i = 0; i < hop; i++) { double v = x[(f * hop) + i]; e += v * v; }
+            // sample-math-ok: analysis for the assistant, reported as facts, never in a sample
             energy[f] = Math.Log(1 + (1000 * e / hop));
         }
 

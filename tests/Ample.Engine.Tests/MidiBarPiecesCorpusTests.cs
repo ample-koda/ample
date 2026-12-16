@@ -6,7 +6,7 @@ using Ample.Language;
 
 namespace Ample.Core.Tests;
 
-/// <summary>The notes the midi block gives for the notes of a MIDI file (#1830): the corpus spec-tests/midi-bar-pieces/cases.json, which
+/// <summary>The notes the midi block gives for the notes of a MIDI file (#1830; in other meters and in ample 2, #2554): the corpus spec-tests/midi-bar-pieces/cases.json, which
 /// web/lib/test/midi-bar-pieces.test.mjs reads for the browser (midiSourceEvents and splitAtBars).</summary>
 [Trait("Category", "Midi")]
 public sealed class MidiBarPiecesCorpusTests
@@ -14,8 +14,7 @@ public sealed class MidiBarPiecesCorpusTests
     [Fact]
     public async Task The_midi_block_gives_the_pieces_the_corpus_lists()
     {
-        string? repo = AppContext.BaseDirectory;
-        while (repo is not null && !Directory.Exists(Path.Combine(repo, "spec-tests"))) repo = Path.GetDirectoryName(repo);
+        string? repo = global::Ample.Testing.RepoRoot.FolderOrNull;
         string file = Path.Combine(repo ?? throw new DirectoryNotFoundException("spec-tests"), "spec-tests", "midi-bar-pieces", "cases.json");
         using JsonDocument corpus = JsonDocument.Parse(await File.ReadAllTextAsync(file));
         string root = Path.Combine(Path.GetTempPath(), "ample-midi-pieces-" + Guid.NewGuid().ToString("N"));
@@ -26,6 +25,9 @@ public sealed class MidiBarPiecesCorpusTests
             foreach (JsonElement c in corpus.RootElement.GetProperty("cases").EnumerateArray())
             {
                 int ppq = c.GetProperty("ppq").GetInt32(), bars = c.GetProperty("bars").GetInt32();
+                double beatsPerBar = c.TryGetProperty("beatsPerBar", out JsonElement meter) ? meter.GetDouble() : 4;
+                int ample = c.TryGetProperty("ample", out JsonElement version) ? version.GetInt32() : AmpleVersions.Current;
+                int samplesPerBar = checked((int)(beatsPerBar * 22_050));   // 120 BPM at 44.1 kHz
                 List<SmfEvent> events = [];
                 foreach (JsonElement n in c.GetProperty("notes").EnumerateArray())
                 {
@@ -40,7 +42,11 @@ public sealed class MidiBarPiecesCorpusTests
                 block.Parameters.Add(new Parameter("file", "case.mid", 0));
                 block.Parameters.Add(new Parameter("track", "0", 0));
                 HashSet<int> active = [.. Enumerable.Range(1, bars)];
-                RenderRequest request = new(block, EngineRig.Spec.Templates["midi"], 44_100, 176_400, 1, bars, active, new Dictionary<string, byte[]>(), 0, root, null, null);
+                RenderRequest request = new(block, EngineRig.Spec.Templates["midi"], 44_100, samplesPerBar, 1, bars, active, new Dictionary<string, byte[]>(), 0, root, null, null)
+                {
+                    BeatsPerBar = beatsPerBar,
+                    AmpleVersion = ample,
+                };
                 IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.Single(r => r.BlockType == "midi").RenderAsync(request, CancellationToken.None);
                 using JsonDocument output = JsonDocument.Parse(outputs.Single(o => o.Role == "notes").Data);
                 JsonArray got = [.. output.RootElement.GetProperty("notes").EnumerateArray().Select(n => (JsonNode)new JsonArray(

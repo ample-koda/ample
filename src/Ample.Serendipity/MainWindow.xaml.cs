@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         BrandMark.Fill(TitleBrand, 14, withStage: true);   // the same name in two sizes in the title bar
         BrandMark.Fill(ProjectChipText, 13);   // until a project opens
         AddExtraMenuItems();
+        AddPluginMenuItem();
         playTimer = new PlayClock(frameLoop, Environment.GetEnvironmentVariable("AMPLE_STUDIO_UI_LEGACY") == "1" ? ShowPosition : null);   // the old timer only to measure the difference
         using IDisposable? ctorRest = StartupTrace.Phase("constructor after InitializeComponent");
         AddEditorMenuItems();   // agent FI: templates, beats, samples and the editors of the chosen block (MainWindow.Editors.cs)
@@ -370,6 +371,35 @@ public partial class MainWindow : Window
         return null;
     }
 
+    // a picture of a window with a menu drawn over it where it would open (the menu is not opened: no window of its own comes up)
+    private static void ShotWithMenu(Window window, ContextMenu menu, Point at, string path)
+    {
+        ThemedChrome.Dress(window);
+        window.UpdateLayout();
+        int w = (int)window.ActualWidth, h = (int)window.ActualHeight;
+        var under = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        under.Render(window);
+        menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        menu.Arrange(new Rect(menu.DesiredSize));
+        menu.UpdateLayout();
+        int menuWidth = Math.Max(1, (int)Math.Ceiling(menu.ActualWidth));
+        int menuHeight = Math.Max(1, (int)Math.Ceiling(menu.ActualHeight));
+        var top = new System.Windows.Media.Imaging.RenderTargetBitmap(menuWidth, menuHeight, 96, 96, PixelFormats.Pbgra32);
+        top.Render(menu);
+        DrawingVisual both = new();
+        using (DrawingContext dc = both.RenderOpen())
+        {
+            dc.DrawImage(under, new Rect(0, 0, w, h));
+            dc.DrawImage(top, new Rect(at, new Size(top.PixelWidth, top.PixelHeight)));
+        }
+
+        var all = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        all.Render(both);
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(all));
+        using (FileStream file = File.Create(path)) png.Save(file);
+    }
+
     private static void ShotWindow(Window window, string path)
     {
         ThemedChrome.Dress(window);   // (nothing when it has its title bar already)
@@ -504,8 +534,39 @@ public partial class MainWindow : Window
         }
 
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_BADGE") == "1") ActiveSong?.BadgeHintForPicture();   // the hint of a block card's badge (Z17)
-        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_GROUP") == "1") ActiveSong?.GroupForPicture();   // a picture of a group frame on the board
-        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_GROUP_TITLE") is { Length: > 0 } groupTitle) ActiveSong?.RenameGroupForPicture(groupTitle);   // B4: after the group is made
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_GROUP") == "1") ActiveSong?.GroupForPicture();   // a picture of a group card on the board
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_GROUP_TITLE") is { Length: > 0 } groupTitle) ActiveSong?.RenameGroupForPicture(groupTitle);   // after the group is made
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_GROUP_EXPAND") == "1") ActiveSong?.ExpandAllForPicture();   // every card shows its contents
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_BOARDPERF") is { Length: > 0 } perfFile && ActiveSong is { } perfSong)
+        {
+            File.WriteAllLines(perfFile, perfSong.MeasureBoardForPicture());   // a measurement of the board with and without groups
+        }
+
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_GROUP_OPEN") is { Length: > 0 } openGroup) ActiveSong?.OpenGroupForPicture(openGroup);   // inside a group
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_CARD") is { Length: > 0 } cardTitle && ActiveSong is { } cardSong)
+        {
+            // pictures of one group card: AMPLE_STUDIO_SHOT_CARD_ZOOMS=1,0.5; AMPLE_STUDIO_SHOT_CARD_PORTS=collapsed; AMPLE_STUDIO_SHOT_CARD_TEST=1 for the test text
+            List<double> zooms = [.. (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_CARD_ZOOMS") ?? "1").Split(',')
+                .Select(z => double.TryParse(z, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 1)];
+            cardSong.CardPictureForShot(
+                cardTitle,
+                shotPath + ".card",
+                zooms,
+                Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_CARD_PORTS") == "collapsed",
+                Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_CARD_TEST") == "1");
+        }
+
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_HOVERPERF") is { Length: > 0 } hoverFile && ActiveSong is { } hoverSong)
+        {
+            File.WriteAllLines(hoverFile, hoverSong.MeasureHoverForPicture(400));   // the cost of a mouse move over the board
+        }
+
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_LIGHTSPERF") is { Length: > 0 } lightsFile && ActiveSong is { } lightsSong
+            && double.TryParse(Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_LIGHTSPERF_BAR"), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double lightsBar))
+        {
+            File.WriteAllLines(lightsFile, lightsSong.MeasureLightsForPicture(lightsBar));   // the cost of the play lights with and without the group cards
+        }
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_CONTROLS") == "1" && ActiveSong is { Parsed: { } controlsModel } controlsSong && controlsModel.Blocks.Count > 0)
         {
             // a picture of the controls window of the first block (B12)
@@ -522,6 +583,17 @@ public partial class MainWindow : Window
         if (double.TryParse(zoomText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double shotZoom))
         {
             ActiveSong?.ZoomBoardForPicture(shotZoom);   // a closer picture of the cards
+        }
+
+        UpdateLayout();
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_CARD_SHOW") is { Length: > 0 } showTitle) ActiveSong?.ShowCardForShot(showTitle);
+        if (double.TryParse(Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_LIGHTS_NOW"), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double nowBar) && ActiveSong is { } nowSong)
+        {
+            // the play lights at a bar without a build (blocks whose level is not known glow at half)
+            double nowTempo = nowSong.Parsed?.Project?.Tempo ?? 120, nowBeats = nowSong.Parsed?.Project?.BeatsPerBar ?? 4;
+            nowSong.SetLights(nowBar, (nowBar - 1) * nowBeats * 60 / nowTempo, nowTempo, nowBeats);
+            UpdateLayout();
         }
 
         UpdateLayout();
@@ -883,6 +955,7 @@ public partial class MainWindow : Window
             WatchSamples(next);   // H9: a replaced sample makes only its readers out of date
             UseMidiLearn(next.ProjectRoot);   // K3: the controllers of this project
             UseAssistant(next.ProjectRoot);
+            EditorButtons.ApplyApp(Ample.Engine.Modules.ModuleService.ProjectLookAt(next.ProjectRoot));   // the project is the workspace: its look
             AskPluginApprovals(next);   // finding 81: programs a project names need a yes (MainWindow.Approvals.cs)
             ProjectChipText.Text = Path.GetFileName(next.ProjectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));   // the project in the title bar, as in Visual Studio
             FillToolbox();
@@ -1282,6 +1355,12 @@ public partial class MainWindow : Window
         if (ShotVisualiserDemo() || ShotVisualiser()) return;   // a picture of the Visualiser
         if (ShotListen()) return;   // a picture of listening while editing (J1)
 
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_AUTOFORMAT") is { Length: > 0 } formatKind)
+        {
+            _ = ShotAfterFormatAsync(doc, formatKind);   // a picture of the board after Auto format of one kind, or of the chooser ("chooser")
+            return;
+        }
+
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_DROP") is { Length: > 0 } dropped)
         {
             _ = ShotAfterDropAsync(doc, dropped);   // a picture after a file was dropped on the board
@@ -1404,6 +1483,72 @@ public partial class MainWindow : Window
         }
 
         await Task.Delay(800);
+        TakeShot();
+    }
+
+    /// <summary>For a picture: formats the board with one kind of Auto format (or shows its chooser), then takes the picture; the time is in the status line.</summary>
+    private async Task ShotAfterFormatAsync(SongDocument doc, string kind)
+    {
+        doc.Fit();
+        await Task.Delay(1000);
+        if (kind.Split(':') is ["group", var group, var what])
+        {
+            // group:<id>:menu, the menu of its card; group:<id>:<kind>, the song level after Auto format of the group (.song.png) and the inside of the group
+            if (what == "menu")
+            {
+                if (doc.GroupMenuForPicture(group) is { } m) ShotWithMenu(this, m.Menu, m.At, shotPath + ".menu.png");
+            }
+            else
+            {
+                if (what != "none")
+                {
+                    await doc.FormatGroupAsync(group, what);
+                    for (int wait = 0; wait < 100 && !doc.ViewsAreCurrent; wait++) await Task.Delay(200);
+                }
+
+                await Task.Delay(500);
+                ShotWindow(this, shotPath + ".song.png");
+                doc.OpenGroupForPicture(group);
+                await Task.Delay(800);
+            }
+
+            TakeShot();
+            return;
+        }
+
+        if (kind == "chooser")
+        {
+            Window chooser = doc.AutoFormatChooserForPicture();
+            chooser.Show();
+            ShotWindow(chooser, shotPath + ".chooser.png");
+            chooser.Close();
+            // the same with a probe text, at 100, 125 and 150 % (a scale of the content stands in for the display scaling): no letter may be cut
+            foreach (double scale in new[] { 1.0, 1.25, 1.5 })
+            {
+                Window probed = doc.AutoFormatChooserForPicture(" Agjpqy ÉÅ");
+                if (probed.Content is FrameworkElement body) body.LayoutTransform = new ScaleTransform(scale, scale);
+                probed.Show();
+                ShotWindow(probed, shotPath + string.Create(System.Globalization.CultureInfo.InvariantCulture, $".chooser-probe-{scale * 100:0}.png"));
+                probed.Close();
+            }
+            TakeShot();
+            return;
+        }
+
+        if (kind != "none")
+        {
+            await doc.FormatForPictureAsync(kind);
+            string done = Status.Text;
+            for (int wait = 0; wait < 100 && !doc.ViewsAreCurrent; wait++) await Task.Delay(200);   // the check of the changed song redraws the board
+            await Task.Delay(800);   // then it fits the view
+            Status.Text = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{done} ({doc.LastFormatMilliseconds:0} ms)");
+        }
+
+        doc.FitBoardForPicture();   // a second picture with the whole board, below the smallest zoom of the board
+        await Task.Delay(300);
+        ShotWindow(this, shotPath + ".whole.png");
+        doc.Fit();
+        await Task.Delay(300);
         TakeShot();
     }
 
@@ -1848,7 +1993,7 @@ public partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(place!);
-            string starter = $"composition \"{name}\" {{ ample 2  tempo 110  master-seed 1 }}\n\n";
+            string starter = $"composition \"{name}\" {{ {Ample.Language.AmpleVersions.Stated}  tempo 110  master-seed 1 }}\n\n";
             if (File.Exists(path)) throw new IOException($"{Path.GetFileName(path)} exists already.");
             await session!.SaveFileAsync(path, starter);   // a new song goes through the black box journal like every save
         }
@@ -2150,6 +2295,8 @@ public partial class MainWindow : Window
 
     // Hooks for parts of the window that are not in every build (each is filled in by a partial file; without it the call is left out).
     partial void AddExtraMenuItems();
+
+    partial void AddPluginMenuItem();
 
     partial void ExtraShots(string shotPath);
 

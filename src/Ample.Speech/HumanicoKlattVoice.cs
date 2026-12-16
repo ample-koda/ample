@@ -35,23 +35,23 @@ public sealed class HumanicoKlattVoice
     private double _periodPosition = 1;
     private double _previousOutput;
 
-    public double[] RenderFrame(HumanicoKlattParameters p, ReadOnlySpan<double> noise, CancellationToken token)
+    public double[] RenderFrame(HumanicoKlattParameters p, ReadOnlySpan<double> noise, ISpeechMath maths, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(p);
         if (p.Frequencies.Length != 6 || p.CascadeBandwidths.Length != 5
             || p.ParallelBandwidths.Length != 5 || p.ParallelAmplitudes.Length != 5)
             throw new ArgumentException("Invalid Humanico voice parameter dimensions.", nameof(p));
         token.ThrowIfCancellationRequested();
-        HumanicoResonatorCoefficients glottal = HumanicoResonatorCoefficients.Create(0, p.GlottalBandwidth, SampleRate);
-        HumanicoResonatorCoefficients glottal2 = HumanicoResonatorCoefficients.Create(0, p.GlottalBandwidth2, SampleRate);
-        HumanicoResonatorCoefficients pole = HumanicoResonatorCoefficients.Create(p.NasalPole, p.NasalPoleBandwidth, SampleRate);
-        HumanicoResonatorCoefficients zero = HumanicoResonatorCoefficients.Create(p.NasalZero, p.NasalZeroBandwidth, SampleRate);
+        HumanicoResonatorCoefficients glottal = HumanicoResonatorCoefficients.Create(0, p.GlottalBandwidth, SampleRate, maths);
+        HumanicoResonatorCoefficients glottal2 = HumanicoResonatorCoefficients.Create(0, p.GlottalBandwidth2, SampleRate, maths);
+        HumanicoResonatorCoefficients pole = HumanicoResonatorCoefficients.Create(p.NasalPole, p.NasalPoleBandwidth, SampleRate, maths);
+        HumanicoResonatorCoefficients zero = HumanicoResonatorCoefficients.Create(p.NasalZero, p.NasalZeroBandwidth, SampleRate, maths);
         HumanicoResonatorCoefficients[] cascade = new HumanicoResonatorCoefficients[5];
         HumanicoResonatorCoefficients[] parallel = new HumanicoResonatorCoefficients[5];
         for (int i = 0; i < 5; i++)
         {
-            cascade[i] = HumanicoResonatorCoefficients.Create(p.Frequencies[i], p.CascadeBandwidths[i], SampleRate);
-            parallel[i] = HumanicoResonatorCoefficients.Create(p.Frequencies[i + 1], p.ParallelBandwidths[i], SampleRate);
+            cascade[i] = HumanicoResonatorCoefficients.Create(p.Frequencies[i], p.CascadeBandwidths[i], SampleRate, maths);
+            parallel[i] = HumanicoResonatorCoefficients.Create(p.Frequencies[i + 1], p.ParallelBandwidths[i], SampleRate, maths);
         }
         double[] output = new double[noise.Length];
         for (int i = 0; i < noise.Length; i++)

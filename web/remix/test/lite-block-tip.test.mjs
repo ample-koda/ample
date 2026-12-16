@@ -133,7 +133,7 @@ test('basskit: the card of the real template is an Effect with an audio in and o
     parameters: t.parameters.map((p) => [p.name, p.default]), set: [['bass', '70 %']],
   });
   assert.equal(card.badge, 'Effect');
-  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'drive', 'voicing', 'bass', 'sub']);
+  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'drive', 'voicing', 'bass', 'sub', 'crop']);
   assert.equal(card.params[0].name, 'bass');   // the written one first
 });
 
@@ -146,7 +146,7 @@ test('orbitkick: the card of the real template is an Effect with an audio in and
     parameters: t.parameters.map((p) => [p.name, p.default]), set: [['drop', '40 %']],
   });
   assert.equal(card.badge, 'Effect');
-  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'drop', 'shape', 'start', 'finish', 'threshold', 'mix']);
+  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'drop', 'shape', 'start', 'finish', 'threshold', 'mix', 'crop', 'math']);
   assert.equal(card.params[0].name, 'drop');   // the written one first
 });
 
@@ -160,7 +160,7 @@ test('galactic: the card of the real template is an Effect with an audio in and 
   });
   assert.equal(card.badge, 'Effect');
   assert.equal(card.summary, 'A huge, dark space reverb after the Airwindows plugin Galactic (MIT).');
-  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'replace', 'brightness', 'detune', 'bigness', 'mix']);
+  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'replace', 'brightness', 'detune', 'bigness', 'mix', 'crop']);
   assert.equal(card.params[0].name, 'replace');   // the written one first
 });
 
@@ -175,8 +175,22 @@ test('tape: the card of the real template is an Effect with an audio in and out,
   assert.equal(card.badge, 'Effect');
   assert.match(card.summary, /^Tape after the Airwindows plugins ToTape9 and TapeDust \(MIT\)/);
   assert.deepEqual(t.parameters.map((p) => p.name),
-    ['enabled', 'input', 'tilt', 'shape', 'flutter', 'flutter-speed', 'bias', 'head-bump', 'head-frequency', 'output', 'dust']);
+    ['enabled', 'input', 'tilt', 'shape', 'flutter', 'flutter-speed', 'bias', 'head-bump', 'head-frequency', 'output', 'dust', 'crop']);
   assert.equal(card.params[0].name, 'flutter');   // the written one first
+});
+
+// the four lists above pin each template; the effects gained `crop` (#2552) and orbitkick `math` (#2515), the reading words of a song's version. The card
+// shows every parameter of the template, these included: the written one first, then the others in the template's order
+test('a card of the real template lists every parameter, the reading words crop and math too', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const [id, written] of [['basskit', 'bass'], ['orbitkick', 'drop'], ['galactic', 'replace'], ['tape', 'flutter']]) {
+    const t = JSON.parse(readFileSync(new URL(`../../../spec/templates/${id}.json`, import.meta.url), 'utf8'));
+    const card = blockCard({ id: t.id, title: t.title, description: t.description, category: t.category, inputs: [], outputs: [],
+      parameters: t.parameters.map((p) => [p.name, p.default]), set: [[written, '1']] });
+    const names = t.parameters.map((p) => p.name);
+    assert.deepEqual(card.params.map((p) => p.name), [written, ...names.filter((n) => n !== written)], id);
+    assert.ok(names.includes('crop'), id);
+  }
 });
 
 test('the gm card shows the SoundFont block of the template: an instrument with its send and chorus outputs', async () => {

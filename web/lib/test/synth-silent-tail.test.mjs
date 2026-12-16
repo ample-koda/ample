@@ -10,10 +10,11 @@ import { readSynthPatch, readSectionText } from '../voice-synth-patch.mjs';
 import { readSection, sectionStart } from '../sections.mjs';
 import { envelopeLevel } from '../voice-core.mjs';
 import { DECIMATION_PAD } from '../voice-oscillators.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths, as the C# twins play
 
 const template = JSON.parse(readFileSync(new URL('../../../spec/templates/synth.json', import.meta.url), 'utf8'));
 const RATE = 8000, FRAMES = 12000;
-const patchOf = (text) => readSynthPatch('lead', readSectionText(text, readSection, sectionStart).sections, template.sections, RATE, -6, false).patch;
+const patchOf = (text) => readSynthPatch('lead', readSectionText(text, readSection, sectionStart).sections, template.sections, RATE, -6, false, EXACT).patch;
 const wobble = 'lfo 1 { shape saw-up  rate 37 Hz }\nmod 1 { from lfo1  to amp.pitch  amount 20 % }\namp { attack 1 ms  decay 50 ms  sustain 80 %  release 20 ms  release-curve linear }';
 const PATCHES = {
   'oscillator, quality high': `osc 1 { wave saw  quality high }\n${wobble}`,
@@ -35,11 +36,11 @@ for (const [name, text] of Object.entries(PATCHES)) {
 
 test('the release of the amp envelope starts from the level at its own gate and start level', () => {
   const env = { attack: 100, decay: 200, sustain: 0.5, release: 50 };
-  const fresh = (...args) => envelopeLevel({ ...env }, ...args);   // a new object: nothing kept from an earlier call
+  const fresh = (...args) => envelopeLevel({ ...env }, ...args, EXACT);   // a new object: nothing kept from an earlier call
   // frames inside the release (release 50 ms is 400 frames at 8 kHz): the gate in the attack, the decay and the sustain, and two start levels
   const cases = [[900, 0], [200, 0], [1500, 0], [500, 0.3], [500, 0.6], [900, 0]];
   for (const [gate, start] of cases) {
-    const got = envelopeLevel(env, gate + 100, gate, RATE, 100, 60, start);
+    const got = envelopeLevel(env, gate + 100, gate, RATE, 100, 60, start, EXACT);
     assert.ok(got > 0, `gate ${gate}: inside the release`);
     assert.equal(got, fresh(gate + 100, gate, RATE, 100, 60, start), `gate ${gate}, start ${start}`);
   }

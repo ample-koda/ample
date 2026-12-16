@@ -126,8 +126,7 @@ public sealed class AiWebSearchTests
 
     private static string FindRoot()
     {
-        string? directory = AppContext.BaseDirectory;
-        while (directory is not null && !File.Exists(Path.Combine(directory, "global.json"))) directory = Path.GetDirectoryName(directory);
+        string? directory = global::Ample.Testing.RepoRoot.Folder;
         return directory ?? throw new DirectoryNotFoundException("AMPLE repository root was not found.");
     }
 }

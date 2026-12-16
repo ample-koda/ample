@@ -108,6 +108,9 @@ export function floatMasterLimit(ceilingCentiDb, rate, channels) {
   });
 }
 
+/** The master of a float mix in ample 3 (FloatMaster.RenderFloat): the float limiter, the result stays float (no dither, no rounding). */
+export const floatMasterRender = (channels, ceilingCentiDb, rate) => floatMasterLimit(ceilingCentiDb, rate, channels);
+
 /** The master of a float mix (FloatMaster.Render): limit, then one dithered rounding per channel; gives Int16Array channels. */
 export function floatMaster(channels, ceilingCentiDb, rate, seed, firstFrame) {
   // a frame whose two sides are equal gets the noise of the left side on both (FloatTake.DitherPair): a centred sound stays the same on both sides

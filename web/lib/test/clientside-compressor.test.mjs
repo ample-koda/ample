@@ -245,3 +245,18 @@ test('compressor mode nectar (1.x) follows an automated threshold in the browser
   assert.ok(early > -0.5, `near 0 dB the tone is left alone (${early} dB)`);
   assert.ok(late < -12, `below -40 dB the tone is turned well down (${late} dB)`);
 });
+
+// the knee is written in dB and read in dB (#2746; the twin of CompressorLawTests.A_written_knee_is_read_in_db): a half-scale level with the threshold at it,
+// ratio 4 and a knee of 3 dB is turned down by 0.75 x (3 / 2)^2 / (2 x 3) = 0.28 dB; a knee read in another unit (0.03 dB) is a hard corner and turns it down by none
+for (const knee of ['3 dB', '3']) {
+  test(`compressor reduction db: a written knee of ${knee} is read in dB against a level worked out by hand`, async () => {
+    const rate = 44100, input = { sampleRate: rate, channels: [new Float32Array(8820).fill(0.5)] };
+    const params = { threshold: '-6.02 dB', ratio: '4', attack: '1 ms', release: '10 ms', reduction: 'db', knee };
+    const over = 20 * Math.log10(0.5) + 6.02, kneeDb = 3;
+    const reduction = 2 * Math.abs(over) <= kneeDb ? 0.75 * (over + kneeDb / 2) ** 2 / (2 * kneeDb) : 0.75 * over;   // the quadratic knee of the compressor curve
+    const expected = 0.5 * 10 ** (-reduction / 20);
+    assert.ok(0.5 - expected > 0.005, 'the knee makes a difference worth measuring at this level');
+    const settled = (await compressorAudio(input, params, null, new AbortController().signal)).channels[0][8819];
+    assert.ok(Math.abs(settled - expected) < 0.0005, `expected ${expected}, got ${settled}`);
+  });
+}

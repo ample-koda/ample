@@ -131,6 +131,17 @@
       "doc": "How far a step marked < or > moves, in percent of a step (<< and >> move twice as far)."
     },
     {
+      "name": "feel",
+      "type": "text",
+      "default": "all",
+      "kind": "choice",
+      "options": [
+        "all",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Whether swing and humanize move the built-in beat-A and beat-B of the kit ample-legacy-v0.1.32. all: every bar follows them (the default from ample 3). ample-legacy-v0.2.2: those beats stay on the step, as ample 1 and 2 played them (grid bars move in every version). A block without the line plays the reading of its song's version."
+    },
+    {
       "name": "seed",
       "type": "text",
       "default": "",
@@ -164,6 +175,17 @@
         "stereo"
       ],
       "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
+    },
+    {
+      "name": "math",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
     }
   ],
   "sections": [

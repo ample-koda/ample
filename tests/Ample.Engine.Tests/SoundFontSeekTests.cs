@@ -25,7 +25,7 @@ public sealed class SoundFontSeekTests
 
         public IStreamingInstrument Make() =>
             StreamingInstruments.Create(
-                Block, EngineRig.Spec.Templates["gm"], Notes, new StreamTiming(1, Bar, Rate, Rate), BuildEngine.EffectiveBars(Block, Doc, string.Empty, EngineRig.Spec),
+                Block, EngineRig.Spec.Templates["gm"], Notes, Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate), BuildEngine.EffectiveBars(Block, Doc, string.Empty, EngineRig.Spec),
                 BuildEngine.SongSeed(Doc, Block), Rig.ProjectRoot) ?? throw new InvalidOperationException("no twin for gm");
     }
 

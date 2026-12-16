@@ -84,6 +84,7 @@ internal sealed class MdaPianoRenderer : IBlockRenderer
             float[] l = new float[length], rr = new float[length];
             Render(knobs, [.. notes.Select(n => (n.Start, (long)n.Held, n.Pitch, n.Velocity))], r.SampleRate, l, rr, cancellationToken);
             double gain = OutputGain(Text);
+            if (FloatTake.Makes("mda-piano", false, r.FloatMode)) return ValueTask.FromResult(InstrumentFloat.Out(l, rr, gain, r.SampleRate));
             for (int i = 0; i < length; i++)
             {
                 left[i] = FixedAudio.Clip((int)Math.Round(l[i] * gain, MidpointRounding.AwayFromZero));

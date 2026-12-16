@@ -492,7 +492,7 @@ internal sealed class StkHevyMetl : StkFm
 }
 
 /// <summary>PercFlut: a percussive flute (algorithm 4).</summary>
-internal sealed class StkPercFlut : StkFm
+internal sealed class StkPercFlut : StkFm, IStkTuned
 {
     public StkPercFlut(int sampleRate)
         : base(sampleRate)
@@ -510,7 +510,11 @@ internal sealed class StkPercFlut : StkFm
         ModDepth = 0.005;
     }
 
-    public override void SetFrequency(double frequency) => BaseFrequency = frequency;
+    /// <inheritdoc/>
+    public bool Exact { get; set; }
+
+    // exact: the carrier runs at 1.5 times the base, so the base is the note / 1.5 (StkTuning); STK plays a fifth up
+    public override void SetFrequency(double frequency) => BaseFrequency = Exact ? frequency / 1.5 : frequency;
 
     public override void NoteOn(double frequency, double amplitude)
     {

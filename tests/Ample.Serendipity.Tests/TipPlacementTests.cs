@@ -8,8 +8,7 @@ public sealed class TipPlacementTests
 {
     private static string Root()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec-tests"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         return dir ?? throw new DirectoryNotFoundException("spec-tests");
     }
 

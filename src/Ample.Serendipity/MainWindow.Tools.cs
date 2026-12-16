@@ -22,12 +22,36 @@ public sealed partial class MainWindow
         }
 
         string name = System.IO.Path.GetFileName(song.Path);
+        string text = song.Text;   // the editor's text is read here, on the UI thread, never on the pool (#2784)
+        bool withImported = false;
+        IReadOnlyList<string> imported;
+        try
+        {
+            imported = await Task.Run(() => current.ImportedSongPaths(text));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or AmpleException)
+        {
+            imported = [];
+        }
+
+        if (imported.Count > 0)
+        {
+            int answer = ChoiceDialog.Ask(this, "Clear the takes of " + name, ImportedQuestion(name, imported), ["This song only", "With the imported songs", "Cancel"]);
+            if (answer is < 0 or 2)
+            {
+                Status.Text = "Nothing was cleared.";
+                return;
+            }
+
+            withImported = answer == 1;
+        }
+
         Status.Text = $"Counting the takes of {name}…";
         StorageCleanPlan plan;
         IReadOnlySet<string> blocks;
         try
         {
-            (plan, blocks) = await current.PlanSongClearAsync(song.Text, CancellationToken.None);
+            (plan, blocks) = await current.PlanSongClearAsync(song.Text, withImported, CancellationToken.None);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or AmpleException)
         {
@@ -51,7 +75,8 @@ public sealed partial class MainWindow
         Status.Text = $"Clearing the takes of {name}…";
         try
         {
-            long freed = await current.ClearSongAsync(plan, blocks, CancellationToken.None);
+            Progress<StorageProgress> progress = new(p => Status.Text = $"Clearing the takes of {name}… {(p.Total == 0 ? 100 : p.Done * 100 / p.Total)}%");
+            long freed = await current.ClearSongAsync(plan, blocks, progress, CancellationToken.None);
             song.SetWaveforms(new Dictionary<string, WavePeaks>());   // the waveforms on the board were drawn from these takes
             Status.Text = $"Cleared the takes of {name}: {ReduxCleanup.Size(freed)} freed. The next build makes them again.";
         }
@@ -60,6 +85,14 @@ public sealed partial class MainWindow
             Status.Text = "The takes could not be cleared: " + ex.Message;
         }
     }
+
+    /// <summary>The question when a song imports other songs: their takes too, or this song's only.</summary>
+    /// <param name="name">The song's file name.</param>
+    /// <param name="imported">The project paths of the imported songs.</param>
+    /// <returns>The text.</returns>
+    internal static string ImportedQuestion(string name, IReadOnlyList<string> imported) =>
+        $"{name} imports {(imported.Count == 1 ? "1 song" : imported.Count + " songs")}: {string.Join(", ", imported.Take(5))}{(imported.Count > 5 ? ", …" : string.Empty)}.\n\n"
+        + "With the imported songs, their takes are cleared too; they are made again when the song is built.";
 
     /// <summary>The warning before the takes of a song are cleared: how much it frees, and what stays.</summary>
     /// <param name="name">The song's file name.</param>
@@ -92,6 +125,7 @@ public sealed partial class MainWindow
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
         if (new ProjectSettingsWindow(current) { Owner = this }.ShowDialog() != true) return;
         Say("Saved the project settings.");
+        EditorButtons.ApplyApp(Ample.Engine.Modules.ModuleService.ProjectLookAt(current.ProjectRoot));
         ShowPulseModeSoon();
         SampleSettingsChanged(current);
     }
@@ -136,7 +170,8 @@ public sealed partial class MainWindow
                 ? await Task.Run(() => SongHealth.Checks(Path.GetFileName(song.Path), parsed, p => SongHealth.InProject(current.ProjectRoot, p)))
                 : [];
             return [.. machine, .. packs, .. DoctorChecks.Project(findings), .. songChecks, storage, BackupRules.Age(current.LastBackup())];
-        }) { Owner = owner };
+        })
+        { Owner = owner };
         window.Show();
         return window;
     }

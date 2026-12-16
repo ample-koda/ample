@@ -23,7 +23,7 @@
 namespace Ample.Audio.Stk;
 
 /// <summary>StifKarp: a plucked string (Karplus-Strong) with four allpass biquads for stiffness and a comb for the pickup position.</summary>
-internal sealed class StkStifKarp : IStkInstrument
+internal sealed class StkStifKarp : IStkInstrument, IStkTuned
 {
     private readonly int sampleRate;
     private readonly StkRandom random;
@@ -59,6 +59,9 @@ internal sealed class StkStifKarp : IStkInstrument
 
     public double LoopGain => loopGain;
 
+    /// <inheritdoc/>
+    public bool Exact { get; set; }
+
     public void SetFrequency(double frequency)
     {
         lastFrequency = frequency;
@@ -89,6 +92,20 @@ internal sealed class StkStifKarp : IStkInstrument
             biquads[i].B1 = coefficient;
             freq += dFreq;
         }
+
+        if (Exact) ExactDelay();
+    }
+
+    // exact: the loop is read one sample late, and the loss filter and the four stiffness allpasses delay the note (StkTuning)
+    private void ExactDelay()
+    {
+        double delay = lastLength - 1.0 - filter.PhaseDelay(lastFrequency, sampleRate);
+        foreach (StkBiQuad q in biquads)
+        {
+            delay -= StkPhase.Delay([q.B0, q.B1, q.B2], [1.0, q.A1, q.A2], 1.0, lastFrequency, sampleRate);
+        }
+
+        delayLine.SetDelay(delay);
     }
 
     public void SetPickupPosition(double position)

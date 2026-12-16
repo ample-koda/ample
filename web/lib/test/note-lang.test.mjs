@@ -139,3 +139,31 @@ test('without the language server the browser still finds "re turn 3" and a name
   assert.equal(unknown.range.start.line, 9);                    // the line of the else with nothingHere
   assert.equal(song.split('\n')[9].slice(unknown.range.start.character, unknown.range.end.character), 'nothingHere');
 });
+
+// A recursing helper with nested expressions can run the real stack out before limits.stack-depth: that is the stack-depth error, never a thrown RangeError (the C# layer: AMP5712).
+const deepRecursion = (nesting, depth) => {
+  let sum = 'rec(n, k + 1)';
+  for (let i = 0; i < nesting; i++) sum = `(1 + ${sum})`;
+  const text = `helper rec(Notes n, Int k) -> Int {\n  if (k > ${depth - 1}) { return 0 }\n  return ${sum}\n}`;
+  return helperTableFrom([{ text, line: 0 }]);
+};
+const runDeep = (table) => evaluate(`${theme} |> transpose(rec(${theme}, 0) % 12)`, {
+  tempo: corpus.defaults.tempo, helpers: table, clock: () => new Date(0), limits: { ...limitsFrom({}), stackDepth: 256 },
+});
+
+test('running out of the real stack is a stack-depth error, not a thrown RangeError', () => {
+  const r = runDeep(deepRecursion(20, 251));
+  assert.deepEqual(r.errors.map((e) => e.id), ['stack-depth']);
+  assert.equal(r.notes, null);
+});
+
+test('a shallow nested recursion still evaluates', () => {
+  const r = runDeep(deepRecursion(5, 20));
+  assert.deepEqual(r.errors, []);
+  assert.equal(evaluate(`${theme} |> transpose(${(5 * 20) % 12})`).notes, r.notes);
+});
+
+test('an expression nested far beyond the parser limit is a syntax error, not a thrown RangeError', () => {
+  const r = evaluate(`${'('.repeat(5000)}1${')'.repeat(5000)}`);
+  assert.deepEqual(r.errors.map((e) => e.id), ['syntax']);
+});

@@ -8,6 +8,7 @@ import { S, activeDoc, enterModule, flat, notify, readOnly, select, setModuleLev
 import { statOf, focusNode } from './canvas.js';
 import { gotoSource } from './panels.js';
 import { openMidiNotesForBlock } from './midi-editors.js';
+import { addClipWave } from './wave-draw.js';
 import { download, drawPeaks, onPlayer, peaksOf, playerState, seekFraction, setLoopRegion, stop } from './player.js';
 import { previewSong } from './arrangement.js';
 import { drawSections, sectionMenu } from './view-sections.js';
@@ -706,7 +707,8 @@ function masterRow(W) {
   track.append(canvas);
   row.append(track);
   const take = masterTake();
-  if (take) peaksOf(take, Math.min(W, 4000)).then((p) => drawPeaks(canvas, p, '#7fb7ff')).catch(() => {});
+  // the peaks route gives { peaks: [...] }; the list itself was passed before, which drew nothing
+  if (take) peaksOf(take, Math.min(W, 4000)).then((p) => drawPeaks(canvas, p.peaks, '#7fb7ff')).catch(() => {});
   return row;
 }
 
@@ -792,6 +794,10 @@ function clipEl(clip, line, role = 'source') {
   b.style.width = px(length);
   b.append(el('span', { className: 'pl-clip-name', textContent: clip.name || clip.block }), el('span', { className: 'pl-grip', 'aria-hidden': 'true' }));
   drawNotes(b, line, length);
+  // an audio clip without notes shows its sound, in the colour of its block (FL); its take is the block's own
+  if (!b.querySelector('.pl-notes') && n?.outs?.some((o) => o[1] === 'audio')) {
+    addClipWave(b, { take: (S.build.takes || {})[clip.block], block: clip.block, at: clip.at, length, secondsPerBar: spb, barWidth: view.bw });
+  }
   b.onclick = (e) => { e.stopPropagation(); if (e.shiftKey || e.ctrlKey || e.metaKey) { if (view.picked.has(key)) view.picked.delete(key); else view.picked.add(key); } else { view.picked = new Set([key]); } select(clip.block, e.shiftKey || e.ctrlKey); notify(); };
   b.ondblclick = (e) => { e.stopPropagation(); const noteBlock = line?.noteSides.find((s) => s.instrument === clip.block)?.steps.find((s) => nodeOf(s)?.tpl === 'midi-clip') || (n?.tpl === 'midi-clip' ? clip.block : null); if (noteBlock) openMidiNotesForBlock(nodeOf(noteBlock)); else if (n) gotoSource(n); };
   b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); clipMenu(e, clip, line); };

@@ -23,6 +23,7 @@ test('a long word of digits that does not fit is refused at once (the number is 
     const m = parseMelody(word);
     const took = performance.now() - started;
     assert.equal(m.ok, false, word.slice(0, 12));
+    // test-pattern-ok: quadratic reading of 200,000 digits takes minutes, this about 5 ms alone: 500 ms is a 100x margin, a bound on a hang
     assert.ok(took < 500, `${word.slice(0, 12)} took ${Math.round(took)} ms`);
   }
 });

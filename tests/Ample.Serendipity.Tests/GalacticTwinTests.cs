@@ -180,7 +180,7 @@ public sealed class GalacticTwinTests : IAsyncLifetime
     {
         AmpleDocument doc = session!.Parse(Song);
         BlockNode node = doc.Blocks.Single(b => b.Name == block);
-        return StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec), rate, 2, false, FusePlan.TimingOf(doc, rate))
+        return StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(doc)), rate, 2, false, FusePlan.TimingOf(doc, rate))
             ?? throw new InvalidOperationException("no twin for " + node.Type);
     }
 
@@ -217,8 +217,6 @@ public sealed class GalacticTwinTests : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

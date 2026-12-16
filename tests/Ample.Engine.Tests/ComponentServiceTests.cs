@@ -238,6 +238,24 @@ public sealed class ComponentServiceTests : IDisposable
         Assert.True(moving.LivePreview);
     }
 
+    // the component graph gives the browser the version the build reads a component's blocks as (the file's own ample line), so a live llama follows it
+    [Theory]
+    [InlineData("ample 2\n\n", 2)]
+    [InlineData("", 1)]
+    public void The_graph_of_an_imported_component_carries_the_version_of_its_file(string versionLine, int expected)
+    {
+        string component = versionLine + "component demo.fx.echo version 1.0.0 {\n  id \"com.demo.echo\"\n  input audio: Audio\n  output audio: Audio\n  process {\n"
+            + "    emit audio\n      |> delay(time=250ms, feedback=30%)\n  }\n}\n";
+        using ModuleService service = Service(component);
+        string song = Header + "import \"fx\"\n\ndemo.fx.echo e {\n}\n";
+        (_, AudioGraph graph, int? version) = ComponentCatalog.GraphWithVersionOf(service, song, EngineRig.Spec, "e");
+        Assert.Equal(expected, version);
+        Assert.Equal(ComponentCatalog.GraphOf(service, song, EngineRig.Spec, "e").Graph.Nodes.Count, graph.Nodes.Count);
+        // a component written in the song itself reads as the song
+        Assert.Null(ComponentCatalog.GraphWithVersionOf(service, Header + "component local.echo version 1.0.0 {\n  input audio: Audio\n  output audio: Audio\n"
+            + "  process {\n    emit audio\n  }\n}\n\nlocal.echo e {\n}\n", EngineRig.Spec, "e").FileVersion);
+    }
+
     [Fact]
     public void A_property_can_have_a_friendly_name_the_listing_carries()
     {

@@ -533,6 +533,16 @@ public sealed class SegmentStore
         return new Held(this, id, gate);
     }
 
+    /// <summary>For tests: how many callers hold or wait for the claim of this range now (0 when nobody does).</summary>
+    /// <param name="key">The content key.</param>
+    /// <param name="start">The first frame.</param>
+    /// <param name="end">The frame after the last one.</param>
+    /// <returns>The holder and the waiters together.</returns>
+    internal int ClaimUsers(string key, long start, long end)
+    {
+        lock (claimLock) return claims.TryGetValue((key, start, end), out ClaimGate? gate) ? gate.Users : 0;
+    }
+
     /// <summary>Gets how many ranges are claimed or waited for now (a test).</summary>
     public int ClaimCount
     {

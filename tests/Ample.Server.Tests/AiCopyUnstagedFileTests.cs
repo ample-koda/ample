@@ -51,7 +51,7 @@ public sealed class AiCopyUnstagedFileTests : IDisposable
         {
             string web = Path.Combine(workspace, "assets", "web");
             Directory.CreateDirectory(web);
-            if (!Ample.Audio.IO.Junction.TryCreate(Path.Combine(web, "jn"), outside)) return;   // no link could be made here: nothing to prove
+            TestLinks.Folder(Path.Combine(web, "jn"), outside);   // a junction on Windows, a symbolic link elsewhere (#2523)
             Assert.Throws<Ample.Core.Abstractions.AmpleException>(() => AiService.CopyFile(task.ContextToken, Body("workspace/assets/web/jn/secret.txt", "notes/stolen.txt")));
             Assert.False(File.Exists(Path.Combine(task.ProjectDir, "notes", "stolen.txt")));
         }

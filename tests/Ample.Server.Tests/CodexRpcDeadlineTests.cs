@@ -53,6 +53,7 @@ public sealed class CodexRpcDeadlineTests : IDisposable
         JsonObject big = new() { ["blob"] = new string('x', 16 * 1024 * 1024) };
         Stopwatch watch = Stopwatch.StartNew();
         await Assert.ThrowsAsync<TimeoutException>(() => rpc.RequestAsync("big", big, TimeSpan.FromSeconds(2), CancellationToken.None));
+        // test-pattern-ok: a liveness bound: the 2 s deadline must cover a blocked write; 30 s only shows it did not hang
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), "the deadline must cover the write: " + watch.Elapsed);
         Assert.Equal(0, PendingCount(rpc));
         for (int i = 0; i < 100 && !rpc.Exited; i++)

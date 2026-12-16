@@ -17,7 +17,7 @@ const difference = (render) => {
 
 test('delay llama: a range with no note before it is the same bars of the take', () => {
   for (const params of [{ release: '200 ms' }, { release: '200 ms', vibrato: '50', unison: '3' }]) {
-    assert.equal(difference((f, b) => { const out = renderLlamaRange(only, params, rate, f, b, bar); return [out.left, out.right]; }), 0, JSON.stringify(params));
+    assert.equal(difference((f, b) => { const out = renderLlamaRange(only, params, rate, f, b, bar, 1, Infinity, 3); return [out.left, out.right]; }), 0, JSON.stringify(params));
   }
 });
 

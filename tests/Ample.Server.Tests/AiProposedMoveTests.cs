@@ -15,8 +15,7 @@ public sealed class AiProposedMoveTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "global.json"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.Folder;
         folder = Path.Combine(Path.GetTempPath(), "ample-ai-move-" + Guid.NewGuid().ToString("N"));
         library = folder + "-library";
         using (OpenProject project = await ProjectStore.CreateAsync(new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), folder, "move", null, CancellationToken.None)) { }
@@ -148,5 +147,54 @@ public sealed class AiProposedMoveTests : IAsyncLifetime
         Assert.True(task.Moves.Single().Approved);
         await Apply(task);
         Assert.True(File.Exists(Path.Combine(folder, "drums", "kick.wav")));
+    }
+
+    [Fact]
+    public async Task With_two_approvals_open_answering_one_leaves_the_task_waiting_for_the_other()
+    {
+        await File.WriteAllBytesAsync(Path.Combine(folder, "sounds", "snare.wav"), [4, 5, 6]);
+        AiTask task = NewTask("manual");
+        Task<System.Text.Json.Nodes.JsonObject> kick = session.Ai.ProposeMoveAsync(task.ContextToken, Body("sounds/kick.wav", "drums/kick.wav", "ask"), CancellationToken.None);
+        Task<System.Text.Json.Nodes.JsonObject> snare = session.Ai.ProposeMoveAsync(task.ContextToken, Body("sounds/snare.wav", "drums/snare.wav", "ask"), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => task.Approvals.Count == 2, TimeSpan.FromSeconds(10)), "both approvals are open");
+
+        task.Approvals.Values.Single(a => a.Summary.StartsWith("sounds/kick.wav", StringComparison.Ordinal)).Decision.TrySetResult("decline");
+        Assert.False((await kick)["allowed"]!.GetValue<bool>());
+        Assert.Equal("waiting-approval", task.Status);   // the snare still waits (#2556)
+
+        task.Approvals.Values.Single(a => a.Answered is null).Decision.TrySetResult("accept");
+        Assert.True((await snare)["allowed"]!.GetValue<bool>());
+        Assert.Equal("running", task.Status);
+    }
+
+    [Fact]
+    public async Task Two_proposals_of_the_same_move_waiting_at_once_add_it_once()
+    {
+        AiTask task = NewTask("manual");
+        Task<System.Text.Json.Nodes.JsonObject> first = session.Ai.ProposeMoveAsync(task.ContextToken, Body("sounds/kick.wav", "drums/kick.wav", "ask"), CancellationToken.None);
+        Task<System.Text.Json.Nodes.JsonObject> second = session.Ai.ProposeMoveAsync(task.ContextToken, Body("sounds/kick.wav", "drums/kick.wav", "ask"), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => task.Approvals.Count == 2, TimeSpan.FromSeconds(10)), "both approvals are open");
+        foreach (AiApproval ask in task.Approvals.Values) ask.Decision.TrySetResult("accept");
+
+        Exception? a = await Record.ExceptionAsync(() => first);
+        Exception? b = await Record.ExceptionAsync(() => second);
+        Assert.Single(task.Moves);
+        Assert.True(a is null ^ b is null, $"one is added and one refused: {a?.Message} / {b?.Message}");
+    }
+
+    [Fact]
+    public void A_late_answer_after_a_cancel_never_sets_the_task_running_again()
+    {
+        AiTask task = NewTask("manual");
+        task.Status = "running";
+        AiApproval one = new() { Kind = "move", Summary = "one" }, two = new() { Kind = "move", Summary = "two" };
+        task.OpenApproval(one);
+        task.OpenApproval(two);
+        Assert.Equal("waiting-approval", task.Status);
+
+        task.End("cancelled");
+        task.CloseApproval(one, "cancel");
+        task.CloseApproval(two, "cancel");
+        Assert.Equal("cancelled", task.Status);
     }
 }

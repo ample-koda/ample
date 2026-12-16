@@ -144,24 +144,38 @@ public sealed class LiteGovernorTests
         Assert.Throws<ArgumentOutOfRangeException>(() => LiteEncoder.Arguments("ogg"));
     }
 
-    [Fact]
+    [FfmpegFact]   // #2523: was a silent return where ffmpeg is missing; the refusal without it is tested below
     public async Task A_wav_is_turned_into_mp3_and_flac_when_the_encoder_is_installed()
     {
-        string[] probe = ["-version"];
-        try
-        {
-            using System.Diagnostics.Process process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("AMPLE_FFMPEG") ?? "ffmpeg", probe) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true })!;
-            await process.WaitForExitAsync();
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            return;   // no ffmpeg on this machine: the refusal is tested below
-        }
-
         byte[] wav = Ample.Audio.Engine.Wav.Encode(new short[44100], 44100);
         byte[] mp3 = await LiteEncoder.EncodeAsync(wav, "mp3", LiteLimits.Default, CancellationToken.None);
         Assert.True((mp3[0] == (byte)'I' && mp3[1] == (byte)'D') || mp3[0] == 0xFF, "an MP3 starts with an ID3 tag or a frame");
         byte[] flac = await LiteEncoder.EncodeAsync(wav, "flac", LiteLimits.Default, CancellationToken.None);
         Assert.Equal("fLaC", System.Text.Encoding.ASCII.GetString(flac, 0, 4));
+    }
+
+    /// <summary>A test that encodes with ffmpeg (AMPLE_FFMPEG or ffmpeg on the path): Skipped with the reason where it cannot start.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class FfmpegFactAttribute : FactAttribute
+    {
+        private static readonly Lazy<bool> Here = new(() =>
+        {
+            try
+            {
+                string program = Environment.GetEnvironmentVariable("AMPLE_FFMPEG") ?? "ffmpeg";
+                System.Diagnostics.ProcessStartInfo info = new(program) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+                info.ArgumentList.Add("-version");
+                using System.Diagnostics.Process process = System.Diagnostics.Process.Start(info)!;
+                process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                return true;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return false;
+            }
+        });
+
+        public override string? Skip { get => base.Skip ?? (Here.Value ? null : "ffmpeg is not on this machine (set AMPLE_FFMPEG or put it on the path)"); set => base.Skip = value; }
     }
 }

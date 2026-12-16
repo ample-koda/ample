@@ -7,7 +7,8 @@ namespace Ample.Serendipity;
 
 /// <summary>
 /// Pulse through the segment engine: a song (or its project) that says <c>pulse.mode exact</c>, <c>dynamic</c> or <c>quick</c> plays its master from there
-/// instead of the live tree (<c>jam</c>, the default). It starts at once and seeks; the knobs and the jam of the live tree do not work in it (an edit is heard at the next Play).
+/// instead of the live tree (<c>jam</c>, the default). It starts at once and seeks; the knobs and the jam of the live tree do not work in it: an edit opens the session again on
+/// the new text and goes on at the place that is heard (FuseChainHost.SegmentEdits.cs). It has no block meters (the segments are rendered by the engine, no live stage is metered).
 /// </summary>
 public sealed partial class FuseChainHost
 {
@@ -64,19 +65,22 @@ public sealed partial class FuseChainHost
         FusePlan.LongConvolution = LongConvolutionFor(null);   // per song: settings that cannot be read give the default, not the last song's value
         if (session() is StudioSession studio)
         {
+            // the text is read here, on the UI thread: the editor belongs to it, and a read from the pool threw, so no segment mode ever started (fixed 2026-12-13)
+            string text = song.Text;
             try
             {
-                PulseOptions options = await studio.PulseOptionsAsync(song.Text);
+                PulseOptions options = await studio.PulseOptionsAsync(text);
                 if (mine != version || !pulse) return;
                 FusePlan.LongConvolution = LongConvolutionFor(options);
                 if (options.Mode != Ample.Language.PulseMode.Jam)
                 {
-                    // takes float: the segment modes play 16-bit steps only, the live tree carries the floats as Build does
-                    AmpleDocument parsed = await Task.Run(() => studio.ParseForPlay(song.Text));
+                    // takes float: the planner plays the take of a float block and the master reads its float input, so the segment modes play a float song too
+                    AmpleDocument parsed = await Task.Run(() => studio.ParseForPlay(text));
                     if (mine != version || !pulse) return;
-                    if (PulseSession.FloatRefusal(parsed) is { } floats)
+                    if (PulseSession.MeasuredRefusal(parsed) is { } measured)
                     {
-                        Log("warning", $"Pulse {options.Mode.ToString().ToLowerInvariant()}: {floats}; the live tree plays.", null);
+                        // normalize and denoise need their whole input: the live tree plays them from their take, as Build does
+                        Log("warning", $"Pulse {options.Mode.ToString().ToLowerInvariant()}: {measured}; the live tree plays.", null);
                     }
                     else
                     {
@@ -152,7 +156,10 @@ public sealed partial class FuseChainHost
 
         segmentSession = made;
         segmentVoice = sound;
+        segmentOutput = sound;
+        segmentHandOver = null;
         segmentSong = song;
+        FollowSegmentEdits(studio, song, options);   // fix 4 of the live knobs: an edit is heard while it plays, from the place that is heard
         WatchStarts(made.SampleRate);
         StatusChanged?.Invoke($"Pulse ({options.Mode.ToString().ToLowerInvariant()}): playing {Path.GetFileName(song.Path)}.");
     }
@@ -198,9 +205,12 @@ public sealed partial class FuseChainHost
         exactWait = null;
         segmentOpening?.Cancel();
         segmentOpening = null;
-        if (segmentVoice is { } sound) StudioAudioOutput.Shared.Remove(sound);
+        if ((segmentOutput ?? segmentVoice) is { } sound) StudioAudioOutput.Shared.Remove(sound);
         segmentVoice = null;
+        segmentOutput = null;
+        segmentHandOver = null;
         startWatch?.Stop();
+        ForgetSegmentEdits(segmentSong);
         segmentSong = null;
         pendingSong = null;
         if (segmentSession is not { } open) return;

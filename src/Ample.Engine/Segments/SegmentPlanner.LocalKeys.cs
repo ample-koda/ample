@@ -51,7 +51,7 @@ internal sealed partial class SegmentPlanner
         if (IsInstrument(name))
         {
             // the channels of the twin come from all the notes (a panned note makes a synth stereo), so a change anywhere changes how every bar is made
-            key.Append(CultureInfo.InvariantCulture, $";bars={BuildEngine.EffectiveBars(block, doc, string.Empty, spec)};seed={BuildEngine.SongSeed(doc, block)}");
+            key.Append(CultureInfo.InvariantCulture, $";bars={BuildEngine.EffectiveBars(block, doc, string.Empty, spec)};seed={BuildEngine.RenderSeed(doc, block)}");
             // the sample files a set or kit plays (path, size, write time and content): a round robin or a layer is picked over the whole take, so a file anywhere changes every bar
             if (SampleFiles(block) is { Length: > 0 } files) key.Append(";files=").Append(Hash(files));
             // a built-in kit is a table of voices in the code (its fingerprint is in Build's plan too): a changed voice is a new key
@@ -59,6 +59,12 @@ internal sealed partial class SegmentPlanner
             {
                 key.Append(";kit=").Append(DrumKits.Fingerprint(kit));
             }
+
+            // the voices of a drums block that come from drum-voice blocks of the song or from a file are made from their text: it is part of the key, whatever take it plays
+            if (block.Type == "drums") key.Append(DrumVoiceIdentity(block));
+
+            // the notes that cut a sampler 2.0 reach every hit before them: any of them is a change of the whole take
+            if (block.Type == "sampler") key.Append(ChokeIdentity(block));
 
             key.Append(CultureInfo.InvariantCulture, $";channels={Facts(name).Channels}");
         }
@@ -68,12 +74,43 @@ internal sealed partial class SegmentPlanner
             // where an effect is placed (in the key; its sound depends on it only when it reads its input from another bar: the shift)
             foreach (Part part in block.Parts) key.Append(CultureInfo.InvariantCulture, $";part={part.At}:{part.Length}");
             if (EffectShift(block) is long moved and not 0) key.Append(CultureInfo.InvariantCulture, $";shift={moved}");
+            if (Window(block) is { } window) key.Append(CultureInfo.InvariantCulture, $";window={window.At}+{window.Bars}");
         }
 
         key.Append(ImpulseIdentity(block));   // T6: the impulse response file of a convolution
         key.Append(SourceIdentity(block));
 
         return Hash(key.ToString());
+    }
+
+    // The cuts of a sampler 2.0 (its choke input and the notes of the samplers of its group), by input name and content
+    private string ChokeIdentity(BlockNode block)
+    {
+        StringBuilder s = new();
+        foreach (FromLine feed in StreamingInstruments.ChokeFeeds(block, doc.Blocks).OrderBy(f => f.Input, StringComparer.Ordinal))
+        {
+            bool known = notes.TryGetValue(feed.Block, out byte[]? bytes);
+            s.Append(";cut.").Append(feed.Input).Append('=').Append(known ? Hash(Convert.ToHexString(SHA256.HashData(bytes!))) : feed.Block + "." + feed.Output);
+        }
+
+        return s.ToString();
+    }
+
+    // What the voices of a drums block are made from when they come from the song or a file: the text of every drum-voice block and file the kit and the voice
+    // sections name, and the kit a block starts from (the twin makes the voices from them, so they decide its audio; with a take, the take's hash is in the key too)
+    private string DrumVoiceIdentity(BlockNode block)
+    {
+        IReadOnlyDictionary<string, BlockNode> voices = DrumKitSources.VoiceBlocks(doc.Blocks);
+        StringBuilder s = new();
+        // a built-in kit is in the key by its fingerprint already (and the kit a drum-voice block starts from comes with that block)
+        string kit = DrumKitSources.KitOf(block);
+        IEnumerable<(string Label, string Hash)> own = DrumKitSources.IsVoiceSource(kit) && !DrumKits.IsVoiceKit(kit) ? DrumKitSources.PlanOf(kit, ProjectRoot, voices) : [];
+        foreach ((string label, string hash) in own.Concat(DrumKitSources.PlanOfSections(block, ProjectRoot, doc.Blocks)))
+        {
+            s.Append(";voices.").Append(label).Append('=').Append(hash);
+        }
+
+        return s.ToString();
     }
 
     // What a block is made from besides its flat values: the values of its sections (voices, patches, bands) and, for a block that plays a take made by Build, the take
@@ -213,6 +250,12 @@ internal sealed partial class SegmentPlanner
     /// <summary>Gets the takes of the instrument blocks that have no live twin (by block name, one array per channel), or null.</summary>
     public IReadOnlyDictionary<string, short[][]>? Takes { get; init; }
 
+    /// <summary>Gets the blocks that keep a float take (takes float, ample 3): they play their take, rounded in <see cref="Takes"/>, as the 16-bit blocks after them read it.</summary>
+    public IReadOnlySet<string>? FloatPlays { get; init; }
+
+    /// <summary>Gets the float takes the master reads (by the name of its input block, one array per channel): the master limits and dithers them as Build does.</summary>
+    public IReadOnlyDictionary<string, float[][]>? FloatMixes { get; init; }
+
     // the synth's voices as Build makes them (SynthRenderer.VoicesOf: ties joined, slides and portamento made paths), each with the frames it sounds and everything it is made from
     internal List<VoiceWindow> SynthVoicesOf(BlockNode block)
     {
@@ -257,11 +300,14 @@ internal sealed partial class SegmentPlanner
     /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="projectRoot">The project.</param>
+    /// <param name="voiceBlocks">The drum-voice blocks of the song by name, or null.</param>
+    /// <param name="song">The blocks of the song, or null.</param>
     /// <returns>The reason, or null.</returns>
-    internal static string? TakeReason(BlockNode block, string? projectRoot)
+    internal static string? TakeReason(
+        BlockNode block, string? projectRoot, IReadOnlyDictionary<string, BlockNode>? voiceBlocks = null, IReadOnlyCollection<BlockNode>? song = null)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (StreamingInstruments.TakeReason(block, projectRoot) is { } why) return why;
+        if (StreamingInstruments.TakeReason(block, projectRoot, voiceBlocks, song) is { } why) return why;
         // a synth 2.0 has a live twin, but its segment key (chains, LFOs on the song clock, free phases) is not audited: the exact segments play its take
         if (block.Type == "synth" && block.Sections.Count > 0) return "the exact key of a synth 2.0 is not audited";
         return StreamingInstruments.Types.Contains(block.Type) && !KeyAudited(block.Type) ? $"the exact key of a {block.Type} is not audited" : null;
@@ -300,7 +346,7 @@ internal sealed partial class SegmentPlanner
                     FromLine notesFrom = block.Froms.Single(f => f.Input == "notes");
                     return Hash(StreamingInstruments.GmIdentity(
                         block, spec.Templates[block.Type], notes[notesFrom.Block], Timing(1, songBars), BuildEngine.EffectiveBars(block, doc, string.Empty, spec),
-                        BuildEngine.SongSeed(doc, block), ProjectRoot, Content));
+                        BuildEngine.RenderSeed(doc, block), ProjectRoot, Content));
                 });
             case "drums":
                 // a drum block plays from its own text and keeps no state between bars (its hits are made from the text, the seed and the files, all in the fingerprint);

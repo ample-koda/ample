@@ -1,0 +1,336 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace Ample.Serendipity;
+
+/// <summary>
+/// The group cards of the board, drawn like the web's group node (web/app/canvas.js, .node.grp): a card with a thicker edge in the group colour of the palette, the title,
+/// the arrow that shows or hides the contents, the number of blocks and lines, the ports of the lines that cross its edge and, when expanded, a small picture of its
+/// inside. Inside an open group the inputs card and the outputs card are drawn dashed. The blocks of a group are never drawn at the song level.
+/// </summary>
+public sealed partial class BlockGraphView
+{
+    private static readonly Brush GroupFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1D, 0x27, 0x33)));   // --panel of the web
+    private static readonly Pen GroupEdge = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0xF0, 0xC8, 0x69)), 2));   // --warn, the group colour of the web's minimap
+    private static readonly Pen ProxyEdge = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x9A, 0xA3, 0xAD)), 1.2) { DashStyle = DashStyles.Dash });   // --dim
+    private static readonly Brush GroupArrow = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x5F, 0xB3, 0xFF)));   // --acc
+    private static readonly Brush PreviewBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x15, 0x1A, 0x20)));   // --bg
+    private static readonly Pen PreviewEdge = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x36, 0x40, 0x4A)), 1));   // --line
+    private static readonly Brush PreviewCard = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x26, 0x2D, 0x35)));   // --panel2
+    private static readonly Pen PreviewLine = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x6B, 0x75, 0x80)), 0.8));
+    private readonly Dictionary<GraphNode, DrawingGroup> previews = new(ReferenceEqualityComparer.Instance);
+
+    private (string Text, Point At)? hoverLinkTip;
+    private Pen? hitPen;   // the wide pen of the link hit test, made again only when the zoom changes
+    private double hitPenZoom;
+
+    // whether a collapsed point carries a link: its links name the point and the inner port ("group:all-in|q.notes")
+    private static bool UsesPoint(HashSet<string> used, string card, string point)
+    {
+        string start = card + "\n" + point + "|";
+        foreach (string u in used)
+        {
+            if (u.StartsWith(start, StringComparison.Ordinal)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Gets how many link curves the hit test has looked at (a measurement and a test: a mouse move over the board must not test every link).</summary>
+    internal int LinkCurveTests { get; private set; }
+    private readonly Dictionary<(string, int), string> fittedBlocks = [];
+
+    /// <summary>Raised when the ports button of a group card is clicked: the group, and whether its ports are to collapse.</summary>
+    public event Action<string, bool>? GroupPortsRequested;
+
+    /// <summary>Whether a new link may start or end at a port of a block or card (never at the collapsed points of a group card).</summary>
+    /// <param name="node">The block or card.</param>
+    /// <returns>True when it may.</returns>
+    internal static bool TakesNewLinks(GraphNode node) => node is not null && !node.PortsCollapsed;
+
+    private bool TakesNewLinks(string block) => !derived.ByName.TryGetValue(block, out GraphNode? node) || TakesNewLinks(node);
+
+    // the button left of the open button of a group card: collapse the ports to two points, or show them all
+    private static Rect PortsRect(Point p) { Rect open = SourceRect(p); return new Rect(open.X - 36, open.Y, 32, open.Height); }
+
+    // the text of a port: the port name, and the block it belongs to small and dimmed toward the inside of the card (cut in its middle when there is no room)
+    private void DrawPortLabel(DrawingContext dc, string name, string block, double edge, double y, bool input, double dpi)
+    {
+        const double Room = 88;
+        FormattedText main = Text(name, PortStyle, Room, dpi);
+        double nameWidth = main.WidthIncludingTrailingWhitespace;
+        FormattedText sep = Text(PortLabels.Separator, PortBlockStyle, 20, dpi);
+        double rest = Room - nameWidth - sep.WidthIncludingTrailingWhitespace;
+        if (block.Length == 0 || rest < 14)
+        {
+            dc.DrawText(main, new Point(input ? edge : edge - nameWidth, y));
+            return;
+        }
+
+        if (!fittedBlocks.TryGetValue((block, (int)rest), out string? fitted))
+        {
+            if (fittedBlocks.Count > 2000) fittedBlocks.Clear();
+            fitted = PortLabels.MiddleEllipsis(block, rest, t => Text(t, PortBlockStyle, 1000, dpi).WidthIncludingTrailingWhitespace);
+            fittedBlocks[(block, (int)rest)] = fitted;
+        }
+
+        FormattedText dim = Text(fitted, PortBlockStyle, 1000, dpi);
+        double low = main.Baseline - dim.Baseline;   // the smaller text sits on the same baseline
+        if (input)
+        {
+            dc.DrawText(main, new Point(edge, y));
+            dc.DrawText(sep, new Point(edge + nameWidth, y + low));
+            dc.DrawText(dim, new Point(edge + nameWidth + sep.WidthIncludingTrailingWhitespace, y + low));
+            return;
+        }
+
+        double start = edge - nameWidth - sep.WidthIncludingTrailingWhitespace - dim.WidthIncludingTrailingWhitespace;
+        dc.DrawText(dim, new Point(start, y + low));
+        dc.DrawText(sep, new Point(start + dim.WidthIncludingTrailingWhitespace, y + low));
+        dc.DrawText(main, new Point(edge - nameWidth, y));
+    }
+
+    /// <summary>Raised when the arrow of a group card is clicked: the group, and whether its contents are to show.</summary>
+    public event Action<string, bool>? GroupExpandRequested;
+
+    /// <summary>Gets or sets what handles a key on the board for the groups first (open, back up, ungroup); true when it did.</summary>
+    public Func<Key, ModifierKeys, bool>? GroupKeys { get; set; }
+
+    private void DrawGroupCard(DrawingContext dc, GraphNode node, HashSet<string> usedIn, HashSet<string> usedOut, string? draftType, double dpi)
+    {
+        Point p = Where(node);
+        double w = BlockGraph.NodeWidth;
+        Rect box = new(p.X, p.Y, w, node.Height);
+        bool isSelected = selected.Contains(node.Name);
+        bool card = node.Type == BlockGraph.GroupCardType;
+        if (card) dc.DrawRoundedRectangle(ShadowNear, null, new Rect(p.X + 1, p.Y + 2, w, node.Height), Corner, Corner);
+        if (isSelected) dc.DrawRoundedRectangle(null, SelectedHalo, box, Corner + 1, Corner + 1);
+        dc.DrawRoundedRectangle(card ? GroupFill : null, isSelected ? SelectedPen : card ? GroupEdge : ProxyEdge, box, Corner, Corner);
+        if (card) dc.DrawRectangle(HeadLine, null, new Rect(p.X + 2, p.Y + BlockGraph.HeadHeight - 1, w - 4, 1));
+        DrawPorts(dc, node, p, usedIn, usedOut, draftType, dpi);
+        if (zoom < 0.3) return;   // far out a card is a shape without text
+        if (card)
+        {
+            CardBuildState? state = GroupState(node);
+            dc.DrawEllipse(LedOf(state), null, new Point(p.X + 14, p.Y + (BlockGraph.HeadHeight / 2)), 3.5, 3.5);
+            FormattedText arrow = Text(node.Expanded ? "▾" : "▸", ButtonStyle, 20, dpi);
+            Rect toggle = PowerRect(p);
+            if (hoverButton2 == (node.Name, "contents")) dc.DrawRoundedRectangle(ButtonHover, null, toggle, 4, 4);
+            dc.DrawText(arrow, new Point(toggle.X + ((toggle.Width - arrow.WidthIncludingTrailingWhitespace) / 2), toggle.Y + ((toggle.Height - arrow.Height) / 2)));
+        }
+
+        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, card ? TitleStyle : TypeStyle, w - 60, dpi);
+        dc.DrawText(title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
+        if (!card) return;
+        double ty = p.Y + BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2);
+        int members = node.GroupMembers.Count;
+        (int ins, int outs) = PortCounts(node);
+        FormattedText count = Text($"{members} block{(members == 1 ? string.Empty : "s")} · {ins} in, {outs} out", TypeStyle, w - 96, dpi);
+        dc.DrawText(count, new Point(p.X + 10, ty - (count.Height / 2)));
+        Rect ports = PortsRect(p);
+        dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "ports") ? ButtonHover : ButtonFill, WellPen, ports, 4, 4);
+        FormattedText portsGlyph = Text(node.PortsCollapsed ? "⊞" : "⊟", ButtonStyle, 30, dpi);
+        dc.DrawText(portsGlyph, new Point(ports.X + ((ports.Width - portsGlyph.WidthIncludingTrailingWhitespace) / 2), ports.Y + ((ports.Height - portsGlyph.Height) / 2)));
+        Rect open = SourceRect(p);
+        dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "open") ? ButtonHover : ButtonFill, WellPen, open, 4, 4);
+        FormattedText glyph = Text("⤢", ButtonStyle, 40, dpi);
+        dc.DrawText(glyph, new Point(open.X + ((open.Width - glyph.WidthIncludingTrailingWhitespace) / 2), open.Y + ((open.Height - glyph.Height) / 2)));
+        if (node.Expanded && node.PreviewBoxes.Count > 0)
+        {
+            Rect area = new(p.X + 8, box.Bottom - BlockGroups.PreviewHeight + 2, w - 16, BlockGroups.PreviewHeight - 10);
+            dc.PushTransform(new TranslateTransform(area.X, area.Y));
+            dc.DrawDrawing(Preview(node, area.Size));
+            dc.Pop();
+        }
+    }
+
+    // the number of ports of a card on each side (a collapsed card says it in the text of its points: "47 in")
+    private static (int Ins, int Outs) PortCounts(GraphNode node)
+    {
+        if (!node.PortsCollapsed) return (node.Inputs.Count, node.Outputs.Count);
+        static int Lead(IReadOnlyList<string> labels) => labels.Count > 0 && int.TryParse(labels[0].Split(' ')[0], out int n) ? n : 0;
+        return (Lead(node.InputLabels), Lead(node.OutputLabels));
+    }
+
+    // the picture of the inside of an expanded group card, made once per card (a new graph makes new cards)
+    private DrawingGroup Preview(GraphNode node, Size size)
+    {
+        if (previews.TryGetValue(node, out DrawingGroup? made)) return made;
+        if (previews.Count > 256) previews.Clear();
+        DrawingGroup drawing = new();
+        using (DrawingContext dc = drawing.Open())
+        {
+            dc.DrawRoundedRectangle(PreviewBack, PreviewEdge, new Rect(size), 4, 4);
+            double x0 = node.PreviewBoxes.Min(b => b.X), y0 = node.PreviewBoxes.Min(b => b.Y);
+            double x1 = node.PreviewBoxes.Max(b => b.X + b.W), y1 = node.PreviewBoxes.Max(b => b.Y + b.H);
+            double scale = Math.Min((size.Width - 12) / Math.Max(1, x1 - x0), (size.Height - 10) / Math.Max(1, y1 - y0));
+            Point At(double x, double y) => new(6 + ((x - x0) * scale), 5 + ((y - y0) * scale));
+            foreach ((int from, int to) in node.PreviewLinks)
+            {
+                var a = node.PreviewBoxes[from];
+                var b = node.PreviewBoxes[to];
+                dc.DrawLine(PreviewLine, At(a.X + a.W, a.Y + (a.H / 2)), At(b.X, b.Y + (b.H / 2)));
+            }
+
+            foreach ((double x, double y, double bw, double bh, bool proxy) in node.PreviewBoxes)
+            {
+                Point at = At(x, y);
+                dc.DrawRectangle(proxy ? null : PreviewCard, proxy ? ProxyEdge : PreviewEdge, new Rect(at, new Size(Math.Max(1, bw * scale), Math.Max(1, bh * scale))));
+            }
+        }
+
+        drawing.Freeze();
+        previews[node] = drawing;
+        return drawing;
+    }
+
+    // the build state of a group: failed when one of its blocks failed, running while one runs, done when all are built, else the state of the first block that has one
+    private CardBuildState? GroupState(GraphNode card)
+    {
+        CardBuildState? first = null, running = null;
+        int done = 0;
+        foreach (string m in card.GroupMembers)
+        {
+            if (buildStates.GetValueOrDefault(m) is not { } state) continue;
+            if (state.Kind is CardBuildKind.Failed or CardBuildKind.Blocked) return state;
+            if (state.Kind is CardBuildKind.Running or CardBuildKind.Waiting) running ??= state;
+            if (state.Kind is CardBuildKind.Done or CardBuildKind.Cached) done++;
+            first ??= state;
+        }
+
+        if (running is not null) return running;
+        return done == card.GroupMembers.Count && done > 0 ? first : first is null ? null : new CardBuildState(CardBuildKind.None, 0, string.Empty);
+    }
+}
+
+/// <summary>A measurement of the board for a picture run (AMPLE_STUDIO_SHOT_BOARDPERF): the time to show a graph and to draw a frame while panning and zooming.</summary>
+public sealed partial class BlockGraphView
+{
+    /// <summary>Shows a graph and draws 120 frames of panning and zooming into a drawing (the board's own drawing code, without the screen); a measurement.</summary>
+    /// <param name="make">Makes the graph (its time counts as showing).</param>
+    /// <returns>The numbers, as one line.</returns>
+    internal string MeasureForPicture(Func<BlockGraph> make)
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        BlockGraph shown = make();
+        Show(shown);
+        UpdateLayout();
+        Fit();
+        DrawOnce();
+        double showMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        long heap = GC.GetTotalMemory(forceFullCollection: true);
+        List<double> frames = [];
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 120; i++)
+        {
+            if (i < 60) { panX += 7; panY += 3; }
+            else zoom = Math.Clamp(zoom * (i % 2 == 0 ? 1.05 : 0.97), 0.1, 3);
+            long t = System.Diagnostics.Stopwatch.GetTimestamp();
+            DrawOnce();
+            frames.Add(System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds);
+        }
+
+        long perFrame = (GC.GetAllocatedBytesForCurrentThread() - bytes) / frames.Count;
+        frames.Sort();
+        double p95 = frames[(int)(frames.Count * 0.95)];
+        string size = FormattableString.Invariant($"{shown.Nodes.Count} cards, {shown.Links.Count} links; show {showMs:0.0} ms");
+        string frame = FormattableString.Invariant($"frame avg {frames.Average():0.00} ms, p95 {p95:0.00} ms, max {frames[^1]:0.00} ms");
+        return FormattableString.Invariant($"{size}; {frame}; {perFrame / 1024.0:0} KB made per frame; managed heap {heap / 1048576.0:0.0} MB");
+    }
+
+    private void DrawOnce()
+    {
+        DrawingVisual visual = new();
+        using DrawingContext dc = visual.RenderOpen();
+        RenderBoard(dc);
+    }
+}
+
+/// <summary>A picture of one card for a picture run (AMPLE_STUDIO_SHOT_CARD): the card alone, drawn by the board's own code at a zoom.</summary>
+public sealed partial class BlockGraphView
+{
+    /// <summary>Draws one card into a PNG at a zoom (a picture run; nothing else of the board).</summary>
+    /// <param name="name">The card.</param>
+    /// <param name="atZoom">The zoom.</param>
+    /// <param name="file">The PNG.</param>
+    /// <param name="testText">True to draw the test text "Agjpqy ÉÅ" in the first port names and block names (to look for clipped letters).</param>
+    internal void CardPicture(string name, double atZoom, string file, bool testText)
+    {
+        if (!derived.ByName.TryGetValue(name, out GraphNode? node)) return;
+        if (testText)
+        {
+            const string Test = "Agjpqy ÉÅ";
+            static List<string> First(IReadOnlyList<string> list) => [.. list.Select((v, i) => i == 0 ? Test : v)];
+            node = node with { InputLabels = First(node.InputLabels), InputBlocks = First(node.InputBlocks), OutputBlocks = First(node.OutputBlocks), OutputLabels = First(node.OutputLabels) };
+        }
+
+        double was = zoom;
+        zoom = atZoom;
+        try
+        {
+            HashSet<string> usedIn = [.. graph.Links.Select(l => l.To + "\n" + l.Input)], usedOut = [.. graph.Links.Select(l => l.From + "\n" + l.Output)];
+            Point at = Where(node);
+            const double Margin = 30;
+            int w = (int)Math.Ceiling((BlockGraph.NodeWidth + (2 * Margin)) * atZoom), h = (int)Math.Ceiling((node.Height + (2 * Margin)) * atZoom);
+            DrawingVisual visual = new();
+            using (DrawingContext dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(BoardBack, null, new Rect(0, 0, w, h));
+                dc.PushTransform(new ScaleTransform(atZoom, atZoom));
+                dc.PushTransform(new TranslateTransform(Margin - at.X, Margin - at.Y));
+                DrawNode(dc, node, usedIn, usedOut, null, 1);
+            }
+
+            System.Windows.Media.Imaging.RenderTargetBitmap bitmap = new(w, h, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            System.Windows.Media.Imaging.PngBitmapEncoder png = new();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            using System.IO.FileStream stream = System.IO.File.Create(file);
+            png.Save(stream);
+        }
+        finally
+        {
+            zoom = was;
+        }
+    }
+}
+
+/// <summary>A measurement of the hover test of links (AMPLE_STUDIO_SHOT_HOVERPERF), and what a test reads of it.</summary>
+public sealed partial class BlockGraphView
+{
+    /// <summary>Gets the hover text of the link under the mouse, or null (for a test).</summary>
+    internal string? HoverLinkText => hoverLinkTip?.Text;
+
+    /// <summary>
+    /// Times mouse moves over a grid of points of the board: the hover as it is now, and the link test as it ran before (every link, a new map and pen per move).
+    /// </summary>
+    /// <param name="moves">How many points.</param>
+    /// <returns>The average ms per move now and before, and the curves looked at per move now.</returns>
+    internal (double Now, double Before, double CurvesPerMove) MeasureHover(int moves)
+    {
+        List<Point> points = [];
+        int side = Math.Max(1, (int)Math.Sqrt(moves));
+        for (int i = 0; i < moves; i++) points.Add(new Point((i % side + 0.5) * ActualWidth / side, (i / side % side + 0.5) * ActualHeight / side));
+        int tests = LinkCurveTests;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        foreach (Point p in points) UpdateHover(p);
+        double now = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds / points.Count;
+        double curves = (double)(LinkCurveTests - tests) / points.Count;
+        start = System.Diagnostics.Stopwatch.GetTimestamp();
+        foreach (Point p in points)
+        {
+            Point b = ToBoard(p);
+            Dictionary<string, GraphNode> byName = graph.Nodes.ToDictionary(n => n.Name, StringComparer.Ordinal);
+            Pen wide = new(Brushes.Black, Math.Max(8, 10 / zoom));
+            _ = graph.Links.LastOrDefault(l => LinkEnds(l, byName) is { } ends && Curve(ends.Start, ends.End).StrokeContains(wide, b));
+        }
+
+        double before = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds / points.Count;
+        UpdateHover(new Point(-1, -1));
+        return (now, before, curves);
+    }
+}

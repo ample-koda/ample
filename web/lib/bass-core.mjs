@@ -3,6 +3,7 @@
 // Shared by the preview worker and the conformance render. Node-safe.
 import { splitAtBars } from './note-frames.mjs';
 import { gainFromCentiDb, hundredths, phaseIncrement } from './fixed-math.mjs';
+import { instrumentSum } from './instrument-out.mjs';
 
 const clip16 = (v) => Math.max(-32768, Math.min(32767, v));
 
@@ -13,9 +14,10 @@ export function bassToneGain(text) {
 }
 
 /** One channel of frames: { sampleRate, firstBar, bars, samplesPerBar, beatsPerBar, gain }. */
-export function renderBassFrames(notes, { sampleRate, firstBar, bars, samplesPerBar, beatsPerBar = 4, gain = '' }) {
+/** With `float` (ample 3) the sum is not clipped and the take is the sum times the gain divided by 32768, as floats (BuiltInRenderers FloatAudio). */
+export function renderBassFrames(notes, { sampleRate, firstBar, bars, samplesPerBar, beatsPerBar = 4, gain = '', float = false }) {
   // a note held over a bar line comes as the engine's midi block gives it: a piece per bar, each played as a note of its own (the engine reads no tie here)
-  const pieces = splitAtBars(notes, beatsPerBar), frames = bars * samplesPerBar, take = new Int16Array(frames), beat = Math.trunc(samplesPerBar / beatsPerBar);
+  const pieces = splitAtBars(notes, beatsPerBar), frames = bars * samplesPerBar, take = float ? new Float64Array(frames) : new Int16Array(frames), beat = Math.trunc(samplesPerBar / beatsPerBar);
   const byBar = new Map();
   for (const note of pieces) if (note.bar >= firstBar && note.bar < firstBar + bars) byBar.set(note.bar, Math.min(byBar.get(note.bar) ?? 128, note.pitch));
   for (const bar of [...byBar.keys()].sort((a, b) => a - b)) {
@@ -26,13 +28,18 @@ export function renderBassFrames(notes, { sampleRate, firstBar, bars, samplesPer
       let p = phase;
       for (let step = 0; step < count && start + step < frames; step++) {
         p = (p + inc) % 4294967296;
-        const env = Math.trunc(20000 * (beat - step) / beat);
-        take[start + step] = clip16(take[start + step] + (p < 0x80000000 ? env : -env));
+        const env = float ? 20000 * (beat - step) / beat : Math.trunc(20000 * (beat - step) / beat);
+        take[start + step] = float ? take[start + step] + (p < 0x80000000 ? env : -env) : clip16(take[start + step] + (p < 0x80000000 ? env : -env));
       }
       phase = (phase + inc * count) % 4294967296;
     }
   }
   const factor = bassToneGain(gain), output = new Float32Array(frames);
+  if (float) {
+    for (let i = 0; i < frames; i++) output[i] = instrumentSum(take[i], factor);
+    return output;
+  }
+
   for (let i = 0; i < frames; i++) output[i] = (factor ? clip16(Math.trunc(take[i] * factor / 32768)) : take[i]) / 32768;
   return output;
 }

@@ -3,6 +3,8 @@ using System.IO;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Conditions;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.UIA3;
 
@@ -22,7 +24,7 @@ public sealed class UiFactAttribute : FactAttribute
 /// The Studio as a process of the test: a scratch project and a settings file of its own, so the person's recent list and layout are never touched.
 /// Only this process is driven (UI Automation patterns on its own window) and only this process is closed.
 /// </summary>
-internal sealed class StudioApp : IDisposable
+internal sealed partial class StudioApp : IDisposable
 {
     private readonly UIA3Automation automation = new();
     private readonly string scratch;
@@ -127,8 +129,7 @@ internal sealed class StudioApp : IDisposable
 
     internal static string FindRepositoryRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         return dir ?? throw new DirectoryNotFoundException("spec");
     }
 
@@ -213,18 +214,14 @@ internal sealed class StudioApp : IDisposable
         return text.ToString();
     }
 
-    // a picture of the desktop (the windows of the Studio on it), when AMPLE_STUDIO_UITEST_SHOTS names a folder
-    private static void SaveDesktop()
+    // a picture of every top-level window of the Studio at a timeout (#2528: each window through PrintWindow, never a copy of the screen, which on a shared
+    // desktop holds other people's windows), when AMPLE_STUDIO_UITEST_SHOTS names a folder
+    private void SaveDesktop()
     {
-        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITEST_SHOTS") is not { Length: > 0 } folder) return;
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITEST_SHOTS") is not { Length: > 0 }) return;
         try
         {
-            Directory.CreateDirectory(folder);
-            string stamp = DateTime.Now.ToString("HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-            System.Drawing.Rectangle screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
-            using System.Drawing.Bitmap desktop = new(screen.Width, screen.Height);
-            using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(desktop)) g.CopyFromScreen(screen.Location, System.Drawing.Point.Empty, screen.Size);
-            desktop.Save(Path.Combine(folder, "timeout-" + stamp + "-desktop.png"), System.Drawing.Imaging.ImageFormat.Png);
+            Pictures("timeout-" + DateTime.Now.ToString("HHmmss", System.Globalization.CultureInfo.InvariantCulture));
         }
         catch (Exception)
         {
@@ -281,14 +278,53 @@ internal sealed class StudioApp : IDisposable
     }
 
     /// <summary>
+    /// Right-clicks an element and waits for an item of the menu that opens. This is the only place in the UI tests that sends a right-click: it is real input, so
+    /// it is sent only while the Studio is in front. Another window can come in front at that moment (an installer or a PowerShell window on the VM), and then no
+    /// menu opens: only then the click is tried again, three times at most. With the Studio in front and no menu, it fails at once with the open windows and
+    /// their menu items.
+    /// </summary>
+    /// <param name="element">The element to click.</param>
+    /// <param name="expectMenuItem">The name of a menu item that shows the menu is open.</param>
+    /// <param name="log">Gets the number of tries (the test output).</param>
+    /// <param name="atCentre">True to click the middle of the element instead of its clickable point (a text editor).</param>
+    /// <returns>The menu item.</returns>
+    public AutomationElement RightClickInFront(AutomationElement element, string expectMenuItem, Action<string>? log = null, bool atCentre = false)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        for (int tries = 1; ; tries++)
+        {
+            System.Drawing.Point at = atCentre ? element.BoundingRectangle.Center() : element.GetClickablePoint();
+            Click(at, MouseButton.Right);   // checks the window in front right before the click (#2528)
+            AutomationElement? item = Retry.WhileNull(() => FindAnywhere(expectMenuItem), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result;
+            if (item is not null)
+            {
+                log?.Invoke($"right-clicks until '{expectMenuItem}' showed: {tries}");
+                return item;
+            }
+
+            bool front = IsInFront();
+            if (front || tries == 3)
+            {
+                string open = string.Join("; ", Automation.GetDesktop().FindAllChildren(By.ByProcessId(Main.Properties.ProcessId.Value))
+                    .Select(w => $"{w.ClassName} '{w.Name}': " + string.Join(", ", w.FindAllDescendants(By.ByControlType(ControlType.MenuItem)).Select(m => m.Name))));
+                throw new TimeoutException($"no '{expectMenuItem}' after {tries} right-click(s) (Studio in front: {front}; windows: {open})");
+            }
+        }
+    }
+
+    /// <summary>Gets whether the window in front belongs to the Studio (nothing is changed).</summary>
+    /// <returns>True when it does.</returns>
+    public bool IsInFront() => GetWindowThreadProcessId(GetForegroundWindow(), out uint pid) != 0 && pid == (uint)app.ProcessId;
+
+    /// <summary>
     /// Tries to bring the Studio to the front and says whether the window in front now belongs to its process (checked right before any real key is sent; Windows may refuse to
     /// change the window in front, and then no key may be sent).
     /// </summary>
     public bool BringToFront()
     {
         Main.SetForeground();
-        Thread.Sleep(150);
-        return GetWindowThreadProcessId(GetForegroundWindow(), out uint pid) != 0 && pid == (uint)app.ProcessId;
+        // asked again until Windows has moved it (#2528)
+        return Retry.WhileFalse(IsInFront, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(50)).Result;
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]

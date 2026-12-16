@@ -4,7 +4,10 @@ import { snapshotBar } from '../live-snapshots.js';
 import { el } from '../ui.js';
 import { LIVE_PARITY_TYPES as PARITY_TYPES } from '../../lib/dsp-references.mjs';
 import { whyNotLive, liveClassOf, hasLocalPreview } from '../../lib/live-class.mjs';
-import { S, subscribe } from '../store.js';
+import { S, flat, subscribe } from '../store.js';
+import { blockVersion, songVersion } from '../../lib/drum-grid.mjs';
+import { mathIsExact, playedParams } from '../../lib/ample-steps.mjs';
+import { sampleMath } from '../../lib/sample-math.mjs';
 import { foreignKeys, windowKey } from '../../lib/studio-window-key.mjs';
 import { knob } from './knob.js';
 import { toast } from '../ui.js';
@@ -278,7 +281,10 @@ async function playLocalPreview(state, params, preservePosition) {
     let filtered = audio;
     if (state.liveParams.enabled !== 'off') {
       if (!cache.decoded) cache.decoded = decodePreviewBlob(audio);
-      filtered = await renderDenoisePreview(await cache.decoded, state.liveParams, denoiseAbort.signal);
+      // the maths of the block as the build plays it (#2707): its math line, else the word of its song's version
+      const node = flat().nodes.find((n) => n.id === panel.block) || { tpl: 'denoise' };
+      const M = sampleMath(mathIsExact(playedParams(node, state.liveParams, songVersion(S.doc?.project))));
+      filtered = await renderDenoisePreview(await cache.decoded, state.liveParams, M, denoiseAbort.signal);
     }
     if (state.denoiseAbort === denoiseAbort) state.denoiseAbort = null;
     if (generation !== state.localGeneration || !state.dialog.open) return;
@@ -296,7 +302,8 @@ async function playLocalPreview(state, params, preservePosition) {
 
   const previous = playerState();
   applyPreviewLoop(state);
-  await playLivePreview(audio, (context, source, output) => liveEffectGraph(context, source, output, panel.type, state.liveParams, panel.tempo, impulse));
+  await playLivePreview(audio, (context, source, output) => liveEffectGraph(context, source, output, panel.type, state.liveParams, panel.tempo, impulse, null,
+    blockVersion(flat().nodes.find((n) => n.id === panel.block), songVersion(S.doc?.project))));
   setAuditionBlock(panel.block);
   if (generation !== state.localGeneration || !state.dialog.open) return;
   if (preservePosition && previous.duration > 0) seekFraction(previous.time / previous.duration);

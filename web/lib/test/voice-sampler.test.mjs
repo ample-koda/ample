@@ -8,9 +8,10 @@ import { renderSongSampler } from '../dsp-song-render.mjs';
 import { songFiles } from '../dsp-song-files.mjs';
 import { CONFORMANCE_SONGS } from '../dsp-references.mjs';
 import { sameSamples } from './sample-compare.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths, as the C# twins play
 
 const specs = JSON.parse(readFileSync(new URL('../../../spec/templates/sampler.json', import.meta.url), 'utf8')).sections;
-const read = (text) => readSampler('fx', sectionsOfText(text), specs, 120, 4);
+const read = (text) => readSampler('fx', sectionsOfText(text), specs, 120, 4, EXACT);
 const wav = (samples, rate = 44100) => {
   const bytes = new Uint8Array(44 + samples.length * 2), view = new DataView(bytes.buffer), put = (at, text) => [...text].forEach((c, i) => { bytes[at + i] = c.charCodeAt(0); });
   put(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); put(8, 'WAVEfmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
@@ -113,7 +114,7 @@ test('a tied note is one note for the zones of an SFZ set: one round-robin turn,
   const files = { 'a.wav': wav(sound(0), 8000), 'b.wav': wav(sound(11), 8000), 'r.wav': wav(sound(23).slice(0, 2000), 8000) };
   const render = (sfz, notes) => renderSampler({
     params: { mode: 'hold' }, patch: read('sfz { file set.sfz }'), notes, files: { ...files, 'set.sfz': new TextEncoder().encode(sfz) },
-    rate: 8000, firstBar: 1, bars: 3, samplesPerBar: 16000, beatsPerBar: 4, seed: 5n, block: 'lead',
+    rate: 8000, firstBar: 1, bars: 3, samplesPerBar: 16000, beatsPerBar: 4, seed: 5n, block: 'lead', maths: EXACT,
   }).left;
   const whole = [{ bar: 1, beat: 2, beats: 4, pitch: 60, velocity: 100 }];
   const tied = [{ bar: 1, beat: 2, beats: 2, pitch: 60, velocity: 100 }, { bar: 2, beat: 0, beats: 2, pitch: 60, velocity: 100, tie: true }];
@@ -143,7 +144,7 @@ test('a release sample with sound only on the left stays on the left and makes t
   const out = renderSampler({
     params: { file: 'hit.wav', mode: 'hold' }, patch: read('amp { release 0 ms }\nrelease-sample { file rel.wav }'),
     notes: [{ bar: 1, beat: 0, beats: 1, pitch: 60, velocity: 127 }], files: { 'hit.wav': wav(new Array(8000).fill(0), 8000), 'rel.wav': stereo },
-    rate: 8000, firstBar: 1, bars: 1, samplesPerBar: 16000, beatsPerBar: 4, seed: 5n, block: 'lead',
+    rate: 8000, firstBar: 1, bars: 1, samplesPerBar: 16000, beatsPerBar: 4, seed: 5n, block: 'lead', maths: EXACT,
   });
   assert.ok(out.left.some((v) => v !== 0));
   assert.ok(out.right.every((v) => v === 0));
@@ -158,7 +159,7 @@ test('a stereo sample of an SFZ set plays both sides (ample 2; twin of SamplerTe
   const out = renderSampler({
     params: { mode: 'hold' }, patch: read('sfz { file set.sfz }'), notes: [{ bar: 1, beat: 0, beats: 2, pitch: 60, velocity: 127 }],
     files: { 'st.wav': bytes, 'set.sfz': new TextEncoder().encode('<region> sample=st.wav key=60\n') },
-    rate: 8000, firstBar: 1, bars: 1, samplesPerBar: 16000, beatsPerBar: 4, seed: 5n, block: 'lead',
+    rate: 8000, firstBar: 1, bars: 1, samplesPerBar: 16000, beatsPerBar: 4, seed: 5n, block: 'lead', maths: EXACT,
   });
   assert.ok(out.left.some((v) => v > 0) && out.left.every((v) => v >= 0));
   assert.ok(out.right.some((v) => v < 0) && out.right.every((v) => v <= 0));

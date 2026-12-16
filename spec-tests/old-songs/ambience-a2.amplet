@@ -1,0 +1,16 @@
+composition "Old song ambience a2" { ample 2  tempo 100  master-seed 2515 }
+
+# ambience: a stretch of hits.wav repeated with crossfades of the block (the variation comes from the block seed).
+# Sound file: files/hits.wav, a copy of tools/dsp-fixtures/hits.wav (2 s, 44.1 kHz, mono; made by tools/dsp-fixtures/make-hits.cjs of this repository, no third-party audio).
+
+ambience room at 1 for 2 {
+  file files/hits.wav
+  segment 2 s
+  crossfade 0.3 s
+  variation 30%
+}
+
+master master {
+  tail off
+  from room.audio -> audio
+}

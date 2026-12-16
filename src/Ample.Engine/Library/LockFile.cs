@@ -231,8 +231,8 @@ public static class LockFile
                 continue;
             }
 
-            string full = Path.Combine(m.Path, a.RelPath);
-            if (a.Missing || !File.Exists(full))
+            string? full = Ample.Storage.Library.Library.FileInMount(m, a.RelPath);
+            if (a.Missing || full is null)
             {
                 checks.Add(new LockCheck(e, "missing", $"'{e.Name}' is gone from '{m.Name}'."));
                 continue;

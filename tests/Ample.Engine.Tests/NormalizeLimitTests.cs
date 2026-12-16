@@ -40,7 +40,7 @@ public sealed class NormalizeLimitTests
         return await ExtraEffects.All.Single(r => r.BlockType == "normalize").RenderAsync(request, CancellationToken.None);
     }
 
-    private static double Lufs(IReadOnlyList<RenderOutput> outputs) => Loudness.IntegratedLufs(Wav.Decode(outputs.Single(o => o.Role == "out").Data).Samples, Rate) ?? double.NaN;
+    private static double Lufs(IReadOnlyList<RenderOutput> outputs) => Loudness.IntegratedLufs(Wav.Decode(outputs.Single(o => o.Role == "out").Data).Samples, Rate, SampleMath.Legacy) ?? double.NaN;
 
     private static string? Report(IReadOnlyList<RenderOutput> outputs) =>
         outputs.FirstOrDefault(o => o.Role == "report") is { } r ? Encoding.UTF8.GetString(r.Data) : null;
@@ -69,10 +69,10 @@ public sealed class NormalizeLimitTests
             }
 
             gainDb = Math.Clamp(gainDb, -60, maxGain);
-            legacy = Dsp.DbToLinear(gainDb);
+            legacy = Dsp.DbToLinear(gainDb, SampleMath.Legacy);
         }
 
-        Assert.Equal(legacy, NormalizeRenderer.GainOf(peak, () => lufs, mode, peakTarget, target, maxGain));
+        Assert.Equal(legacy, NormalizeRenderer.GainOf(peak, () => lufs, mode, peakTarget, target, maxGain, SampleMath.Legacy));
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-const effects = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator', 'strum']);
+const effects = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator', 'strum', 'marbles']);
 const instruments = new Set(['gm', 'synth', 'piano', 'bass', 'sampler', 'guitar', 'delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'mda-piano']);
 const disabled = (node) => !node || node.disabledBy || node.flags?.includes('disabled');
 

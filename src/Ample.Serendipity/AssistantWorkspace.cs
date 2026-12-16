@@ -133,8 +133,7 @@ public sealed class AssistantWorkspace
     private void SaveBaseline()
     {
         string file = BaselineOf(Root);
-        File.WriteAllText(file + ".tmp", System.Text.Json.JsonSerializer.Serialize(before));
-        File.Move(file + ".tmp", file, overwrite: true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(file, System.Text.Json.JsonSerializer.Serialize(before));
     }
 
     private static bool IsHash(string? text) => text is { Length: 64 } && text.All(c => char.IsAsciiDigit(c) || c is >= 'A' and <= 'F');

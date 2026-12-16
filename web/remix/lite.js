@@ -1,6 +1,7 @@
 // AMPLE Remix: the page. A file tree, an editor, build and play. Everything is kept on this browser (lite-store.mjs); the server only builds what it is sent.
 // Plan: plan/lite/PLAN.md. This file imports nothing of Studio except the token helper (api.js) and the language client (lsp.js).
 
+import { CURRENT_AMPLE } from '../lib/drum-kit-names.mjs';
 import { initToken, getToken } from '../app/api.js';
 import { buildForm, sendSummary, sizeText, withHashes, checkBuild, describe, neededFiles, pickEntry } from './lite-build.mjs';
 import { missingFileDiagnostics } from './lite-missing-files.mjs';
@@ -301,7 +302,7 @@ async function openProject(id) {
 }
 
 const SONG_TEMPLATE = (name) => songTemplate(name);   // a starter song that plays: chords, a bass and a beat through a mixer to the master (lite-templates.mjs)
-const COMPONENT_TEMPLATE = (name) => `/** What this component does, in one sentence. */\ncomponent koda.lite.${name.replace(/[^A-Za-z0-9]/g, '') || 'thing'} version 1.0.0 current {\n  id "demo.koda.lite.${name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'thing'}"\n\n  input source: Notes\n  output notes: Notes\n\n  process {\n    emit source\n  }\n}\n`;
+const COMPONENT_TEMPLATE = (name) => `ample ${CURRENT_AMPLE}\n/** What this component does, in one sentence. */\ncomponent koda.lite.${name.replace(/[^A-Za-z0-9]/g, '') || 'thing'} version 1.0.0 current {\n  id "demo.koda.lite.${name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'thing'}"\n\n  input source: Notes\n  output notes: Notes\n\n  process {\n    emit source\n  }\n}\n`;
 
 async function newProject() {
   const name = await dialog({ title: 'New project', field: { label: 'Project name', value: 'My song' }, ok: 'Create' });
@@ -1322,14 +1323,19 @@ async function start() {
   const shared = sharedDemoId(location.hash);
   if (last) await openProject(last); else showEmptyFile();
   const emptyWorkspace = !last;
-  document.documentElement.dataset.liteReady = 'true';
   const shareLink = /^\/(?:mix|m|s)\/([0-9A-HJKMNP-TV-Z]{8})\/?$/.exec(location.pathname);
   const manageCode = /^#manage=([0-9A-Z]{26})$/.exec(location.hash)?.[1];
   if (shareLink && manageCode) openManage({ id: shareLink[1], code: manageCode, token: getToken });   // the management link of the maker
   else if (shareLink) runShareLink(shareLink[1]);   // a link to a shared song
   else if (shared) runShared(shared);   // a shared demo: the window with the steps, then Play
   else if (/[#&]song=/.test(location.hash)) importSongFromHash().catch((error) => toast(errorText(error), 'error'));   // layered sounds from the docs
-  else if (emptyWorkspace) await openShared(DEFAULT_DEMO);   // nothing is kept yet (a first visit, or after Reset workspace): the AMPLE demo song is there to look at, not built and not played
+  else if (emptyWorkspace) {
+    // nothing is kept yet (a first visit, or after Reset workspace): the AMPLE demo song is there to look at, not built and not played. Ready only once it is
+    // in the editor: a text typed after "ready" was overwritten when the demo came in late (#2796)
+    try { await openShared(DEFAULT_DEMO); } finally { document.documentElement.dataset.liteReady = 'true'; }
+    return;
+  }
+  document.documentElement.dataset.liteReady = 'true';
 }
 
 /** #song=<base64url of UTF-8 text>&title=<encoded title> (the docs site sends layered previews this way): a NEW local project with that song.amplet, opened, not built. */

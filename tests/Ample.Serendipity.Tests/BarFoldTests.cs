@@ -407,9 +407,7 @@ public sealed partial class BarFoldTests
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     [GeneratedRegex("\\s(Click|SubmenuOpened|PreviewMouseDown|PreviewMouseUp|MouseMove|ValueChanged|Checked|Unchecked)=\"[^\"]*\"")]

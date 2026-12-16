@@ -1,4 +1,5 @@
 import { pause } from './yield-slice.mjs';
+import { floatAll } from './float-all.mjs';
 import { serverDb } from './server-int.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
@@ -25,12 +26,19 @@ export async function delayAudio(audio, params, signal, tempo = 120, firstBar = 
   if (isCurve(params.time) || isCurve(params.feedback)) return delayCurved(audio, params, signal, tempo, firstBar);
   const frames = audio.channels[0]?.length || 0, length = syncSamples(params, audio.sampleRate, tempo) || Math.max(1, Math.floor(Math.max(1, Math.min(2000, value(params.time, 250))) * audio.sampleRate / 1000));
   const feedback = Math.max(0, Math.min(90, value(params.feedback, 35))) / 100, mix = Math.max(0, Math.min(100, value(params.mix, 30))) / 100, channels = [];
+  const feedbackHundredths = Math.round(Math.max(0, Math.min(90, value(params.feedback, 35))) * 100), mixHundredths = Math.round(Math.max(0, Math.min(100, value(params.mix, 30))) * 100);
   for (const source of audio.channels) {
-    const echo = new Float32Array(frames), output = new Float32Array(frames);
+    const fl = floatAll(), echo = new (fl ? Float64Array : Float32Array)(frames), output = new Float32Array(frames);
     for (let start = 0; start < frames; start += 65536) {
       signal?.throwIfAborted();
       const end = Math.min(frames, start + 65536);
       for (let i = start; i < end; i++) {
+        if (fl) {
+          // float mode (ample 3): the build's order with feedback and mix in hundredths of a percent, no clip
+          if (i >= length) echo[i] = source[i - length] + echo[i - length] * feedbackHundredths / 10000;
+          output[i] = source[i] + echo[i] * mixHundredths / 10000;
+          continue;
+        }
         if (i >= length) echo[i] = source[i - length] + echo[i - length] * feedback;
         output[i] = Math.max(-1, Math.min(1, source[i] + echo[i] * mix));
       }
@@ -56,10 +64,11 @@ async function delayCurved(audio, params, signal, tempo, firstBar) {
   const moves = !!times && times.some((v) => v !== times[0]);
   const fixedTime = Math.round(Math.max(1, Math.min(2000, value(params.time, 250))) * 100), fixedFeedback = Math.max(0, Math.min(90, value(params.feedback, 35)));
   const mix = Math.max(0, Math.min(100, value(params.mix, 30))) / 100, channels = [];
+  const mixHundredths = Math.round(Math.max(0, Math.min(100, value(params.mix, 30))) * 100);
   const at = (curve, i) => curve[Math.min(i, curve.length - 1)];
   const between = (line, a, frac) => line[a] + ((a > 0 ? line[a - 1] : 0) - line[a]) * frac / 65536;
   for (const source of audio.channels) {
-    const echo = new Float64Array(frames), output = new Float32Array(frames);
+    const echo = new Float64Array(frames), output = new Float32Array(frames), fl = floatAll();
     for (let start = 0; start < frames; start += 65536) {
       signal?.throwIfAborted();
       const end = Math.min(frames, start + 65536);
@@ -67,6 +76,13 @@ async function delayCurved(audio, params, signal, tempo, firstBar) {
         const q16 = synced ? synced * 65536 : delayQ16(times ? Math.round(at(times, i) * 100) : fixedTime, rate, moves);
         const feedback = (feedbacks ? Math.max(0, Math.min(90, at(feedbacks, i))) : fixedFeedback) / 100;
         const whole = Math.floor(q16 / 65536), frac = q16 % 65536, a = i - whole;
+        if (fl) {
+          // float mode (ample 3): the build's DelayD, the feedback in hundredths of a percent (a curve rounded to them), no clip
+          const feedbackHundredths = feedbacks ? Math.max(0, Math.min(9000, Math.round(at(feedbacks, i) * 100))) : Math.round(fixedFeedback * 100);
+          if (a >= 0) echo[i] = between(source, a, frac) + between(echo, a, frac) * feedbackHundredths / 10000;
+          output[i] = source[i] + echo[i] * mixHundredths / 10000;
+          continue;
+        }
         if (a >= 0) echo[i] = between(source, a, frac) + between(echo, a, frac) * feedback;
         output[i] = Math.max(-1, Math.min(1, source[i] + echo[i] * mix));
       }

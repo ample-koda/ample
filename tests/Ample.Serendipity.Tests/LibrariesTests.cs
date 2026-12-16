@@ -13,8 +13,7 @@ public sealed class LibrariesTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "Ample.sln"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), root!);
         session.LibraryHome = Path.Combine(folder, "home");
         Directory.CreateDirectory(Path.Combine(folder, "sounds"));

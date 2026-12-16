@@ -54,9 +54,15 @@ const PLAY_GLYPH = '<svg class="glyph" viewBox="0 0 24 24" fill="currentColor" a
 const STOP_GLYPH = '<svg class="glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>';
 
 // the one Stop button (cancels a build, otherwise stops the audio), the Play button and the line that says what plays
+let lastPlaybackKey = '';
 function renderPlaybackState(state = playerState()) {
   const button = $('#btn-stop');
   if (!button) return;
+  // the player calls this every frame while a song plays: write the header only when what it shows changed
+  const key = [state.playing, state.loading, state.take, state.source, state.auditionBlock, state.loop, !!S.aiPlaying, liveActive(),
+    !!S.build.running, clientPreviewRunning(), masterTake(), Object.keys(S.build.takes || {}).length].join('|');
+  if (key === lastPlaybackKey && button.isConnected) return;
+  lastPlaybackKey = key;
   const hearing = state.playing || !!state.loading || !!S.aiPlaying || liveActive();   // a live preview of a component is something Stop ends too   // pending playback can be cancelled with Stop too
   const clientBuilding = clientPreviewRunning() && !S.build.running;
   const stopper = stopButton({ building: !!S.build.running || clientPreviewRunning(), playing: hearing });

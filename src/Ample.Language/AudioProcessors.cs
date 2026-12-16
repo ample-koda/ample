@@ -42,7 +42,7 @@ public static class AudioProcessors
 {
     private static readonly HashSet<string> NotProcessors = new(StringComparer.Ordinal)
     {
-        "group", "bus", "mixer", "join", "master", "send", "splitter", "crossfade", "variants", "import-audio", "ambience", "ace-music", "ai-voice", "voice-clone",
+        "group", "bus", "mixer", "join", "master", "send", "splitter", "crossfade", "variants", "import-audio", "import-amplet", "ambience", "ace-music", "ai-voice", "voice-clone",
         "vocoder", "talkbox", "convolution", "delay-llama", "miauw",
     };
 

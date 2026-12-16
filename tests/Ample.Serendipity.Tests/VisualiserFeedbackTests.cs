@@ -1136,12 +1136,13 @@ public sealed class VisualiserFeedbackTests
         a.Step(p);
         b.Vertex = new Shift();
         b.Step(p);
-        int plain = ((48 * 160) + 40) * 4, moved = ((48 * 160) + 40 - 24) * 4;   // 0.25 of half the short side is 12 pixels at this size, so the dot lands left of its place
+        int plain = ((48 * 160) + 40) * 4, moved = ((48 * 160) + 40 - 12) * 4;   // 0.25 of half the short side is 12 pixels at this size, so the dot lands left of its place
         Assert.True(a.Pixels[plain] > 100);
         Assert.True(b.Pixels[plain] < a.Pixels[plain]);
         Assert.Equal(b.Pixels.Length, a.Pixels.Length);
         Assert.NotEqual(a.Pixels, b.Pixels);
-        Assert.True(moved >= 0);
+        Assert.True(b.Pixels[moved] > 100, "the dot is 12 pixels to the left with the vertex function");   // #2531: was moved >= 0, a constant
+        Assert.True(a.Pixels[moved] < b.Pixels[moved], "without the function the dot stays in its place");
     }
 
     [Fact]

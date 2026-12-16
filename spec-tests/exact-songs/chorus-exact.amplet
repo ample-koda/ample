@@ -1,0 +1,27 @@
+composition "Chorus preview" { ample 3  takes 16  tempo 96  master-seed 17 }
+
+# exact-songs (#2519): chorus-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+midi-clip phrase {
+  chords C Am F G
+  bars 4
+}
+
+synth source {
+  math exact
+  wave triangle
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+chorus widen {
+  depth 5 ms
+  period 1500 ms
+  mix 50 %
+  from source.audio -> audio
+}
+
+master master {
+  tail off
+  from widen.audio -> audio
+}

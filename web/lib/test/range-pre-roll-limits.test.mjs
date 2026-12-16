@@ -32,7 +32,7 @@ test('plain synth: a pre-roll over the working-set limit falls back before it re
 
 test('pitched sample set: a pre-roll over the working-set limit falls back before it renders', () => {
   self.message = null;
-  pitchedWorker({ data: { samples: [{ pitch: 60, sourceRate: rate, data: new Float32Array(4410).fill(0.1).buffer }], notes: chain, mode: 'piano', gainDb: 0,
+  pitchedWorker({ data: { exact: true, samples: [{ pitch: 60, sourceRate: rate, data: new Float32Array(4410).fill(0.1).buffer }], notes: chain, mode: 'piano', gainDb: 0,
     sampleRate: rate, firstBar: longSong, bars: 1, samplesPerBar } });
   assert.match(self.message?.error ?? '', /working-set limit/);
 });
@@ -122,6 +122,7 @@ test('20,000 notes in one rising chain: the pre-roll takes one pass', () => {
   const notes = Array.from({ length: 20000 }, (_, i) => ({ bar: 1 + Math.floor(i / 16), beat: (i % 16) / 4, beats: 1, pitch: 60 }));
   const started = performance.now(), from = preRollBar(notes, { firstBar: 1251, samplesPerBar, tailFrames: 1000 }), took = performance.now() - started;
   assert.equal(from, 1);
+  // test-pattern-ok: about 36 ms alone, the pass-after-pass reading it guards took 1,400 ms: 1 s is a 28x margin over the fix
   assert.ok(took < 1000, `${took.toFixed(0)} ms (pass after pass took about 1,400 ms)`);
 });
 

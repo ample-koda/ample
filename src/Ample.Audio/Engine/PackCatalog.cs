@@ -24,6 +24,28 @@ public static class PackCatalog
     /// <summary>The name of the embedded catalog.</summary>
     public const string ResourceName = "audio-packs-index.json";
 
+    /// <summary>
+    /// The licence kinds of a pack (<c>licenseKind</c> in the catalog): a real CC0 dedication, "free to use" (the author only says it is free,
+    /// with no licence text), a credit is needed (CC BY).
+    /// </summary>
+    public static readonly IReadOnlyList<string> LicenseKinds = ["cc0", "free", "credit"];
+
+    /// <summary>The short label of a licence kind, the one place that words it (AMPLE Tune-up, <c>ample packs</c>, the health check).</summary>
+    /// <param name="kind">The kind: cc0, free or credit.</param>
+    /// <returns>"CC0", "Free to use" or "Credit needed"; "Free to use" for a kind that is not known (never claims more than free).</returns>
+    public static string LicenseLabel(string? kind) => kind switch
+    {
+        "cc0" => "CC0",
+        "credit" => "Credit needed",
+        _ => "Free to use",
+    };
+
+    /// <summary>The kind of a catalog entry: its <c>licenseKind</c> when valid, else credit for the tier licensed and free for the rest.</summary>
+    /// <param name="kind">The <c>licenseKind</c> of the entry (may be empty).</param>
+    /// <param name="tier">The tier of the pack.</param>
+    /// <returns>One of <see cref="LicenseKinds"/>.</returns>
+    public static string LicenseKindOf(string? kind, string tier) => kind is not null && LicenseKinds.Contains(kind) ? kind : tier == "licensed" ? "credit" : "free";
+
     /// <summary>The longest tip that is read; a longer one is left out.</summary>
     public const int MaxTipLength = 600;
 

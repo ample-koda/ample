@@ -40,7 +40,7 @@ test('visual and data blocks have a reason that can follow "No audio of its own:
 test('the Advanced window previews the same blocks as before the hard-coded set was retired', () => {
   const before = ['eq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'volume', 'convolution', 'denoise', 'chorus', 'tremolo', 'pan', 'width',
     'phaser', 'flanger', 'gate', 'limiter', 'bitcrusher', 'deesser', 'master', 'basskit', 'orbitkick', 'galactic'];   // basskit, orbitkick, galactic: live worklets
-  const since = ['mda-leslie', 'tape', 'talkbox', 'mda-loudness'];   // added later, with its own worklet in the live chain (studio/preview/audio.js)
+  const since = ['mda-leslie', 'tape', 'talkbox', 'mda-loudness', 'mda-subsynth'];   // added later, with its own worklet in the live chain (studio/preview/audio.js)
   assert.deepEqual(Object.keys(LIVE_CLASS).filter(hasLocalPreview).sort(), [...before, ...since].sort());
 });
 

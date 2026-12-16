@@ -2,15 +2,57 @@
 // The drum grid and the default kit are applied where a drums block is played (playParams in drum-grid.mjs), because the grid step must run once.
 import { oldRangeParams } from './old-ranges.mjs';
 import { OLD_CHOICES, oldChoiceReadAs } from './old-choices.mjs';
-import { blockVersion } from './drum-grid.mjs';
+import { blockVersion, CURRENT_VERSION, LEGACY_KITS } from './drum-grid.mjs';
+import { LEGACY_OVERSAMPLE } from './distortion-core.mjs';
 import { tiesRestrike } from './note-frames.mjs';
+
+// the physical models whose sound the tuning changes (PhysicalTuning.Models)
+/** The sets whose file names are 12 semitones off the sound (SetTuning.cs): the packs by name; a project folder may be a copy, which only its files tell (the server decides). */
+const SET_TYPES = new Set(['bass', 'piano', 'guitar']);
+const SHIFTED_PACKS = new Set([
+  'pack:free/growlybass/sustain', 'pack:free/black-and-blue-basses/babyblue', 'pack:free/black-and-blue-basses/darkblack',
+  'pack:free/black-and-green-guitars/green-electric', 'pack:free/osiris-piano/upright',
+]);
+/** SetTuning.MayShift: a shifted pack, or a project folder (not a pack, not an .sfz file). */
+export function mayShiftSet(value) {
+  const v = String(value ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return SHIFTED_PACKS.has(v) || (!v.startsWith('pack:') && v.includes('/') && !v.endsWith('.sfz'));
+}
+
+/** The word that keeps the built-in beats of a drums block on the step, as ample 1 and 2 played them (DrumFeel.Legacy). */
+export const DRUM_FEEL_LEGACY = 'ample-legacy-v0.2.2';
+const cleanWord = (value) => String(value ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim();
+/** DrumFeel.Moved: a value that is not 0 (a curve or a control counts as moving). */
+export function drumFeelMoved(params, name) {
+  const value = cleanWord(params?.[name]).replace(/[%\s]+$/, '');
+  return value !== '' && !(/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(value) && Number(value) === 0);
+}
+/** DrumFeel.KeepLegacy: a drums block of the built-in sound (LEGACY_KITS) that humanizes needs the legacy word to keep its ample 2 sound (swing moves no hit of the beats). */
+export function drumFeelLegacy(params) {
+  const kit = cleanWord(params?.kit);
+  return LEGACY_KITS.includes(kit) && drumFeelMoved(params, 'humanize');
+}
+/** DrumFeel.Moves for the parameters as played (after the steps): the built-in beats follow swing and humanize unless the block says the legacy word. */
+export const drumFeelMoves = (params) => cleanWord(params?.feel).toLowerCase() !== DRUM_FEEL_LEGACY;
+
+/** The word that keeps the platform's maths of ample 1 and 2 (MathReading.Legacy). */
+export const MATH_LEGACY = 'ample-legacy-v0.2.2';
+/** The block types whose samples depend on the maths (MathReading.Types). */
+export const MATH_TYPES = new Set(['ace-music', 'ai-voice', 'ambience', 'autotune', 'bass', 'convolution', 'denoise', 'drum-voice',
+  'drums', 'gm', 'granular', 'guitar', 'import-audio', 'macro', 'mda-dx10', 'mda-epiano', 'mda-piano', 'miauw', 'midi-render', 'modal',
+  'normalize', 'orbitkick', 'physical', 'piano', 'pitch', 'rewind', 'ringmod', 'sampler', 'sequencer', 'speech', 'synth',
+  'talkbox', 'trim', 'vocoder']);
+/** MathReading.IsExact for the parameters as played (after the steps): the engine's own maths unless the block says the legacy word. */
+export const mathIsExact = (params) => cleanWord(params?.math).toLowerCase() !== MATH_LEGACY;
+
+export const TUNING_MODELS = new Set(['stifkarp', 'flute', 'saxofony', 'blowhole', 'bowed', 'plucked', 'sitar', 'mandolin', 'guitar', 'percflut']);
 
 /**
  * The parameters a live chain plays for a graph node ({ tpl, hasSections, params }) of a song of `version`: its written values with the knob changes on top,
  * read through the steps (review P2-6 of #2021: every block, not only the sampler and the note effects). The steps give the same values when applied again.
  */
-export const playedParams = (node, override = {}, version = 2) =>
-  stepParams(node?.tpl, { ...(node?.params || {}), ...override }, { sections: Boolean(node?.hasSections), version: blockVersion(node, version) });
+export const playedParams = (node, override = {}, version = CURRENT_VERSION) =>
+  stepParams(node?.tpl, { ...(node?.params || {}), ...override }, { sections: Boolean(node?.hasSections), version: blockVersion(node, version), model: node?.saturationModel ?? null });
 
 /**
  * True when a piano or sampler node of a song of `version` strikes every piece of a tied note again (twin of TieJoin.Restrikes): its played parameters say
@@ -18,9 +60,42 @@ export const playedParams = (node, override = {}, version = 2) =>
  */
 export const restrikesTies = (node, version) => tiesRestrike(playedParams(node, {}, version));
 
-/** The parameters of a block of a song of `version` as the build reads them (all steps except the drum ones); a block with sections is never upgraded. */
-export function stepParams(type, params, { sections = false, version = 2 } = {}) {
-  if (blockVersion({ tpl: type, hasSections: sections }, version) >= 2 || !params) return params;
+/**
+ * The parameters of a block of a song of `version` as the build reads them (all steps except the drum ones). A block with sections reads as ample 2 or later
+ * (blockVersion), so the ample 1 steps never reach it and the steps from ample 2 on do. `model`: the saturation model of a distortion (DistortionVersions.ModelOf,
+ * sent by the server as saturationModel), or null for the plain distortion.
+ */
+export function stepParams(type, params, { sections = false, version = CURRENT_VERSION, model = null } = {}) {
+  const read = blockVersion({ tpl: type, hasSections: sections }, version);
+  if (read >= CURRENT_VERSION || !params) return params;
+  let out = read < 2 ? oneToTwo(type, params, { sections, version }) : params;
+  // 2 -> 3: a delay-llama bent its peaks with a soft knee in ample 2 (ample 3: limit clean): the step writes limit ample-legacy-v0.2.2 (LlamaLimit.KeepKnee)
+  if (type === 'delay-llama' && out.limit === undefined) {   // also a block switched off: switched on again, it keeps the reading of its song
+    out = { ...out, limit: 'ample-legacy-v0.2.2' };
+  }
+  // 2 -> 3: a physical string or wind played the lengths of STK in ample 2 (ample 3: tuning exact): tuning ample-legacy-v0.2.2 (PhysicalTuning.KeepLegacy)
+  if (type === 'physical' && out.tuning === undefined && TUNING_MODELS.has(String(out.model ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim())) {
+    out = { ...out, tuning: 'ample-legacy-v0.2.2' };
+  }
+  // 2 -> 3: a bass, piano or guitar read the file names of a set as written in ample 2 (ample 3: tuning exact for growlybass and the other shifted sets):
+  // the step writes tuning ample-legacy-v0.2.2 where the set may be one (SetTuning.KeepLegacy without facts)
+  if (SET_TYPES.has(type) && out.tuning === undefined && mayShiftSet(out.set)) out = { ...out, tuning: 'ample-legacy-v0.2.2' };
+  // 2 -> 3: ample 2 shaped a distortion at four points on a line (ample 3: 4x): the step writes oversample ample-legacy-v0.2.2 (DistortionVersions.KeepOldShaping);
+  // a block with a saturation model does not run the plain distortion and is left as it is (oversample next to a model is an error there)
+  if (type === 'distortion' && out.oversample === undefined && !model) out = { ...out, oversample: LEGACY_OVERSAMPLE };
+  // 2 -> 3: humanize moves the built-in beat-A and beat-B in ample 3 (feel all); ample 2 kept them on the step: feel ample-legacy-v0.2.2 (DrumFeel.KeepLegacy)
+  if (type === 'drums' && out.feel === undefined && drumFeelLegacy(out)) out = { ...out, feel: DRUM_FEEL_LEGACY };
+  // 2 -> 3: ample 2 counted the notes of midi, gm and midi-render in bars of four quarters (ample 3: the song's meter): meter ample-legacy-v0.2.2
+  // (MidiMeter.KeepLegacy; the build writes it only outside 4/4, where it is heard; in 4/4 the two read the same)
+  if ((type === 'midi' || type === 'gm' || type === 'midi-render') && out.meter === undefined) out = { ...out, meter: 'ample-legacy-v0.2.2' };
+  // 2 -> 3: a block makes its samples with the engine's own maths in ample 3 (math exact); ample 2 used the platform's C library: math ample-legacy-v0.2.2
+  // (MathReading.KeepLegacy, for every type of MathReading.Types)
+  if (MATH_TYPES.has(type) && out.math === undefined) out = { ...out, math: MATH_LEGACY };
+  return out;
+}
+
+// the steps from ample 1 to ample 2 (a block that reads as ample 1 only)
+function oneToTwo(type, params, { sections, version }) {
   let out = oldRangeParams(type, params, { sections, version });
   // a sampler, a piano and a sample-set bass with slides struck every piece of a tied note again in 0.1.32 (ample 2 joins them): the step writes ties restrike
   if ((type === 'sampler' || type === 'piano' || type === 'bass') && out.ties === undefined) out = { ...out, ties: 'restrike' };

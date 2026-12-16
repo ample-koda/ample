@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace Ample.Serendipity.Playback;
 
 /// <summary>
@@ -76,6 +74,23 @@ public sealed class AudioMix
             bool found = now.Any(e => ReferenceEquals(e.Voice, voice));
             Volatile.Write(ref entries, [.. now.Where(e => !e.Ended && !ReferenceEquals(e.Voice, voice))]);
             return found;
+        }
+    }
+
+    /// <summary>Puts one voice in the place of another in one step (any thread but the audio thread): no buffer hears both or neither.</summary>
+    /// <param name="old">The voice that leaves.</param>
+    /// <param name="voice">The voice that comes in.</param>
+    /// <returns>False when the old voice was not in the mix (nothing is changed).</returns>
+    public bool Replace(IAudioVoice old, IAudioVoice voice)
+    {
+        ArgumentNullException.ThrowIfNull(old);
+        ArgumentNullException.ThrowIfNull(voice);
+        lock (gate)
+        {
+            Entry[] now = Volatile.Read(ref entries);
+            if (!now.Any(e => ReferenceEquals(e.Voice, old) && !e.Ended)) return false;
+            Volatile.Write(ref entries, [.. now.Where(e => !e.Ended && !ReferenceEquals(e.Voice, old) && !ReferenceEquals(e.Voice, voice)), new Entry(voice)]);
+            return true;
         }
     }
 

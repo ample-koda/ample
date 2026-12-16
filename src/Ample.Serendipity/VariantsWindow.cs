@@ -281,7 +281,10 @@ public sealed class VariantsWindow : Window
         row.Children.Add(Act("▶", $"Play take {v.Index + 1}", () => _ = PlayAsync(v.TakeId, false)));
         TextBox scoreBox = new()
         {
-            Text = score?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty, Width = 40, Margin = new Thickness(0, 0, 6, 0), ToolTip = "Your score 0-100",
+            Text = score?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
+            Width = 40,
+            Margin = new Thickness(0, 0, 6, 0),
+            ToolTip = "Your score 0-100",
         };
         AutomationProperties.SetName(scoreBox, $"Score of take {v.Index + 1}");
         scoreBox.LostKeyboardFocus += (_, _) => VariantMarks.Score(v.TakeId, scoreBox.Text);
@@ -316,8 +319,12 @@ public sealed class VariantsWindow : Window
         body.Children.Add(row);
         Border card = new()
         {
-            Child = body, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 6), BorderThickness = new Thickness(picked ? 2 : 1),
-            BorderBrush = picked ? EffectPlot.Paint(0x00, 0x7A, 0xCC) : EffectPlot.Paint(0x3F, 0x3F, 0x46), Opacity = flag == "rej" ? 0.55 : 1,
+            Child = body,
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 6),
+            BorderThickness = new Thickness(picked ? 2 : 1),
+            BorderBrush = picked ? EffectPlot.Paint(0x00, 0x7A, 0xCC) : EffectPlot.Paint(0x3F, 0x3F, 0x46),
+            Opacity = flag == "rej" ? 0.55 : 1,
         };
         AutomationProperties.SetName(card, $"Variant {v.Index + 1}");
         return card;

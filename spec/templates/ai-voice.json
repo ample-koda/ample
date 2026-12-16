@@ -260,6 +260,17 @@
         "faer",
         "faer-else-local"
       ]
+    },
+    {
+      "name": "math",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines). The renderer of this block uses fixed maths on every machine, so the word only steers the pitch-bend step (a bend that comes with its notes bends the sound with the chosen maths)."
     }
   ],
   "innerGraph": "voice",

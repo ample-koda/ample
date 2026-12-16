@@ -6,6 +6,7 @@ using Ample.Language;
 namespace Ample.Core.Tests;
 
 /// <summary>A twin of added hits mixes a stretch at a time (<see cref="StreamingInstruments.BlockMix"/>): every sample is the one the frame-by-frame mix gives.</summary>
+[Collection("Streaming block mix (process-wide static)")]
 public sealed class PulseBlockMixTests
 {
     [Theory]
@@ -31,7 +32,7 @@ public sealed class PulseBlockMixTests
         {
             StreamingInstruments.BlockMix = blocks;
             IStreamingInstrument twin = StreamingInstruments.Create(
-                block, EngineRig.Spec.Templates["sampler"], System.Text.Encoding.UTF8.GetBytes(notes), new StreamTiming(1, 88200, 44100, 44100), 4, 1, rig.ProjectRoot)!;
+                block, EngineRig.Spec.Templates["sampler"], System.Text.Encoding.UTF8.GetBytes(notes), Ample.Testing.TwinTimings.Sixteen(1, 88200, 44100, 44100), 4, 1, rig.ProjectRoot)!;
             Assert.True(((ISeekableInstrument)twin).SkipTo(from));
             List<int> all = [];
             int[] sizes = [1, 7, 512, 33, 4096, 15, 16, 17];
@@ -100,7 +101,7 @@ public sealed class PulseBlockMixTests
         {
             StreamingInstruments.BlockMix = blocks;
             IStreamingInstrument twin = StreamingInstruments.Create(
-                block, EngineRig.Spec.Templates[type], notes, new StreamTiming(1, 88200, 44100, 44100), 4, 1, rig.ProjectRoot)!;
+                block, EngineRig.Spec.Templates[type], notes, Ample.Testing.TwinTimings.Sixteen(1, 88200, 44100, 44100), 4, 1, rig.ProjectRoot)!;
             List<int> all = [];
             int[] sizes = [1, 7, 512, 33, 4096, 15, 16, 17, 513];
             for (int pass = 0; pass < 2; pass++)

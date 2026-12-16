@@ -8,8 +8,7 @@ public sealed class AcceptRollbackTests
     [Fact]
     public async Task A_failed_accept_puts_back_the_files_that_were_written_and_removes_the_new_ones()
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         string root = ampleRoot ?? throw new InvalidOperationException("AMPLE root not found.");
         string folder = Path.Combine(Path.GetTempPath(), "ample-ai-rollback-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";
@@ -52,8 +51,7 @@ public sealed class AcceptRollbackTests
     [Fact]
     public async Task Rolling_back_with_nothing_written_changes_nothing()
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         string root = ampleRoot ?? throw new InvalidOperationException("AMPLE root not found.");
         string folder = Path.Combine(Path.GetTempPath(), "ample-ai-rollback-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";
@@ -83,8 +81,7 @@ public sealed class AcceptRollbackTests
     [Fact]
     public async Task A_failed_second_accept_puts_back_only_its_own_writes_and_keeps_the_first()
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         string root = ampleRoot ?? throw new InvalidOperationException("AMPLE root not found.");
         string folder = Path.Combine(Path.GetTempPath(), "ample-ai-rollback-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";

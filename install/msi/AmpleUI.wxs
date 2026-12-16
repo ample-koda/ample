@@ -11,6 +11,7 @@
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <?include StudioCheck.wxi ?>
+  <?include FeatureState.wxi ?>
   <Fragment>
     <UI Id="WixUI_AmpleFeatureTree">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
@@ -36,7 +37,28 @@
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
 
       <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
-      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="AmpleCustomizeDlg" Condition="LicenseAccepted = &quot;1&quot;" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="AmpleCustomizeDlg" Order="1" Condition="LicenseAccepted = &quot;1&quot; AND NOT WIX_UPGRADE_DETECTED" />
+      <!-- an update over an older AMPLE: the page with the check boxes (installed parts stay ticked and grey), not the tree -->
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="AmpleUpdateDlg" Order="2" Condition="LicenseAccepted = &quot;1&quot; AND WIX_UPGRADE_DETECTED" />
+
+      <Publish Dialog="AmpleUpdateDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
+      <Publish Dialog="AmpleUpdateDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="NOT Installed" />
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="SpawnDialog" Value="AmpleNeedStudioDlg" Order="1" Condition="NOT ($(UpdateStudioChosen))" />
+      <!-- what this page does to the features (a major upgrade installs the new product as a fresh one, so every part is named: the ticked ones are added, the others removed) -->
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="AddLocal" Value="Web" Order="2" Condition="WEB_SEL = 1" />
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="Remove" Value="Web" Order="3" Condition="NOT WEB_SEL" />
+<?if $(HasHub) = 1?>
+      <!-- AddLocal Web does not add the child Hub of a feature that is absent (a Change that adds the web studio): the web entry always has its hub -->
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="AddLocal" Value="Hub" Order="4" Condition="WEB_SEL = 1" />
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="Remove" Value="Hub" Order="5" Condition="NOT WEB_SEL" />
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="AddLocal" Value="HubAutostart" Order="6" Condition="WEB_SEL = 1 AND AUTOSTART_SEL = 1" />
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="Remove" Value="HubAutostart" Order="7" Condition="NOT (WEB_SEL = 1 AND AUTOSTART_SEL = 1)" />
+<?endif?>
+<?if $(HasNative) = 1?>
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="AddLocal" Value="Native" Order="8" Condition="NATIVE_SEL = 1" />
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="Remove" Value="Native" Order="9" Condition="NOT NATIVE_SEL" />
+<?endif?>
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="10" Condition="$(UpdateStudioChosen)" />
 
       <Publish Dialog="AmpleCustomizeDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
       <Publish Dialog="AmpleCustomizeDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="NOT Installed" />
@@ -47,13 +69,14 @@
       <Publish Dialog="BrowseDlg" Control="OK" Event="SetTargetPath" Value="[_BrowseProperty]" Order="3" />
       <Publish Dialog="BrowseDlg" Control="OK" Event="EndDialog" Value="Return" Order="4" />
 
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="AmpleCustomizeDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode = &quot;Change&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="AmpleCustomizeDlg" Order="1" Condition="NOT WIX_UPGRADE_DETECTED AND (NOT Installed OR WixUI_InstallMode = &quot;Change&quot;)" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="AmpleUpdateDlg" Order="4" Condition="WIX_UPGRADE_DETECTED OR (Installed AND WixUI_InstallMode = &quot;Change&quot;)" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="3" Condition="Installed AND PATCH" />
 
       <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
 
-      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="AmpleCustomizeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="AmpleUpdateDlg" />
       <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
       <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
       <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
@@ -88,6 +111,8 @@
         </Control>
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.CustomizeDlgBannerBitmap)" />
         <Control Id="Text" Type="Text" X="25" Y="55" Width="320" Height="20" Text="!(loc.AmpleCustomizeDlgText)" />
+        <!-- AMPLE: why Next is grey -->
+        <Control Id="Reason" Type="Text" X="25" Y="201" Width="335" Height="9" Text="!(loc.AmpleNeedStudio)" HideCondition="$(StudioChosen)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
         <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.CustomizeDlgDescription)" />
@@ -99,13 +124,44 @@
         <Control Id="ItemSize" Type="Text" X="215" Y="140" Width="131" Height="50" Text="!(loc.CustomizeDlgItemSize)">
           <Subscribe Event="SelectionSize" Attribute="Text" />
         </Control>
-        <Control Id="Location" Type="Text" X="90" Y="210" Width="200" Height="20" Text="!(loc.CustomizeDlgLocation)" HideCondition="Installed">
+        <Control Id="Location" Type="Text" X="90" Y="212" Width="200" Height="20" Text="!(loc.CustomizeDlgLocation)" HideCondition="Installed">
           <Subscribe Event="SelectionPath" Attribute="Text" />
           <Subscribe Event="SelectionPathOn" Attribute="Visible" />
         </Control>
-        <Control Id="LocationLabel" Type="Text" X="25" Y="210" Width="65" Height="10" Text="!(loc.CustomizeDlgLocationLabel)" HideCondition="Installed">
+        <Control Id="LocationLabel" Type="Text" X="25" Y="212" Width="65" Height="10" Text="!(loc.CustomizeDlgLocationLabel)" HideCondition="Installed">
           <Subscribe Event="SelectionPathOn" Attribute="Visible" />
         </Control>
+      </Dialog>
+
+      <!-- AMPLE: the page of an update or a change. The installer adds, it does not remove: a part that is installed is ticked and grey (the rules are in FeatureState.wxi,
+           the properties come from registry searches in Package.wxs), a part that is not installed can be ticked. Windows "Apps > Uninstall" removes. -->
+      <Dialog Id="AmpleUpdateDlg" Width="370" Height="270" Title="!(loc.CustomizeDlg_Title)">
+        <Control Id="Web" Type="CheckBox" X="25" Y="90" Width="320" Height="18" Property="WEB_SEL" CheckBoxValue="1" Text="!(loc.AmpleUpdateWeb)"
+                 DisableCondition="$(WebWas)" />
+        <Control Id="WebNote" Type="Text" X="43" Y="108" Width="300" Height="10" Text="!(loc.AmpleUpdateInstalled)" HideCondition="NOT ($(WebWas))" />
+<?if $(HasNative) = 1?>
+        <Control Id="Native" Type="CheckBox" X="25" Y="124" Width="320" Height="18" Property="NATIVE_SEL" CheckBoxValue="1" Text="!(loc.AmpleUpdateNative)"
+                 DisableCondition="$(NativeWas)" />
+        <Control Id="NativeNote" Type="Text" X="43" Y="142" Width="300" Height="10" Text="!(loc.AmpleUpdateInstalled)" HideCondition="NOT ($(NativeWas))" />
+<?endif?>
+<?if $(HasHub) = 1?>
+        <Control Id="Autostart" Type="CheckBox" X="25" Y="158" Width="320" Height="18" Property="AUTOSTART_SEL" CheckBoxValue="1" Text="!(loc.AmpleUpdateAutostart)"
+                 DisableCondition="$(AutostartWas)" />
+        <Control Id="AutostartNote" Type="Text" X="43" Y="176" Width="300" Height="10" Text="!(loc.AmpleUpdateAutostartNote)" />
+<?endif?>
+        <Control Id="Reason" Type="Text" X="25" Y="200" Width="320" Height="24" Text="!(loc.AmpleNeedStudio)" HideCondition="$(UpdateStudioChosen)" />
+        <Control Id="Back" Type="PushButton" X="192" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="248" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)"
+                 DisableCondition="NOT ($(UpdateStudioChosen))" EnableCondition="$(UpdateStudioChosen)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.CustomizeDlgBannerBitmap)" />
+        <Control Id="Text" Type="Text" X="25" Y="55" Width="320" Height="30" Text="!(loc.AmpleUpdateDlgText)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.AmpleUpdateDlgDescription)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="210" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.AmpleUpdateDlgTitle)" />
       </Dialog>
 
       <!-- AMPLE: shown when Next is pressed with neither studio chosen -->

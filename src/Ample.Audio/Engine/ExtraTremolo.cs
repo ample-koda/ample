@@ -77,6 +77,76 @@ internal sealed class TremoloRenderer : ExtraEffect
         return Out(Encode(l, rr, rate, stereo || pan));
     }
 
+    /// <inheritdoc/>
+    protected override bool HasFloatPath => true;
+
+    /// <summary>
+    /// The float path (ample 3): the same wave, gate and gains as <see cref="Process"/>, in double at the 16-bit scale (x * 32768), with no rounding and
+    /// no clip. JS twin: web/lib/clientside-tremolo.mjs (the gains and the wave are shared there too).
+    /// </summary>
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] fl, float[] fr, int rate, bool stereo) = FloatInput(r);
+        bool pan = Text(r, "mode") == "autopan";
+        bool equalPower = Text(r, "law") == "equal-power";
+        double depth = Math.Clamp(Num(r, "depth", 50), 0, 100) / 100;
+        double width = Math.Clamp(Num(r, "width", 100), 0, 100) / 100;
+        double hz = Math.Clamp(Num(r, "rate", 4), 0.05, 40);
+        string sync = Text(r, "sync");
+        double wholeNote = r.SamplesPerBar * 4.0 / r.BeatsPerBar;
+        double? period = TremoloMath.SyncedPeriod(sync, wholeNote);
+        bool synced = period is not null;
+        if (period is double samples) hz = rate / samples;
+
+        double phase0 = Num(r, "phase", 0) / 360;
+        string shape = Text(r, "shape");
+        string pattern = shape == "gate" ? Text(r, "pattern") : string.Empty;
+        double stepLength = r.SamplesPerBar / (4.0 * r.BeatsPerBar);
+        if (shape == "gate" && period is double step) stepLength = step;
+        long origin = (long)(r.FirstBar - 1) * r.SamplesPerBar;
+        int n = fl.Length;
+        double[]? rateCurve = synced ? null : CurveReader.PerSample(Text(r, "rate"), r.SamplesPerBar, rate, 1, checked((int)origin + n), 0.05, 40);
+        double[]? depthCurve = CurveReader.PerSample(Text(r, "depth"), r.SamplesPerBar, rate, r.FirstBar, n, 0, 100);
+        double[]? phaseCurve = CurveReader.PerSample(Text(r, "phase"), r.SamplesPerBar, rate, r.FirstBar, n, 0, 360);
+        double[]? widthCurve = pan && stereo ? CurveReader.PerSample(Text(r, "width"), r.SamplesPerBar, rate, r.FirstBar, n, 0, 100) : null;
+        double accumulated = 0;
+        if (rateCurve is not null)
+        {
+            for (int j = 0; j < origin; j++) accumulated += rateCurve[j] / rate;
+        }
+
+        float[] l = new float[n];
+        float[] rr = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            double phaseNow = phaseCurve is null ? phase0 : phaseCurve[i] / 360, depthNow = depthCurve is null ? depth : depthCurve[i] / 100;
+            double t = ((origin + i) * hz / rate) + phaseNow;
+            if (rateCurve is not null)
+            {
+                t = accumulated + phaseNow;
+                accumulated += rateCurve[origin + i] / rate;
+            }
+
+            double lfo = shape == "gate" ? GateLevel(pattern, origin + i, stepLength, rate) : TremoloMath.Wave(shape, t - Math.Floor(t));
+            double a = fl[i] * 32768.0, b = stereo ? fr[i] * 32768.0 : a;
+            if (pan)
+            {
+                (double gl, double gr) = TremoloMath.PanGains(depthNow, lfo, equalPower);
+                if (stereo) (a, b) = TremoloMath.Narrow(a, b, widthCurve is null ? width : widthCurve[i] / 100);
+                l[i] = (float)((a * gl) / 32768.0);
+                rr[i] = (float)((b * gr) / 32768.0);
+            }
+            else
+            {
+                double up = 1 - (depthNow * (1 - lfo) / 2);
+                l[i] = (float)((a * up) / 32768.0);
+                rr[i] = (float)((b * up) / 32768.0);
+            }
+        }
+
+        return Out(EncodeFloat(l, rr, rate, stereo || pan));
+    }
+
     /// <summary>How open one pattern character is, from 0 to 1: x, X and 1 are fully open (1 stays open so older patterns keep their meaning), a to i are 10 to 90 percent, anything else (like .) is closed.</summary>
     /// <param name="c">The pattern character.</param>
     /// <returns>The openness.</returns>

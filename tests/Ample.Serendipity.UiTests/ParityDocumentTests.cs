@@ -1,5 +1,4 @@
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 
 namespace Ample.Serendipity.UiTests;
@@ -11,7 +10,7 @@ public sealed class ParityDocumentTests
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(200);
 
     // spec parity/tabs: "the open song has a tab, and opening files adds tabs that can be switched and closed"
-    [UiFact]
+    [RealInputUiFact]
     public void Opening_files_adds_tabs_that_can_be_switched_and_closed_with_the_keys()
     {
         using StudioApp studio = StudioApp.Start();
@@ -25,21 +24,21 @@ public sealed class ParityDocumentTests
         studio.Need(studio.DocumentTab("song.amplet"));   // the first tab stays
         studio.DocumentTab("song.amplet")!.Parent.Patterns.SelectionItem.Pattern.Select();   // the tab item is the parent of its text
         UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.DocumentTab("song.amplet")!.Parent.Patterns.SelectionItem.Pattern.IsSelected.Value, Wait, Poll).Result);
-        studio.Main.Focus();
-        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.F4);   // closes the active tab (song.amplet has no changes: no question)
+        studio.FocusForKeys(studio.Main);
+        studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.F4);   // closes the active tab (song.amplet has no changes: no question)
         UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.DocumentTab("song.amplet") is null, Wait, Poll).Result);
         studio.Need(studio.DocumentTab("second.amplet"));
     }
 
     // spec parity/transport: "Space plays and stops, Ctrl+B builds, and typing in a field keeps the space"
-    [UiFact]
+    [RealInputUiFact]
     public void A_space_typed_in_a_text_field_stays_in_the_field_and_starts_nothing()
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
         AutomationElement search = studio.WaitFor("Search Solution Explorer");
-        search.Focus();
-        Keyboard.Type("a b");
+        studio.FocusForKeys(search);
+        studio.Type("a b");
         UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => search.Patterns.Value.Pattern.Value.Value == "a b", Wait, Poll).Result, search.Patterns.Value.Pattern.Value.Value);
         Assert.DoesNotContain("Building", studio.StatusText(), StringComparison.Ordinal);   // the space did not play (or build) the song
     }

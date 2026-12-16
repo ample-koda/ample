@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using Ample.Core.Abstractions;
 using Ample.Storage.Projects;
@@ -65,7 +64,7 @@ internal static class TxFlac
 {
     private static readonly ConcurrentDictionary<string, FlacPreview> Previews = new(StringComparer.Ordinal);
 
-    internal static string Exe => Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured ? configured : "ffmpeg";
+    internal static string Exe => Ffmpeg.Program();
 
     /// <summary>Gets a test by id.</summary>
     public static FlacPreview Get(string id) => Previews.TryGetValue(id, out FlacPreview? p) ? p : throw new AmpleException("AMP5460", "This FLAC listening test does not exist (anymore). Listen again.");
@@ -162,26 +161,12 @@ internal static class TxFlac
 
     private static async Task RunAsync(string[] arguments, CancellationToken ct)
     {
-        ProcessStartInfo info = new(Exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
-        foreach (string a in arguments)
+        // the one runner (#2542): a cancel or a run past the limit kills ffmpeg with its children
+        const string Missing = "FLAC needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.";
+        (int exit, _, string error) = await Ffmpeg.RunAsync(Exe, arguments, Ffmpeg.Limit, "AMP5461", Missing, null, ct).ConfigureAwait(false);
+        if (exit != 0)
         {
-            info.ArgumentList.Add(a);
-        }
-
-        try
-        {
-            using Process process = Process.Start(info) ?? throw new AmpleException("AMP5461", "FLAC needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.");
-            Task<string> err = process.StandardError.ReadToEndAsync(ct);
-            _ = process.StandardOutput.ReadToEndAsync(ct);
-            await process.WaitForExitAsync(ct).ConfigureAwait(false);
-            if (process.ExitCode != 0)
-            {
-                throw new AmpleException("AMP5461", "ffmpeg could not convert the audio: " + (await err.ConfigureAwait(false)).Trim().Split('\n').FirstOrDefault());
-            }
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            throw new AmpleException("AMP5461", "FLAC needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.");
+            throw new AmpleException("AMP5461", "ffmpeg could not convert the audio: " + error.Trim().Split('\n').FirstOrDefault());
         }
     }
 

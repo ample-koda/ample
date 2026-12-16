@@ -53,6 +53,9 @@ public sealed class SegmentInput
     private readonly long windowFrames;
     private readonly int mask;
     private readonly short[][] ring;
+    private readonly float[][]? ringF;   // ample 3: the same frames as floats (null for a 16-bit song)
+    private readonly Func<long, long, float[][]?>? floatSource;
+    private float[][]? heldTailF;
 
     // written by the worker (Feed), read by the audio thread
     private long writeFrame;
@@ -122,9 +125,10 @@ public sealed class SegmentInput
     /// <param name="clock">The seconds of a monotonic clock (null: the monotonic clock); a test passes a fake one.</param>
     /// <param name="reserveFrames">The frames that must fit ahead of the audio thread besides a window (the reserve of <c>pulse.buffer</c>): the ring is made large
     /// enough, and Adaptive Live leads at least this far, so the reserve can be reached (0: two windows, the lead in bars).</param>
+    /// <param name="floatSource">The float frames of the segment <c>[start, end)</c> of a float take (ample 3), or null when the take is 16 bit.</param>
     public SegmentInput(
         SegmentStore store, Func<long, long, Func<bool>, string> keyOf, long length, int windowBars = 4, SegmentPriming? priming = null, Func<double>? clock = null,
-        long reserveFrames = 0)
+        long reserveFrames = 0, Func<long, long, float[][]?>? floatSource = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(keyOf);
@@ -140,6 +144,8 @@ public sealed class SegmentInput
         while (capacity < 2 * windowFrames || capacity < windowFrames + this.reserveFrames) capacity <<= 1;   // pre-allocated once: two windows, or the reserve and a window
         mask = capacity - 1;
         ring = [new short[capacity], new short[capacity]];
+        if (floatSource is not null) ringF = [new float[capacity], new float[capacity]];
+        this.floatSource = floatSource;
         Interlocked.Exchange(ref seekEpoch, 1);   // epoch 0 is "no place yet"
     }
 
@@ -289,11 +295,49 @@ public sealed class SegmentInput
     public int Pull(Span<short> left, Span<short> right)
     {
         int asked = Math.Min(left.Length, right.Length);
-        int epoch = Volatile.Read(ref ringEpoch);
+        if (!PullBegin(asked, out int epoch, out long at, out int n)) return 0;
+        for (int i = 0; i < n; i++)
+        {
+            int slot = (int)((at + i) & mask);
+            left[i] = ring[0][slot];
+            right[i] = ring[1][slot];
+        }
+
+        return PullEnd(asked, epoch, at, n);
+    }
+
+    /// <summary>Gets a value indicating whether the input keeps floats too (ample 3): <see cref="PullFloat"/> then gives the samples of Build's float take.</summary>
+    public bool HasFloat => ringF is not null;
+
+    /// <summary>Audio thread: as <see cref="Pull(Span{short}, Span{short})"/>, but the floats. Only for an input made with floats.</summary>
+    /// <param name="left">The left channel; only the first returned frames are written.</param>
+    /// <param name="right">The right channel, as long as <paramref name="left"/>.</param>
+    /// <returns>The frames copied.</returns>
+    public int PullFloat(Span<float> left, Span<float> right)
+    {
+        float[][] floats = ringF ?? throw new InvalidOperationException("this input keeps no floats");
+        int asked = Math.Min(left.Length, right.Length);
+        if (!PullBegin(asked, out int epoch, out long at, out int n)) return 0;
+        for (int i = 0; i < n; i++)
+        {
+            int slot = (int)((at + i) & mask);
+            left[i] = floats[0][slot];
+            right[i] = floats[1][slot];
+        }
+
+        return PullEnd(asked, epoch, at, n);
+    }
+
+    // the part of a pull before the copy: the place, the start rule, and how many frames are there
+    private bool PullBegin(int asked, out int epoch, out long at, out int n)
+    {
+        at = 0;
+        n = 0;
+        epoch = Volatile.Read(ref ringEpoch);
         if (epoch != Volatile.Read(ref seekEpoch) || epoch == 0)
         {
             Interlocked.Add(ref underruns, asked);
-            return 0;   // a seek is waiting for its first frames: the old ones are not played
+            return false;   // a seek is waiting for its first frames: the old ones are not played
         }
 
         if (startedEpoch != epoch)
@@ -302,7 +346,7 @@ public sealed class SegmentInput
             if (Volatile.Read(ref primedEpoch) != epoch && clock() - Volatile.Read(ref seekTime) < priming.MaxWaitSeconds)
             {
                 Interlocked.Add(ref heldFrames, asked);   // not yet started: waiting is not a gap
-                return 0;
+                return false;
             }
 
             startedEpoch = epoch;
@@ -314,16 +358,15 @@ public sealed class SegmentInput
             Volatile.Write(ref readEpoch, epoch);
         }
 
-        long at = readFrame;
+        at = readFrame;
         long available = Volatile.Read(ref writeFrame) - at;
-        int n = (int)Math.Min(asked, Math.Max(0, available));
-        for (int i = 0; i < n; i++)
-        {
-            int slot = (int)((at + i) & mask);
-            left[i] = ring[0][slot];
-            right[i] = ring[1][slot];
-        }
+        n = (int)Math.Min(asked, Math.Max(0, available));
+        return true;
+    }
 
+    // the part after the copy: a seek during it voids the copy, the read position moves, the shortage is counted
+    private int PullEnd(int asked, int epoch, long at, int n)
+    {
         if (Volatile.Read(ref ringEpoch) != epoch || Volatile.Read(ref seekEpoch) != epoch) n = 0;   // a seek began while copying: what was copied may be new frames
         if (n > 0) CountApproximate(at, at + n);
         Volatile.Write(ref readFrame, at + n);
@@ -363,6 +406,7 @@ public sealed class SegmentInput
             Volatile.Write(ref spanCount, 0);
             lastWriteApproximate = false;
             heldTail = null;
+            heldTailF = null;
             Volatile.Write(ref writeFrame, target);
             Volatile.Write(ref feederEpoch, epoch);
             Volatile.Write(ref ringEpoch, epoch);   // last: the audio thread adopts the new start only after this
@@ -407,7 +451,10 @@ public sealed class SegmentInput
     /// that come next take them over as they are (so the exact frames start at a segment boundary); null for none.</param>
     /// <param name="framesPerSecond">The frames of this unit per wall second it took to make them (its pre-roll included), or 0 when not known. The start rule takes
     /// it as the producer's rate, so a unit made fast enough starts the place with its own frames instead of after the measuring time.</param>
-    public ApproximatePut PutApproximate(int epoch, long start, short[][] frames, short[][]? tail = null, double framesPerSecond = 0)
+    /// <param name="floatFrames">The same frames as floats (a float take, ample 3), or null.</param>
+    /// <param name="floatTail">The same tail as floats, or null.</param>
+    public ApproximatePut PutApproximate(
+        int epoch, long start, short[][] frames, short[][]? tail = null, double framesPerSecond = 0, float[][]? floatFrames = null, float[][]? floatTail = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
         lock (ringLock)
@@ -429,6 +476,11 @@ public sealed class SegmentInput
                 int slot = (int)(f & mask);
                 ring[0][slot] = frames[0][f - start];
                 ring[1][slot] = frames[frames.Length > 1 ? 1 : 0][f - start];
+                if (ringF is not null)
+                {
+                    ringF[0][slot] = floatFrames is null ? frames[0][f - start] / 32768f : floatFrames[0][f - start];
+                    ringF[1][slot] = floatFrames is null ? frames[frames.Length > 1 ? 1 : 0][f - start] / 32768f : floatFrames[floatFrames.Length > 1 ? 1 : 0][f - start];
+                }
             }
 
             int index = Volatile.Read(ref spanCount);
@@ -439,6 +491,7 @@ public sealed class SegmentInput
             Interlocked.Add(ref approximateWritten, end - at);
             Volatile.Write(ref writeFrame, end);
             heldTail = tail is { Length: > 0 } && tail[0].Length > 0 ? tail : null;
+            heldTailF = heldTail is null ? null : floatTail;
             heldStart = end;
             heldEnd = end + (heldTail?[0].Length ?? 0);
             Prime(end >= length && heldTail is null ? SegmentFeed.End : SegmentFeed.Filled, framesPerSecond);   // pulse.mode quick: nothing else decides the start
@@ -461,6 +514,7 @@ public sealed class SegmentInput
     private bool DropHeld()
     {
         heldTail = null;   // the frames before it are not the ones it follows
+        heldTailF = null;
         return true;
     }
 
@@ -476,6 +530,11 @@ public sealed class SegmentInput
             int slot = (int)(f & mask);
             ring[0][slot] = tail[0][f - heldStart];
             ring[1][slot] = tail[1][f - heldStart];
+            if (ringF is not null)
+            {
+                ringF[0][slot] = heldTailF is null ? tail[0][f - heldStart] / 32768f : heldTailF[0][f - heldStart];
+                ringF[1][slot] = heldTailF is null ? tail[1][f - heldStart] / 32768f : heldTailF[1][f - heldStart];
+            }
         }
 
         int index = Volatile.Read(ref spanCount);
@@ -486,6 +545,7 @@ public sealed class SegmentInput
         Interlocked.Add(ref approximateWritten, heldEnd - heldStart);
         Volatile.Write(ref writeFrame, heldEnd);
         heldTail = null;
+        heldTailF = null;
         Prime(SegmentFeed.Filled, 0);
         return true;
     }
@@ -605,6 +665,7 @@ public sealed class SegmentInput
                 return any ? SegmentFeed.Filled : SegmentFeed.Missing;
             }
 
+            float[][]? exactFloats = ringF is null ? null : floatSource!(seg.Start, seg.End);   // the exact floats of the same segment (null: widen the 16-bit ones)
             bool handedOver = false;
             long handFrame = 0;
             lock (ringLock)
@@ -621,6 +682,11 @@ public sealed class SegmentInput
                     int slot = (int)(f & mask);
                     ring[0][slot] = samples[0][f - seg.Start];
                     ring[1][slot] = samples[samples.Length > 1 ? 1 : 0][f - seg.Start];
+                    if (ringF is not null)
+                    {
+                        ringF[0][slot] = exactFloats is null ? samples[0][f - seg.Start] / 32768f : exactFloats[0][f - seg.Start];
+                        ringF[1][slot] = exactFloats is null ? samples[samples.Length > 1 ? 1 : 0][f - seg.Start] / 32768f : exactFloats[exactFloats.Length > 1 ? 1 : 0][f - seg.Start];
+                    }
                 }
 
                 at = segEnd;

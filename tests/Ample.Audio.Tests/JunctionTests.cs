@@ -23,10 +23,9 @@ public sealed class JunctionTests
         Assert.Equal("/d /s /c \"mklink /J \"C:\\x\\link\" \"C:\\y&z\\target\"\"", Junction.Arguments("C:\\x\\link", "C:\\y&z\\target"));
     }
 
-    [Fact]
+    [WindowsFact("mklink /J is Windows only")]
     public void A_folder_name_with_a_command_separator_is_linked_and_nothing_else_is_run()
     {
-        if (!OperatingSystem.IsWindows()) return;   // mklink /J is Windows only
         string work = Path.Combine(Path.GetTempPath(), "ample-junction-" + Guid.NewGuid().ToString("N"));
         string target = Path.Combine(work, "t&mkdir pwned&x");
         string link = Path.Combine(work, "l&mkdir pwned&y");

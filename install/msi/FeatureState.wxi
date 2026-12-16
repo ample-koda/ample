@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  What is installed already, as MSI condition text (included by Package.wxs and AmpleUI.wxs, like StudioCheck.wxi). The properties come from registry searches in
+  Package.wxs: the markers of the features in HKCU\Software\AMPLE\msi, and the Run value "AMPLE Hub" (the tray starts when I sign in; the hub and the Tune-up
+  switch share it, so it says "installed and active"). A version before the web marker is told by the Start menu markers of the web entries.
+  The update dialog shows such a feature ticked and greyed: this installer adds, it does not remove (Windows "Apps > Uninstall" does).
+-->
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?define WebWas = "WEB_MARK OR WEB_MENU OR WEB_MENU2" ?>
+  <?define NativeWas = "NATIVE_MARK" ?>
+  <?define AutostartWas = "AUTOSTART_MARK" ?>
+  <?define ShowUpdate = "WEB_MARK OR WEB_MENU OR WEB_MENU2 OR NATIVE_MARK" ?>
+  <!-- the rule of the update dialog: at least one studio ticked -->
+<?if $(HasNative) = 1?>
+  <?define UpdateStudioChosen = "WEB_SEL = 1 OR NATIVE_SEL = 1" ?>
+<?else?>
+  <?define UpdateStudioChosen = "WEB_SEL = 1" ?>
+<?endif?>
+</Include>

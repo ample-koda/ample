@@ -3,15 +3,15 @@ namespace Ample.Language.Tests;
 [Trait("Category", "Modules")]
 public sealed class ModuleTests
 {
-    private const string Groove = "# A drum and bass groove.\nmodule groove version 1.2\nparam kit kit/tape\ninput chords\noutput audio mix.mix\n\nbass bass {\n  from in.chords -> notes\n}\ndrums drums {\n  kit $kit\n}\nmixer mix {\n  from drums.audio -> audio1\n  from bass.audio -> audio2\n}\n";
+    private const string Groove = "ample 1\n# A drum and bass groove.\nmodule groove version 1.2\nparam kit kit/tape\ninput chords\noutput audio mix.mix\n\nbass bass {\n  from in.chords -> notes\n}\ndrums drums {\n  kit $kit\n}\nmixer mix {\n  from drums.audio -> audio1\n  from bass.audio -> audio2\n}\n";
 
     private const string Song = "composition \"demo\" { ample 1  tempo 92  master-seed 424242 }\nmidi-clip chords {\n  chords Am F C G\n}\nuse groove@1.0 as intro {\n  kit kit/808\n  from chords.notes -> chords\n}\nmaster master {\n  from intro.audio -> audio\n}\n";
 
     private static ModuleSource? Find(string name) => name switch
     {
         "groove" => new ModuleSource("groove", Groove, "test"),
-        "twice" => new ModuleSource("twice", "module twice version 1.0\ninput chords\noutput audio a.audio\nuse groove as a {\n  from in.chords -> chords\n}\nuse groove as b {\n  from in.chords -> chords\n}\n", "test"),
-        "loop" => new ModuleSource("loop", "module loop version 1.0\nuse loop as again {\n}\n", "test"),
+        "twice" => new ModuleSource("twice", "ample 1\nmodule twice version 1.0\ninput chords\noutput audio a.audio\nuse groove as a {\n  from in.chords -> chords\n}\nuse groove as b {\n  from in.chords -> chords\n}\n", "test"),
+        "loop" => new ModuleSource("loop", "ample 1\nmodule loop version 1.0\nuse loop as again {\n}\n", "test"),
         "broken" => new ModuleSource("broken", "module broken\nparam\n", "test"),
         _ => null,
     };
@@ -96,7 +96,7 @@ public sealed class ModuleTests
     {
         ExpandedSong e = Expand(Song.Replace("intro.audio", "intro.video", StringComparison.Ordinal));
         Assert.Contains(e.Diagnostics, d => d.Code == "AMP5325");
-        ModuleSource Bad(string n) => new(n, "module bad version 1.0\noutput audio d.audio\ndrums d {\n  kit $nothing\n}\n", "test");
+        ModuleSource Bad(string n) => new(n, "ample 1\nmodule bad version 1.0\noutput audio d.audio\ndrums d {\n  kit $nothing\n}\n", "test");
         ExpandedSong p = ModuleExpander.Expand("composition \"d\" { ample 1  tempo 92  master-seed 1 }\nuse bad as x {\n}\n", Corpus.Spec, Bad);
         Assert.Contains(p.Diagnostics, d => d.Code == "AMP5324");
     }

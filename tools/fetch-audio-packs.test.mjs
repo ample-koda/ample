@@ -5,8 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { batches, baseOf, defaultPacksFolder, inside, licenceIsFree, midiOf, noteName, planSet, safeName, sfzText, wavFrames } from './fetch-audio-packs.mjs';
+import { FREE_WITHOUT_LICENCE, batches, baseOf, defaultPacksFolder, inside, licenceIsFree, midiOf, noteName, planSet, safeName, sfzText, wavFrames } from './fetch-audio-packs.mjs';
 
+
+/** The one sentence every public text of a pack without a licence text carries (packs.json, the catalog, THIRD-PARTY-NOTICES.md). */
+const ADVICE = 'AMPLE does not give legal advice: check the terms yourself before you use or release music with these samples.';
 const tool = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fetch-audio-packs.mjs');
 const names = (set, tree) => planSet(tree, set).files.map((f) => f.name);
 
@@ -41,6 +44,8 @@ test('licence guard and batching', () => {
   assert.ok(licenceIsFree('Public Domain'));
   assert.ok(!licenceIsFree('Creative Commons Attribution 4.0'));
   assert.ok(!licenceIsFree(undefined));
+  assert.ok(!licenceIsFree('No licence text', 'some-pack'));
+  assert.ok(licenceIsFree('No licence text', 'tr-808'));
   const b = batches(Array.from({ length: 100 }, (_, i) => `path/to/file-${i}.flac`), 200);
   assert.ok(b.length > 5 && b.every((x) => x.join('   ').length <= 200) && b.flat().length === 100);
 });
@@ -64,7 +69,15 @@ test('every entry of the real packs.json is structurally sound (no network: catc
     assert.ok(['free', 'licensed', 'unverified'].includes(pack.tier), `${where}: tier must be free, licensed or unverified`);
     assert.ok(pack.title && pack.repo && pack.url && pack.author && pack.note, `${where}: title, repo, url, author and note are required`);
     assert.ok(pack.license && typeof pack.license === 'string', `${where}: license text is required`);
-    if (pack.tier === 'free') assert.ok(licenceIsFree(pack.license), `${where}: tier free but the license text does not say CC0 or public domain - move it to licensed or unverified`);
+    if (pack.tier === 'free') {
+      assert.ok(licenceIsFree(pack.license, pack.id), `${where}: tier free but the license does not say CC0 or public domain (or FREE_WITHOUT_LICENCE) - move it`);
+    }
+    assert.ok(['cc0', 'free', 'credit'].includes(pack.licenseKind), `${where}: licenseKind must be cc0, free or credit`);
+    assert.equal(pack.licenseKind === 'credit', pack.tier === 'licensed', `${where}: licenseKind credit is the tier licensed`);
+    if (pack.licenseKind === 'cc0') assert.ok(licenceIsFree(pack.license), `${where}: licenseKind cc0 needs a CC0 or public domain licence text`);
+    // FREE_WITHOUT_LICENCE is the only way in for a free pack without a CC0 text: licenseKind free and that list go together
+    assert.equal(FREE_WITHOUT_LICENCE.includes(pack.id), pack.licenseKind === 'free', `${where}: licenseKind free goes with FREE_WITHOUT_LICENCE`);
+    if (pack.licenseKind === 'free') assert.ok(pack.license.includes(ADVICE), `${where}: a pack without a licence text carries the sentence of no legal advice`);
     assert.ok(pack.licenseFile && typeof pack.licenseFile === 'string', `${where}: licenseFile is required`);
     assert.ok(Array.isArray(pack.sets) && pack.sets.length > 0, `${where}: at least one set is required`);
     const setNames = new Set();
@@ -296,4 +309,14 @@ test('the VSCO 2 CE solo violin sets: free licence, every recorded note, measure
     for (let k = 55; k <= 100; k++) for (const vel of ['0', '63']) for (let rr = 1; rr <= rrs; rr++) assert.equal(per.get(`${k}/${vel}/${rr}`), 1, `${setName}: key ${k} velocity ${vel} rr ${rr}`);
   }
   assert.ok(pack.maxMB >= 1 && pack.maxFiles >= 124, 'caps for the untrusted download');
+});
+
+test('the sentence of no legal advice is the same in packs.json, the catalog and the notices', () => {
+  const repo = path.join(path.dirname(tool), '..');
+  const read = (p) => fs.readFileSync(path.join(repo, p), 'utf8');
+  for (const id of FREE_WITHOUT_LICENCE) {
+    assert.ok(JSON.parse(read('audio-packs/packs.json')).packs.find((p) => p.id === id).license.includes(ADVICE), 'packs.json');
+    assert.ok(JSON.parse(read('audio-packs/packs-index.json')).find((p) => p.id === id).license.includes(ADVICE), 'packs-index.json');
+    assert.ok(read('THIRD-PARTY-NOTICES.md').includes(ADVICE), 'THIRD-PARTY-NOTICES.md');
+  }
 });

@@ -54,7 +54,7 @@ public sealed class PulseMdaTwinTests(ITestOutputHelper output)
     private static IStreamingInstrument? MaybeTwin(Built built, int bars = Bars)
     {
         BlockNode node = built.Doc.Blocks.Single(b => b.Name == "keys");
-        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], built.Notes["tune"], new StreamTiming(1, P.Bar, P.Rate, P.Rate), bars,
+        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], built.Notes["tune"], Ample.Testing.TwinTimings.Sixteen(1, P.Bar, P.Rate, P.Rate), bars,
             BuildEngine.SongSeed(built.Doc, node), string.Empty);
     }
 

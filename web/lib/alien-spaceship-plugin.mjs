@@ -171,12 +171,13 @@ export function makeAlienSpaceship(sampleRate) {
     c6ZFL = 0, c6ZGL = 0, c6ZHL = 0, c6ZIL = 0, c6ZJL = 0, c6ZKL = 0, c6AR = 0, c6BR = 0, c6CR = 0, c6DR = 0, c6ER = 0, c6FR = 0,
     c6GR = 0, c6HR = 0, c6IR = 0, c6JR = 0, c6KR = 0, c6LR = 0, c6MR = 0, c6NR = 0, c6OR = 0, c6PR = 0, c6QR = 0, c6RR = 0,
     c6SR = 0, c6TR = 0, c6UR = 0, c6VR = 0, c6WR = 0, c6XR = 0, c6YR = 0, c6ZAR = 0, c6ZBR = 0, c6ZCR = 0, c6ZDR = 0, c6ZER = 0,
-    c6ZFR = 0, c6ZGR = 0, c6ZHR = 0, c6ZIR = 0, c6ZJR = 0, c6ZKR = 0, f6AL = 0, f6BL = 0, f6CL = 0, f6DL = 0, f6EL = 0, f6FL = 0,
-    f6FR = 0, f6LR = 0, f6RR = 0, f6XR = 0, f6ZER = 0, f6ZKR = 0, avg6L = 0, avg6R = 0;
+    c6ZFR = 0, c6ZGR = 0, c6ZHR = 0, c6ZIR = 0, c6ZJR = 0, c6ZKR = 0;
+  // the doubles of the state are fields of s (#2744): a closure variable that holds a double is boxed again on every write, a field is not
+  const F = { f6AL: 0, f6BL: 0, f6CL: 0, f6DL: 0, f6EL: 0, f6FL: 0, f6FR: 0, f6LR: 0, f6RR: 0, f6XR: 0, f6ZER: 0, f6ZKR: 0, avg6L: 0, avg6R: 0 };
   const s = { overallscale: 0, fdb6ck: 0, reg6n: 0, derez: 0, stepped: 0, bezFraction: 0, bezTrim: 0, derezFreq: 0,
     steppedFreq: 0, bezFreqFraction: 0, bezFreqTrim: 0, earlyLoudness: 0, start: 0, ld3G: 0, ld3H: 0, ld3D: 0, ld3A: 0, ld3E: 0,
     ld3I: 0, ld3F: 0, ld3B: 0, ld3C: 0, wet: 0, A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
-  const out = [0, 0];
+  const out = [0, 0], inputs = new Float64Array(2);   // the frame in and out, made once: no number is passed or array made per frame
   function start() {
     a3AL.fill(0);
     a3BL.fill(0);
@@ -279,9 +280,9 @@ export function makeAlienSpaceship(sampleRate) {
     c6JR = c6KR = c6LR = c6MR = c6NR = c6OR = c6PR = c6QR = c6RR = 1;
     c6SR = c6TR = c6UR = c6VR = c6WR = c6XR = c6YR = c6ZAR = c6ZBR = 1;
     c6ZCR = c6ZDR = c6ZER = c6ZFR = c6ZGR = c6ZHR = c6ZIR = c6ZJR = c6ZKR = 1;
-    f6AL = f6BL = f6CL = f6DL = f6EL = f6FL = 0.0;
-    f6FR = f6LR = f6RR = f6XR = f6ZER = f6ZKR = 0.0;
-    avg6L = avg6R = 0.0;    
+    F.f6AL = F.f6BL = F.f6CL = F.f6DL = F.f6EL = F.f6FL = 0.0;
+    F.f6FR = F.f6LR = F.f6RR = F.f6XR = F.f6ZER = F.f6ZKR = 0.0;
+    F.avg6L = F.avg6R = 0.0;    
     for (let x = 0; x < bez_total; x++) {
         bez[x] = 0.0;
         bezF[x] = 0.0;
@@ -346,7 +347,9 @@ s.overallscale = 1.0;
     
     
   }
-  function frame(inputSampleL, inputSampleR) {
+  function frame(left, right) { inputs[0] = left; inputs[1] = right; return step(); }
+  function step() {
+        let inputSampleL = inputs[0], inputSampleR = inputs[1];
 
         let drySampleL = inputSampleL;
         let drySampleR = inputSampleR;
@@ -462,12 +465,12 @@ s.overallscale = 1.0;
             let earlyReflectionL = tankL;
             let earlyReflectionR = tankR; //for more alienness, early reflections are DeRezzed
             
-            a6AL[c6AL] = tankL + (f6BL * s.reg6n);
-            a6BL[c6BL] = tankL + (f6CL * s.reg6n);
-            a6CL[c6CL] = tankL + (f6DL * s.reg6n);
-            a6DL[c6DL] = tankL + (f6EL * s.reg6n);
-            a6EL[c6EL] = tankL + (f6FL * s.reg6n);
-            a6FL[c6FL] = tankL + (f6AL * s.reg6n);
+            a6AL[c6AL] = tankL + (F.f6BL * s.reg6n);
+            a6BL[c6BL] = tankL + (F.f6CL * s.reg6n);
+            a6CL[c6CL] = tankL + (F.f6DL * s.reg6n);
+            a6DL[c6DL] = tankL + (F.f6EL * s.reg6n);
+            a6EL[c6EL] = tankL + (F.f6FL * s.reg6n);
+            a6FL[c6FL] = tankL + (F.f6AL * s.reg6n);
             
             c6AL++; if (c6AL < 0 || c6AL > d6A) c6AL = 0;
             c6BL++; if (c6BL < 0 || c6BL > d6B) c6BL = 0;
@@ -483,12 +486,12 @@ s.overallscale = 1.0;
             let o6EL = a6EL[c6EL-((c6EL > d6E)?d6E+1:0)];
             let o6FL = a6FL[c6FL-((c6FL > d6F)?d6F+1:0)];
             
-            a6FR[c6FR] = tankR + (f6LR * s.reg6n);
-            a6LR[c6LR] = tankR + (f6RR * s.reg6n);
-            a6RR[c6RR] = tankR + (f6XR * s.reg6n);
-            a6XR[c6XR] = tankR + (f6ZER * s.reg6n);
-            a6ZER[c6ZER] = tankR + (f6ZKR * s.reg6n);
-            a6ZKR[c6ZKR] = tankR + (f6FR * s.reg6n);
+            a6FR[c6FR] = tankR + (F.f6LR * s.reg6n);
+            a6LR[c6LR] = tankR + (F.f6RR * s.reg6n);
+            a6RR[c6RR] = tankR + (F.f6XR * s.reg6n);
+            a6XR[c6XR] = tankR + (F.f6ZER * s.reg6n);
+            a6ZER[c6ZER] = tankR + (F.f6ZKR * s.reg6n);
+            a6ZKR[c6ZKR] = tankR + (F.f6FR * s.reg6n);
             
             c6FR++; if (c6FR < 0 || c6FR > d6F) c6FR = 0;
             c6LR++; if (c6LR < 0 || c6LR > d6L) c6LR = 0;
@@ -726,25 +729,25 @@ s.overallscale = 1.0;
             
             //-------- six
             
-            f6AL = ((o6AR*2.0) - (o6GR + o6MR + o6SR + o6YR + o6ZFR));
-            f6BL = ((o6GR*2.0) - (o6AR + o6MR + o6SR + o6YR + o6ZFR));
-            f6CL = ((o6MR*2.0) - (o6AR + o6GR + o6SR + o6YR + o6ZFR));
-            f6DL = ((o6SR*2.0) - (o6AR + o6GR + o6MR + o6YR + o6ZFR));
-            f6EL = ((o6YR*2.0) - (o6AR + o6GR + o6MR + o6SR + o6ZFR));
-            f6FL = ((o6ZFR*2.0) - (o6AR + o6GR + o6MR + o6SR + o6YR));
+            F.f6AL = ((o6AR*2.0) - (o6GR + o6MR + o6SR + o6YR + o6ZFR));
+            F.f6BL = ((o6GR*2.0) - (o6AR + o6MR + o6SR + o6YR + o6ZFR));
+            F.f6CL = ((o6MR*2.0) - (o6AR + o6GR + o6SR + o6YR + o6ZFR));
+            F.f6DL = ((o6SR*2.0) - (o6AR + o6GR + o6MR + o6YR + o6ZFR));
+            F.f6EL = ((o6YR*2.0) - (o6AR + o6GR + o6MR + o6SR + o6ZFR));
+            F.f6FL = ((o6ZFR*2.0) - (o6AR + o6GR + o6MR + o6SR + o6YR));
             
-            f6FR = ((o6ZFL*2.0) - (o6ZGL + o6ZHL + o6ZIL + o6ZJL + o6ZKL));
-            f6LR = ((o6ZGL*2.0) - (o6ZFL + o6ZHL + o6ZIL + o6ZJL + o6ZKL));
-            f6RR = ((o6ZHL*2.0) - (o6ZFL + o6ZGL + o6ZIL + o6ZJL + o6ZKL));
-            f6XR = ((o6ZIL*2.0) - (o6ZFL + o6ZGL + o6ZHL + o6ZJL + o6ZKL));
-            f6ZER = ((o6ZJL*2.0) - (o6ZFL + o6ZGL + o6ZHL + o6ZIL + o6ZKL));
-            f6ZKR = ((o6ZKL*2.0) - (o6ZFL + o6ZGL + o6ZHL + o6ZIL + o6ZJL));
+            F.f6FR = ((o6ZFL*2.0) - (o6ZGL + o6ZHL + o6ZIL + o6ZJL + o6ZKL));
+            F.f6LR = ((o6ZGL*2.0) - (o6ZFL + o6ZHL + o6ZIL + o6ZJL + o6ZKL));
+            F.f6RR = ((o6ZHL*2.0) - (o6ZFL + o6ZGL + o6ZIL + o6ZJL + o6ZKL));
+            F.f6XR = ((o6ZIL*2.0) - (o6ZFL + o6ZGL + o6ZHL + o6ZJL + o6ZKL));
+            F.f6ZER = ((o6ZJL*2.0) - (o6ZFL + o6ZGL + o6ZHL + o6ZIL + o6ZKL));
+            F.f6ZKR = ((o6ZKL*2.0) - (o6ZFL + o6ZGL + o6ZHL + o6ZIL + o6ZJL));
             
             tankL = (o6ZFL + o6ZGL + o6ZHL + o6ZIL + o6ZJL + o6ZKL)*0.001953125;
             tankR = (o6AR + o6GR + o6MR + o6SR + o6YR + o6ZFR)*0.001953125;
             
-            f6AL = (f6AL+f6AL+f6AL+Math.abs(avg6L))*0.25; avg6L = f6AL;
-            f6FR = (f6FR+f6FR+f6FR+Math.abs(avg6R))*0.25; avg6R = f6FR;
+            F.f6AL = (F.f6AL+F.f6AL+F.f6AL+Math.abs(F.avg6L))*0.25; F.avg6L = F.f6AL;
+            F.f6FR = (F.f6FR+F.f6FR+F.f6FR+Math.abs(F.avg6R))*0.25; F.avg6R = F.f6FR;
             //manipulating deep reverb tail for realism
             
             tankL += (earlyReflectionL * s.earlyLoudness);
@@ -778,5 +781,5 @@ s.overallscale = 1.0;
     return out;
   }
   start();
-  return { s, start, setup, frame };
+  return { s, start, setup, frame, step, inputs };
 }

@@ -137,7 +137,12 @@ public partial class MainWindow
 
             tabs.Add(new OpenTabState
             {
-                Path = relative, Caret = place.Caret, Top = place.Top, Left = place.Left, View = place.View, Active = ReferenceEquals(doc, active),
+                Path = relative,
+                Caret = place.Caret,
+                Top = place.Top,
+                Left = place.Left,
+                View = place.View,
+                Active = ReferenceEquals(doc, active),
             });
             if (tabs.Count >= DocumentSettings.MaxTabs) break;
         }

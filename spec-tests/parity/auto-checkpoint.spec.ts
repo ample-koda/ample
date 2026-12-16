@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { api, freshServer, openApp } from '../../web/tests/support';
+import { api, freshServer, openApp, putWorkingCopy } from '../../web/tests/support';
 
 // The "safe saves" setting: checkpoints around every save, named after what changed, and an autosave on its own.
 freshServer({ song: 'composition "beats" { ample 1  tempo 100  master-seed 3 }\ndrums drums at 1 for 4 {\n  pattern beat-A\n}\n' });
@@ -37,7 +37,7 @@ test('saving a text file gets the same checkpoints as a song (issue 153)', async
   await openApp(page, { reset: false });
   await api('/api/project/auto-checkpoint', { method: 'POST', body: { enabled: true, minutes: 5 } });
   await api('/api/file', { method: 'PUT', body: { path: 'notes.txt', text: 'first\n' } });
-  await api('/api/wc', { method: 'PUT', body: { path: 'notes.txt', text: 'first\nsecond\n' } });
+  await putWorkingCopy('notes.txt', 'first\nsecond\n');
   await api('/api/wc/save', { method: 'POST', body: { path: 'notes.txt' } });
   const names = await messages();
   expect(names.some((m) => m.startsWith('Before saved of notes.txt'))).toBe(true);
@@ -49,12 +49,12 @@ test('a save of a text file with the setting off makes no checkpoint, and suppre
   await openApp(page, { reset: false });
   await api('/api/project/auto-checkpoint', { method: 'POST', body: { enabled: false, minutes: 5 } });
   const before = (await messages()).length;
-  await api('/api/wc', { method: 'PUT', body: { path: 'notes.txt', text: 'off\n' } });
+  await putWorkingCopy('notes.txt', 'off\n');
   await api('/api/wc/save', { method: 'POST', body: { path: 'notes.txt' } });
   expect((await messages()).length).toBe(before);
   await api('/api/project/auto-checkpoint', { method: 'POST', body: { enabled: true, minutes: 5 } });
   const counted = (await messages()).length;
-  await api('/api/wc', { method: 'PUT', body: { path: 'notes.txt', text: 'quiet\n' } });
+  await putWorkingCopy('notes.txt', 'quiet\n');
   await api('/api/wc/save', { method: 'POST', body: { path: 'notes.txt', suppressCheckpoint: true } });
   expect((await messages()).length).toBe(counted);
 });
@@ -64,7 +64,7 @@ test('unsaved changes of a text file are autosaved too @slow', async ({ page }) 
   await openApp(page, { reset: false });
   await api('/api/project/auto-checkpoint', { method: 'POST', body: { enabled: true, minutes: 1 } });
   await api('/api/file', { method: 'PUT', body: { path: 'auto.txt', text: 'one\n' } });
-  await api('/api/wc', { method: 'PUT', body: { path: 'auto.txt', text: 'one\ntwo\n' } });
+  await putWorkingCopy('auto.txt', 'one\ntwo\n');
   await expect.poll(async () => (await api('/api/wc?path=auto.txt')).dirty, { timeout: 120_000 }).toBe(false);
   expect((await messages()).some((m) => m.startsWith('Autosave auto.txt'))).toBe(true);
 });

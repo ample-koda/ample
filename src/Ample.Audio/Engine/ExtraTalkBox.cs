@@ -18,7 +18,8 @@ public static class TalkBox
     /// <param name="Swap">Whether the two inputs change roles: the carrier input is analysed as the voice, the modulator input is the excitation.</param>
     /// <param name="GainDb">The gain of the result in dB.</param>
     /// <param name="QualityPercent">The order of the prediction filter, 0 to 100: from 0.1 ms to 0.5 ms of the sample rate (4 to 22 at 44100 Hz).</param>
-    public sealed record Settings(double WetPercent = 100, double DryPercent = 0, bool Swap = false, double QualityPercent = 100, double GainDb = 0)
+    /// <param name="Exact">Whether the block's maths are the engine's own (math exact, #2515); false is the platform's (ample-legacy-v0.2.2).</param>
+    public sealed record Settings(double WetPercent = 100, double DryPercent = 0, bool Swap = false, double QualityPercent = 100, double GainDb = 0, bool Exact = false)
     {
         /// <summary>The settings of a talkbox block from its parameters as the engine reads them (the block's value, else the template default).</summary>
         /// <param name="text">The parameters.</param>
@@ -27,7 +28,9 @@ public static class TalkBox
         {
             ArgumentNullException.ThrowIfNull(text);
             double Num(string name, double fallback) => ExtraEffect.NumberOf(text(name), fallback);
-            return new(Num("wet", 100), Num("dry", 0), string.Equals(text("swap").Trim().Trim('"'), "on", StringComparison.Ordinal), Num("quality", 100), Num("gain", 0));
+            return new(
+                Num("wet", 100), Num("dry", 0), string.Equals(text("swap").Trim().Trim('"'), "on", StringComparison.Ordinal), Num("quality", 100), Num("gain", 0),
+                Ample.Language.MathReading.IsExactWord(text("math")));
         }
     }
 
@@ -83,6 +86,7 @@ public static class TalkBox
         public Machine(int rate, Settings settings)
         {
             ArgumentNullException.ThrowIfNull(settings);
+            SampleMath m = settings.Exact ? SampleMath.Precise : SampleMath.Legacy;
             float fs = Math.Clamp(rate, 8000, 96000);
             float quality = (float)Math.Clamp(settings.QualityPercent, 0, 100) / 100f;
             n = Math.Min((int)(0.01633f * fs), BufMax);
@@ -90,11 +94,11 @@ public static class TalkBox
             // linear in amplitude: 100 % is the gain the original has at its default (wet 0.125, dry 0.5), 200 % twice that
             wet = 0.125f * (float)Math.Clamp(settings.WetPercent, 0, 400) / 100f;
             dry = 0.5f * (float)Math.Clamp(settings.DryPercent, 0, 400) / 100f;
-            Factor = settings.GainDb != 0 ? (float)Math.Pow(10, Math.Clamp(settings.GainDb, -60, 36) / 20) : null;
+            Factor = settings.GainDb != 0 ? (float)m.Pow(10, Math.Clamp(settings.GainDb, -60, 36) / 20) : null;
             float dp = TwoPi / n, ph = 0f;
             for (int i = 0; i < n; i++)
             {
-                window[i] = 0.5f - (0.5f * (float)Math.Cos(ph));
+                window[i] = 0.5f - (0.5f * (float)m.Cos(ph));
                 ph += dp;
             }
 
@@ -297,11 +301,12 @@ public static class TalkBox
     /// <param name="voice">The voice, samples in -1 to 1.</param>
     /// <param name="rate">The sample rate in Hz.</param>
     /// <param name="ceilingDb">The ceiling in dB above <see cref="TargetRms"/>.</param>
+    /// <param name="exact">Whether the block's maths are the engine's own (math exact, #2515).</param>
     /// <returns>A new array.</returns>
-    public static float[] LimitVoice(float[] voice, int rate, double ceilingDb)
+    public static float[] LimitVoice(float[] voice, int rate, double ceilingDb, bool exact)
     {
         ArgumentNullException.ThrowIfNull(voice);
-        VoiceLimit limit = new(rate, ceilingDb);
+        VoiceLimit limit = new(rate, ceilingDb, exact);
         float[] result = new float[voice.Length];
         for (int i = 0; i < voice.Length; i++)
         {
@@ -320,10 +325,12 @@ public static class TalkBox
         /// <summary>Initializes a new instance of the <see cref="VoiceLimit"/> class.</summary>
         /// <param name="rate">The sample rate in Hz.</param>
         /// <param name="ceilingDb">The ceiling in dB above <see cref="TargetRms"/>.</param>
-        public VoiceLimit(int rate, double ceilingDb)
+        /// <param name="exact">Whether the block's maths are the engine's own (math exact, #2515).</param>
+        public VoiceLimit(int rate, double ceilingDb, bool exact)
         {
-            ceiling = TargetRms * (float)Math.Pow(10, ceilingDb / 20);
-            back = 1f - (float)Math.Exp(-1.0 / (0.03 * rate));
+            SampleMath m = exact ? SampleMath.Precise : SampleMath.Legacy;
+            ceiling = TargetRms * (float)m.Pow(10, ceilingDb / 20);
+            back = 1f - (float)m.Exp(-1.0 / (0.03 * rate));
         }
 
         /// <summary>Forgets the gain (the start of a take).</summary>
@@ -349,6 +356,39 @@ internal sealed class TalkBoxRenderer : ExtraEffect
 
     public override string Version => "3";
 
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        if (!r.Inputs.TryGetValue("modulator", out byte[]? voiceBytes) || !r.Inputs.TryGetValue("in", out byte[]? carrierBytes))
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5482", "A talkbox needs a voice on its modulator input and a sound on its audio input.");
+        }
+
+        (float[] voiceLeft, float[] voiceRight, bool voiceStereo, int rate) = FloatTake.Decode(voiceBytes);
+        (float[] carrierLeft, float[] carrierRight, bool stereo, int carrierRate) = FloatTake.Decode(carrierBytes);
+        if (carrierRate != rate)
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5482", "The voice and the carrier of a talkbox must have the same sample rate.");
+        }
+
+        // the same steps as Process on float takes: the voice is the mean of its channels, nothing is rounded or clipped on the way out
+        float[] mono = new float[voiceLeft.Length];
+        for (int i = 0; i < mono.Length; i++)
+        {
+            mono[i] = (float)(voiceStereo ? ((double)voiceLeft[i] + voiceRight[i]) / 2 : voiceLeft[i]);
+        }
+
+        if (Text(r, "level") != "raw") mono = TalkBox.MatchVoice(mono, rate);
+        bool exact = SampleMath.Of(r).Exact;
+        if (Text(r, "limit") == "on") mono = TalkBox.LimitVoice(mono, rate, Num(r, "ceiling", 9), exact);
+        TalkBox.Settings settings = TalkBox.Settings.Of(name => Text(r, name)) with { Exact = exact };
+        float[] left = TalkBox.Process(mono, carrierLeft, rate, settings);
+        float[] right = stereo ? TalkBox.Process(mono, carrierRight, rate, settings) : left;
+        return Out(EncodeFloat(left, right, rate, stereo));
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         if (!r.Inputs.TryGetValue("modulator", out byte[]? voiceBytes) || !r.Inputs.TryGetValue("in", out byte[]? carrierBytes))
@@ -371,8 +411,9 @@ internal sealed class TalkBoxRenderer : ExtraEffect
         }
 
         if (Text(r, "level") != "raw") mono = TalkBox.MatchVoice(mono, rate);
-        if (Text(r, "limit") == "on") mono = TalkBox.LimitVoice(mono, rate, Num(r, "ceiling", 9));
-        TalkBox.Settings settings = TalkBox.Settings.Of(name => Text(r, name));
+        bool exact = SampleMath.Of(r).Exact;
+        if (Text(r, "limit") == "on") mono = TalkBox.LimitVoice(mono, rate, Num(r, "ceiling", 9), exact);
+        TalkBox.Settings settings = TalkBox.Settings.Of(name => Text(r, name)) with { Exact = exact };
         short[] Run(short[] channel) => [.. TalkBox.Process(mono, [.. channel.Select(v => v / 32768f)], rate, settings).Select(v => (short)Math.Clamp((int)Math.Round(v * 32768.0), short.MinValue, short.MaxValue))];
         short[] left = Run(carrier.Left);
         short[] right = stereo ? Run(carrier.Right) : left;

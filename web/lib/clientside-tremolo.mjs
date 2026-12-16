@@ -3,6 +3,7 @@ import { pause } from './yield-slice.mjs';
 import { gateLevel } from './trance-gate.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
+import { sin } from './engine-math.mjs';   // EngineMath of the build (ExtraTremolo.cs) in every song version (no math word)
 
 /** The shapes of the tremolo LFO (and gate, which follows its step pattern). */
 export const TREMOLO_SHAPES = ['sine', 'triangle', 'square', 'saw-up', 'saw-down', 'gate'];
@@ -27,7 +28,7 @@ export function syncedPeriod(sync, wholeNote) {
 /** The wave at a place in its cycle (0..1), -1..1, as TremoloMath.Wave. */
 export function tremoloShape(shape, frac) {
   return shape === 'triangle' ? (4 * Math.abs(frac - 0.5)) - 1 : shape === 'square' ? (frac < 0.5 ? 1 : -1)
-    : shape === 'saw-up' ? (2 * frac) - 1 : shape === 'saw-down' ? 1 - (2 * frac) : Math.sin(2 * Math.PI * frac);
+    : shape === 'saw-up' ? (2 * frac) - 1 : shape === 'saw-down' ? 1 - (2 * frac) : sin(2 * Math.PI * frac);
 }
 
 /** The autopan gains of the left and right side (wave 1 is left), linear or equal-power (the square roots), as TremoloMath.PanGains. */
@@ -44,7 +45,7 @@ export async function tremoloAudio(audio, params, tempo, firstBar, signal) {
   // a note value is a part of a whole note (four beats) in any meter, as the server: 1/8 is an eighth note in 3/4 too (tremolo 2 for the gate steps)
   const wholeNote = samplesPerBar * 4 / barBeats(), period = syncedPeriod(params.sync, wholeNote);
   if (period !== null) hz = rate / period;
-  const depth = Math.max(0, Math.min(100, Number.parseFloat(params.depth) || 0)) / 100, phase = (Number.parseFloat(params.phase) || 0) / 360, pan = params.mode === 'autopan', shape = params.shape || 'sine';
+  const depth = Math.max(0, Math.min(100, Number.parseFloat(params.depth ?? '50') || 0)) / 100, phase = (Number.parseFloat(params.phase) || 0) / 360, pan = params.mode === 'autopan', shape = params.shape || 'sine';
   const equalPower = params.law === 'equal-power', widthNumber = Number.parseFloat(params.width), width = Math.max(0, Math.min(100, Number.isFinite(widthNumber) ? widthNumber : 100)) / 100;
   if (!TREMOLO_SHAPES.includes(shape)) throw new Error(`Unsupported tremolo shape “${shape}”.`);
   const pattern = shape === 'gate' ? String(params.pattern ?? 'x.x.x.x.x.x.x.x.').replace(/^"|"$/g, '') : '';

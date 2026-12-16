@@ -8,6 +8,36 @@ namespace Ample.Serendipity;
 /// </summary>
 public static class SafeFile
 {
+    /// <summary>
+    /// Replaces a file with UTF-8 text (no byte order mark): a temporary file of <see cref="Ample.Audio.IO.AtomicFile.WriteTemp"/> (a random name, created
+    /// exclusively, so a link at a fixed temporary name is never written through, issue #2546), then <see cref="MoveOver"/>. The temporary file is removed on failure.
+    /// </summary>
+    /// <param name="path">The file (its folder must exist).</param>
+    /// <param name="text">The text.</param>
+    public static void Replace(string path, string text) => MoveTemp(Ample.Audio.IO.AtomicFile.WriteTempText(path, text), path);
+
+    /// <summary>Replaces a file with bytes, as <see cref="Replace(string, string)"/> does with text.</summary>
+    /// <param name="path">The file (its folder must exist).</param>
+    /// <param name="data">The bytes.</param>
+    public static void Replace(string path, byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        MoveTemp(Ample.Audio.IO.AtomicFile.WriteTemp(path, data), path);
+    }
+
+    private static void MoveTemp(string temp, string path)
+    {
+        try
+        {
+            MoveOver(temp, path);
+        }
+        catch
+        {
+            Ample.Audio.IO.AtomicFile.TryDelete(temp);
+            throw;
+        }
+    }
+
     /// <summary>The number of tries.</summary>
     public const int Tries = 6;
 

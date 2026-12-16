@@ -7,4 +7,12 @@
   <String Id="AmpleNeedStudio" Value="Choose at least one studio (Web studio or Windows studio) to go on." />
   <String Id="NeedOneStudio" Value="AMPLE needs at least one studio: install the feature Web, Native or both (for example ADDLOCAL=Program,Web)." />
   <String Id="RuntimeMissingText" Value="AMPLE Serendipity (the Windows studio) needs the Microsoft .NET 9 Desktop Runtime (x64), which this computer does not have yet. Install it from https://dotnet.microsoft.com/download/dotnet/9.0, or run the AMPLE setup program (setup.exe), which can install it for you." />
+  <String Id="AmpleUpdateDlgTitle" Value="{\WixUI_Font_Title}Update AMPLE" />
+  <String Id="AmpleUpdateDlgDescription" Value="Add parts of AMPLE. Parts that are installed stay." />
+  <String Id="AmpleUpdateDlgText" Value="This setup adds and updates, it does not remove. A part that is installed is ticked and grey. To remove a part, uninstall AMPLE in Windows Settings (Apps)." />
+  <String Id="AmpleUpdateWeb" Value="Web studio (in your browser)" />
+  <String Id="AmpleUpdateNative" Value="AMPLE Serendipity (the Windows studio)" />
+  <String Id="AmpleUpdateAutostart" Value="Start the tray when I sign in" />
+  <String Id="AmpleUpdateInstalled" Value="Installed already." />
+  <String Id="AmpleUpdateAutostartNote" Value="The tray and the Tune-up can switch this later too." />
 </WixLocalization>

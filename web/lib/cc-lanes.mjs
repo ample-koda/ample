@@ -3,6 +3,7 @@
 import { curveAt } from './clientside-control-curves.mjs';
 import { panPoints } from './live-pan-auto.mjs';
 import { isRandomCurve, randomCurvePoints } from './random-curves.mjs';
+import { requireMath } from './sample-math.mjs';
 
 // the index of the event of a lane that holds at a frame (of two events at one frame the later one), or -1 before the first (twin of CcLanes.Lane.IndexAt)
 function indexAt(lane, frame) {
@@ -98,10 +99,14 @@ export function readCcLanes(controls, firstBar, samplesPerBar, rate, length, ctl
       const at = indexAt(lane, clamp(frame, 0, lane.length - 1));
       return at < 0 ? fallback : lane.values[at] / 127;
     },
-    /** The value after a one-pole smoothing of ms (twin of CcLanes.Smoothed): the written values of the last eight time constants are run through the filter. */
-    smoothed(number, frame, fallback, ms, sampleRate) {
+    /**
+     * The value after a one-pole smoothing of ms (twin of CcLanes.Smoothed): the written values of the last eight time constants are run through the filter.
+     * M: the maths of the block that reads it (sample-math.mjs, #2515), required (#2707).
+     */
+    smoothed(number, frame, fallback, ms, sampleRate, M) {
+      requireMath(M);
       if (!(ms > 0) || !lanes.has(number)) return this.value(number, frame, fallback);
-      const pole = Math.exp(-1000 / (ms * sampleRate)), first = frame - Math.min(frame, Math.ceil(ms * sampleRate / 1000 * 8));
+      const pole = M.exp(-1000 / (ms * sampleRate)), first = frame - Math.min(frame, Math.ceil(ms * sampleRate / 1000 * 8));
       let y = this.value(number, first, fallback);
       for (let i = first + 1; i <= frame; i++) y = pole * y + (1 - pole) * this.value(number, i, fallback);
       return y;

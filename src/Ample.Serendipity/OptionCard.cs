@@ -1,10 +1,9 @@
-using Ample.Language;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 using System.Windows.Media;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -30,12 +29,14 @@ public static class OptionCard
     /// <param name="commit">Writes a value (path, text).</param>
     /// <param name="act">Runs a menu action (id, path): remove, reset, raw.</param>
     /// <param name="advanced">True when the card shows raw text input.</param>
+    /// <param name="accent">The colour of the knob.</param>
+    /// <param name="hear">Lets the live chain hear a value while its knob turns (path, text), or null.</param>
     /// <returns>The cell.</returns>
-    public static FrameworkElement Cell(SectionRow row, Action<string, string> commit, Action<string, string> act, bool advanced, Color accent = default)
+    public static FrameworkElement Cell(SectionRow row, Action<string, string> commit, Action<string, string> act, bool advanced, Color accent = default, Action<string, string>? hear = null)
     {
         ArgumentNullException.ThrowIfNull(row);
         if (accent == default) accent = Colors.DeepSkyBlue;
-        FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider ? KnobCell(row, commit, accent) : LabeledCell(row, commit);
+        FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider ? KnobCell(row, commit, accent, hear) : LabeledCell(row, commit);
         return ContextActions.Attach(cell, () => OptionCardLogic.MenuActions(row, advanced), id => act(id, row.Path));
     }
 
@@ -58,7 +59,8 @@ public static class OptionCard
         ArgumentNullException.ThrowIfNull(row);
         TextBlock name = new() { Text = row.Name, FontSize = 11, Margin = new Thickness(0, 0, 0, 3) };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-        AutomationValueBox box = new() { Text = row.Value, MinHeight = 32, VerticalContentAlignment = VerticalAlignment.Center };
+        AutomationValueBox box = new() { Text = row.Value, VerticalContentAlignment = VerticalAlignment.Center };
+        EditorButtons.Field(box);
         if (row.Value.Length == 0 && row.Default is { Length: > 0 }) box.ToolTip = "Default " + row.Default;
         OptionFade fade = OptionFade.Of(row.Limits, row.Value, row.Default);
         OptionFadeLook.Apply(box, fade);
@@ -85,12 +87,33 @@ public static class OptionCard
         else cell.Width = CellWidth;
         cell.Children.Add(name);
         FrameworkElement editor = Editor(row, commit);
-        editor.MinHeight = Math.Max(editor.MinHeight, 40);
+        if (OptionCardLogic.KindOf(row) == OptionControlKind.Slider) editor.MinHeight = Math.Max(editor.MinHeight, 40);   // the others are compact: their own height
         cell.Children.Add(editor);
         return cell;
     }
 
-    private static FrameworkElement KnobCell(SectionRow r, Action<string, string> commit, Color accent)
+    /// <summary>
+    /// The live audition of a block's option knobs: a plain parameter (the main card) or an option inside a section (a dotted path) is heard while its knob turns
+    /// when the block runs live (the preview places it in a copy of the block; nothing is written before the release).
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="preview">Hears a value (block, parameter or option path, value); the Studio passes <c>FuseChainHost.Preview</c>.</param>
+    /// <returns>What a knob calls while it turns.</returns>
+    public static Action<string, string> Hear(string block, Func<string, string, string, bool> preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        return (path, text) =>
+        {
+            if (Heard(path)) preview(block, path, text);
+        };
+    }
+
+    /// <summary>Whether an option path can be heard while it turns: a plain parameter or an option inside a section, not an empty path.</summary>
+    /// <param name="path">The path.</param>
+    /// <returns>True when it is heard.</returns>
+    public static bool Heard(string path) => !string.IsNullOrWhiteSpace(path);
+
+    private static FrameworkElement KnobCell(SectionRow r, Action<string, string> commit, Color accent, Action<string, string>? hear)
     {
         // one rule for every control (OptionValues): the knob and its box write only valid values; an invalid value in the song fades the cell (OptionFade)
         OptionFade fade = OptionFade.Of(r.Limits, r.Value, r.Default);
@@ -123,6 +146,7 @@ public static class OptionCard
         {
             OptionFadeLook.Moved(cell, fade);
             lcd.Text = Show(p);
+            hear?.Invoke(r.Path, lcd.Text);   // heard while it turns when the block runs live (written on release)
         };
         knob.Committed += p =>
         {
@@ -204,28 +228,31 @@ public static class OptionCard
                 return rangeBox;
             case OptionControlKind.Toggle:
                 string state = r.Value.Length > 0 ? r.Value : r.Default ?? "off";
-                ToggleButton sw = new() { Template = Skin.Lit(), Content = state, IsChecked = state == "on", MinWidth = 72, HorizontalAlignment = HorizontalAlignment.Left };
+                ToggleButton sw = new() { Content = state, IsChecked = state == "on", MinWidth = 44 };
                 OptionFade switchFade = OptionFade.Of(r.Limits, r.Value, r.Default);
                 OptionFadeLook.Apply(sw, switchFade);
                 sw.Checked += (_, _) =>
                 {
+                    sw.Content = "on";
                     OptionFadeLook.Moved(sw, switchFade);
                     commit(r.Path, "on");   // Checked and Unchecked also come from the Toggle pattern, which raises no Click
                 };
                 sw.Unchecked += (_, _) =>
                 {
+                    sw.Content = "off";
                     OptionFadeLook.Moved(sw, switchFade);
                     commit(r.Path, "off");
                 };
                 AutomationProperties.SetName(sw, AutomationName(r));
-                return sw;
+                return EditorButtons.Strip([sw]);   // one key, in the same look as the choice strips
             case OptionControlKind.Segmented:
-                WrapPanel seg = new();   // wraps in a narrow card: a label is never cut off at the edge
+                List<ToggleButton> keys = [];
+                Border seg = new();   // the strip in the look of the project; filled below
                 OptionFade segFade = OptionFade.Of(r.Limits, r.Value, r.Default);
                 OptionFadeLook.Apply(seg, segFade);
                 foreach (string choice in r.Choices!)
                 {
-                    ToggleButton b = new() { Template = Skin.Lit(), Content = choice, Padding = new Thickness(10, 2, 10, 2), MinHeight = 40 };
+                    ToggleButton b = new() { Content = choice };
                     b.IsChecked = choice == r.Value || (r.Value.Length == 0 && choice == r.Default);
                     bool done = b.IsChecked == true;
                     b.Checked += (_, _) =>
@@ -240,12 +267,14 @@ public static class OptionCard
                     };
                     b.Click += (_, _) => b.IsChecked = true;   // a click on the chosen word keeps it chosen
                     AutomationProperties.SetName(b, AutomationName(r) + " " + choice);
-                    seg.Children.Add(b);
+                    keys.Add(b);
                 }
 
+                EditorButtons.Strip(keys, seg);
                 return seg;
             case OptionControlKind.Dropdown:
-                ComboBox combo = new() { ItemsSource = r.Choices, SelectedItem = Pick(r), MinWidth = 120, MinHeight = 24 };
+                ComboBox combo = new() { ItemsSource = r.Choices, SelectedItem = Pick(r), MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Left };
+                EditorButtons.Choice(combo);
                 if (r.Value.Length == 0 && r.Default is not null) combo.ToolTip = "Default " + r.Default;
                 OptionFade comboFade = OptionFade.Of(r.Limits, r.Value, r.Default);
                 OptionFadeLook.Apply(combo, comboFade);
@@ -259,7 +288,15 @@ public static class OptionCard
                 return combo;
             default:
                 string shownText = r.Value.Length > 0 ? r.Value : r.Default ?? string.Empty;
-                AutomationValueBox box = new() { Text = shownText, MinWidth = 120, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Center };
+                AutomationValueBox box = new()
+                {
+                    Text = shownText,
+                    MinWidth = 120,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                };
+                EditorButtons.Field(box);
                 if (r.Value.Length == 0 && shownText.Length > 0) box.Opacity = 0.65;
                 OptionFade boxFade = OptionFade.Of(r.Limits, r.Value, r.Default);
                 OptionFadeLook.Apply(box, boxFade);
@@ -329,6 +366,24 @@ public static class OptionCard
 
         OptionFadeLook.Apply(icons, OptionFade.Of(r.Limits, r.Value, r.Default));
         return icons;
+    }
+
+    /// <summary>The "enabled" switch of a section as a power key for the card's header.</summary>
+    /// <param name="r">The row (an on/off option).</param>
+    /// <param name="commit">Writes a path and its text.</param>
+    /// <returns>The key.</returns>
+    public static ToggleButton PowerKey(SectionRow r, Action<string, string> commit)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        ArgumentNullException.ThrowIfNull(commit);
+        string state = r.Value.Length > 0 ? r.Value : r.Default ?? "off";
+        ToggleButton key = EditorButtons.Power();
+        key.IsChecked = state == "on";
+        key.ToolTip = r.Name;
+        key.Checked += (_, _) => commit(r.Path, "on");   // also from the Toggle pattern, which raises no Click
+        key.Unchecked += (_, _) => commit(r.Path, "off");
+        AutomationProperties.SetName(key, AutomationName(r));
+        return key;
     }
 
     /// <summary>The picker: a search box and a list of the options that are not shown, each with one line of the doc and the range.</summary>

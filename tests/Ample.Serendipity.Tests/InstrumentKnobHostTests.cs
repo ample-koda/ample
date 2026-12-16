@@ -79,7 +79,7 @@ public sealed class InstrumentKnobHostTests
         // default takes the line away: the template's value plays, as when the line is not written
         BlockNode back = FuseChainHost.Drafted(node, synth, [("cutoff", "default")])!;
         Assert.DoesNotContain(back.Parameters, p => p.Name == "cutoff");
-        Assert.Null(FuseChainHost.Drafted(node, synth, [("osc1.wave", "saw")]));   // not a parameter of the template: heard once written
+        Assert.Null(FuseChainHost.Drafted(node, synth, [("osc1.wave", "saw")]));   // a section the block does not write: heard once written
     }
 
     private static IStreamingInstrument Constant(short value, int frames) => StreamingInstruments.FromTake("x", [[.. Enumerable.Repeat(value, frames)]]);
@@ -111,7 +111,7 @@ public sealed class InstrumentKnobHostTests
     public void A_synth_twin_of_new_values_takes_over_at_the_next_pull()
     {
         byte[] notes = Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"beat\":0,\"beats\":3,\"pitch\":60,\"velocity\":100}]}");
-        StreamTiming timing = new(1, 96000, Rate, Rate, AmpleVersion: 1);
+        StreamTiming timing = new StreamTiming(1, 96000, Rate, Rate, 4, 1, false, false);
         IStreamingInstrument Synth(string gain) => StreamingInstruments.Create("synth", n => n == "gain" ? gain : string.Empty, notes, timing, 2)!;
         InstrumentInput input = new(Synth("-6 dB"), Rate, 2, notes);
         int[] buffer = new int[2 * 1000];

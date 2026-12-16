@@ -57,8 +57,7 @@ public sealed class CodexIdentityTests : IAsyncLifetime
         string script = Path.Combine(temp, "fake-codex.js");
         File.WriteAllText(script, FakeCodex);
         File.WriteAllText(Path.Combine(Home, "ai-policy.json"), new JsonObject { ["codexPath"] = script }.ToJsonString());
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         projectFolder = Path.Combine(temp, "project");
         using (OpenProject project = await ProjectStore.CreateAsync(
             new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(),

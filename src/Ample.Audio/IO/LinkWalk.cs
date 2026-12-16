@@ -4,7 +4,8 @@ namespace Ample.Audio.IO;
 
 /// <summary>
 /// The recursive walks of a folder whose content another person made (a project, a task copy). A link (junction, symlink) is followed only while it stays inside
-/// that folder and does not lead to a folder it is in, so a walk never reaches outside files and always ends (security finding 80).
+/// that folder, does not lead to a folder it is in and does not lead into a private folder (.ample), so a walk never reaches outside or private files under
+/// another name and always ends (security findings 80 and 122).
 /// </summary>
 public static class LinkWalk
 {
@@ -64,7 +65,9 @@ public static class LinkWalk
                 {
                     target = ProjectPath.Physical(entry.FullName);   // where it really ends, a link on the way included
                     bool loops = entry is DirectoryInfo && branch.Any(above => ProjectPath.IsInside(target, above));
-                    if (!ProjectPath.IsInside(rootReal, target) || loops)
+                    // a link into a private folder (.ample) is left out too: a walk of a project must not carry its private files under another name (finding 122)
+                    bool intoPrivate = ProjectPath.IsInside(rootReal, target) && ProjectPath.IsPrivate(Path.GetRelativePath(rootReal, target), anyDepth: true);
+                    if (!ProjectPath.IsInside(rootReal, target) || loops || intoPrivate)
                     {
                         left?.Add(entry.FullName);
                         continue;

@@ -1,0 +1,46 @@
+composition "Old song convolution a2" { ample 3  takes 16  tempo 96  master-seed 2515 }
+
+# exact-songs (#2519): convolution-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (4). Frozen: never edit; a new reading gets a new file.
+
+# convolution: a synth chord with the built-in room impulse response and with the hall one.
+
+midi-clip phrase at 1 for 2 {
+  chords C Am
+  bars 2
+}
+
+synth source at 1 for 2 {
+  math exact
+  wave triangle
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+convolution room {
+  math exact
+  ir room
+  mix 30 %
+  predelay 20 ms
+  length 3 s
+  level 0 dB
+  normalize on
+  from source.audio -> audio
+}
+
+convolution hall {
+  math exact
+  ir hall
+  mix 40 %
+  length 2 s
+  from source.audio -> audio
+}
+
+mixer mix {
+  from room.audio -> audio1
+  from hall.audio -> audio2
+}
+
+master master {
+  tail off
+  from mix.audio -> audio
+}

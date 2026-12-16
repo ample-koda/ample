@@ -45,6 +45,7 @@ public sealed class RegexTimeoutTests
         Stopwatch watch = Stopwatch.StartNew();
         IReadOnlyList<(int Bar, double Beat, double Length, int Pitch, int Velocity)> notes = SequenceEdits.NotesOf(row);
         Assert.Empty(notes);
+        // test-pattern-ok: a liveness bound: hostile input is read in bounded time (each expression times out at 1 s); 8 s is not a budget
         Assert.True(watch.ElapsedMilliseconds < LimitMilliseconds, "took " + watch.ElapsedMilliseconds + " ms");
         Assert.Single(SequenceEdits.NotesOf("x 1:0:1:60:90 y"));
         Assert.Single(SequenceEdits.NotesOf("12345:0:1:60:90"));
@@ -60,6 +61,7 @@ public sealed class RegexTimeoutTests
         IReadOnlyList<(int From, int To, bool Literal)> lines = ListenHighlight.NotesLines(song, span.Value);
         Assert.Single(lines);
         Assert.False(lines[0].Literal);
+        // test-pattern-ok: a liveness bound: hostile input is read in bounded time (each expression times out at 1 s); 8 s is not a budget
         Assert.True(watch.ElapsedMilliseconds < LimitMilliseconds, "took " + watch.ElapsedMilliseconds + " ms");
     }
 
@@ -70,6 +72,7 @@ public sealed class RegexTimeoutTests
         Stopwatch watch = Stopwatch.StartNew();
         (int From, int To, int Open, string Type)? span = ListenHighlight.BlockSpan(song, "lead");
         if (span is { } s) Assert.NotNull(ListenHighlight.NotesLines(song, s));
+        // test-pattern-ok: a liveness bound: hostile input is read in bounded time (each expression times out at 1 s); 8 s is not a budget
         Assert.True(watch.ElapsedMilliseconds < LimitMilliseconds, "took " + watch.ElapsedMilliseconds + " ms");
     }
 
@@ -84,6 +87,7 @@ public sealed class RegexTimeoutTests
         Assert.Null(DocTip.ForBlockType(markdown, new Dictionary<string, Ample.Language.TemplateSpec>()));
         DocTipContent read = DocTip.Read(markdown + "\n\n`x` **y** " + markdown);
         Assert.NotEmpty(read.Blocks);
+        // test-pattern-ok: a liveness bound: hostile input is read in bounded time (each expression times out at 1 s); 8 s is not a budget
         Assert.True(watch.ElapsedMilliseconds < LimitMilliseconds, "took " + watch.ElapsedMilliseconds + " ms");
     }
 

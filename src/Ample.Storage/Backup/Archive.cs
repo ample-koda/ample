@@ -14,6 +14,10 @@ namespace Ample.Storage.Backup;
 /// </summary>
 public static class Archive
 {
+    /// <summary>The format of the archive manifest this code writes. A bump keeps the frozen sample of the old version and adds one of the new
+    /// (tests/Ample.Storage.Tests/fixtures/formats, FormatFixtureTests).</summary>
+    public const int FormatVersion = 1;
+
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     /// <summary>Writes the project into an archive (the database as a consistent copy, no secrets, no locks).</summary>
@@ -22,18 +26,32 @@ public static class Archive
         ArgumentNullException.ThrowIfNull(clock);
         CheckTarget(file);
         string temp = Path.Combine(Path.GetTempPath(), "ample-export-" + Guid.NewGuid().ToString("N")[..8]);
-        string partial = file + ".part";
         BackupStore staging = new(temp, clock, _ => long.MaxValue);
+        string? partial = null;
         try
         {
             BackupReport report = staging.CreatePlain(projectRoot, projectId, projectName, includeTakes, CancellationToken.None);
             BackupManifest manifest = staging.Get(report.Id);
-            using (ZipArchive zip = ZipFile.Open(partial, ZipArchiveMode.Create))
+            // a temporary file of our own, made exclusively under a random name next to the target: a fixed "<file>.part" replaced a file of that
+            // name and the clean-up deleted it whoever made it (security finding 123)
+            using (FileStream stream = AtomicFile.CreateTemp(file, out string made))
             {
+                partial = made;
+                using ZipArchive zip = new(stream, ZipArchiveMode.Create);
                 ZipArchiveEntry m = zip.CreateEntry("manifest.json", CompressionLevel.Optimal);
                 using (StreamWriter w = new(m.Open()))
                 {
-                    w.Write(JsonSerializer.Serialize(new { format = 1, tool = "ample", projectId, projectName, created = manifest.Created, includesTakes = includeTakes, entries = manifest.Entries }, Indented) + "\n");
+                    var written = new
+                    {
+                        format = FormatVersion,
+                        tool = "ample",
+                        projectId,
+                        projectName,
+                        created = manifest.Created,
+                        includesTakes = includeTakes,
+                        entries = manifest.Entries,
+                    };
+                    w.Write(JsonSerializer.Serialize(written, Indented) + "\n");
                 }
 
                 foreach (BackupEntry e in manifest.Entries)
@@ -42,15 +60,16 @@ public static class Archive
                 }
             }
 
-            File.Move(partial, file, true);
+            AtomicFile.MoveOrDelete(partial, file, overwrite: true);
+            partial = null;
             return manifest;
         }
         finally
         {
             Directory.Delete(temp, true);
-            if (File.Exists(partial))
+            if (partial is not null)
             {
-                File.Delete(partial);   // a failed export leaves no half file next to the target
+                AtomicFile.TryDelete(partial);   // a failed export leaves no half file of its own next to the target, and touches no other
             }
         }
     }
@@ -126,7 +145,7 @@ public static class Archive
         try
         {
             using ZipArchive zip = ZipFile.OpenRead(file);
-            foreach (BackupEntry e in manifest.Entries)
+            foreach (BackupEntry e in manifest.Entries.Where(x => !BackupStore.IsPermissionFile(x.Path.Replace('\\', '/'))))
             {
                 ZipArchiveEntry entry = zip.GetEntry("files/" + e.Path) ?? throw new AmpleException("AMP5302", $"The archive is missing '{e.Path}'.");
                 string dest = Ample.Audio.Engine.EngineFiles.ResolveWithPrivate(staging, e.Path);   // a backup holds files of .ample

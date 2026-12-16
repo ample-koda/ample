@@ -23,12 +23,11 @@ public sealed partial class KodaArtTests
 
     private const int Steps = 120;
 
-    [Fact]
+    [RepoFileFact("web/lib/koda-tail.mjs")]   // a packaged Studio has no web folder (#2523: Skipped there, not passed)
     public void The_tail_moves_exactly_as_the_web_tail_for_every_emotion()
     {
         string root = StudioSession.FindAmpleRoot();
         string web = Path.Combine(root, "web", "lib", "koda-tail.mjs");
-        if (!File.Exists(web)) return;   // a packaged Studio has no web folder: nothing to compare with
         string script = $$"""
             import { createTail, stepTail, TAILS } from {{System.Text.Json.JsonSerializer.Serialize(new Uri(web).AbsoluteUri)}};
             const out = {};

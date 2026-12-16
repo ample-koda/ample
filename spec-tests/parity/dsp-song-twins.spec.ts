@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { readVectors } from '../../web/lib/dsp-vectors-store.mjs';
 import { freshServerPerTest, openApp } from '../../web/tests/support';
 
 freshServerPerTest();
 
 // The browser twins of the synth 2.0 and sampler 2.0 engines, run as modules inside the page, against the vectors the engine made from the same song text
-// (web/lib/dsp-vectors.json, cases with a song of the kinds synth and sampler; the other kinds have their own specs). The files a song copies into its project are handed over as bytes.
-const vectors = JSON.parse(fs.readFileSync(new URL('../../web/lib/dsp-vectors.json', import.meta.url), 'utf8'));
+// (web/lib/dsp-vectors/, cases with a song of the kinds synth and sampler; the other kinds have their own specs). The files a song copies into its project are handed over as bytes.
+const vectors = readVectors();
 const template = (name: string) => JSON.parse(fs.readFileSync(new URL(`../../spec/templates/${name}.json`, import.meta.url), 'utf8')).sections;
 const isTwinCase = (name: string, entry: any) => entry.params.song !== undefined && ['synth', 'sampler'].includes(name.split('~')[0]);
 const songs = Object.fromEntries(Object.entries<any>(vectors.cases).filter(([name, entry]) => isTwinCase(name, entry)).map(([name, entry]) => {
@@ -38,12 +39,14 @@ for (const [title, names] of groups) {
     const chosen = Object.fromEntries(names.map((name) => [name, songs[name]]));
     const table = await page.evaluate(async ({ songs, specs }) => {
       const { renderSongSynth, renderSongSampler } = await import('/lib/dsp-song-render.mjs');
+      const { bendSongTake } = await import('/lib/song-bend.mjs');   // the bend step after the block, as PitchBend.Apply of the build (#2789)
       const out: Record<string, number> = {};
       for (const [name, entry] of Object.entries<any>(songs)) {
         const kind = name.split('~')[0], bytes = (text: string) => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
         const files = Object.fromEntries(Object.entries<string>(entry.files).map(([k, v]) => [k, bytes(v)]));
         const bars = entry.params.bars ?? 1;
-        const rendered = kind === 'synth' ? renderSongSynth(entry.params.song, specs.synth, files, 44100, bars) : renderSongSampler(entry.params.song, specs.sampler, files, 44100, bars);
+        const made = kind === 'synth' ? renderSongSynth(entry.params.song, specs.synth, files, 44100, bars) : renderSongSampler(entry.params.song, specs.sampler, files, 44100, bars);
+        const rendered = bendSongTake(entry.params.song, kind, made);
         let difference = 0, energy = 0;
         entry.channels.forEach((text: string, c: number) => {
           const ints = new Int16Array(bytes(text).buffer), candidate = rendered.channels[Math.min(c, rendered.channels.length - 1)];

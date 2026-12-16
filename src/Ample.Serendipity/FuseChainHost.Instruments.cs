@@ -37,8 +37,9 @@ public sealed partial class FuseChainHost
 
     /// <summary>
     /// The block with some of its values replaced, as the text would have them once written (plan/pulse-live P2): a value that is written is replaced, one that is not
-    /// is added, <c>default</c> takes the line away (the template's value plays). Null when a value is not a parameter the block's template has (a section value):
-    /// such a knob is heard once it is written.
+    /// is added, <c>default</c> takes the line away (the template's value plays). An option inside a section (a dotted path) is placed in a copy of the sections
+    /// (<see cref="SectionDrafts.With"/>). Null when a flat value is not a parameter the block's template has, or a dotted one names a section the song does not
+    /// write: such a knob is heard once it is written.
     /// </summary>
     /// <param name="node">The block as the song has it.</param>
     /// <param name="template">Its template.</param>
@@ -49,8 +50,15 @@ public sealed partial class FuseChainHost
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(values);
-        if (values.Any(v => !template.Parameters.ContainsKey(v.Name) && node.Parameters.All(p => p.Name != v.Name))) return null;
-        BlockNode copy = node.CopyHeader();
+        if (values.Any(v => !SectionDrafts.IsSection(v.Name) && !template.Parameters.ContainsKey(v.Name) && node.Parameters.All(p => p.Name != v.Name))) return null;
+        List<SectionNode> sections = node.Sections;
+        if (values.Any(v => SectionDrafts.IsSection(v.Name)))
+        {
+            if (SectionDrafts.With(node.Sections, values) is not { } drafted) return null;
+            sections = drafted;
+        }
+
+        BlockNode copy = node.CopyHeader(sections);
         copy.Parts.AddRange(node.Parts);
         copy.Flags.AddRange(node.Flags);
         copy.Froms.AddRange(node.Froms);
@@ -63,7 +71,7 @@ public sealed partial class FuseChainHost
             else if (!IsDefault(values[at].Value)) copy.Parameters.Add(p with { Value = values[at].Value, Written = null });
         }
 
-        foreach ((string name, string value) in values.Where((v, i) => Last(values, v.Name) == i))
+        foreach ((string name, string value) in values.Where((v, i) => Last(values, v.Name) == i && !SectionDrafts.IsSection(v.Name)))
         {
             if (node.Parameters.All(p => p.Name != name) && !IsDefault(value)) copy.Parameters.Add(new Parameter(name, value, node.Line));
         }
@@ -116,9 +124,10 @@ public sealed partial class FuseChainHost
         instrumentBusy = true;
         System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         string block = want.Node.Name;
-        _ = Task.Run(() => want.Voice.RetuneInstrument(block, (notes, playing) => FuseInstruments.Create(
-                want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, notes, want.Voice.Input.SampleRate,
-                playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : want.Current.Measures)))
+        // fire-and-forget-ok: the ContinueWith below reads every outcome (a failure too) and hands it to the UI thread, which makes the tree again
+        _ = Task.Run(() => want.Voice.RetuneInstrument(block, (place, playing) => FuseInstruments.Create(
+                want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place.Notes, want.Voice.Input.SampleRate,
+                playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : want.Current.Measures, place.Key)))
             .ContinueWith(
                 t =>
                 {

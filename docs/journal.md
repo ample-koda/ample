@@ -35,7 +35,7 @@ Everything that changes the working copy or the project:
 
 ## 4. Format
 - **Append-only** entries in segment files (or a table): id, time, who, session, **group id** (one user action, such as "replace kit/tape by kit/808", is one group), kind, target (block id, file, setting), **before and after** (a small patch, or a content hash for bigger things), and a hash of the previous entry (a chain, so tampering and gaps are detectable).
-- **Crash-safe:** each entry is flushed before the change is reported done; a torn last entry is detected and ignored on the next start.
+- **Crash-safe:** each entry is appended with write-through before the change is reported done; a torn last line is cut off on open and the chain continues. Power-loss safety has not been proven.
 - **Snapshots:** every N minutes or K entries a full snapshot of the working copy (a cheap one: file hashes and the text), so restoring a moment does not mean replaying everything from the beginning.
 - **Small:** text patches are tiny; the big things (takes, imports, baked data) are referenced by hash. A heavy week is expected to stay in the tens of megabytes (an estimate to measure, not a measurement).
 
@@ -44,18 +44,21 @@ AMPLE Redux is **its own store**, not a table in `history.db`: it currently uses
 ```
 .ample/blackbox/
   README.txt            how to read this folder without AMPLE (plain text, always rewritten on open)
-  MANIFEST              segment list, sizes, hashes and the head of the chain; rewritten atomically, MANIFEST.prev kept
-  current.log           the open segment (append-only, flushed before a change counts as done)
-  seg-000123.log.zst    sealed segments (compressed, checksummed, never edited again)
+  *.seg                 segments of JSON lines; the last one is the open segment (default 4 MiB per segment)
+  *.sum                 summaries, read on open for the sequence high-water mark
+  sequence.highwater    the highest record sequence in use
+  MANIFEST              not built yet (segment list, sizes and hashes, rewritten atomically)
+  current.log           not built yet (the open segment is the last *.seg)
+  seg-000123.log.zst    not built yet (compressed, sealed segments)
   snapshots/            periodic full copies of the small important files (song, lyrics, lock, project.json, links, assets, plugins.lock)
   db-backups/           a rolling daily copy of history.db (7 kept)
-  damaged/              anything that failed a check is moved here, never deleted
+  damaged/              not built yet (a damaged record is not moved; the file is left untouched)
 ```
-- **Self-describing and simple:** JSON lines, each entry framed with a magic marker, a length and a **CRC**, plus the hash of the previous entry. A person (or a 50-line script) can read it; a damaged entry can be skipped because the next marker resynchronises the reader.
+- **Self-describing and simple:** JSON lines, each record with a CRC32C and the SHA-256 hash of the previous record. A person (or a short script) can read it. A damaged record in the middle stops reading at that point: later records are not read, and `ample blackbox verify` reports it. Skipping past damage is not built yet.
 - **Write-ahead, fail closed for dangerous changes:** the entry is written and flushed **before** the change is applied. If the write fails (disk full, permissions), **destructive changes are refused** (delete, replace, purge, cleanup, migrate) with a clear message; trivial edits continue but a persistent red notice says AMPLE Redux is not recording.
 - **Capture generously:** both **before and after** values (not only patches) for anything small; the raw **command and its inputs**, so a later bug in AMPLE cannot hide what was asked; a **snapshot every 5 minutes while working**, and always **before** a dangerous act, an upgrade or a migration; the **content of everything deleted**.
 - **A second copy:** sealed segments and snapshots are also copied to a mirror **outside the project folder** (`<Home>/blackbox-mirror/<project uuid>/`), so deleting or overwriting the project folder does not take AMPLE Redux with it. On by default, can be turned off, and says where it is.
-- **Integrity checks:** on open the tail is verified (a torn last entry is cut off, the bytes kept in `damaged/`); `ample blackbox verify` checks every CRC, the whole hash chain and the manifest; `ample blackbox salvage` reads what can be read past a damaged part.
+- **Integrity checks:** on open a torn last line is cut off and the chain continues; a damaged record in the last segment leaves that file untouched, and new records go to a new segment. `ample blackbox verify` checks the records and the hash chain and exits 1 on damage. The manifest check and `ample blackbox salvage` are not built yet.
 - **Not tied to the clock:** each entry has a sequence number, the wall-clock time and a monotonic time, so a clock jump or a time-zone change cannot reorder history.
 - **One writer, many readers:** a single writer per project (the instance lock); recovery tools and scripts read without a lock.
 - **Permissions:** owner-only files. **Not encrypted by default**; optional encryption at rest (records and mirror sealed with AES-256-GCM) is built, see [Security](security.md). Never put `.ample/blackbox/` in a cloud-synced folder (the health check warns).
@@ -64,15 +67,15 @@ AMPLE Redux is **its own store**, not a table in `history.db`: it currently uses
 ### What can go wrong, and what saves you
 | Situation | What happens |
 | --- | --- |
-| Crash or power loss while writing | the torn last entry is detected and set aside; everything before it is intact; unsaved changes are offered back |
+| Crash while writing | the torn last line is cut off on open; everything before it is intact. Offering unsaved changes back is not built yet. Power loss is not proven safe. |
 | Disk full | destructive changes are refused; red notice for the rest; nothing is silently lost |
 | `history.db` corrupted | AMPLE Redux is separate; restore a daily db copy from `db-backups/` or rebuild the working copy from snapshots plus entries |
 | Project folder deleted or overwritten | the mirror in Home has the segments and snapshots |
 | A bug in a new AMPLE version corrupts data | the raw commands and before-values are in AMPLE Redux; the snapshot taken before the upgrade is the way back |
 | `.ample/blackbox/` deleted by accident | the mirror; and the health check shows "AMPLE Redux archive missing" at the next open |
-| Cloud-sync conflict copies | detected by the manifest chain; the health check warns and keeps both copies |
+| Cloud-sync conflict copies | a break in the hash chain is found by `verify`; a health-check warning is not built yet |
 | Clock jump | sequence numbers keep the order; the jump itself is recorded |
-| Power loss while sealing a segment | sealing is write-to-temp then rename; the open segment stays valid until the rename succeeds |
+| Power loss while sealing a segment | not built yet: sealing by write-to-temp and rename. Power-loss safety is not proven. |
 
 ## 5. Recovery (the only place it shows)
 Hidden from the normal screens; reachable from **Health, AMPLE Redux (advanced)** and `ample recover`:

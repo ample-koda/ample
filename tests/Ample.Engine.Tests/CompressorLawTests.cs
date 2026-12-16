@@ -43,6 +43,18 @@ public sealed class CompressorLawTests
         Near(Half * Math.Pow(10, -Reduction(HalfDb + 10, 24) / 20), await Settled("  threshold -10 dB\n  reduction db\n  knee 24 dB\n"), "inside a 24 dB knee");
     }
 
+    // the knee is written in dB and read in dB (#2746: a knee of 3 dB read in another unit, 0.03 dB, is a hard corner): with the threshold at the level the corner
+    // is rounded by ratio 4's reduction of 0.75 x (3 / 2)^2 / (2 x 3) = 0.28 dB; a hard corner gives none
+    [Theory]
+    [InlineData("  threshold -6.02 dB\n  reduction db\n  knee 3 dB\n")]
+    [InlineData("  threshold -6.02 dB\n  reduction db\n  knee 3\n")]
+    public async Task A_written_knee_is_read_in_db(string body)
+    {
+        double rounded = Half * Math.Pow(10, -Reduction(HalfDb + 6.02, 3) / 20);
+        Assert.True(Half - rounded > 40, "the knee makes a difference worth hearing at this level");
+        Near(rounded, await Settled(body), "knee 3 dB");
+    }
+
     [Fact]
     public async Task A_knee_with_linear_reduction_lowers_the_amplitude_over_the_threshold()
     {

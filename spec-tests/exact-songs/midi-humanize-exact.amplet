@@ -1,0 +1,27 @@
+composition "Seeded humanize preview" { ample 3  takes 16  tempo 96  master-seed 17 }
+
+# exact-songs (#2519): midi-humanize-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+midi-clip phrase {
+  bars 2
+  notes 1:0:0.5:60:96 1:0.5:0.5:64:96 1:1:0.5:67:96 1:1.5:0.5:72:96
+}
+
+midi-humanize loose {
+  velocity 12
+  timing 35
+  from phrase.notes -> notes
+}
+
+synth instrument {
+  math exact
+  ties ample-legacy-v0.1.32
+  wave triangle
+  gain -9 dB
+  from loose.notes -> notes
+}
+
+master master {
+  tail off
+  from instrument.audio -> audio
+}

@@ -58,8 +58,9 @@ export const RULES = [
   },
   {
     id: 'argument-string-with-path',
-    // an Arguments string made by joining text: a space, a quote or a leading "-" in the text becomes another argument or option
-    pattern: /new\s*\(\s*[^()]*,\s*\$?"[^"]*\{[^}]*\}[^"]*"\s*\)\s*\{[^}]*UseShellExecute\s*=\s*false/,
+    // an Arguments string made by joining text: a space, a quote or a leading "-" in the text becomes another argument or option.
+    // The string may hold escaped quotes (\"{input}\", #2542), and the string can also be set as Arguments = $"...".
+    pattern: /new\s*\(\s*[^()]*,\s*\$?"(?:[^"\\]|\\.)*\{[^}]*\}(?:[^"\\]|\\.)*"\s*\)\s*\{[^}]*UseShellExecute\s*=\s*false|\bArguments\s*=\s*\$"(?:[^"\\]|\\.)*\{/,
     only: /(^|\/)src\/Ample\.(Server|Plugins|Audio|Storage)\//,
     use: 'ArgumentList.Add(...) for every argument',
   },
@@ -78,11 +79,28 @@ export const RULES = [
     use: 'ProjectPath.Resolve(fs, root, path) (see TxImport.SafeDestination)',
   },
   {
+    id: 'fixed-temp-name',
+    // #1841 and #2546: "<file>.tmp" / "<file>.part" (or a name that only adds the process id) is known beforehand, and File.WriteAllText or FileMode.Create
+    // on it replaces a file there and writes through a link a project or another user planted; two writers of one file also share it
+    pattern: /\b[A-Za-z_][\w.]*\s*\+\s*"\.(?:tmp|part)"|"[^"\n]*-tmp"/,
+    only: /(^|\/)src\//,
+    // AtomicFile defines the random suffix itself; Archive.Export moves to AtomicFile.CreateTemp in #2536 (remove this skip when that is on main)
+    skip: /(^|\/)(IO\/AtomicFile|Backup\/Archive)\.cs$/,
+    use: 'AtomicFile.ReplaceText / WriteNew / CreateTemp / WriteTemp (a random name, created exclusively, removed on failure), or SafeFile.Replace in the Studio',
+  },
+  {
     id: 'stored-path-combined',
     // a path stored as text (a bundle.json, a manifest) joined onto its folder: '..' or an absolute path in the file reads anywhere (finding 119)
     pattern: /Path\.Combine\([^;]*\.(File|Path)\.Replace\(\s*'\/'/,
     only: /(^|\/)src\//,
     use: 'EngineFiles.Resolve(folder, path) (resolves, stays inside, no link out)',
+  },
+  {
+    id: 'asset-path-combined',
+    // the file of a library asset joined onto its linked folder: a link in the folder leads anywhere (finding 127)
+    pattern: /Path\.Combine\([^;]*\.RelPath\s*\)/,
+    only: /(^|\/)src\//,
+    use: 'Library.FileInMount(mount, relPath) (the physical path, inside the linked folder)',
   },
   {
     id: 'private-folder-text-copy',
@@ -146,6 +164,14 @@ export const RULES = [
     pattern: /Guid\.TryParseExact\([^,]+,\s*"N"[^)]*\)(?![^;\n]*\.Length\s*!=\s*32)/,
     only: /(^|\/)(src|editors)\//,
     use: 'also check id.Length != 32 on the same line (a "N" id has exactly 32 characters)',
+  },
+  {
+    id: 'server-path-from-request',
+    // finding 124: backup verify, prune and restore, projects/open and export took a folder or file a request named as it was
+    // (a relative path ran against the working folder, a .ample folder or ".." passed), while backup/create used ServerPaths.Folder
+    pattern: /(?:GetFullPath|BackupStore|Export)\(\s*(?:[\w.]+,\s*)*(?:Str|Opt)\(/,
+    only: /(^|\/)src\/Ample\.Server\//,
+    use: 'ServerPaths.Folder(text, what) or ServerPaths.File(text, what): one rule for a folder or file outside the project a request names',
   },
   {
     id: 'windows-message-box',

@@ -102,7 +102,7 @@ public sealed class TextAfterNumberTests
     public void The_migration_writes_the_played_numbers()
     {
         string migrated;
-        using (SyntaxGate.Use(SyntaxGate.Implemented)) migrated = AmpleMigration.Plan(Song(1, Blocks), Corpus.Spec).Text;
+        using (SyntaxGate.Use(SyntaxGate.Implemented)) migrated = AmpleMigration.Plan(Song(1, Blocks), Corpus.Spec, to: 2).Text;
         string want = Song(2,
             "pan a {\n  pan 20\n}\n\n" +
             "pan b {\n  pan 20\n}\n\n" +

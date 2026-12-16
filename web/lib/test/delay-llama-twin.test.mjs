@@ -11,6 +11,8 @@ const cases = {
   plain: [{ gainDb: -6 }, null],
   'gain-curve': [{ gainDb: -6 }, { gainDb: ramp(-40, -6) }],
   'breath-curve': [{ gainDb: -6, breath: 0 }, { breath: ramp(0, 1) }],
+  'loud-clean': [{ gainDb: 6, mouth: 1, leveler: 0, knee: false }, null],
+  'loud-knee': [{ gainDb: 6, mouth: 1, leveler: 0, knee: true }, null],
 };
 const levels = (x) => Array.from({ length: Math.floor(length / window) }, (_, w) => {
   let s = 0;

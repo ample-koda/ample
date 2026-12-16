@@ -42,9 +42,10 @@ internal sealed class NormalizeRenderer : ExtraEffect
     /// <param name="peakTarget">The target peak in dBFS.</param>
     /// <param name="loudnessTarget">The target loudness in LUFS.</param>
     /// <param name="maxGain">The largest gain in dB.</param>
+    /// <param name="math">The maths of the block.</param>
     /// <returns>The gain.</returns>
-    internal static double GainOf(double peak, Func<double?> lufs, string mode, double peakTarget, double loudnessTarget, double maxGain) =>
-        Dsp.DbToLinear(GainDb(peak, lufs, mode, peakTarget, loudnessTarget, maxGain, peakStops: true).Db);
+    internal static double GainOf(double peak, Func<double?> lufs, string mode, double peakTarget, double loudnessTarget, double maxGain, SampleMath math) =>
+        Dsp.DbToLinear(GainDb(peak, lufs, mode, peakTarget, loudnessTarget, maxGain, peakStops: true, math).Db, math);
 
     /// <summary>The gain in dB and what stopped it short of the loudness target: "peak" (the -0.1 dBFS rule), "max_gain", "iteration_limit" (limit on: the corrections were not enough), or null.</summary>
     /// <param name="peak">The peak of the input.</param>
@@ -54,14 +55,16 @@ internal sealed class NormalizeRenderer : ExtraEffect
     /// <param name="loudnessTarget">The target loudness in LUFS.</param>
     /// <param name="maxGain">The most that may be added, in dB.</param>
     /// <param name="peakStops">False when a limiter follows, so the peak does not stop the gain.</param>
+    /// <param name="math">The maths of the block.</param>
     /// <returns>The gain in dB and the stop.</returns>
-    internal static (double Db, string? Stop) GainDb(double peak, Func<double?> lufs, string mode, double peakTarget, double loudnessTarget, double maxGain, bool peakStops)
+    internal static (double Db, string? Stop) GainDb(
+        double peak, Func<double?> lufs, string mode, double peakTarget, double loudnessTarget, double maxGain, bool peakStops, SampleMath math)
     {
         double gainDb = 0;
         string? stop = null;
         if (peak > 0)
         {
-            double peakDb = 20 * Math.Log10(peak / 32768);
+            double peakDb = 20 * math.Log10(peak / 32768);
             if (mode == "loudness")
             {
                 double? measured = lufs();
@@ -101,23 +104,24 @@ internal sealed class NormalizeRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
+        SampleMath math = SampleMath.Of(r);
         double peak = PeakOf(left, right, stereo);
         string mode = Text(r, "mode");
         double target = Num(r, "loudness", -18), maxGain = Num(r, "max_gain", 48);
         double? measured = null;
-        double? Measure() => measured ??= Loudness.IntegratedLufs(stereo ? [left, right] : [left], rate);
+        double? Measure() => measured ??= Loudness.IntegratedLufs(stereo ? [left, right] : [left], rate, math);
         bool limit = mode == "loudness" && Text(r, "limit") == "on";
-        (double gainDb, string? stop) = GainDb(peak, Measure, mode, Num(r, "peak", -1), target, maxGain, peakStops: !limit);
+        (double gainDb, string? stop) = GainDb(peak, Measure, mode, Num(r, "peak", -1), target, maxGain, peakStops: !limit, math);
         short[] l, rr;
         double? reached = measured is { } input ? input + gainDb : null;
         if (limit && peak > 0 && measured is not null)
         {
-            (l, rr, gainDb, reached) = Limited(left, right, stereo, rate, target, gainDb, maxGain);
+            (l, rr, gainDb, reached) = Limited(left, right, stereo, rate, target, gainDb, maxGain, math);
             stop = gainDb >= maxGain - 1e-9 ? "max_gain" : reached is { } now && target - now >= 0.1 ? "iteration_limit" : null;
         }
         else
         {
-            double g = Dsp.DbToLinear(gainDb);
+            double g = Dsp.DbToLinear(gainDb, math);
             l = new short[left.Length];
             rr = stereo ? new short[right.Length] : l;
             for (int i = 0; i < left.Length; i++)
@@ -139,23 +143,88 @@ internal sealed class NormalizeRenderer : ExtraEffect
         return report is null ? Out(audio) : [.. Out(audio), new RenderOutput("report", System.Text.Encoding.UTF8.GetBytes(report))];
     }
 
+    /// <inheritdoc />
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        SampleMath math = SampleMath.Of(r);
+        double peak = 0;
+        foreach (float v in left) peak = Math.Max(peak, Math.Abs((double)v) * 32768.0);
+        if (stereo) foreach (float v in right) peak = Math.Max(peak, Math.Abs((double)v) * 32768.0);
+        string mode = Text(r, "mode");
+        double target = Num(r, "loudness", -18), maxGain = Num(r, "max_gain", 48);
+        double? measured = null;
+        double? Measure() => measured ??= LufsOf(stereo ? [left, right] : [left], rate, math);
+        bool limit = mode == "loudness" && Text(r, "limit") == "on";
+        (double gainDb, string? stop) = GainDb(peak, Measure, mode, Num(r, "peak", -1), target, maxGain, peakStops: !limit, math);
+        float[] l, rr;
+        double? reached = measured is { } input ? input + gainDb : null;
+        if (limit && peak > 0 && measured is not null)
+        {
+            (l, rr, gainDb, reached) = LimitedFloat(left, right, stereo, rate, target, gainDb, maxGain, math);
+            stop = gainDb >= maxGain - 1e-9 ? "max_gain" : reached is { } now && target - now >= 0.1 ? "iteration_limit" : null;
+        }
+        else
+        {
+            double g = Dsp.DbToLinear(gainDb, math);
+            l = [.. left.Select(v => (float)(v * g))];
+            rr = stereo ? [.. right.Select(v => (float)(v * g))] : l;
+        }
+
+        byte[] audio = EncodeFloat(l, rr, rate, stereo);
+        string? report = mode == "loudness" && reached is { } got && peak > 0 ? Missed(target, got, stop) : null;
+        return report is null ? Out(audio) : [.. Out(audio), new RenderOutput("report", System.Text.Encoding.UTF8.GetBytes(report))];
+    }
+
+    private static double? LufsOf(IReadOnlyList<float[]> channels, int rate, SampleMath math) =>
+        channels[0].Length < rate * 400 / 1000
+            ? null
+            : Loudness.IntegratedLufsOfWeighted([.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], rate, math))], rate, math);
+
+    // the same correction loop on float samples; the limiter is the float master limiter (ceiling -0.1 dBFS)
+    private static (float[] Left, float[] Right, double GainDb, double? Reached) LimitedFloat(
+        float[] left, float[] right, bool stereo, int rate, double target, double firstGainDb, double maxGain, SampleMath math)
+    {
+        double gainDb = firstGainDb;
+        float[] bestL = left, bestR = right;
+        double? now = null;
+        for (int round = 0; round < 5; round++)
+        {
+            double g = Dsp.DbToLinear(gainDb, math);
+            float[] a = [.. left.Select(v => (float)(v * g))];
+            float[][] limited = stereo ? FloatMaster.Limit(-10, rate, a, [.. right.Select(v => (float)(v * g))]) : FloatMaster.Limit(-10, rate, a);
+            bestL = limited[0];
+            bestR = stereo ? limited[1] : bestL;
+            now = LufsOf(stereo ? [bestL, bestR] : [bestL], rate, math);
+            double missing = now is null ? 0 : target - now.Value;
+            if (round == 4 || Math.Abs(missing) < 0.05 || (missing > 0 && gainDb >= maxGain)) break;
+            gainDb = Math.Clamp(gainDb + missing, -60, maxGain);
+        }
+
+        return (bestL, bestR, gainDb, now);
+    }
+
     /// <summary>
     /// The gain with a look-ahead limiter after it (ceiling -0.1 dBFS, 100 ms release, 5 ms look-ahead as the master): the limiter takes some level off the
     /// peaks, so the gain is corrected by what is still missing, up to four times, until the result is within 0.05 LU of the target or max_gain is reached.
     /// </summary>
-    private static (short[] Left, short[] Right, double GainDb, double? Reached) Limited(short[] left, short[] right, bool stereo, int rate, double target, double firstGainDb, double maxGain)
+    private static (short[] Left, short[] Right, double GainDb, double? Reached) Limited(
+        short[] left, short[] right, bool stereo, int rate, double target, double firstGainDb, double maxGain, SampleMath math)
     {
         double gainDb = firstGainDb;
         short[] bestL = left, bestR = right;
         double? now = null;
         for (int round = 0; round < 5; round++)
         {
-            double g = Dsp.DbToLinear(gainDb);
+            double g = Dsp.DbToLinear(gainDb, math);
             int[] a = [.. left.Select(v => (int)Math.Round(v * g))];
             int[][] limited = stereo ? AudioEffects.LimitSamples([a, [.. right.Select(v => (int)Math.Round(v * g))]], rate, -10) : AudioEffects.LimitSamples([a], rate, -10);
             bestL = [.. limited[0].Select(v => FixedAudio.Clip(v))];
             bestR = stereo ? [.. limited[1].Select(v => FixedAudio.Clip(v))] : bestL;
-            now = Loudness.IntegratedLufs(stereo ? [bestL, bestR] : [bestL], rate);
+            now = Loudness.IntegratedLufs(stereo ? [bestL, bestR] : [bestL], rate, math);
             double missing = now is null ? 0 : target - now.Value;
             if (round == 4 || Math.Abs(missing) < 0.05 || (missing > 0 && gainDb >= maxGain)) break;
             gainDb = Math.Clamp(gainDb + missing, -60, maxGain);

@@ -103,3 +103,27 @@ pitch bend {
   expect(last / first, 'the tone went up an octave').toBeGreaterThan(1.7);
   expect(worst, 'largest relative difference of the pitch against the build').toBeLessThanOrEqual(0.03);
 });
+
+// #2789: the bend that comes with the notes of a clip bends the block that plays them (PitchBend.Apply); the preview runs the same step (pitch-bend.mjs),
+// so a bass bent by its clip's curve comes out of the preview as the build's take, sample for sample within the 16-bit rounding (a clip whose notes carry
+// marks such as ;bend= is played from the build's take: the preview reads the clip's notes from the server's plain text)
+test('a bass bent by its midi-clip sounds in the preview as the build bends it', async ({ page }) => {
+  const song = `composition "Clip bend" { ample 1  tempo 120  master-seed 17 }
+midi-clip m at 1 for 1 {
+  melody C3:2 G2:2
+  bars 1
+  bend auto(1:0, 1.5:-60, 2:100)
+  bend_range 3
+}
+bass bend {
+  from m.notes -> notes
+}
+` + tail;
+  const { local, server } = await previewThenBuild(page, song, 'bend');
+  let difference = 0, energy = 0;
+  for (let i = 2205; i < server.length; i++) { const d = (local[i] ?? 0) - server[i]; difference += d * d; energy += server[i] * server[i]; }
+  const db = 10 * Math.log10(Math.max(difference, 1e-20) / energy);
+  console.log('CLIP BEND', db.toFixed(1), 'dB', local.length, server.length);
+  expect(energy, 'the build played the bass').toBeGreaterThan(0);
+  expect(db, 'distance of the preview from the build').toBeLessThanOrEqual(-200);
+});

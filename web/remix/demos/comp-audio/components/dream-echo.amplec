@@ -1,3 +1,4 @@
+ample 1
 /** A delay into a reverb: one block for the user, two processors inside. */
 #[DisplayName("Dream echo")]
 #[Category("Audio effects")]

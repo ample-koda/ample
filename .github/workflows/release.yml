@@ -9,6 +9,13 @@ on:
   #   tags:
   #     - 'ample-v*'
   workflow_dispatch:
+    inputs:
+      red_retest:
+        description: >-
+          Only when "Build and test" is not green on this commit: what was tested again locally, the result, and who gave the ok
+          (for example "Test (server) red on QuantityRequest; re-run locally 5/5 green; ok by the owner"). Recorded in the run summary.
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -22,16 +29,16 @@ jobs:
     name: Check the sources (Ubuntu)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: npm
@@ -46,17 +53,57 @@ jobs:
           if grep -q 'has the following vulnerable packages' audit-dotnet.txt; then echo 'vulnerable .NET packages'; exit 1; fi
           npm audit --omit=dev
 
+  ci-state:
+    # The release looks at "Build and test" (ci.yml) of the same commit (#2549). Green: noted in the summary. Not green (red, cancelled, still running or
+    # missing): the release may go on (owner, 2026-12-14), but only with red_retest filled in, and that note goes into the run summary next to the
+    # run's result, so the draft always says what was tested again and who gave the ok. Without a note the draft is not made.
+    name: Build and test of this commit
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - name: Read the result and record it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RETEST: ${{ inputs.red_retest }}
+        run: |
+          set -euo pipefail
+          # the newest run of ci.yml for this commit from a push or by hand (a pull request run tests a merge commit, not this one)
+          last='[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | sort_by(.created_at) | last'
+          api="repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=20"
+          state=$(gh api "$api" --jq "$last | if . == null then \"missing\" elif .status == \"completed\" then .conclusion else .status end")
+          url=$(gh api "$api" --jq "$last | if . == null then \"none\" else .html_url end")
+          {
+            echo "## Build and test of $SHA"
+            echo ""
+            echo "- result: **$state** ($url)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$state" = "success" ]; then exit 0; fi
+          if [ -z "${RETEST// }" ]; then
+            echo "- no red_retest note: the draft is not made" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Build and test is '$state' on this commit. Test the red parts again locally and start the release with red_retest saying what ran, the result and who gave the ok."
+            exit 1
+          fi
+          {
+            echo "- released while not green. Local retest and ok:"
+            echo ""
+            printf '> %s\n' "$RETEST"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::Build and test is '$state' on this commit; released with the local retest note in the summary."
+
   build:
     name: Build and package (Windows builds both zips)
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: npm
@@ -76,7 +123,7 @@ jobs:
         shell: pwsh
         run: ./tools/smoke-package.ps1
       - name: Keep the artefacts for the next jobs
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dist
           path: |
@@ -91,11 +138,11 @@ jobs:
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dist
           path: dist
@@ -140,7 +187,7 @@ jobs:
           $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed: $($p.ExitCode)" }
           if (Test-Path -LiteralPath $dir) { throw "the uninstall left $dir behind" }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: msi
           path: dist/*.msi
@@ -151,8 +198,8 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dist
           path: dist
@@ -166,7 +213,7 @@ jobs:
           test -f "work/ample-${VERSION}-linux-x64/ample"
           chmod +x "work/ample-${VERSION}-linux-x64/ample"
       - name: Keep the SoundFont between runs
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/ample-home
           key: musescore-general-pack-${{ hashFiles('tools/fetch-gm-soundfont.mjs') }}
@@ -192,8 +239,8 @@ jobs:
           mkdir -p packs
           gh release download audio-packs-2 --repo ample-koda/ample --pattern '*.zip' --dir packs
           cp audio-packs/packs-index.json packs/packs-index.json
-          sh tools/build-sample-packs-deb.sh --zips packs --out debs --version 2.0
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          sh tools/build-sample-packs-deb.sh --zips packs --out debs --version 2.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: debs
           path: debs/*.deb
@@ -204,15 +251,15 @@ jobs:
     needs: [build, msi, linux-debs]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dist
           path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: msi
           path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: debs
           path: debs
@@ -232,7 +279,7 @@ jobs:
           "work/ample-${VERSION}-linux-x64/ample" release manifest --version "$VERSION" \
             --spec-version-file "work/ample-${VERSION}-linux-x64/spec/version.json" \
             --out "dist/ample-${VERSION}.manifest.json" dist/*.zip dist/*.nupkg dist/*.vsix dist/*.msi debs/*.deb
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-extras
           path: |
@@ -249,12 +296,12 @@ jobs:
         os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dist
           path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: debs
           path: extras/debs
@@ -276,22 +323,22 @@ jobs:
 
   draft:
     name: Draft the release
-    needs: [build, msi, manifest, linux-test]
+    needs: [ci-state, build, msi, manifest, linux-test]
     # the draft is made when everything that is BUILT and INSTALLED is fine; the test run of the sources (check) is reported but does not hold the draft back (owner, 2026-11-06: it is a beta, and the draft is only read by the owner and signed by hand before anything is public)
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.msi.result == 'success' && needs.manifest.result == 'success' && needs.linux-test.result == 'success' }}
+    if: ${{ !cancelled() && needs.ci-state.result == 'success' && needs.build.result == 'success' && needs.msi.result == 'success' && needs.manifest.result == 'success' && needs.linux-test.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dist
           path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: msi
           path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: linux-extras
           path: extras

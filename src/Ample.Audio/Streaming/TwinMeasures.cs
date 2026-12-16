@@ -116,6 +116,7 @@ public sealed class TwinMeasures
         void Line(string name, object? value) => s.Append(name).Append('=').Append(Convert.ToString(value, CultureInfo.InvariantCulture)).Append('\n');
         Line("type", request.Block.Type);
         Line("version", request.Block.Version);
+        Line("math", Ample.Audio.Engine.SampleMath.Of(request).Exact);   // #2515: the same block of an ample 2 and an ample 3 song plays other maths
         foreach (Ample.Language.Parameter p in request.Block.Parameters) Line("p:" + p.Name, p.Value);
         foreach (KeyValuePair<string, string> d in request.Template.Parameters.OrderBy(d => d.Key, StringComparer.Ordinal)) Line("t:" + d.Key, d.Value);
         Line("template", request.Template.Id + "@" + request.Template.Version);

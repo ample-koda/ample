@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="Ample.Language.Tests" />
+    <InternalsVisibleTo Include="Ample.Engine.Tests" />
     <ProjectReference Include="../Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
   </ItemGroup>
 </Project>

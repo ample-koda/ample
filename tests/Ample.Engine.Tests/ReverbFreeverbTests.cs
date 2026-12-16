@@ -50,7 +50,8 @@ public sealed class ReverbFreeverbTests
     }
 
     // the numbers come from the original (revmodel.cpp, comb.hpp, allpass.hpp of Freeverb 3, June 2000) built with g++ 13 (-O0 and -O2,
-    // -ffp-contract=off, SSE floats) and a driver that feeds this signal frame by frame through processreplace; web/lib/test holds the same numbers
+    // -ffp-contract=off, SSE floats) and a driver that feeds this signal frame by frame through processreplace; web/lib/test holds the same numbers.
+    // Made again with tools/freeverb-reference (README.md there)
     [Theory]
     [InlineData(0.5, 0.5, 0.333, 0.5, 1.0, 0, "e5f2148eadc3ea90", -0.0915985852, 0.000582169625, -7.70638326e-06)]
     [InlineData(0.9, 0.2, 0.8, 0.1, 0.3, 0, "3421dfaa05e9f0f6", -0.401702881, -0.00303452089, 0.000705227605)]

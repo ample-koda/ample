@@ -14,7 +14,7 @@ internal sealed class ConvolutionRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
-        ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, ProjectFileWhere.Of(r));
+        ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, SampleMath.Of(r), ProjectFileWhere.Of(r));
         if (impulse.Passes)
         {
             return Out(Encode(left, right, rate, stereo));
@@ -26,6 +26,51 @@ internal sealed class ConvolutionRenderer : ExtraEffect
         short[] l = ConvolveAndBlend(left, impulse, cancellationToken, mixCurve, levelCurve);
         short[] rr = stereo ? ConvolveAndBlend(right, impulse, cancellationToken, mixCurve, levelCurve) : l;
         return Out(Encode(l, rr, rate, stereo));
+    }
+
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, SampleMath.Of(r), ProjectFileWhere.Of(r));
+        if (impulse.Passes)
+        {
+            return Out(EncodeFloat(left, right, rate, stereo));
+        }
+
+        double[]? mixCurve = CurveReader.PerSample(Text(r, "mix"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 0, 100);
+        double[]? levelCurve = CurveReader.PerSample(Text(r, "level"), r.SamplesPerBar, rate, r.FirstBar, left.Length, -24, 12);
+        float[] l = ConvolveAndBlendFloat(left, impulse, mixCurve, levelCurve, cancellationToken);
+        float[] rr = stereo ? ConvolveAndBlendFloat(right, impulse, mixCurve, levelCurve, cancellationToken) : l;
+        return Out(EncodeFloat(l, rr, rate, stereo));
+    }
+
+    // the same convolution and blend in double at the 16-bit scale: nothing is rounded or clipped, the take is divided by 32768
+    private static float[] ConvolveAndBlendFloat(float[] input, ConvolutionImpulse impulse, double[]? mixCurve, double[]? levelCurve, CancellationToken token)
+    {
+        double[] dry = [.. input.Select(v => v * 32768.0)];
+        double[] wet = ScratchPool.Rent<double>(dry.Length, clear: true);
+        try
+        {
+            Convolve(dry, impulse, wet, token);
+            float[] y = new float[dry.Length];
+            for (int i = 0; i < y.Length; i++)
+            {
+                int w = i - impulse.Predelay;
+                bool has = w >= 0 && w < dry.Length;
+                double mix = mixCurve is null ? impulse.Mix : mixCurve[i] / 100;
+                double level = levelCurve is null ? impulse.Level : Dsp.DbToLinear(levelCurve[i], impulse.Maths);
+                y[i] = (float)(ConvolutionImpulse.BlendD(dry[i], has, has ? wet[w] : 0, mix, level) / 32768.0);
+            }
+
+            return y;
+        }
+        finally
+        {
+            ScratchPool.Return(wet);
+        }
     }
 
     // the wet sound is scratch (as long as the input): it comes from the pool and goes back when the blend is done
@@ -52,14 +97,19 @@ internal sealed class ConvolutionRenderer : ExtraEffect
             bool has = w >= 0 && w < wetLength;
             y[i] = mixCurve is null && levelCurve is null
                 ? impulse.Blend(dry[i], has, has ? wet[w] : 0)
-                : ConvolutionImpulse.Blend(dry[i], has, has ? wet[w] : 0, mixCurve is null ? impulse.Mix : mixCurve[i] / 100, levelCurve is null ? impulse.Level : Dsp.DbToLinear(levelCurve[i]));
+                : ConvolutionImpulse.Blend(
+                    dry[i], has, has ? wet[w] : 0, mixCurve is null ? impulse.Mix : mixCurve[i] / 100,
+                    levelCurve is null ? impulse.Level : Dsp.DbToLinear(levelCurve[i], impulse.Maths));
         }
 
         return y;
     }
 
     /// <summary>Overlap-add FFT convolution; the result has the length of the input (the tail is cut at the end of the block).</summary>
-    private static void Convolve(short[] x, ConvolutionImpulse impulse, double[] y, CancellationToken token)
+    private static void Convolve(short[] x, ConvolutionImpulse impulse, double[] y, CancellationToken token) =>
+        Convolve([.. x.Select(v => (double)v)], impulse, y, token);
+
+    private static void Convolve(double[] x, ConvolutionImpulse impulse, double[] y, CancellationToken token)
     {
         int block = impulse.Block, size = block * 2;
         Complex[] buffer = new Complex[size];
@@ -89,8 +139,9 @@ internal sealed class ConvolutionRenderer : ExtraEffect
 /// </summary>
 public sealed class ConvolutionImpulse
 {
-    private ConvolutionImpulse(Complex[]? filter, int block, double mix, double level, int predelay)
+    private ConvolutionImpulse(Complex[]? filter, int block, double mix, double level, int predelay, SampleMath math)
     {
+        Maths = math;
         Filter = filter;
         Block = block;
         Mix = mix;
@@ -110,6 +161,9 @@ public sealed class ConvolutionImpulse
     /// <summary>Gets the frames the wet sound comes later.</summary>
     public int Predelay { get; }
 
+    /// <summary>Gets the maths of the block (#2707): the FFTs of the response and of every block, and a level curve, follow it.</summary>
+    public SampleMath Maths { get; }
+
     /// <summary>Gets whether the input passes unchanged (an empty response).</summary>
     public bool Passes => Filter is null;
 
@@ -122,10 +176,11 @@ public sealed class ConvolutionImpulse
     /// <param name="ampleRoot">The AMPLE folder (the installed packs).</param>
     /// <param name="text">The block's parameters as the engine reads them (the block's value, else the template default).</param>
     /// <param name="rate">The rate of the input.</param>
+    /// <param name="math">The maths of the block (#2707): its level and the FFTs of the response and of every block.</param>
     /// <param name="where">Whether the AMP5350 text may name folders, and the song's folder.</param>
     /// <returns>The impulse.</returns>
     /// <exception cref="AmpleException">AMP5350 when the response is missing or cannot be read.</exception>
-    public static ConvolutionImpulse Load(string? projectRoot, BlockNode block, string? ampleRoot, Func<string, string> text, int rate, ProjectFileWhere? where = null)
+    public static ConvolutionImpulse Load(string? projectRoot, BlockNode block, string? ampleRoot, Func<string, string> text, int rate, SampleMath math, ProjectFileWhere? where = null)
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(text);
@@ -155,7 +210,7 @@ public sealed class ConvolutionImpulse
         double[] ir = Dsp.ToDouble(impulse.Length > maxLength ? impulse[..maxLength] : impulse);
         if (ir.Length == 0)
         {
-            return new ConvolutionImpulse(null, 0, 0, 0, 0);
+            return new ConvolutionImpulse(null, 0, 0, 0, 0, math);
         }
 
         for (int i = 0; i < ir.Length; i++)
@@ -181,9 +236,9 @@ public sealed class ConvolutionImpulse
         }
 
         double mix = Math.Clamp(Num("mix", 30), 0, 100) / 100;
-        double level = Dsp.DbToLinear(Num("level", 0));
+        double level = Dsp.DbToLinear(Num("level", 0), math);
         int pre = (int)(Math.Clamp(Num("predelay", 0), 0, 500) * rate / 1000);
-        return Of(ir, mix, level, pre);
+        return Of(ir, mix, level, pre, math);
     }
 
     /// <summary>The rate the build makes every take at (BuildEngine.Clock); the response is made unit energy at this rate.</summary>
@@ -291,10 +346,11 @@ public sealed class ConvolutionImpulse
     /// <param name="mix">The share of the wet sound.</param>
     /// <param name="level">The gain of the wet sound.</param>
     /// <param name="pre">The pre-delay in frames.</param>
+    /// <param name="math">The maths of the block (#2707).</param>
     /// <returns>The impulse.</returns>
-    internal static ConvolutionImpulse Of(double[] ir, double mix, double level, int pre)
+    internal static ConvolutionImpulse Of(double[] ir, double mix, double level, int pre, SampleMath math)
     {
-        if (ir.Length == 0) return new ConvolutionImpulse(null, 0, 0, 0, 0);
+        if (ir.Length == 0) return new ConvolutionImpulse(null, 0, 0, 0, 0, math);
         int frames = Dsp.NextPow2(Math.Max(ir.Length, 4096));
         Complex[] filter = new Complex[frames * 2];   // the impulse spectrum is the same for both channels
         for (int i = 0; i < ir.Length; i++)
@@ -302,8 +358,8 @@ public sealed class ConvolutionImpulse
             filter[i] = ir[i];
         }
 
-        Dsp.Fft(filter, false);
-        return new ConvolutionImpulse(filter, frames, mix, level, pre);
+        Dsp.Fft(filter, false, math);
+        return new ConvolutionImpulse(filter, frames, mix, level, pre, math);
     }
 
     /// <summary>
@@ -314,7 +370,7 @@ public sealed class ConvolutionImpulse
     internal double[] Response()
     {
         Complex[] copy = [.. Filter!];
-        Dsp.Fft(copy, true);
+        Dsp.Fft(copy, true, Maths);
         double[] ir = new double[Block];
         for (int i = 0; i < ir.Length; i++) ir[i] = copy[i].Real;
         return ir;
@@ -325,13 +381,13 @@ public sealed class ConvolutionImpulse
     internal void Convolve(Complex[] buffer)
     {
         Complex[] filter = Filter!;
-        Dsp.Fft(buffer, false);
+        Dsp.Fft(buffer, false, Maths);
         for (int i = 0; i < buffer.Length; i++)
         {
             buffer[i] *= filter[i];
         }
 
-        Dsp.Fft(buffer, true);
+        Dsp.Fft(buffer, true, Maths);
     }
 
     /// <summary>One sample out: the dry sample and the wet one (the overlapping block responses at the pre-delayed frame) blended and rounded.</summary>
@@ -348,6 +404,8 @@ public sealed class ConvolutionImpulse
     /// <param name="mix">The share of the wet sound.</param>
     /// <param name="level">The gain of the wet sound.</param>
     /// <returns>The sample.</returns>
+    internal static double BlendD(double dry, bool hasWet, double wet, double mix, double level) => (dry * (1 - mix)) + ((hasWet ? wet * level : 0) * mix);
+
     internal static short Blend(int dry, bool hasWet, double wet, double mix, double level)
     {
         double wetSample = hasWet ? wet * level : 0;

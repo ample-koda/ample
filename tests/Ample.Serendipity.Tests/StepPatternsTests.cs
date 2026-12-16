@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Ample.Docs;
@@ -62,9 +61,7 @@ public sealed class StepPatternsTests
     [Fact]
     public void The_grid_writes_the_pattern_bare_and_the_song_reads_it_back()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        SpecData spec = SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         const string Song = "composition \"d\" { ample 1  tempo 100  master-seed 1 }\ndrums kit at 1 for 4 {\n  pattern kick:x...x...x...x... snare:....x.......x...\n}\n";
         string? written = null;
         RunSta(() =>

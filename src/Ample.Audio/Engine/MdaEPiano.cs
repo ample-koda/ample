@@ -125,6 +125,7 @@ internal sealed class MdaEPianoRenderer : IBlockRenderer
                 engine.Render(l.AsSpan(frame, n), rr.AsSpan(frame, n));
             }
 
+            if (FloatTake.Makes("mda-epiano", false, r.FloatMode)) return ValueTask.FromResult(InstrumentFloat.Out(l, rr, gain, r.SampleRate));
             for (int i = 0; i < length; i++)
             {
                 left[i] = FixedAudio.Clip((int)Math.Round(l[i] * gain, MidpointRounding.AwayFromZero));
@@ -150,7 +151,7 @@ internal sealed class MdaEPianoRenderer : IBlockRenderer
         if (notes is not null && notes.AsSpan().IndexOf("\"bend\""u8) >= 0) return null;
         string text = string.Join(';', r.Block.Parameters.Select(p => p.Name + "=" + p.Value));
         (Engine? engine, double gain) = Setup(r, length) is ({ } e, double g) ? (e, g) : (null, 0);
-        return new Streaming.MdaStream(Type, engine, gain, length, stereo: true, text);
+        return new Streaming.MdaStream(Type, engine, gain, length, stereo: true, text, InstrumentOut.Floats(r.Block.Type, r));
     }
 
     // the engine and the gain of a block as the build reads them; null for a block that is off (silence)

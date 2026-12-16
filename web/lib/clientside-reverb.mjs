@@ -1,4 +1,5 @@
 import { ReverbStream } from './reverb-stream.mjs';
+import { floatAll } from './float-all.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { reverbWithSections } from './clientside-reverb-two.mjs';
 
@@ -43,7 +44,7 @@ export async function processReverbChannels(inputChannels, params, sampleRate, s
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.channels.map((channel) => new Float32Array(channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local reverb preview failed.'));
       const channels = asStereo(inputChannels).map((channel) => channel.slice());
-      worker.postMessage({ channels: channels.map((channel) => channel.buffer), params, sampleRate, timing, options }, channels.map((channel) => channel.buffer));
+      worker.postMessage({ channels: channels.map((channel) => channel.buffer), params, sampleRate, timing, options, floatAll: floatAll() }, channels.map((channel) => channel.buffer));
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

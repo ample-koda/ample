@@ -1,5 +1,5 @@
 {
-  "comment": "The notes a midi block gives for the notes of a MIDI file (4/4): each note cut at the bar lines, the pieces after the first marked tie, the list in order of bar, beat and pitch. notes: [startTick, endTick, pitch, velocity] on channel 0 of one track; pieces: [bar, beat, beats, pitch, tie]. Read by MidiBarPiecesCorpusTests (the engine's midi block) and web/lib/test/midi-bar-pieces.test.mjs (midiSourceEvents and splitAtBars of the browser).",
+  "comment": "The notes a midi block gives for the notes of a MIDI file (4/4 unless beatsPerBar says another meter; ample 3 unless ample says 2, which cuts bars of four quarters in every meter, MidiMeter): each note cut at the bar lines, the pieces after the first marked tie, the list in order of bar, beat and pitch. notes: [startTick, endTick, pitch, velocity] on channel 0 of one track; pieces: [bar, beat, beats, pitch, tie]. Read by MidiBarPiecesCorpusTests (the engine's midi block) and web/lib/test/midi-bar-pieces.test.mjs (midiSourceEvents and splitAtBars of the browser).",
   "cases": [
     { "id": "inside-a-bar", "ppq": 96, "bars": 4, "notes": [[0, 96, 60, 100], [96, 384, 64, 90]],
       "pieces": [[1, 0, 1, 60, false], [1, 1, 3, 64, false]] },
@@ -16,6 +16,17 @@
     { "id": "half-beats", "ppq": 96, "bars": 4, "notes": [[336, 432, 62, 100]],
       "pieces": [[1, 3.5, 0.5, 62, false], [2, 0, 0.5, 62, true]] },
     { "id": "cut-at-the-end-of-the-block", "ppq": 96, "bars": 2, "notes": [[576, 1152, 60, 100]],
-      "pieces": [[2, 2, 2, 60, false]] }
+      "pieces": [[2, 2, 2, 60, false]] },
+    { "id": "three-four-bars-of-the-song", "ppq": 96, "bars": 4, "beatsPerBar": 3, "notes": [[0, 96, 60, 100], [288, 384, 62, 100], [384, 480, 64, 100]],
+      "pieces": [[1, 0, 1, 60, false], [2, 0, 1, 62, false], [2, 1, 1, 64, false]] },
+    { "id": "three-four-ample-2-bars-of-four-quarters", "ppq": 96, "bars": 4, "beatsPerBar": 3, "ample": 2,
+      "notes": [[0, 96, 60, 100], [288, 384, 62, 100], [384, 480, 64, 100]],
+      "pieces": [[1, 0, 1, 60, false], [1, 3, 1, 62, false], [2, 0, 1, 64, false]] },
+    { "id": "five-four-notes-on-quarters-0-4-5", "ppq": 96, "bars": 4, "beatsPerBar": 5, "notes": [[0, 96, 60, 100], [384, 480, 62, 100], [480, 576, 64, 100]],
+      "pieces": [[1, 0, 1, 60, false], [1, 4, 1, 62, false], [2, 0, 1, 64, false]] },
+    { "id": "five-four-over-a-bar-line", "ppq": 96, "bars": 4, "beatsPerBar": 5, "notes": [[384, 576, 60, 100]],
+      "pieces": [[1, 4, 1, 60, false], [2, 0, 1, 60, true]] },
+    { "id": "seven-eight-with-an-odd-ppq", "ppq": 97, "bars": 4, "beatsPerBar": 3.5, "notes": [[0, 291, 60, 100], [291, 388, 62, 100]],
+      "pieces": [[1, 0, 3, 60, false], [1, 3, 0.5, 62, false], [2, 0, 0.5, 62, true]] }
   ]
 }

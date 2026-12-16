@@ -90,6 +90,7 @@ public sealed class PulseOpenToSoundTests(ITestOutputHelper output)
 
         if (Env("AMPLE_OTS_REF") is not { } reference) return;
         using Ample.Engine.Modules.ModuleService again = Ample.Engine.Modules.ModuleService.WithUserLibrary(projectRoot, clock);
+        // test-pattern-ok: only on a measuring run that names AMPLE_OTS_REF; the rest of the run then reads that listen cache on purpose
         Environment.SetEnvironmentVariable("AMPLE_PULSE_LISTEN_CACHE", reference);
         PulseSeekListenTests.Scenario full = await PulseSeekListenTests.BuildSongAsync(song, output);
         int other = notes.Count(n => !full.Notes.TryGetValue(n.Key, out byte[]? b) || !b.AsSpan().SequenceEqual(n.Value));

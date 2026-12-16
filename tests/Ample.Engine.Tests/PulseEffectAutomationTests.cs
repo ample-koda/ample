@@ -283,8 +283,10 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
         Assert.Same(told.Task, await Task.WhenAny(told.Task, Task.Delay(TimeSpan.FromSeconds(20))));   // the host is still alive to get here
         Assert.IsType<NotSupportedException>(await told.Task);
         Assert.Contains("vcf", jobs.Refused.Keys);
-        await Task.Delay(300);
-        Assert.Equal(1, calls);   // told once, not on every round
+        // told once, not on every round: let the feeder finish five more rounds (a stalled feeder fails here instead of passing)
+        long rounds = jobs.FeedRounds;
+        Await(() => jobs.FeedRounds >= rounds + 5);
+        Assert.Equal(1, calls);
     }
 
     [Fact]

@@ -25,7 +25,8 @@ public partial class MainWindow
             if (host.ExactWaitOver(wait)) return (true, wait.Waited, null, null);
             (long? remaining, string? failure) = host.ExactWaitState(wait);
             return (false, wait.Waited, remaining, failure);
-        }) { Owner = this };
+        })
+        { Owner = this };
         try
         {
             window.ShowDialog();

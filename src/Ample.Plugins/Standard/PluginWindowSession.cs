@@ -1,0 +1,145 @@
+using System.Text.Json.Nodes;
+using Ample.Core.Abstractions;
+
+namespace Ample.Plugins.Standard;
+
+/// <summary>
+/// The edit instance of a plugin: a glue process that stays up while the plugin's own window is open. It does not render (what you hear changes after a
+/// build); it reports what the person does in the window: edits of parameters (one gesture is one change of the song), a changed state, and the close.
+/// </summary>
+public sealed class PluginWindowSession : IDisposable
+{
+    private readonly PluginProcess process;
+    private readonly CancellationTokenSource stop = new();
+    private readonly object gate = new();
+    private TaskCompletionSource<byte[]?>? stateWait;
+    private bool disposed;
+
+    private PluginWindowSession(PluginProcess process, InstalledPlugin plugin)
+    {
+        this.process = process;
+        Plugin = plugin;
+    }
+
+    /// <summary>Raised when a parameter was moved in the window: the plugin's key, the value in its unit, and begin or end of the gesture. Not on the UI thread.</summary>
+    public event Action<string, double, string>? Edited;
+
+    /// <summary>Raised when the plugin says its state changed. Not on the UI thread.</summary>
+    public event Action? StateChanged;
+
+    /// <summary>Gets the last size the window reported in pixels (the event may come before anyone listens), or null.</summary>
+    public (int Width, int Height)? Size { get; private set; }
+
+    /// <summary>Raised when the window opened or changed size: its width and height in pixels. Not on the UI thread.</summary>
+    public event Action<int, int>? SizeChanged;
+
+    /// <summary>Raised when the window was closed (by the person or the plugin). Not on the UI thread.</summary>
+    public event Action? Closed;
+
+    /// <summary>Gets the plugin.</summary>
+    public InstalledPlugin Plugin { get; }
+
+    /// <summary>Starts the plugin and opens its window.</summary>
+    /// <param name="plugin">The plugin.</param>
+    /// <param name="setup">The set-up: the values and the state the block has.</param>
+    /// <param name="title">The title of the window.</param>
+    /// <param name="owner">The handle of the window that owns it (0: none), or with <paramref name="embedded"/> the window it is made in.</param>
+    /// <param name="embedded">Whether the plugin window is a child of <paramref name="owner"/> without a frame (the Studio draws it).</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The running edit instance.</returns>
+    public static async Task<PluginWindowSession> OpenAsync(InstalledPlugin plugin, PluginSetup setup, string title, long owner, bool embedded, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plugin);
+        if (plugin.Foreign is not { HasWindow: true }) throw new AmpleException("AMP5270", $"{plugin.Name} has no window of its own.");
+        PluginProcess process = await PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
+        PluginWindowSession session = new(process, plugin);
+        await process.Session.SendAsync(new JsonObject { ["type"] = "gui.open", ["title"] = title, ["owner"] = owner, ["embed"] = embedded ? 1 : 0 }, cancellationToken).ConfigureAwait(false);
+        PluginAside.Start(() => session.ListenAsync(session.stop.Token), "window of " + plugin.Id);
+        return session;
+    }
+
+    /// <summary>Asks the plugin for its state (what the window made).</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The state, or null when the plugin has none.</returns>
+    public async Task<byte[]?> GetStateAsync(CancellationToken cancellationToken)
+    {
+        TaskCompletionSource<byte[]?> wait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (gate) stateWait = wait;
+        await process.Session.SendAsync(new JsonObject { ["type"] = "state.get" }, cancellationToken).ConfigureAwait(false);
+        return await wait.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Closes the window and ends the plugin.</summary>
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        try
+        {
+            process.Session.SendAsync(new JsonObject { ["type"] = "gui.close" }, CancellationToken.None).Wait(300);
+        }
+        catch (Exception ex) when (ex is AggregateException or AmpleException or IOException or ObjectDisposedException)
+        {
+            // already gone
+        }
+
+        stop.Cancel();
+        process.Dispose();
+        stop.Dispose();
+    }
+
+    private async Task ListenAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                (byte Kind, JsonObject? Message)? frame = await process.Session.ReadAnyAsync(cancellationToken).ConfigureAwait(false);
+                if (frame is null) break;
+                if (frame.Value.Message is not { } message) continue;
+                string type = message["type"] is JsonValue t && t.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
+                switch (type)
+                {
+                    case "edited":
+                        Edited?.Invoke(Text(message, "id"), message["value"] is JsonValue v && v.TryGetValue(out double d) ? d : 0, Text(message, "gesture"));
+                        break;
+                    case "stateDirty":
+                        StateChanged?.Invoke();
+                        break;
+                    case "state":
+                        TaskCompletionSource<byte[]?>? wait;
+                        lock (gate)
+                        {
+                            wait = stateWait;
+                            stateWait = null;
+                        }
+
+                        wait?.TrySetResult(Text(message, "data") is { Length: > 0 } data ? Convert.FromBase64String(data) : null);
+                        break;
+                    case "gui.size":
+                        Size = ((int)Number(message, "width"), (int)Number(message, "height"));
+                        SizeChanged?.Invoke(Size.Value.Width, Size.Value.Height);
+                        break;
+                    case "gui.closed":
+                        Closed?.Invoke();
+                        return;
+                    case "error":
+                        Closed?.Invoke();
+                        return;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or AmpleException or IOException or ObjectDisposedException or FormatException)
+        {
+            // the plugin went away
+        }
+
+        lock (gate) stateWait?.TrySetResult(null);
+        Closed?.Invoke();
+    }
+
+    private static double Number(JsonObject o, string name) =>
+        o[name] is not JsonValue v ? 0 : v.TryGetValue(out double d) ? d : v.TryGetValue(out int i) ? i : v.TryGetValue(out long l) ? l : 0;
+
+    private static string Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
+}

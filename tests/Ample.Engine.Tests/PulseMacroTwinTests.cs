@@ -46,7 +46,7 @@ public sealed class PulseMacroTwinTests(ITestOutputHelper output)
     private static IStreamingInstrument? Twin(Built built)
     {
         BlockNode node = built.Doc.Blocks.Single(b => b.Name == "plaits");
-        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], built.Notes["tune"], new StreamTiming(1, P.Bar, P.Rate, P.Rate), Bars,
+        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], built.Notes["tune"], Ample.Testing.TwinTimings.Sixteen(1, P.Bar, P.Rate, P.Rate), Bars,
             BuildEngine.SongSeed(built.Doc, node), string.Empty);
     }
 
@@ -149,7 +149,7 @@ public sealed class PulseMacroTwinTests(ITestOutputHelper output)
     public void The_twin_allocates_nothing_while_it_plays_after_the_first_second(string engine, int voices, int rate)
     {
         BlockNode node = EngineRig.Parse(P.Header() + $"macro inst at 1 for 6 {{\n  engine {engine}\n  mode gate\n  voices {voices}\n}}\n").Blocks.Single(b => b.Name == "inst");
-        StreamTiming timing = new(1, rate * 2, rate, rate);
+        StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, rate * 2, rate, rate);
         IStreamingInstrument twin = StreamingInstruments.Create(node, EngineRig.Spec.Templates["macro"], Arpeggio(80), timing, 6, 1, string.Empty)
             ?? throw new InvalidOperationException("no twin");
         int[] block = new int[2 * 480];

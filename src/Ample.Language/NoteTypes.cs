@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Ample.Language;
 
@@ -42,6 +43,15 @@ public sealed record NoteTypeInfo(string Name, string Kind, string? Doc, string?
 /// <summary>The typed catalogue of the note operators, loaded once from the embedded spec/note-ops.json: the checker, the completion and the docs all read this one file.</summary>
 public static class NoteCatalog
 {
+    /// <summary>
+    /// The curve functions a value can be written as (auto(...), lfo(...), env(...)): the checks of the parser and the engine
+    /// and the editor colouring read this one list; the parsing itself still compares the literal text.
+    /// </summary>
+    public static IReadOnlyList<string> CurveFunctions { get; } = ["auto", "lfo", "env"];
+
+    /// <summary>The fade functions (fadein(...), fadeout(...)).</summary>
+    public static IReadOnlyList<string> FadeFunctions { get; } = ["fadein", "fadeout"];
+
     private static readonly Lazy<(IReadOnlyDictionary<string, NoteSignature>, IReadOnlyDictionary<string, NoteTypeInfo>, IReadOnlyDictionary<string, NoteSignature>)> Loaded = new(Load);
 
     /// <summary>Gets the operators by name.</summary>
@@ -139,12 +149,22 @@ public static partial class NotePipeline
     /// <summary>How well the span of an expression is known without running it: "known" (plain notes, a stored bake), "derived" (generators and operators over static quantities: the span follows by arithmetic) or "unresolved" (it reads another block, a file or something dynamic, so only evaluation can tell).</summary>
     /// <param name="text">The expression text.</param>
     /// <returns>known, derived or unresolved.</returns>
-    public static string SpanClass(string text)
+    public static string SpanClass(string text) => SpanClass(text, null);
+
+    /// <summary>
+    /// How well the span of an expression is known, where a <c>block.notes</c> it reads counts as derived when <paramref name="isStaticSource"/> says that block's
+    /// span is itself known or derived (a clip of plain notes, of chords or a melody, or a pipeline over such clips): <c>a.notes |> repeat(6) |> concat(b.notes)</c>
+    /// follows by arithmetic from a and b. Without the callback every reference is unresolved, as in <see cref="SpanClass(string)"/>.
+    /// </summary>
+    /// <param name="text">The expression text.</param>
+    /// <param name="isStaticSource">Whether the notes of a block (by name) have a known or derived span, or null.</param>
+    /// <returns>known, derived or unresolved.</returns>
+    public static string SpanClass(string text, Func<string, bool>? isStaticSource)
     {
         string clean = StripComments(text);
         try
         {
-            return SpanClassOf(new ExprParser(clean, Tokenize(clean)).Parse()) switch { 0 => "known", 1 => "derived", _ => "unresolved" };
+            return SpanClassOf(new ExprParser(clean, Tokenize(clean)).Parse(), isStaticSource) switch { 0 => "known", 1 => "derived", _ => "unresolved" };
         }
         catch (SyntaxError)
         {
@@ -152,22 +172,65 @@ public static partial class NotePipeline
         }
     }
 
-    private static int SpanClassOf(Node node) => node switch
+    /// <summary>
+    /// The length of a block's <c>tail</c> (how far it runs on past its last note on purpose, a ring-out) in micro-beats: a number with bar(s), beat(s), s or
+    /// ms, at least 0. A time is turned into beats with the song tempo, rounded half to even like every other length. Null when the text is not such a length.
+    /// Call it inside the song's <see cref="UseMeter"/> scope: a bar is the bar of the song's meter.
+    /// </summary>
+    /// <param name="text">The value of the tail line, for example 1bar, 2beats or 500ms.</param>
+    /// <param name="tempo">The song tempo as a decimal text.</param>
+    /// <returns>The micro-beats, or null.</returns>
+    public static long? TailTicks(string text, string tempo)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        Match m = TailPattern().Match(text.Trim());
+        if (!m.Success || ParseDecimal(m.Groups[1].Value) is not { } amount) return null;
+        return ToMicro(amount, m.Groups[2].Value, ParseDecimal(tempo ?? string.Empty) ?? Rat.Of(120));
+    }
+
+    /// <summary>Writes a length in micro-beats as a tail value: whole bars as 1bar or 3bars, else beats (1.5beats), else ticks.</summary>
+    /// <param name="ticks">The micro-beats, more than 0.</param>
+    /// <returns>The text.</returns>
+    public static string TailText(long ticks)
+    {
+        if (ticks % Bar == 0) return (ticks / Bar).ToString(CultureInfo.InvariantCulture) + (ticks == Bar ? "bar" : "bars");
+        if (ticks * 1000 % Beat == 0) return (ticks / (decimal)Beat).ToString("0.###", CultureInfo.InvariantCulture) + (ticks == Beat ? "beat" : "beats");
+        return ticks.ToString(CultureInfo.InvariantCulture) + "ticks";
+    }
+
+    [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*(bars?|beats?|ticks?|ms|s)$", RegexOptions.None, 1000)]
+    private static partial Regex TailPattern();
+
+    // 0 known, 1 derived, 2 unresolved. What stays unresolved (the span cannot be derived without running it, so it is not guessed): a reference to a block
+    // the caller does not vouch for (a MIDI file, a component instance, a clip that reads something dynamic), a stage bake without stored notes, and any other
+    // kind of node as a source (a helper call, a method, a variable): those can depend on the clock, the environment or a file.
+    private static int SpanClassOf(Node node, Func<string, bool>? isStatic) => node switch
     {
         LiteralNode or EditableNode => 0,
         BakeNode { Stage: { NotesText: not null } } => 0,
-        CallNode { Name: "walk" or "euclid" or "chords" or "scale" } c => c.Args.Any(HasReference) ? 2 : 1,
-        PipelineNode p => Math.Max(SpanClassOf(p.Source), p.Steps.Select(s => s is BakeNode { Stage: { NotesText: not null } } ? 0 : s is CallNode c ? (c.Args.Any(HasReference) ? 2 : 1) : 2).DefaultIfEmpty(0).Max()),
+        RefNode { Port: "notes" } r when isStatic?.Invoke(r.Block) == true => 1,
+        CallNode { Name: "walk" or "euclid" or "chords" or "scale" } c => c.Args.Any(a => HasReference(a, isStatic)) ? 2 : 1,
+        PipelineNode p => Math.Max(SpanClassOf(p.Source, isStatic), p.Steps.Select(s => StepClass(s, isStatic)).DefaultIfEmpty(0).Max()),
         _ => 2,
     };
 
-    private static bool HasReference(Node node) => node switch
+    // a step of a pipeline: a stored bake is known, an operator call over static arguments is derived, anything else is unresolved
+    private static int StepClass(Node step, Func<string, bool>? isStatic) => step switch
     {
+        BakeNode { Stage: { NotesText: not null } } => 0,
+        CallNode c => c.Args.Any(a => HasReference(a, isStatic)) ? 2 : 1,
+        _ => 2,
+    };
+
+    // whether a node reads something whose span is not known: a reference the caller does not vouch for, a stage bake without stored notes
+    private static bool HasReference(Node node, Func<string, bool>? isStatic) => node switch
+    {
+        RefNode { Port: "notes" } r when isStatic?.Invoke(r.Block) == true => false,
         RefNode => true,
-        PipelineNode p => HasReference(p.Source) || p.Steps.Any(HasReference),
-        CallNode c => c.Args.Any(HasReference),
-        NamedNode n => HasReference(n.Value),
-        MethodNode m => HasReference(m.Target) || m.Args.Any(HasReference),
+        PipelineNode p => HasReference(p.Source, isStatic) || p.Steps.Any(s => HasReference(s, isStatic)),
+        CallNode c => c.Args.Any(a => HasReference(a, isStatic)),
+        NamedNode n => HasReference(n.Value, isStatic),
+        MethodNode m => HasReference(m.Target, isStatic) || m.Args.Any(a => HasReference(a, isStatic)),
         BakeNode b => b.Stage.NotesText is null,
         _ => false,
     };
@@ -381,7 +444,15 @@ public static partial class NotePipeline
             int offset = 0;
             foreach (string token in s.Value.Split(' ', StringSplitOptions.None))
             {
-                if (token.Length > 0 && !NoteTheory.TryChord(token, out _, out _))
+                if (token.Length > 0 && NoteTheory.TryChordTones(token, 48, out _, out bool badBass))
+                {
+                    if (badBass)
+                    {
+                        int at = value.Start + 1 + offset;
+                        issues.Add(new PipeIssue("type-mismatch", $"\"{token}\" has a bass note after the slash that is not a note name (examples: C/E, Am/C, D/F#)", at, at + token.Length));
+                    }
+                }
+                else if (token.Length > 0)
                 {
                     int start = value.Start + 1 + offset;
                     bool rootOk = token.Length > 0 && NoteTheory.TryRoot(token.Length > 1 && token[1] is '#' or 'b' ? token[..2] : token[..1], out _);

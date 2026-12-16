@@ -126,9 +126,7 @@ public static partial class AssistantSessionStore
         List<SavedAssistantSession> kept = [.. sessions.Where(Valid).Select(Trim).OrderByDescending(s => s.SavedUtc).DistinctBy(s => s.Id).Take(MaxSessions)];
         Directory.CreateDirectory(workFolder);
         string file = Path.Combine(workFolder, FileName);
-        string temp = file + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(kept, Json));
-        File.Move(temp, file, overwrite: true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(file, JsonSerializer.Serialize(kept, Json));
     }
 
     private static bool Valid(SavedAssistantSession s) =>

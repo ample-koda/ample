@@ -37,6 +37,15 @@ public static class TailExport
     public static byte[] CutTo(byte[] wav, (long Frames, int Rate) cut)
     {
         ArgumentNullException.ThrowIfNull(wav);
+        if (FloatTake.Is(wav))
+        {
+            // a float take (ample 3) is cut as floats and stays a float take
+            (float[] fl, float[] fr, bool floatStereo, int floatRate) = FloatTake.Decode(wav);
+            if (floatRate != cut.Rate || fl.Length <= cut.Frames) return wav;
+            int floatEnd = (int)cut.Frames;
+            return FloatTake.Encode(fl.AsSpan(0, floatEnd).ToArray(), floatStereo ? fr.AsSpan(0, floatEnd).ToArray() : null, floatRate);
+        }
+
         (StereoBuffer both, int rate) = ChannelAudio.Decode(wav);
         if (rate != cut.Rate || both.Left.Length <= cut.Frames) return wav;
         int end = (int)cut.Frames;

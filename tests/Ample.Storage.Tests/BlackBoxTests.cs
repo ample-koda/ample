@@ -9,6 +9,7 @@ using Ample.Testing;
 namespace Ample.Core.Tests;
 
 [Trait("Category", "Blackbox")]
+[Collection("Wall-clock limits (measured alone)")]
 public sealed class BlackBoxTests
 {
     private static readonly string Root = Path.GetFullPath("/proj");
@@ -487,9 +488,14 @@ public sealed class BlackBoxTests
         foreach ((string assembly, string file) in assemblies.Where(a => Directory.Exists(Path.Combine(src, "src", a))).SelectMany(a => Directory.GetFiles(Path.Combine(src, "src", a), "*.cs", SearchOption.AllDirectories).Select(f => (a, f))))
         {
             string folder = Path.GetRelativePath(Path.Combine(src, "src", assembly), file).Split(Path.DirectorySeparatorChar)[0];
-            // BuildStats and Finals keep a derived cache next to the takes: a temp file and a move, not project data. HistoryArchive writes a whole archive into a partial folder and
-            // moves the folder into place (a half-written archive is never seen), so the manifest inside the partial folder needs no atomic write of its own
-            if (allowed.Contains(folder) || Path.GetFileName(file) is "BuildStats.cs" or "Finals.cs" or "HistoryArchive.cs")
+            // BuildStats and Finals keep a derived cache next to the takes: a temp file and a move, not project data.
+            // FloatSegmentStore is the same kind: a cache of float Pulse segments under .ample/pulse-float, rebuilt from the project when it is missing,
+            // so a lost or half-written file costs only a render.
+            // HistoryArchive writes a whole archive into a partial folder and moves the folder into place (a half-written archive is never seen),
+            // so the manifest inside the partial folder needs no atomic write of its own.
+            // AmpleTx (a package written to the path the person picks) and PackInstall (a sound pack in the person's own pack folder) write no project data;
+            // they take their temporary file from AtomicFile (#2546), the safe way to make one
+            if (allowed.Contains(folder) || Path.GetFileName(file) is "BuildStats.cs" or "Finals.cs" or "FloatSegmentStore.cs" or "HistoryArchive.cs" or "AmpleTx.cs" or "PackInstall.cs")
             {
                 continue;
             }

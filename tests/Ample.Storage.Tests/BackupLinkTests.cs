@@ -28,10 +28,9 @@ public sealed class BackupLinkTests : IDisposable
         if (Directory.Exists(folder)) Directory.Delete(folder, true);
     }
 
-    [Fact]
+    [WindowsFact("junctions are a Windows kind of link")]
     public void A_junction_that_leads_out_of_the_project_is_not_listed_and_a_loop_ends()
     {
-        if (!OperatingSystem.IsWindows()) return;
         string root = Path.Combine(folder, "proj"), outside = Path.Combine(folder, "outside");
         Directory.CreateDirectory(Path.Combine(root, "songs"));
         Directory.CreateDirectory(outside);

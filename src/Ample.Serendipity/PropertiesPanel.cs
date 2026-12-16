@@ -790,7 +790,7 @@ public sealed partial class PropertiesPanel : UserControl
     }
 
     // the ratio of a compressor with a curve section sits in that section's group
-    private bool RatioWithCurve(TemplateParameterSpec p) => p.Name == "ratio" && template?.Id == "compressor" 
+    private bool RatioWithCurve(TemplateParameterSpec p) => p.Name == "ratio" && template?.Id == "compressor"
         && (SectionsOverride ?? owner?.Parsed?.Blocks.FirstOrDefault(b => b.Name == block)) is { Sections.Count: > 0 };
 
     // the settings of a compressor with sections for its panel (the transfer curve), or null: no sections, another block, or sections the reader refuses
@@ -891,8 +891,7 @@ public sealed partial class PropertiesPanel : UserControl
             project?.BeatsPerBar ?? 4,
             changes =>
             {
-                if (target.Revision != made.Revision) return;   // the song changed under the panel: the panel is rebuilt from it
-                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetParameters(name, changes)));
+                Write(target, made, () => target.SetParameters(name, changes));
             })
         {
             Input = target.InputPeaks(name),   // the sound that comes in, after a build (F9: rewind, denoise, chop)
@@ -909,7 +908,7 @@ public sealed partial class PropertiesPanel : UserControl
             Gate = GateOf(target, name, template),
             Peq = PeqOf(target, name, template),
             Eq = EqOf(target, name, template),
-            GoLive = () => _ = FuseChainHost.ListenTo(target, name),
+            GoLive = () => FuseChainHost.ListenTo(target, name),
             Block = name,
             LiveReason = target.Parsed is { } liveDoc && Playback.FusePlan.For(liveDoc, liveDoc.Spec ?? specData!, name) is { Live.Count: 0, Why.Length: > 0 } cannot ? cannot.Why : null,
             SectionValues = target.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is { } sectioned ? SectionRows.Values(sectioned) : new Dictionary<string, string>(),
@@ -942,13 +941,12 @@ public sealed partial class PropertiesPanel : UserControl
         PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
         FrameworkElement controls = ComponentLayout.Build(component!, layout, written, changes =>
         {
-            if (target.Revision != made.Revision) return;
-            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetParameters(name, changes)));
+            Write(target, made, () => target.SetParameters(name, changes));
         }, (parameter, value) => FuseChainHost.Preview(name, parameter, value), _ => FuseChainHost.Meter(name) is { } meter ? meter.PeakOut : null,
-            parameter => JamButton(target, name, parameter));
+            parameter => JamButton(target, name, parameter), values => FuseChainHost.PreviewMany(name, values));
         // F5: the live row of the controls (the meter of the block while it runs live in the chain that plays, else the Live button)
         StackPanel withLive = new();
-        withLive.Children.Add(new LiveMeterStrip(() => FuseChainHost.Meter(name), () => _ = FuseChainHost.ListenTo(target, name), false, name));
+        withLive.Children.Add(new LiveMeterStrip(() => FuseChainHost.Meter(name), () => FuseChainHost.ListenTo(target, name), false, name));
         withLive.Children.Add(controls);
         return AddSpanning(table, row, "Controls", withLive);
     }
@@ -966,8 +964,7 @@ public sealed partial class PropertiesPanel : UserControl
         int width = StepPatterns.StepsOfBlock(Current("steps"), beats);
         void Commit(IReadOnlyList<(string Name, string Value)> changes)
         {
-            if (target.Revision != made.Revision) return;   // the song changed under the editor: it is drawn again from the song
-            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetParameters(name, changes)));
+            Write(target, made, () => target.SetParameters(name, changes));
         }
 
         bool drums = blockType == "drums";
@@ -993,8 +990,7 @@ public sealed partial class PropertiesPanel : UserControl
         PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
         FrameworkElement field = EngineChoice.Field(blockType, written.GetValueOrDefault("engine"), EngineServersOf?.Invoke(), text =>
         {
-            if (target.Revision != made.Revision) return;
-            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetParameter(name, "engine", text)));
+            Write(target, made, () => target.SetParameter(name, "engine", text));
         });
         return AddSpanning(table, row, "Engine", field);
     }
@@ -1048,8 +1044,7 @@ public sealed partial class PropertiesPanel : UserControl
             target.Controls,
             level =>
             {
-                if (target.Revision != made.Revision) return;
-                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetFreezeLevel(name, level)));
+                Write(target, made, () => target.SetFreezeLevel(name, level));
             },
             target.Say,
             kind => target.OpenVariants(name, kind));
@@ -1162,8 +1157,15 @@ public sealed partial class PropertiesPanel : UserControl
             string next = box.Text.Trim();
             if (next.Length == 0 || next == current) { box.Text = current; return; }
             committing = true;
-            string? refused = target.RenameBlock(current, next);   // the panel shows the block again under its new name when the song is checked
-            committing = false;
+            string? refused;
+            try
+            {
+                refused = target.RenameBlock(current, next);   // the panel shows the block again under its new name when the song is checked
+            }
+            finally
+            {
+                committing = false;
+            }
             if (refused is null)
             {
                 current = next;   // leaving the field after Enter must not rename the old name a second time
@@ -1298,7 +1300,7 @@ public sealed partial class PropertiesPanel : UserControl
             string? sentChoice = null;
             choice.SelectionChanged += (_, _) =>
             {
-                if (choice.SelectedItem is string chosen && chosen != bare && chosen != sentChoice)
+                if (choice.SelectedItem is string chosen && chosen != (sentChoice ?? bare))
                 {
                     sentChoice = chosen;
                     OptionFadeLook.Moved(choice, choiceFade);
@@ -1318,7 +1320,7 @@ public sealed partial class PropertiesPanel : UserControl
                     }
                     else
                     {
-                        Raise(target, made.Revision, blockName, p.Name, chosen);
+                        Raise(target, made, blockName, p.Name, chosen);
                     }
                 }
             };
@@ -1354,21 +1356,38 @@ public sealed partial class PropertiesPanel : UserControl
             if (SliderTemplate is not null) slider.Template = SliderTemplate;
             Grid line = new();
             OptionEntry? entry = null;
+            string TextOf(string valid)
+            {
+                string? unitText = limits.WrittenUnit;   // GM program and bank are labels: a song writes the number alone (AMP2110)
+                return valid + (string.IsNullOrEmpty(unitText) || unitText == "%" ? (unitText ?? string.Empty) : " " + unitText);
+            }
+
+            DialAudition heard = new();   // the live chain hears the slider while it is dragged; Esc lets it hear the written value again
+            string startText = TextOf(OptionValues.NearestText(limits, current, decimals));
+            heard.Begin(startText);
             void Commit(double v)
             {
                 string valid = OptionValues.NearestText(limits, v, decimals);
+                heard.Released();
+                heard.Begin(startText);
                 if (!fade.ShouldWrite(valid, shown)) return;
-                string? unitText = limits.WrittenUnit;   // GM program and bank are labels: a song writes the number alone (AMP2110)
-                string text = valid + (string.IsNullOrEmpty(unitText) || unitText == "%" ? (unitText ?? string.Empty) : " " + unitText);
-                if ((!fade.Faded && text.Trim() == bare) || text == sent) return;
+                string text = TextOf(valid);
+                if ((sent is null && !fade.Faded && text.Trim() == bare) || text == sent) return;
                 sent = text;
                 OptionFadeLook.Moved(line, fade);
                 entry?.Wrote(valid);
-                Raise(target, made.Revision, blockName, p.Name, text);
+                Raise(target, made, blockName, p.Name, text);
+                // what is written now is what a second turn starts from and what Esc puts back (until the check rebuilds the panel)
+                current = v;
+                shown = valid;
+                startText = text;
+                heard.Begin(startText);
             }
 
             void Revert()
             {
+                if (heard.Cancelled() is { } back) FuseChainHost.Preview(blockName, p.Name, back);
+                heard.Begin(startText);
                 slider.Value = current;
                 number.Text = shown;
                 number.SelectAll();
@@ -1410,6 +1429,10 @@ public sealed partial class PropertiesPanel : UserControl
             {
                 number.Text = OptionValues.NearestText(limits, e.NewValue, decimals);
                 if (gm) unit.Text = GmPrograms.NameOf((int)Math.Round(e.NewValue));
+                if (slider.IsMouseCaptureWithin && heard.Moved(TextOf(OptionValues.NearestText(limits, e.NewValue, decimals))) is { } now)
+                {
+                    FuseChainHost.Preview(blockName, p.Name, now);   // heard while it is dragged when the block runs live (written on release)
+                }
             };
             slider.PreviewMouseUp += (_, _) => Commit(slider.Value);
             slider.KeyUp += (_, e) =>
@@ -1423,7 +1446,7 @@ public sealed partial class PropertiesPanel : UserControl
             {
                 sent = text;
                 OptionFadeLook.Moved(line, fade);
-                Raise(target, made.Revision, blockName, p.Name, text);
+                Raise(target, made, blockName, p.Name, text);
             }, text =>
             {
                 if (Typed(limits, text) is double at) slider.Value = at;
@@ -1469,9 +1492,9 @@ public sealed partial class PropertiesPanel : UserControl
             string text = p.Multiline
                 ? "\"" + field.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal) + "\""
                 : field.Text.Trim();
-            if (text == value.Trim() || text == sentText) return;
+            if (text == (sentText ?? value.Trim())) return;
             sentText = text;
-            Raise(target, made.Revision, blockName, p.Name, text);
+            Raise(target, made, blockName, p.Name, text);
         }
 
         if (fieldLimits.Kind == "number" && !p.Multiline)
@@ -1479,10 +1502,10 @@ public sealed partial class PropertiesPanel : UserControl
             // a number without a slider: the same entry rules as every value box (OptionEntry)
             OptionEntryBox.Attach(field, new OptionEntry(fieldLimits, original.Trim()), text =>
             {
-                if (text == value.Trim() || text == sentText) return;
+                if (text == (sentText ?? value.Trim())) return;
                 sentText = text;
                 OptionFadeLook.Moved(field, fieldFade);
-                Raise(target, made.Revision, blockName, p.Name, text);
+                Raise(target, made, blockName, p.Name, text);
             });
         }
         else
@@ -1760,11 +1783,29 @@ public sealed partial class PropertiesPanel : UserControl
     }
 
     /// <summary>Raises the change after the current input has finished: the host rebuilds the panel, which must not happen inside a focus change.</summary>
-    private void Raise(SongDocument? target, long revision, string blockName, string parameter, string text)
+    private void Raise(SongDocument? target, PanelStamp made, string blockName, string parameter, string text)
     {
         if (target is null) return;
-        OwnedPropertyEdit<SongDocument> edit = new(target, revision, blockName, parameter, text);
-        Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => ParameterChanged?.Invoke(edit)));
+        Write(target, made, () => ParameterChanged?.Invoke(new OwnedPropertyEdit<SongDocument>(target, target.Revision, blockName, parameter, text)));
+    }
+
+    /// <summary>
+    /// A write of a control of this panel, after the input that made it: only while the song is the one the panel shows. The panel's own write moves its stamp
+    /// on, so a second turn before the check of the first has landed is written too; it was dropped as if the song had changed under the panel, and the panel
+    /// that the check rebuilt then showed the first value (the owner's report: a knob that is let go jumps back to an earlier value).
+    /// </summary>
+    /// <param name="target">The song.</param>
+    /// <param name="made">The stamp of the panel the control belongs to.</param>
+    /// <param name="write">The write.</param>
+    private void Write(SongDocument target, PanelStamp made, Action write)
+    {
+        if (target.Revision != made.Revision) return;   // the song changed under the panel: the panel is rebuilt from it
+        Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+        {
+            if (target.Revision != made.Revision) return;   // changed meanwhile by someone else (typing, Undo)
+            write();
+            made.Revision = target.Revision;
+        }));
     }
 
     private void Select(string name)

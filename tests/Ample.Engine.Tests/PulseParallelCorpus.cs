@@ -163,7 +163,9 @@ internal static class PulseParallelCorpus
         StringBuilder gains = new(), pan = new(), from = new();
         for (int k = 1; k <= inputs; k++)
         {
-            s.Append(CultureInfo.InvariantCulture, $"{instruments[k % 3]} i{k} at 1 for 8 {{\n  from {(k % 2 == 0 ? "chords" : "line")}.notes -> notes\n}}\n");
+            // a gain of its own makes every input another block: a synth builds with seed 0 (BuildEngine.RenderSeed), so i1 and i7 would be the same
+            // block with the same keys and share their segments, and which of two threads renders a shared bar is whoever claims it first
+            s.Append(CultureInfo.InvariantCulture, $"{instruments[k % 3]} i{k} at 1 for 8 {{\n  gain -{k} dB\n  from {(k % 2 == 0 ? "chords" : "line")}.notes -> notes\n}}\n");
             s.Append(CultureInfo.InvariantCulture, $"{effects[k % 4]} e{k} {{\n  from i{k}.audio -> audio\n}}\n");
             gains.Append(CultureInfo.InvariantCulture, $"{-(k % 5) - 3} ");
             pan.Append(pans[k % 3]).Append(' ');

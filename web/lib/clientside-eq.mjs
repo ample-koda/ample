@@ -3,6 +3,7 @@ import { cutoffAlpha } from './one-pole.mjs';
 import { serverDb } from './server-int.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { eqWithSections } from './clientside-eq-two.mjs';
+import { exp10 } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 
 /** The parameters of the eq that may be curves (curves step 5, twin of AudioEffects.EqCurves). */
 export const EQ_CURVES = ['low', 'mid', 'high', 'low_hz', 'high_hz'];
@@ -19,7 +20,7 @@ export async function eqAudio(audio, params, signal, timing = null, options = {}
   if (params.$sections !== undefined || options.sections) return eqWithSections(audio, params, signal, timing, options);
   const rate = audio.sampleRate;
   // the bands keep their decimals, as on the server
-  const band = (value) => 10 ** (Math.max(-12, Math.min(12, serverDb(value, 0))) / 20);
+  const band = (value) => exp10(Math.max(-12, Math.min(12, serverDb(value, 0))) / 20);
   const corner = (text, fallback, min, max) => Math.max(min, Math.min(max, serverDb(text, fallback)));   // decimals kept, as the server does
   if (timing && EQ_CURVES.some((name) => isCurve(params[name]))) return eqCurved(audio, params, signal, timing);
   const lowGain = band(params.low), midGain = band(params.mid), highGain = band(params.high);
@@ -56,7 +57,7 @@ async function eqCurved(audio, params, signal, timing) {
     lowHz: serverDb(params.low_hz, 250), highHz: serverDb(params.high_hz, 3000),
   };
   const at = (curve, i, value) => (curve ? curve[Math.min(i, curve.length - 1)] : value);
-  const gain = (db) => 10 ** (Math.max(-12, Math.min(12, db)) / 20);
+  const gain = (db) => exp10(Math.max(-12, Math.min(12, db)) / 20);
   const channels = [];
   for (const source of audio.channels) {
     const output = new Float32Array(source.length);

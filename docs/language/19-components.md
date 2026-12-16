@@ -9,7 +9,11 @@ Two requirements shape the design:
 
 ## 1. The declaration
 
+A component file starts with its ample version on a line of its own (`ample 3`). The line is required, as in a song: a file without it has the error `AMP1118`.
+
 ```
+ample 3
+
 /** Repeats the notes, one copy per step. */
 #[Category("Notes")]
 component alex.notes.tripleNotes version 1.0.0 {
@@ -90,11 +94,12 @@ alex.notes.tripleNotes introTriple stable at 2 for 3 {
 
 | | Covers | Used for |
 | --- | --- | --- |
-| **semantic hash** | canonical id, version, ports, property types and defaults, the constraint attributes, the process (comments out, whitespace collapsed), the hashes of every helper and constant it uses, `requires`, the migrations | pinning in `ample.lock` (R-A), deciding that a rebuild is needed (R-B) |
+| **semantic hash** | canonical id, version, the `ample N` line of the file (hash format 2), ports, property types and defaults, the constraint attributes, the process (comments out, whitespace collapsed), the hashes of every helper and constant it uses, `requires`, the migrations | pinning in `ample.lock` (R-A), deciding that a rebuild is needed (R-B) |
 | **payload hash** | everything above and the documentation, the presentation attributes, `ui`, `deprecated`, KODA facts | what a seal and a signature protect |
 
 - **Pins (R-A).** The lock file has a `component` section: `<canonical id>@<version>` with the semantic hash. The first use pins; a different hash later is **AMP2203** with the fix "accept the change" (it re-pins). An unsealed component that changed shows an info in the build log, once per build.
 - **Seal.** `seal { payload sha256:..  semantic sha256:..  [signed-by ".." key .. signature ..] }` is written by the engine, never by hand. A sealed version is immutable: if the component changes afterwards the seal no longer matches (AMP2210) and the component counts as unsealed. The way forward is a new version.
+- **Hash format.** A seal says which hash format it was written in: `format 2` (written by the engine since the `ample N` line of the file went into the semantic hash, and the hash of a called component stopped depending on the order of the calls). A seal without a `format` line is format 1: it is checked by the format 1 rules, so it stays valid and keeps matching its pin in `ample.lock`, but it does not cover the `ample N` line, and the build says so with an info (AMP2210). Seal it again to move it to format 2; a seal of a format newer than the AMPLE in use is refused with a message. A component declared in a song takes the `ample N` of the song, so moving it to a file with another version changes its hash.
 - **Unsealed** is not an error (AMP2211 is an info): it builds, it just never counts as trusted.
 - Same id + same version + same payload in two places is one component (deduplicated); same id + same version + another payload is AMP2212.
 - A signature is the publisher's attestation over the payload hash (ECDSA P-256, the keys of the user).

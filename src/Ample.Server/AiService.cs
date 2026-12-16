@@ -250,6 +250,52 @@ internal sealed class AiTask
 
     public ConcurrentDictionary<string, AiApproval> Approvals { get; } = new();
 
+    // one gate for the status an approval sets and for the end of the task (#2556): every request writes it, from its own thread
+    private readonly object statusGate = new();
+
+    /// <summary>Opens an approval: the task waits for the person while any approval is open.</summary>
+    /// <param name="ask">The approval.</param>
+    public void OpenApproval(AiApproval ask)
+    {
+        lock (statusGate)
+        {
+            Approvals[ask.Id] = ask;
+            if (Status is "queued" or "preparing" or "running" or "validating") Status = "waiting-approval";
+        }
+    }
+
+    /// <summary>Records the answer; the task runs again only when no other approval is still open, and an end (cancelled) is never undone.</summary>
+    /// <param name="ask">The approval.</param>
+    /// <param name="decision">The answer.</param>
+    public void CloseApproval(AiApproval ask, string decision)
+    {
+        lock (statusGate)
+        {
+            ask.Answered = decision;
+            if (Status == "waiting-approval" && !Approvals.Values.Any(a => a.Answered is null)) Status = "running";
+        }
+    }
+
+    /// <summary>Sets a status that ends the task, in the same gate as the approvals, so a late answer cannot overwrite it.</summary>
+    /// <param name="status">The status.</param>
+    public void End(string status)
+    {
+        lock (statusGate) Status = status;
+    }
+
+    /// <summary>Adds a move unless one with the same source or destination is there (the check and the add are one step).</summary>
+    /// <param name="move">The move.</param>
+    /// <returns>False when one is there already.</returns>
+    public bool TryAddMove(AiMove move)
+    {
+        lock (Moves)
+        {
+            if (Moves.Any(m => m.From == move.From || m.To == move.To)) return false;
+            Moves.Add(move);
+            return true;
+        }
+    }
+
     public bool BrowserAllowedForTask { get; set; }
 
     public bool WebSearchAllowed { get; set; }
@@ -706,14 +752,12 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         if (task.Mode != "unsafe")
         {
             AiApproval ask = new() { Kind = "asset", Summary = $"{rel} ({(size >= 1_000_000 ? (size / 1e6).ToString("0.#", CultureInfo.InvariantCulture) + " MB" : (size / 1000 + 1).ToString(CultureInfo.InvariantCulture) + " kB")})", Detail = reason };
-            task.Approvals[ask.Id] = ask;
-            task.Status = "waiting-approval";
+            task.OpenApproval(ask);
             task.Add("approval", $"Codex asks to read the asset {ask.Summary}: {reason}");
             using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct, task.Cancel.Token);
             try { decision = await ask.Decision.Task.WaitAsync(TimeSpan.FromMinutes(10), limit.Token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { decision = "decline"; }
-            ask.Answered = decision;
-            task.Status = "running";
+            task.CloseApproval(ask, decision);
         }
 
         if (decision is not ("accept" or "acceptForSession"))
@@ -780,14 +824,12 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
             if (task.Mode != "unsafe")
             {
                 AiApproval ask = new() { Kind = "move", Summary = $"{from}  →  {to}   ({(move.References == 0 ? "nothing refers to it" : move.References + " line(s) in songs and modules will be updated")})", Detail = reason };
-                task.Approvals[ask.Id] = ask;
-                task.Status = "waiting-approval";
+                task.OpenApproval(ask);
                 task.Add("approval", $"Codex asks to move {from} to {to}" + (reason.Length > 0 ? ": " + reason : "."));
                 using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct, task.Cancel.Token);
                 try { decision = await ask.Decision.Task.WaitAsync(TimeSpan.FromMinutes(10), limit.Token).ConfigureAwait(false); }
                 catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { decision = "decline"; }
-                ask.Answered = decision;
-                task.Status = "running";
+                task.CloseApproval(ask, decision);
             }
 
             if (decision is not ("accept" or "acceptForSession"))
@@ -799,7 +841,8 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
             move.Approved = true;
         }
 
-        task.Moves.Add(move);
+        // a second proposal of the same move may have passed the check above while this one waited for its approval
+        if (!task.TryAddMove(move)) throw new AmpleException("AMP5458", "This move or its destination is already proposed.");
         task.LastActive = DateTimeOffset.UtcNow;
         task.Add("move", $"move {from} → {to} ({move.References} reference(s) will follow){(confirm == "ask" ? ", approved" : ", listed with the proposal")}");
         sessionStore.SaveTask(task);
@@ -900,15 +943,13 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         if (!given && !task.WebWithoutApproval && task.Mode != "unsafe")
         {
             AiApproval ask = new() { Kind = "download", Summary = uri.ToString() };
-            task.Approvals[ask.Id] = ask;
-            task.Status = "waiting-approval";
+            task.OpenApproval(ask);
             task.Add("approval", $"Codex asks to download {uri}: {reason}");
             using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct, task.Cancel.Token);
             string decision;
             try { decision = await ask.Decision.Task.WaitAsync(TimeSpan.FromMinutes(10), limit.Token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { decision = "decline"; }
-            ask.Answered = decision;
-            task.Status = "running";
+            task.CloseApproval(ask, decision);
             if (decision is not ("accept" or "acceptForSession"))
             {
                 task.Add("approval", "Denied: the address is not downloaded.");
@@ -1015,15 +1056,13 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         if (task.Mode != "unsafe")
         {
             AiApproval ask = new() { Kind = "installPack", Summary = uri.ToString(), Detail = reason };
-            task.Approvals[ask.Id] = ask;
-            task.Status = "waiting-approval";
+            task.OpenApproval(ask);
             task.Add("approval", $"Codex asks to install a sample pack from {uri} into your library: {reason}");
             using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct, task.Cancel.Token);
             string decision;
             try { decision = await ask.Decision.Task.WaitAsync(TimeSpan.FromMinutes(10), limit.Token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { decision = "decline"; }
-            ask.Answered = decision;
-            task.Status = "running";
+            task.CloseApproval(ask, decision);
             if (decision is not ("accept" or "acceptForSession"))
             {
                 task.Add("approval", "Denied: the pack is not installed.");
@@ -2318,7 +2357,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return text.ToString();
     }
 
-    internal const string SkillText = """
+    // the skill the assistant reads; the version of a new song is written in from AmpleVersions, so it moves with every new version
+    internal static string SkillText => SkillTemplate.Replace("@AMPLE@", AmpleVersions.Stated, StringComparison.Ordinal);
+
+    private const string SkillTemplate = """
         ---
         name: ample
         description: Use when editing an AMPLE music project (.amplet songs, .ampleseq or .seq sequences, lyrics, modules): how the language works, which block types exist, how to look at the project, the song and a block, and how to write valid AMPLE.
@@ -2326,7 +2368,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         # AMPLE in short
 
         A song is a text file (.amplet) of blocks. A block looks like `type name [pinned@<version>] at <bar> for <bars> { parameter value ... from other.output -> input }` (no class and no number: only a pinned block states `pinned@<version>`).
-        The first line of a song is the project line: `composition "Name" { ample 2  tempo 92  master-seed 1 }`.
+        The first line of a song is the project line: `composition "Name" { @AMPLE@  tempo 92  master-seed 1 }`.
         A line that starts with # is a comment; comments directly above a block are that block's notes.
         If a request needs something the language cannot do (a loop, a variable number of blocks that the language has no word for), say so in your answer and propose what is possible; do not approximate it with something that only looks alike. In the process of an audio component, audio |> repeat(times=cars, delay=2bar, length=24bar) makes a number of copies (a property can give the number), spread over a time or at a distance (every=4bar), and mixes them.
         A control is a number over time that steers a parameter that can be automated: follow (from a sound), curve (written) and map (rescale, unit) make one (output level; follow also has gate), and a parameter reads it either as an expression, `cutoff 600 Hz + 3000 * traffic.level`, or by a connection, `from traffic.level -> cutoff`. A control with a unit (unit Hz on follow, curve or map) only steers a parameter in that unit; one without a unit is scaled to the range of the parameter.
@@ -3094,7 +3136,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         string live = ProjectPath.Resolve(s.Fs, s.Root, rel);
         bool existing = !staged && File.Exists(live);
         string before = staged ? File.ReadAllText(file) : existing ? File.ReadAllText(live) : string.Empty;
-        AiEdit.Result result = AiEdit.Apply(before, JsonNode.Parse(list.GetRawText())!.AsArray(), s.Spec);
+        AiEdit.Result result = AiEdit.Apply(before, JsonNode.Parse(list.GetRawText())!.AsArray(), s.Spec, s.Root);
         if (existing) task.Baseline.TryAdd(rel, before);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, result.Text, new UTF8Encoding(false));
@@ -4075,7 +4117,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
                     lock (task.RunningTools)
                     {
                         if (!task.AbandonedTools.Remove(key)) return;   // somebody took the answer meanwhile
-                        task.ReadyTools[key] = done.IsCompletedSuccessfully ? done.Result : new JsonObject { ["ok"] = false, ["built"] = false, ["why"] = done.Exception?.GetBaseException().Message ?? "The measuring call was stopped." };
+                        string why = done.Exception is { } failed ? AmpleException.MessageOf(failed) : "The measuring call was stopped.";
+                        task.ReadyTools[key] = done.IsCompletedSuccessfully ? done.Result : new JsonObject { ["ok"] = false, ["built"] = false, ["why"] = why };
                     }
                 }, TaskScheduler.Default);
             }
@@ -4158,7 +4201,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 AiEdit.Result tried;
                 try
                 {
-                    tried = AiEdit.Apply(current, trial, s.Spec);
+                    tried = AiEdit.Apply(current, trial, s.Spec, s.Root);
                 }
                 catch (AmpleException ex) when (ex.DiagnosticCode == "AMP5460" && FileWithTextOfTrial(proposed, rel, trial) is { } other)
                 {
@@ -4845,14 +4888,12 @@ Answer in English, whatever language the question is in, unless the user asks fo
                         ask = new AiApproval { Kind = "stop", Summary = outside!, Detail = $"Codex tried to {(command ? "run something that writes" : "write")} outside its working folder, which is not allowed without your say-so. Allow it once, allow it for this project, or have Codex do it the correct way (it is told to use ample_findings or ample_request_access)." };
                     }
 
-                    task.Approvals[ask.Id] = ask;
-                    task.Status = "waiting-approval";
+                    task.OpenApproval(ask);
                     task.Add("approval", stop ? $"STOPPED: Codex tried to write outside the project: {outside}" : $"Codex asks to approve a {ask.Kind}: {ask.Summary}");
                     string decision;
                     try { decision = await ask.Decision.Task.WaitAsync(TimeSpan.FromMinutes(10), task.Cancel.Token).ConfigureAwait(false); }
                     catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { decision = "cancel"; }
-                    ask.Answered = decision;
-                    task.Status = "running";
+                    task.CloseApproval(ask, decision);
                     if (stop)
                     {
                         StopOutcome(task, outside!, decision);
@@ -4997,7 +5038,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         task.Cancel.Cancel();
         task.Rpc?.StopNow();
         EndSession(task);
-        task.Status = "cancelled";
+        task.End("cancelled");
     }
 
     // ---- the proposal ----

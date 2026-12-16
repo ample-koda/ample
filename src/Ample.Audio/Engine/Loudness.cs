@@ -7,29 +7,39 @@ namespace Ample.Audio.Engine;
 public static class Loudness
 {
     /// <summary>Gets the integrated loudness of mono samples, or null when the sound is too short or all below the gate.</summary>
-    public static double? IntegratedLufs(short[] samples, int sampleRate) => IntegratedLufs([samples], sampleRate);
+    /// <param name="samples">The samples.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <param name="math">The maths of the block that measures (#2707): the block's own, or SampleMath.Legacy for a meter or an analysis.</param>
+    /// <returns>The loudness in LUFS, or null.</returns>
+    public static double? IntegratedLufs(short[] samples, int sampleRate, SampleMath math) => IntegratedLufs([samples], sampleRate, math);
 
     /// <summary>Gets the integrated loudness of one or more channels.</summary>
-    public static double? IntegratedLufs(IReadOnlyList<short[]> channels, int sampleRate)
+    /// <param name="channels">The channels.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <param name="math">The maths of the block that measures (#2515): the block's own, or SampleMath.Legacy for a meter or an analysis.</param>
+    /// <returns>The loudness in LUFS, or null when too short or below the gate.</returns>
+    public static double? IntegratedLufs(IReadOnlyList<short[]> channels, int sampleRate, SampleMath math)
     {
         ArgumentNullException.ThrowIfNull(channels);
         if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
-        return channels[0].Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate))], sampleRate);
+        return channels[0].Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate, math))], sampleRate, math);
     }
 
     /// <summary>Gets the integrated loudness of mono float samples in -1..1 (the quality check of Ample.Storage measures with it: one function, Z26).</summary>
     /// <param name="samples">The samples.</param>
     /// <param name="sampleRate">The sample rate.</param>
-    public static double? IntegratedLufs(float[] samples, int sampleRate)
+    /// <param name="math">The maths of the measure (#2707): SampleMath.Legacy for the quality check, which never makes a sample.</param>
+    public static double? IntegratedLufs(float[] samples, int sampleRate, SampleMath math)
     {
         ArgumentNullException.ThrowIfNull(samples);
-        return samples.Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([KWeight(ToDouble(samples), sampleRate)], sampleRate);
+        return samples.Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([KWeight(ToDouble(samples), sampleRate, math)], sampleRate, math);
     }
 
-    /// <summary>Gets the integrated loudness of channels that are already K-weighted (<see cref="KWeight(double[], int)"/>), or null when too short or below the gate.</summary>
+    /// <summary>Gets the integrated loudness of channels that are already K-weighted (<see cref="KWeight(double[], int, SampleMath)"/>), or null when too short or below the gate.</summary>
     /// <param name="weighted">The K-weighted channels (equally weighted).</param>
     /// <param name="sampleRate">The sample rate.</param>
-    public static double? IntegratedLufsOfWeighted(IReadOnlyList<double[]> weighted, int sampleRate)
+    /// <param name="math">The maths of the block that measures (#2515): the block's own, or SampleMath.Legacy for a meter or an analysis.</param>
+    public static double? IntegratedLufsOfWeighted(IReadOnlyList<double[]> weighted, int sampleRate, SampleMath math)
     {
         SameLength(weighted);
         ArgumentNullException.ThrowIfNull(weighted);
@@ -58,13 +68,14 @@ public static class Loudness
             energies.Add(sum);
         }
 
-        return Gated(energies);
+        return Gated(energies, math);
     }
 
     // the two gates of BS.1770 over the block energies
-    internal static double? Gated(List<double> energies)
+    internal static double? Gated(List<double> energies, SampleMath math)
     {
-        double Lufs(double z) => -0.691 + (10 * Math.Log10(z));
+        SampleMath m = math;
+        double Lufs(double z) => -0.691 + (10 * m.Log10(z));
         List<double> aboveAbsolute = [.. energies.Where(z => z > 0 && Lufs(z) > -70)];
         if (aboveAbsolute.Count == 0)
         {
@@ -86,7 +97,8 @@ public static class Loudness
     {
         ArgumentNullException.ThrowIfNull(channels);
         if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
-        return channels[0].Length < sampleRate * 3 ? null : ShortTermMaxLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate))], sampleRate);
+        // legacy: a readout (the quality check), never a sample
+        return channels[0].Length < sampleRate * 3 ? null : ShortTermMaxLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate, SampleMath.Legacy))], sampleRate);
     }
 
     /// <summary>Gets the highest short-term loudness of channels that are already K-weighted (see <see cref="ShortTermMaxLufs"/>).</summary>
@@ -124,7 +136,7 @@ public static class Loudness
             best = Math.Max(best, z);
         }
 
-        return best <= 0 ? null : -0.691 + (10 * Math.Log10(best));
+        return best <= 0 ? null : -0.691 + (10 * Math.Log10(best));   // sample-math-ok: an analysis (quality check), never a sample
     }
 
     /// <summary>
@@ -143,7 +155,7 @@ public static class Loudness
             peak = Math.Max(peak, TruePeakOf(x, 1 / 32768d));
         }
 
-        return peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity;
+        return peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity;   // sample-math-ok: a readout (meters, analyzers), never a sample
     }
 
     /// <summary>
@@ -202,7 +214,7 @@ public static class Loudness
 
     internal static readonly double[][] TruePeakPhases = [TruePeakPhase0, TruePeakPhase1, [.. TruePeakPhase1.Reverse()], [.. TruePeakPhase0.Reverse()]];
 
-    private static double[] KWeight(short[] x, int rate) => KWeight([.. x.Select(v => v / 32768d)], rate);
+    private static double[] KWeight(short[] x, int rate, SampleMath math) => KWeight([.. x.Select(v => v / 32768d)], rate, math);
 
     private static double[] ToDouble(float[] x)
     {
@@ -229,11 +241,12 @@ public static class Loudness
     /// </summary>
     /// <param name="x">The samples in -1..1.</param>
     /// <param name="rate">The sample rate.</param>
+    /// <param name="math">The maths of the block that measures (#2515): the block's own, or SampleMath.Legacy for a meter or an analysis.</param>
     /// <returns>The weighted samples.</returns>
-    public static double[] KWeight(double[] x, int rate)
+    public static double[] KWeight(double[] x, int rate, SampleMath math)
     {
         ArgumentNullException.ThrowIfNull(x);
-        (Filter shelf, Filter high) = KFilters(rate);
+        (Filter shelf, Filter high) = KFilters(rate, math);
         double[] y = new double[x.Length];
         for (int i = 0; i < x.Length; i++)
         {
@@ -260,15 +273,16 @@ public static class Loudness
     }
 
     // stage 1: the high shelf of the head, stage 2: a high-pass at 38 Hz (coefficients derived for the sample rate, as in libebur128)
-    internal static (Filter Shelf, Filter High) KFilters(int rate)
+    internal static (Filter Shelf, Filter High) KFilters(int rate, SampleMath math)
     {
         double f0 = 1681.974450955533, g = 3.999843853973347, q = 0.7071752369554196;
-        double k = Math.Tan(Math.PI * f0 / rate), vh = Math.Pow(10, g / 20), vb = Math.Pow(vh, 0.4996667741545416);
+        SampleMath m = math;
+        double k = m.Tan(Math.PI * f0 / rate), vh = m.Pow(10, g / 20), vb = m.Pow(vh, 0.4996667741545416);
         double a0 = 1 + (k / q) + (k * k);
         double[] shelfB = [(vh + (vb * k / q) + (k * k)) / a0, 2 * ((k * k) - vh) / a0, (vh - (vb * k / q) + (k * k)) / a0];
         double[] shelfA = [1, 2 * ((k * k) - 1) / a0, (1 - (k / q) + (k * k)) / a0];
         double f1 = 38.13547087602444, q1 = 0.5003270373238773;
-        double k1 = Math.Tan(Math.PI * f1 / rate);
+        double k1 = m.Tan(Math.PI * f1 / rate);
         double d = 1 + (k1 / q1) + (k1 * k1);
         double[] highB = [1, -2, 1];
         double[] highA = [1, 2 * ((k1 * k1) - 1) / d, (1 - (k1 / q1) + (k1 * k1)) / d];

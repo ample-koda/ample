@@ -96,6 +96,9 @@ public static class KeyMap
         new("board-duplicate", "Duplicate blocks", "Ctrl+D", InText: false, InEditor: false, BoardOnly: true),
         new("board-controls-window", "Show all controls of the block in a window", "Shift+F4", InText: false, InEditor: false, BoardOnly: true),
         new("board-delete-disconnect", "Delete blocks and their links", "Ctrl+Del", InText: false, InEditor: false, BoardOnly: true),
+        new("board-group", "Group the chosen blocks", "Ctrl+G", InText: false, InEditor: false, BoardOnly: true),
+        new("board-ungroup", "Ungroup", "Ctrl+Shift+G", InText: false, InEditor: false, BoardOnly: true),
+        new("board-group-up", "Out of the group", "Alt+Up", InText: false, InEditor: false, BoardOnly: true),
         new("roll-copy", "Piano roll: copy notes", "Ctrl+C", InText: false, View: "roll"),
         new("roll-cut", "Piano roll: cut notes", "Ctrl+X", InText: false, View: "roll"),
         new("roll-paste", "Piano roll: paste notes (at the pointer, else the play position)", "Ctrl+V", InText: false, View: "roll"),
@@ -154,9 +157,19 @@ public static class KeyMap
     // the keys of the FL Studio profile where they differ from the table above; every other command keeps the keys of the table
     private static readonly Dictionary<string, string> FlStudioKeys = new(StringComparer.Ordinal)
     {
-        ["build-play"] = "Ctrl+B", ["build-play-alt"] = string.Empty, ["build"] = string.Empty, ["debug-build"] = "Ctrl+Shift+F5",
-        ["debug-breakpoint"] = "Ctrl+F9", ["debug-step-over"] = "Ctrl+F10", ["debug-step-into"] = "Ctrl+F11",
-        ["view-playlist"] = "F5", ["view-blocks"] = "F6", ["view-roll"] = "F7", ["view-toolbox"] = "F8", ["view-mixer"] = "F9", ["settings"] = "F10",
+        ["build-play"] = "Ctrl+B",
+        ["build-play-alt"] = string.Empty,
+        ["build"] = string.Empty,
+        ["debug-build"] = "Ctrl+Shift+F5",
+        ["debug-breakpoint"] = "Ctrl+F9",
+        ["debug-step-over"] = "Ctrl+F10",
+        ["debug-step-into"] = "Ctrl+F11",
+        ["view-playlist"] = "F5",
+        ["view-blocks"] = "F6",
+        ["view-roll"] = "F7",
+        ["view-toolbox"] = "F8",
+        ["view-mixer"] = "F9",
+        ["settings"] = "F10",
     };
 
     /// <summary>Gives the name of a profile that is known, else the default one.</summary>

@@ -10,8 +10,13 @@ public sealed class PasteDialog : Window
 {
     private readonly TextBox box = new()
     {
-        AcceptsReturn = true, AcceptsTab = false, Height = 200, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        AcceptsReturn = true,
+        AcceptsTab = false,
+        Height = 200,
+        FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+        FontSize = 12,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
     };
 
     private (string Text, bool Replace)? result;

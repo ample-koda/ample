@@ -19,7 +19,7 @@ Generating several takes of a dynamic block (for example an ACE-Step vocal) and 
 $ ample variants chorus --count 20            # 20 takes of the block "chorus"
 $ ample variants chorus --count 20 --vary seed,voice=[anna,bo]   # also vary other things
 ```
-- Seeds come from AMPLE's stable PRNG (master seed plus block name plus variant number), so "variant 7 of chorus" is the same take next time on the same declared platform; nothing is lost when a run is repeated.
+- Seeds come from AMPLE's stable PRNG (master seed plus block name plus variant number, unless the block sets `seed`), so "variant 7 of chorus" is the same take next time on the same declared platform; nothing is lost when a run is repeated.
 - Only the block and what depends on it is rendered. A budget (`--max-minutes`, `--max-gpu-hours`) and cancel apply, because 20 renders cost GPU time.
 - Every take lands in the **take bank** (immutable, hashed, with its full recipe) and in a numbered variant set, `chorus/v-2026-10-02-1`.
 

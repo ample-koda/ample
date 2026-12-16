@@ -4,13 +4,13 @@ import { freshServer, openApp } from '../../web/tests/support';
 // @ts-ignore - plain ES module shared with the browser and the node tests
 import { probesFor } from '../../web/lib/live-probes.mjs';
 // @ts-ignore
-import { LIVE_PARAMETERS } from '../../web/lib/live-parameters.mjs';
+import { LIVE_PARAMETERS, templateOf } from '../../web/lib/live-parameters.mjs';
 
 // Plan local-preview 1.1: for every block parameter the live table calls 'param', moving the knob in the middle of a render changes what comes out (and leaves the first half alone).
 // The values come from the block template (default and a far value); web/lib/live-probes.mjs lists the few parameters that need a different probe or are covered elsewhere.
 freshServer();
 const dir = new URL('../../spec/templates/', import.meta.url);
-const parametersOf = (type: string) => JSON.parse(readFileSync(new URL(`${type}.json`, dir), 'utf8')).parameters as any[];
+const parametersOf = (type: string) => JSON.parse(readFileSync(new URL(`${templateOf(type)}.json`, dir), 'utf8')).parameters as any[];
 const jobs = Object.keys(LIVE_PARAMETERS).flatMap((type) => probesFor(type, parametersOf(type)).map((probe: any) => ({ type, defaults: Object.fromEntries(parametersOf(type).map((p) => [p.name, p.default])), ...probe })));
 
 test('@audio the table of live parameters is complete', () => {
@@ -19,6 +19,7 @@ test('@audio the table of live parameters is complete', () => {
 });
 
 test('@audio a knob move changes the sound of every live parameter', async ({ page }) => {
+  test.setTimeout(10 * 60_000);   // renders about 190 two-second probes in the browser (about a minute here)
   await openApp(page, { reset: false });
   const rows = await page.evaluate(async (jobs) => {
     const { liveEffectGraph, prepareWorklets } = await import('/app/studio/preview/audio.js');

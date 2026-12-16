@@ -55,6 +55,9 @@ public sealed class AppearanceSettings
     /// <summary>Gets or sets the colour theme (<see cref="StudioTheme.Neon"/> or <see cref="StudioTheme.Dark"/>); it applies at the next start.</summary>
     public string Theme { get; set; } = StudioTheme.Neon;
 
+    /// <summary>Gets or sets whether the window of a plugin of another maker sits in a frame drawn by the Studio (false: the plugin's own window with a Windows title bar).</summary>
+    public bool PluginWindowsInStudio { get; set; } = true;
+
     /// <summary>Gets or sets whether the tabs of the open files show an icon for the kind of file.</summary>
     public bool TabIcons { get; set; } = true;
 
@@ -292,6 +295,9 @@ public enum SettingKind
 
     /// <summary>A button: pressing it calls Set (with true).</summary>
     Action,
+
+    /// <summary>The scan folders of the plugins: ticks for the folders this computer offers and the chosen ones, and a folder picker. The window reads and writes the machine file itself.</summary>
+    Folders,
 }
 
 /// <summary>One setting of the settings window: where it is listed, how it reads and how it is read and written.</summary>
@@ -428,8 +434,12 @@ public sealed class AssistantSettings
 }
 
 /// <summary>The list of settings and the search over it.</summary>
-public static class SettingsCatalog
+public static partial class SettingsCatalog
 {
+    /// <summary>Adds the settings of the plugin system (the category Plugins), when this build has one.</summary>
+    /// <param name="items">The settings so far.</param>
+    static partial void AddPluginItems(List<SettingItem> items);
+
     private static void AskManual(AssistantSettings chosen)
     {
         bool uses = chosen.Provider == "claude" && (chosen.ClaudeManual || chosen.ClaudeModel == "haiku");
@@ -460,6 +470,10 @@ public static class SettingsCatalog
         {
             Choices = () => StudioTheme.Choices,
         },
+        new("Appearance & layout", "Plugin windows in the Studio frame",
+            "The window of a plugin of another maker sits in a frame with the Studio title bar. Off: the plugin makes its own window with a Windows title bar; "
+            + "use this when a plugin does not draw or take the keyboard in the frame.", SettingKind.Toggle, 0, 0,
+            s => s.Appearance.PluginWindowsInStudio, (s, v) => s.Appearance.PluginWindowsInStudio = (bool)v),
         new("Appearance & layout", "Icons in tabs", "Show a small icon for the kind of file (song, component, MIDI, audio) in the tab of an open file.", SettingKind.Toggle, 0, 0,
             s => s.Appearance.TabIcons, (s, v) => s.Appearance.TabIcons = (bool)v),
         new("Appearance & layout", "Reopen the last song on start",
@@ -718,8 +732,12 @@ public static class SettingsCatalog
 
     // a category is listed once, in the order it first appears, with its settings together
     // (a build without Perform does not list its settings)
-    private static List<SettingItem> ByCategory(IEnumerable<SettingItem> items) =>
-        [.. items.Where(i => Experimental.Perform || !Experimental.PerformSettingTitles.Contains(i.Title)).GroupBy(i => i.Category).SelectMany(g => g)];
+    private static List<SettingItem> ByCategory(IEnumerable<SettingItem> given)
+    {
+        List<SettingItem> items = [.. given];
+        AddPluginItems(items);
+        return [.. items.Where(i => Experimental.Perform || !Experimental.PerformSettingTitles.Contains(i.Title)).GroupBy(i => i.Category).SelectMany(g => g)];
+    }
 
     /// <summary>Gets the categories in order, each once.</summary>
     public static IReadOnlyList<string> Categories { get; } = [.. Items.Select(i => i.Category).Distinct()];

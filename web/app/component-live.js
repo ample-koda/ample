@@ -9,7 +9,7 @@ import { onPlayer, playLivePreview, playerState, setAuditionBlock, setLoop, stop
 import { flat, notify, S } from './store.js';
 import { liveAudioContext } from './live-play.js';
 import { llamaLive } from './llama-live.js';
-import { llamaSettings } from '../lib/clientside-delay-llama.mjs';
+import { llamaSettings, llamaVersion } from '../lib/clientside-delay-llama.mjs';
 import { toast } from './ui.js';
 import { barBeats } from '../lib/meter.mjs';
 
@@ -58,7 +58,9 @@ function chainFor(graph, tempo, block) {
         const input = context.createGain();
         made.push(input);
         for (const link of node.inputs.filter((i) => i.port === 'in')) feed(link.source)?.connect(input);
-        effects.set(node.id, liveEffectGraph(context, input, out, node.template, paramsOf(node), tempo));
+        // raw values: a component file's block is read as that file's version (a distortion's oversample)
+        const version = llamaVersion({ tpl: node.template, ampleVersion: node.ampleVersion }, S.doc?.project);
+        effects.set(node.id, liveEffectGraph(context, input, out, node.template, paramsOf(node), tempo, undefined, null, version));
       }
 
       outputs.set(node.id, out);
@@ -110,7 +112,7 @@ async function startLlama(block, graph, instrument) {
   const loop = Math.max(1, Math.ceil(Math.max(...notes.map((n) => n.start + n.length)) / (beat * 4))) * beat * 4;
   const context = liveAudioContext();
   const voice = await llamaLive(context);
-  voice.set(llamaSettings(paramsOf(instrument)));
+  voice.set(llamaSettings(paramsOf(instrument), llamaVersion(instrument, S.doc?.project)));   // a component file's llama: that file's version
   const source = context.createGain();
   voice.connect(source);
   const chain = chainFor(graph, tempo, block)(context, source, context.destination);
@@ -185,7 +187,7 @@ async function flush() {
       const byNode = Object.fromEntries(answer.nodes.map((n) => [n.id, paramsOf(n)]));
       if (current.llama) {
         current.llama.chain.update(byNode);
-        if (byNode[current.instrument]) current.llama.voice.set(llamaSettings(byNode[current.instrument]));
+        if (byNode[current.instrument]) current.llama.voice.set(llamaSettings(byNode[current.instrument], llamaVersion(answer.nodes.find((n) => n.id === current.instrument), S.doc?.project)));
       } else updateLivePreview(byNode);
     }
   } catch (error) {

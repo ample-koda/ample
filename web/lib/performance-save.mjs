@@ -3,6 +3,7 @@
 // chain), so the saved song plays what was heard whatever the source blocks do on the timeline. What the DJ did with the mix of a lane (volume, pan, filter, mute, solo) is automation on the bus of the lane and on a
 // pan and a filter block after it (phase 5). Pure, so node --test checks it.
 import { autoText, moved } from './performance-mixlog.mjs';
+import { CURRENT_AMPLE } from './drum-kit-names.mjs';
 
 /** A little less than a hundredth of a beat: a launch that is this near a bar line is on it. */
 export const EPS = 0.02;
@@ -119,7 +120,7 @@ export function songText({ title, source, when, tempo, model, files, mix = new M
   const set = unique('set');
   const setText = `bus ${set} {\n  inputs ${Math.max(2, lanes.length)}\n${lanes.map((l, k) => `  from ${l.name}.audio -> audio${k + 1}`).join('\n')}\n}\n`;
   const head = [
-    `composition ${quote(title)} { ample 2  tempo ${tempo}  master-seed 1 }`,
+    `composition ${quote(title)} { ample ${CURRENT_AMPLE}  tempo ${tempo}  master-seed 1 }`,
     '',
     `# Saved from a performance${source ? ` of "${String(source).replace(/"/g, '')}"` : ''}${when ? ` on ${when}` : ''}: `
       + `every block is a clip of the set as it was heard, on the bars where it played.`,

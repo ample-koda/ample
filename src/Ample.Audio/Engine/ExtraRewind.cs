@@ -110,7 +110,45 @@ internal sealed class RewindRenderer : ExtraEffect
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
-        (short[] left, short[] right, int rate, bool stereo) = Input(r);
+        (short[] left16, short[] right16, int rate, bool stereo) = Input(r);
+        double[] left = [.. left16.Select(v => (double)v)], right = [.. right16.Select(v => (double)v)];
+        (double[]? fxLeft, double[]? fxRight) = FxOf(r, (fx) =>
+        {
+            (StereoBuffer fxChannels, _) = ChannelAudio.Decode(fx);
+            return ([.. fxChannels.Left.Select(v => (double)v)], [.. (ChannelAudio.IsStereo(fx) ? fxChannels.Right : fxChannels.Left).Select(v => (double)v)]);
+        });
+        (double[] mixLeft, double[] scratchLeft, double[] mixRight, double[] scratchRight) = Run(r, left, right, fxLeft, fxRight, rate, stereo, cancellationToken);
+        short[] Whole(double[] x) => [.. x.Select(v => FixedAudio.Clip((long)Math.Round(v)))];
+        byte[] audio = Encode(Whole(mixLeft), Whole(mixRight), rate, stereo);
+        return [new RenderOutput("out", audio), new RenderOutput("audio", audio), new RenderOutput("region", Encode(Whole(scratchLeft), Whole(scratchRight), rate, stereo))];
+    }
+
+    /// <inheritdoc />
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        static double[] Scaled(float[] x) => [.. x.Select(v => v * 32768.0)];
+        (double[]? fxLeft, double[]? fxRight) = FxOf(r, (fx) =>
+        {
+            (float[] fl, float[] fr, bool fxStereo, _) = FloatTake.Decode(fx);
+            return (Scaled(fl), Scaled(fxStereo ? fr : fl));
+        });
+        (double[] mixLeft, double[] scratchLeft, double[] mixRight, double[] scratchRight) = Run(r, Scaled(left), Scaled(right), fxLeft, fxRight, rate, stereo, cancellationToken);
+        static float[] Back(double[] x) => [.. x.Select(v => (float)(v / 32768.0))];
+        byte[] audio = EncodeFloat(Back(mixLeft), Back(mixRight), rate, stereo);
+        return [new RenderOutput("out", audio), new RenderOutput("audio", audio), new RenderOutput("region", EncodeFloat(Back(scratchLeft), Back(scratchRight), rate, stereo))];
+    }
+
+    private static (double[]? Left, double[]? Right) FxOf(RenderRequest r, Func<byte[], (double[] Left, double[] Right)> read) =>
+        r.Inputs.TryGetValue("fx", out byte[]? fx) ? read(fx) : (null, null);
+
+    // the shared steps: events, settings, the layers of each channel (the maths is double at the 16-bit scale, the rounding is the caller's)
+    private static (double[] MixLeft, double[] ScratchLeft, double[] MixRight, double[] ScratchRight) Run(
+        RenderRequest r, double[] left, double[] right, double[]? fxLeft, double[]? fxRight, int rate, bool stereo, CancellationToken cancellationToken)
+    {
         IReadOnlyList<RewindEvent> events = RewindEvents.Parse(Text(r, "events"), rate, r.SamplesPerBar);
         Settings s = new(
             Sound: Text(r, "sound"),
@@ -120,35 +158,27 @@ internal sealed class RewindRenderer : ExtraEffect
             Smear: (int)(Math.Clamp(Num(r, "smear", 0), 0, 2000) * rate / 1000),
             Brake: (int)(Math.Clamp(Num(r, "brake", 0), 0, 2000) * rate / 1000),
             Motor: Text(r, "curve") != "linear",
-            Loop: Text(r, "end") == "loop");
-        short[]? fxLeft = null, fxRight = null;
-        if (r.Inputs.TryGetValue("fx", out byte[]? fx))
-        {
-            (StereoBuffer fxChannels, _) = ChannelAudio.Decode(fx);
-            fxLeft = fxChannels.Left;
-            fxRight = ChannelAudio.IsStereo(fx) ? fxChannels.Right : fxChannels.Left;
-        }
-
+            Loop: Text(r, "end") == "loop",
+            Maths: SampleMath.Of(r));
         if (s.Sound == "fx" && fxLeft is null)
         {
             throw new AmpleException("AMP5396", "A rewind block with sound fx needs a sample on its fx input.");
         }
 
-        (short[] outLeft, short[] regionLeft) = Perform(left, fxLeft, events, s, rate, cancellationToken);
-        (short[] outRight, short[] regionRight) = stereo ? Perform(right, fxRight, events, s, rate, cancellationToken) : (outLeft, regionLeft);
-        byte[] audio = Encode(outLeft, outRight, rate, stereo);
-        return [new RenderOutput("out", audio), new RenderOutput("audio", audio), new RenderOutput("region", Encode(regionLeft, regionRight, rate, stereo))];
+        (double[] mixLeft, double[] scratchLeft) = Perform(left, fxLeft, events, s, rate, cancellationToken);
+        (double[] mixRight, double[] scratchRight) = stereo ? Perform(right, fxRight, events, s, rate, cancellationToken) : (mixLeft, scratchLeft);
+        return (mixLeft, scratchLeft, mixRight, scratchRight);
     }
 
-    private sealed record Settings(string Sound, int Fade, double Hardness, double Blend, int Smear, int Brake, bool Motor, bool Loop);
+    private sealed record Settings(string Sound, int Fade, double Hardness, double Blend, int Smear, int Brake, bool Motor, bool Loop, SampleMath Maths);
 
     // how far the record has turned after u (0..1) of a start-up of n samples, in samples; the motor gets going fast and then settles, the straight one rises evenly
-    private static double Up(double u, int n, bool motor) => n * (motor ? (u + ((Math.Exp(-5 * u) - 1) / 5)) / (1 - Math.Exp(-5)) : u * u / 2);
+    private static double Up(double u, int n, bool motor, SampleMath m) => n * (motor ? (u + ((m.Exp(-5 * u) - 1) / 5)) / (1 - m.Exp(-5)) : u * u / 2);
 
     // and for a brake: the motor slows down roughly quadratically
-    private static double Down(double u, int n, bool motor) => n * (motor ? (1 - Math.Pow(1 - u, 3)) / 3 : u - (u * u / 2));
+    private static double Down(double u, int n, bool motor, SampleMath m) => n * (motor ? (1 - m.Pow(1 - u, 3)) / 3 : u - (u * u / 2));
 
-    private static (short[] Out, short[] Region) Perform(short[] src, short[]? fx, IReadOnlyList<RewindEvent> events, Settings s, int rate, CancellationToken ct)
+    private static (double[] Mix, double[] Region) Perform(double[] src, double[]? fx, IReadOnlyList<RewindEvent> events, Settings s, int rate, CancellationToken ct)
     {
         int length = src.Length;
         double[] mix = new double[length];
@@ -180,7 +210,7 @@ internal sealed class RewindRenderer : ExtraEffect
         }
 
         // how far the music has gone after i samples of a layer that starts with a start-up of `up` samples
-        double Advance(long i, int up) => i < up ? Up((double)i / up, up, s.Motor) : (up > 0 ? Up(1, up, s.Motor) : 0) + (i - up);
+        double Advance(long i, int up) => i < up ? Up((double)i / up, up, s.Motor, s.Maths) : (up > 0 ? Up(1, up, s.Motor, s.Maths) : 0) + (i - up);
 
         void Music(long start, long count, double from, int up, int brake, int fadeIn, int fadeOut)
         {
@@ -196,7 +226,7 @@ internal sealed class RewindRenderer : ExtraEffect
                 long brakeStart = count - brake;
                 if (brake > 0 && i >= brakeStart)
                 {
-                    advance = Advance(brakeStart, up) + Down((double)(i - brakeStart) / brake, brake, s.Motor);
+                    advance = Advance(brakeStart, up) + Down((double)(i - brakeStart) / brake, brake, s.Motor, s.Maths);
                 }
 
                 double gain = (fadeIn > 0 && i < fadeIn ? (double)i / fadeIn : 1) * (fadeOut > 0 && count - 1 - i < fadeOut ? (double)(count - 1 - i) / fadeOut : 1);
@@ -275,14 +305,6 @@ internal sealed class RewindRenderer : ExtraEffect
         }
 
         Music(t, length - t, p, smear, 0, fadeInNext, 0);
-        short[] result = new short[length];
-        short[] scratches = new short[length];
-        for (int i = 0; i < length; i++)
-        {
-            result[i] = FixedAudio.Clip((long)Math.Round(mix[i]));
-            scratches[i] = FixedAudio.Clip((long)Math.Round(region[i]));
-        }
-
-        return (result, scratches);
+        return (mix, region);
     }
 }

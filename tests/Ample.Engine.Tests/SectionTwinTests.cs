@@ -56,7 +56,7 @@ public sealed class SectionTwinTests
     private static EffectSections Sections(BlockNode block) => new(block.Sections, EngineRig.Spec.Templates[block.Type].Sections);
 
     private static IStreamingEffect? Twin(BlockNode block, int firstBar = 1) =>
-        StreamingEffects.Create(block.Type, Reader(block), Rate, 2, timing: new StreamTiming(firstBar, Frames, Rate, Rate), sections: Sections(block));
+        StreamingEffects.Create(block.Type, Reader(block), Rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(firstBar, Frames, Rate, Rate), sections: Sections(block));
 
     // runs the twin in buffers of 333 frames and names the first frame that differs from the build
     // (a twin with a look-ahead gets that many frames of silence more, as the chain runs the take ahead, and its first frames are dropped)
@@ -117,7 +117,7 @@ public sealed class SectionTwinTests
         foreach (bool mono in new[] { false, true })
         {
             StereoBuffer? heard = withKey ? key : null;
-            StreamTiming timing = new(1, Frames, Rate, Rate);
+            StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, Frames, Rate, Rate);
             IStreamingEffect twin = StreamingEffects.Create(
                 type, Reader(block), Rate, 2, mono, timing, keyed: withKey, sections: Sections(block))
                 ?? throw new InvalidOperationException(
@@ -200,7 +200,7 @@ public sealed class SectionTwinTests
     {
         BlockNode block = Block(type, body);
         Assert.Null(Twin(block));
-        string? why = StreamingEffects.SectionedReason(type, Reader(block), Rate, 2, Sections(block), new StreamTiming(1, Frames, Rate, Rate));
+        string? why = StreamingEffects.SectionedReason(type, Reader(block), Rate, 2, Sections(block), Ample.Testing.TwinTimings.Sixteen(1, Frames, Rate, Rate));
         Assert.Contains("plays from its take", why, StringComparison.Ordinal);
         Assert.False(new StreamingBlockFacts(Rate).TwinOf(block, EngineRig.Spec.Templates[type])!.Exists);
     }

@@ -258,7 +258,6 @@ public sealed class QualityService
         string folder = Path.Combine(root, ".ample", "quality");
         Directory.CreateDirectory(folder);
         string file = Path.Combine(folder, Safe(r.TakeId) + ".json");
-        File.WriteAllText(file + ".part", JsonSerializer.Serialize(r, Options) + "\n");
-        File.Move(file + ".part", file, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(file, JsonSerializer.Serialize(r, Options) + "\n");
     }
 }

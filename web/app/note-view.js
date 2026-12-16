@@ -3,6 +3,7 @@
 // changes come from the language server (code actions with data.id, src/Ample.Language/LineActions.cs); the hints and the folds never change the text.
 import { NOTE_VIEW_DEFAULTS, noteViewOf, viewCommandsAt } from '../lib/note-view-model.mjs';
 import { placeTip } from '../lib/tip-place.mjs';
+import { groupAutoFixes, isAutoFix } from '../lib/quick-fixes.mjs';
 
 const SETTINGS_KEY = 'ample.noteView';
 
@@ -43,6 +44,8 @@ font:13px/1.45 system-ui,sans-serif}
 color:inherit;font:inherit;line-height:1.45;cursor:pointer}
 .qa-menu button[aria-selected=true],.qa-menu button:hover{background:color-mix(in srgb,var(--acc,#4a8) 30%,transparent)}
 .qa-menu .qa-empty{padding:3px 10px 4px;color:var(--dim,#999)}
+.qa-menu button.qa-group::after{content:'\u25B8';float:right;margin-left:12px;opacity:.7}
+.qa-sub{z-index:9001}
 .qa-ask{position:fixed;inset:0;z-index:9100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)}
 .qa-ask>div{min-width:280px;padding:14px 16px 12px;background:var(--panel,var(--bg,#1e1e1e));color:var(--text,#ddd);
 border:1px solid var(--border,#555);border-radius:8px;font:14px/1.45 system-ui,sans-serif}
@@ -106,6 +109,10 @@ const closeMenu = () => { openMenu?.close(); openMenu = null; };
 /** Places a quick list again after its caller added rows (a heading, a rule), by the same rule. */
 export const placeQuickList = (menu, box) => placeBeside(menu, box);
 
+/**
+ * items: [{ label, run }] or a group { label, children: [{ label, run }] } (the autofixes, see groupAutoFixes): a group opens a submenu beside its row
+ * (a click, Enter or the right arrow; the left arrow or Escape goes back), and each row of it runs its own action.
+ */
 export function showQuickList(items, box, onClose = () => {}) {
   ensureStyle();
   closeMenu();
@@ -113,34 +120,68 @@ export function showQuickList(items, box, onClose = () => {}) {
   menu.className = 'qa-menu';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', 'Quick actions');
-  const buttons = [];
+  const rows = (host, list, onPick) => list.map((item) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = item.label;
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => onPick(item, b);
+    host.append(b);
+    return b;
+  });
   if (!items.length) {
     const empty = document.createElement('div');
     empty.className = 'qa-empty';
     empty.textContent = 'No quick actions';
     menu.append(empty);
   }
-  for (const item of items) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('role', 'menuitem');
-    b.textContent = item.label;
-    b.onmousedown = (e) => e.preventDefault();
-    b.onclick = () => { close(); item.run(); };
-    buttons.push(b);
-    menu.append(b);
+  let sub = null;   // the open submenu: { menu, buttons, at }
+  const closeSub = () => { sub?.menu.remove(); sub = null; };
+  const mark = (list, k) => list.forEach((b, j) => b.setAttribute('aria-selected', String(j === k)));
+  function openSub(item, row) {
+    closeSub();
+    const inner = document.createElement('div');
+    inner.className = 'qa-menu qa-sub';
+    inner.setAttribute('role', 'menu');
+    inner.setAttribute('aria-label', item.label);
+    const buttons = rows(inner, item.children, (child) => { close(); child.run(); });
+    document.body.append(inner);
+    const r = row.getBoundingClientRect();
+    // beside its row: to the right, else to the left when there is no room; level with the row, kept inside the window
+    const left = r.right + 2 + inner.offsetWidth <= window.innerWidth ? r.right + 2 : Math.max(4, r.left - inner.offsetWidth - 2);
+    Object.assign(inner.style, { position: 'fixed', left: `${left}px`, top: `${Math.max(4, Math.min(r.top, window.innerHeight - inner.offsetHeight - 4))}px` });
+    sub = { menu: inner, buttons, at: 0 };
+    mark(buttons, 0);
+    row.setAttribute('aria-expanded', 'true');
   }
+  const pick = (item, b) => {
+    if (item.children) { openSub(item, b); return; }
+    close();
+    item.run();
+  };
+  const buttons = rows(menu, items, pick);
+  items.forEach((item, k) => { if (item.children) { buttons[k].classList.add('qa-group'); buttons[k].setAttribute('aria-haspopup', 'menu'); } });
   let at = 0;
-  const select = (k) => { at = (k + buttons.length) % buttons.length; buttons.forEach((b, j) => b.setAttribute('aria-selected', String(j === at))); };
+  const select = (k) => { at = (k + buttons.length) % buttons.length; mark(buttons, at); };
   if (buttons.length) select(0);
   const key = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (sub) { closeSub(); return; } close(); return; }
     if (!buttons.length) { close(); return; }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); select(at + (e.key === 'ArrowDown' ? 1 : -1)); }
-    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); buttons[at].click(); }
+    const arrows = e.key === 'ArrowDown' || e.key === 'ArrowUp';
+    if (sub) {
+      e.preventDefault(); e.stopPropagation();
+      if (arrows) { sub.at = (sub.at + (e.key === 'ArrowDown' ? 1 : -1) + sub.buttons.length) % sub.buttons.length; mark(sub.buttons, sub.at); }
+      else if (e.key === 'ArrowLeft') closeSub();
+      else if (e.key === 'Enter') sub.buttons[sub.at].click();
+      return;
+    }
+    if (arrows) { e.preventDefault(); e.stopPropagation(); select(at + (e.key === 'ArrowDown' ? 1 : -1)); }
+    else if (e.key === 'Enter' || (e.key === 'ArrowRight' && items[at]?.children)) { e.preventDefault(); e.stopPropagation(); buttons[at].click(); }
   };
-  const away = (e) => { if (!menu.contains(e.target)) close(); };
+  const away = (e) => { if (!menu.contains(e.target) && !sub?.menu.contains(e.target)) close(); };
   function close() {
+    closeSub();
     menu.remove();
     document.removeEventListener('keydown', key, true);
     document.removeEventListener('mousedown', away, true);
@@ -201,7 +242,7 @@ export function attachNoteView(mirror, { text, codeActions, apply, readOnly = ()
   /** The quick actions at a place: the code actions of the server (quick fixes first), then the view commands. */
   async function quickItems(line, character) {
     const actions = readOnly() ? [] : await codeActions(line, character).catch(() => []);
-    const items = (actions || []).filter((a) => a.edit && a.kind !== 'source.fixAll').map((a) => ({ label: a.title, run: () => run(a, line) }));
+    const items = groupAutoFixes((actions || []).filter((a) => a.edit && a.kind !== 'source.fixAll').map((a) => ({ label: a.title, run: () => run(a, line), autofix: isAutoFix(a) })));
     for (const c of viewCommandsAt(text(), line, { hints: settings.hints, folded: isFolded(line) })) {
       items.push({ label: c.label, run: c.id === 'view.fold' ? () => toggleFold(line) : toggleHints });
     }

@@ -123,7 +123,7 @@ public sealed class TalkBoxTests : IDisposable
         float[] voice = [.. steady.Select(v => v * 2f)];   // rms about 0.07 before matching
         for (int i = 4000; i < 4100; i++) voice[i] = 0.9f;   // a plosive far above the words
         float[] matched = TalkBox.MatchVoice(voice, Rate);
-        float[] limited = TalkBox.LimitVoice(matched, Rate, 9);
+        float[] limited = TalkBox.LimitVoice(matched, Rate, 9, exact: false);
         float ceiling = TalkBox.TargetRms * (float)Math.Pow(10, 9 / 20.0);
         Assert.True(matched.Max(Math.Abs) > 4 * ceiling, "the burst is far above the ceiling before");
         Assert.True(limited.Max(Math.Abs) <= ceiling * 1.0001f, "and held to it after");
@@ -161,8 +161,8 @@ public sealed class TalkBoxTests : IDisposable
     [Fact]
     public void The_speech_peak_level_is_minus_three_dBFS_for_any_speech()
     {
-        Assert.Equal(-3 - (20 * Math.Log10(1000 / 32768.0)), SpeechRenderer.PeakOffsetDb([100, -1000, 500]), 1e-9);   // 27.31 dB
-        Assert.Equal(0, SpeechRenderer.PeakOffsetDb(new short[10]));
+        Assert.Equal(-3 - (20 * Math.Log10(1000 / 32768.0)), SpeechRenderer.PeakOffsetDb([100, -1000, 500], SampleMath.Legacy), 1e-9);   // 27.31 dB
+        Assert.Equal(0, SpeechRenderer.PeakOffsetDb(new short[10], SampleMath.Legacy));
     }
 
     [Fact]

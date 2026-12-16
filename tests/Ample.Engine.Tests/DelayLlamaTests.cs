@@ -17,7 +17,7 @@ public sealed class DelayLlamaTests : IDisposable
     private static double Pitch(short[] sound, int from, int to)
     {
         short[] part = sound[from..to];
-        double[] voiced = [.. Autotune.Detect(part, Rate).Midi.Skip(10).SkipLast(10).Where(m => !double.IsNaN(m)).Order()];
+        double[] voiced = [.. Autotune.Detect(part, Rate, SampleMath.Legacy).Midi.Skip(10).SkipLast(10).Where(m => !double.IsNaN(m)).Order()];
         Assert.NotEmpty(voiced);
         double found = voiced[voiced.Length / 2];
         return found;

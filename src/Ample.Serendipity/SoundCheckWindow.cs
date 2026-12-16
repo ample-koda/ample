@@ -37,8 +37,15 @@ public sealed class SoundCheckWindow : Window
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 12;
         System.Windows.Automation.AutomationProperties.SetName(this, "Sound check");
-        Button close = new() { Content = "Close", IsCancel = true, IsDefault = true, Padding = new Thickness(18, 3, 18, 3),
-            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+        Button close = new()
+        {
+            Content = "Close",
+            IsCancel = true,
+            IsDefault = true,
+            Padding = new Thickness(18, 3, 18, 3),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 10, 0, 0)
+        };
         DockPanel.SetDock(close, Dock.Bottom);
         DockPanel root = new() { Margin = new Thickness(14) };
         root.Children.Add(close);
@@ -83,14 +90,25 @@ public sealed class SoundCheckWindow : Window
             Close();
         };
         // the suggestion in plain words next to its button (Z22), never the song's own syntax
-        TextBlock message = new() { Text = f.Message + (f.Fix is null ? string.Empty : "  " + SoundFixes.Plain(f.Fix)),
-            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 460 };
+        TextBlock message = new()
+        {
+            Text = f.Message + (f.Fix is null ? string.Empty : "  " + SoundFixes.Plain(f.Fix)),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            MaxWidth = 460
+        };
         row.Children.Add(severity);
         row.Children.Add(block);
         if (f.Fix is { } fix && applyFix is not null && !f.Block.StartsWith("line ", StringComparison.Ordinal))
         {
-            Button apply = new() { Content = SoundFixes.Label(fix), Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Put an effect after this block (Undo takes it away again)" };
+            Button apply = new()
+            {
+                Content = SoundFixes.Label(fix),
+                Padding = new Thickness(8, 1, 8, 1),
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Put an effect after this block (Undo takes it away again)"
+            };
             System.Windows.Automation.AutomationProperties.SetName(apply, SoundFixes.Label(fix) + " after " + f.Block);
             apply.Click += (_, _) =>
             {

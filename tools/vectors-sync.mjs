@@ -1,4 +1,4 @@
-// Keeps web/lib/dsp-vectors.json in step with the server engine (local-preview 6.5, owner decision 2026-11-12): hashes the engine sources, and when the hash differs from the one stored in the
+// Keeps web/lib/dsp-vectors/ in step with the server engine (local-preview 6.5, owner decision 2026-11-12): hashes the engine sources, and when the hash differs from the one stored in the
 // vectors, regenerates them with the CLI and prints the deviations per block. The engine sources are the .cs files, the project files and the files they
 // embed (content/beats, the speech data) of Ample.Engine and every project it references (Audio, Language, Speech, Storage, Core.Abstractions:
 // tools/cli-build.mjs projectFiles); the CLI must not be older than any of its inputs (#1817). Not in the hash: the CLI's own projects (Cli, Plugins,
@@ -14,9 +14,10 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { readVectors, writeVectors, readIndex, oversizedShard } from '../web/lib/dsp-vectors-store.mjs';
 import { cliBuild, describeBuild, itemFiles, projectFiles, sourceFiles } from './cli-build.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url)), target = root + 'web/lib/dsp-vectors.json';
+const root = fileURLToPath(new URL('..', import.meta.url)), target = root + 'web/lib/dsp-vectors/';
 /**
  * The hash of the engine sources: path and content of every .cs file, project file and file a project file names (embedded data) of Ample.Engine and
  * the projects it references; .cs and .csproj with line ends as LF.
@@ -31,7 +32,7 @@ export function engineHash(base = root) {
   return h.digest('hex').slice(0, 16);
 }
 if (!process.argv[1] || resolve(process.argv[1]) !== resolve(fileURLToPath(import.meta.url))) { /* imported for engineHash only */ } else {
-const now = engineHash(), stored = existsSync(target) ? JSON.parse(readFileSync(target, 'utf8')) : null;
+const now = engineHash(), stored = readIndex(target);
 const onlyAt = process.argv.findIndex((a) => a === '--only' || a.startsWith('--only='));
 if (onlyAt >= 0 && process.argv.includes('--check')) { console.error('--check and --only cannot be used together'); process.exit(1); }
 if (onlyAt >= 0) {
@@ -41,11 +42,13 @@ if (onlyAt >= 0) {
   try { build = cliBuild(); } catch (error) { console.error(`${error.message} The vectors would come from another engine.`); process.exit(1); }
   const result = spawnSync('node', [root + 'tools/gen-dsp-vectors.mjs', ...only], { stdio: 'inherit', env: { ...process.env, AMPLE_CLI_DLL: build.dll } });
   if (result.status !== 0) process.exit(result.status ?? 1);
-  const kept = JSON.parse(readFileSync(target, 'utf8')).engineHash;
+  const kept = readIndex(target).engineHash;
   console.log(kept === now ? `DEV MODE: engine hash unchanged (${now}); the vectors were already current for this engine.`
     : `DEV MODE: engine hash NOT written (vectors ${kept ?? 'none'}, engine ${now}): --check stays stale; run node tools/vectors-sync.mjs before a merge.`);
   process.exit(0);
 }
+const tooBig = oversizedShard(target);
+if (tooBig) { console.error(tooBig); process.exit(1); }
 if (stored?.engineHash === now) { console.log(`dsp vectors current (engine ${now})`); process.exit(0); }
 if (process.argv.includes('--check')) { console.error(`dsp vectors are stale (engine ${now}, vectors ${stored?.engineHash ?? 'none'}): run node tools/vectors-sync.mjs`); process.exit(1); }
 console.log(`engine changed (${stored?.engineHash ?? 'none'} -> ${now}): regenerating the vectors`);
@@ -55,7 +58,7 @@ console.log(describeBuild(build));
 // a failed case makes gen-dsp-vectors exit 1: then the engine hash is not written and the vectors stay stale
 const generated = spawnSync('node', [root + 'tools/gen-dsp-vectors.mjs'], { stdio: 'inherit', env: { ...process.env, AMPLE_CLI_DLL: build.dll } });
 if (generated.status !== 0) { console.error(`gen-dsp-vectors failed (exit ${generated.status ?? generated.signal}): engine hash not written`); process.exit(1); }
-const fresh = JSON.parse(readFileSync(target, 'utf8')); fresh.engineHash = now; writeFileSync(target, JSON.stringify(fresh));
+const fresh = readVectors(target); fresh.engineHash = now; writeVectors(fresh, target);
 execFileSync('node', [root + 'tools/dsp-deviations.mjs', '--write'], { stdio: 'inherit' });
 console.log('vectors regenerated: review the table above and docs/clientside-preview/conformance.md, then commit.');
 }

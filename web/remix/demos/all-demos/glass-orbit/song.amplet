@@ -1,0 +1,317 @@
+composition "Glass Orbit" { ample 2  tempo 124  master-seed 4517 }
+
+# Glass Orbit: a short melodic house track in A minor at 124 BPM, 24 bars (about 47 s).
+# It shows two blocks after hardware and plugin classics:
+# - marbles (after Mutable Instruments Marbles, MIT): the 16th-note arp and the marimba line are not written out; marbles
+#   makes them from a seed. deja-vu 50 loops what it made, so the line comes back like a riff; every note stays in A minor
+#   because each marbles block gets a held A as its root. In the drop a second marbles arp (deja-vu 65) turns the loop around.
+# - mda-subsynth (after the mda SubSynth plugin): divide adds an octave under the bass, oscillator puts a 52 Hz tone under the kick.
+#
+#   bars  1- 4  intro   pad, the arp behind a closed filter, hats
+#   bars  5- 8  build   kick, bass with its sub octave, the filter opens, a snare roll
+#   bars  9-16  drop    crash, full drums, the sub under the kick, the second arp and the marimba line
+#   bars 17-20  break   no drums or bass after a fill: a thin pad, the arp and the marimba
+#   bars 21-24  outro   kick and arp come back, the filter closes; one last hit on an Am chord
+# Sounds: unruly-drums and black-and-blue-basses (CC0 packs), the marimba of the MuseScore General soundfont.
+# Measured: -14.1 LUFS integrated, true peak -1.6 dBFS (normalize to -14 LUFS, then the master limiter).
+# Try another master-seed for other lines, deja-vu 0 (always new), or model clusters on the arp.
+
+# ---------------------------------------------------------------- the notes
+# four chords, the last bar back on Am; the pad plays them at velocity 72
+midi-clip progression {
+  chords Am F C/G G
+  bars 4
+}
+
+midi-clip lastChord {
+  chords Am
+  bars 1
+}
+
+midi-clip changes at 1 for 24 {
+  notes progression.notes |> repeat(6) |> bars(1..=23) |> concat(lastChord.notes) |> set(velocity=72)
+}
+
+# a held A: the root of each marbles block, so its minor scale is A minor
+midi-clip heldA {
+  notes 1:0:4:57:80
+}
+
+midi-clip keyLow at 1 for 24 {
+  notes heldA.notes |> repeat(8) |> merge(heldA.notes |> repeat(7) |> shift(16bars))
+}
+
+midi-clip keyDrop at 9 for 8 {
+  notes heldA.notes |> repeat(8)
+}
+
+midi-clip keyHigh at 9 for 12 {
+  notes heldA.notes |> transpose(+12) |> repeat(11)
+}
+
+# one bar of bass rhythm on A, moved to F, C and G
+midi-clip bassBar {
+  notes 1:0:0.45:45:110 1:0.75:0.2:45:80 1:1.5:0.45:45:100 1:2.5:0.2:57:85 1:3:0.45:45:105 1:3.5:0.4:45:90
+}
+
+# the bar on A, then transpose -4 for F, +3 for C, -2 for G: the chords of the progression, A → F → C → G
+midi-clip bassLoop {
+  notes bassBar.notes |> concat(bassBar.notes |> transpose(-4)) |> concat(bassBar.notes |> transpose(+3)) |> concat(bassBar.notes |> transpose(-2))
+}
+
+# the bass: three times the loop in the build and the drop (bars 5-16), its first two bars in the outro, one long A at the end
+midi-clip bassNotes at 5 for 20 {
+  notes bassLoop.notes |> repeat(3) |> merge(bassLoop.notes |> bars(1..=2) |> shift(16bars)) |> merge(1:0:3.5:45:110 |> shift(19bars))
+}
+
+# ---------------------------------------------------------------- generative parts (marbles)
+marbles arpLine at 1 for 24 {
+  tail 1bar
+  model coin
+  rate 1/16
+  t-bias 50
+  deja-vu 50
+  length 16
+  spread 35
+  x-bias 40
+  steps 80
+  scale minor
+  range narrow
+  voices t2
+  gate 45
+  velocity 85
+  from keyLow.notes -> notes
+}
+
+marbles arpDrop at 9 for 8 {
+  model coin
+  rate 1/16
+  t-bias 50
+  deja-vu 65
+  length 16
+  spread 40
+  x-bias 45
+  steps 80
+  scale minor
+  range narrow
+  voices t2
+  gate 45
+  velocity 90
+  from keyDrop.notes -> notes
+}
+
+marbles pianoLine at 9 for 12 {
+  tail 1bar
+  model coin
+  rate 1/8
+  t-bias 35
+  deja-vu 50
+  length 8
+  spread 40
+  x-bias 50
+  steps 90
+  scale minor
+  range narrow
+  voices t1
+  gate 90
+  velocity 92
+  from keyHigh.notes -> notes
+}
+
+synth arp at 1 for 24 {
+  tail 1bar
+  wave saw
+  attack 2 ms
+  decay 170 ms
+  sustain 0
+  release 120 ms
+  detune 8
+  cutoff auto(1:500, 5:900, 9:5200, 17:1000, 21:3000, 24:1200, 25:500)
+  gain -9 dB
+  from arpLine.notes -> notes
+}
+
+synth arpB at 9 for 9 {
+  tail 1bar
+  wave saw
+  attack 2 ms
+  decay 170 ms
+  sustain 0
+  release 120 ms
+  detune 8
+  cutoff 6500 Hz
+  gain -12 dB
+  from arpDrop.notes -> notes
+}
+
+gm lead at 9 for 12 {
+  tail 1bar
+  file pack:musescore-general
+  program 12
+  gain -5
+  from pianoLine.notes -> notes
+}
+
+synth pad at 1 for 24 {
+  wave saw
+  attack 600 ms
+  decay 1500 ms
+  sustain 80
+  release 1800 ms
+  detune 14
+  cutoff auto(1:1400, 17:600, 21:1400)
+  gain auto(1:-17, 17:-23, 21:-17)
+  from changes.notes -> notes
+}
+
+# ---------------------------------------------------------------- low end (mda-subsynth)
+piano bassInst at 5 for 20 {
+  set pack:free/black-and-blue-basses/darkblack
+  gain -4 dB
+  from bassNotes.notes -> notes
+}
+
+mda-subsynth bassSub {
+  type divide
+  level 18 %
+  dry 100 %
+  threshold -30 dB
+  release 90 ms
+  from bassInst.audio -> audio
+}
+
+# ---------------------------------------------------------------- drums (CC0 unruly kit)
+drums hatsIntro at 1 for 5 {
+  kit pack:free/unruly-drums/kit
+  pattern hat:..o...x...o...x...o...x...o...x...o...x...o...x...o...x...o...x.................@l-6
+}
+
+drums kickBuild at 5 for 4 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:x...x...x...x...
+}
+
+drums topBuild at 5 for 4 {
+  kit pack:free/unruly-drums/kit
+  pattern hat:..x...x...x...x. snare:................................................xxxxxxxxooxxXXXX@l-4
+}
+
+drums kickDrop at 9 for 8 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X...x...x...x...
+}
+
+drums crashDrop at 9 for 2 {
+  kit pack:free/unruly-drums/kit
+  pattern crash:X...............................@l-4
+}
+
+drums crashOut at 21 for 2 {
+  kit pack:free/unruly-drums/kit
+  pattern crash:X...............................@l-6
+}
+
+drums fill at 16 for 2 {
+  kit pack:free/unruly-drums/kit
+  pattern snare:....x...x.x.xXXX................@l-3 kick:x.....x.x...x...................
+}
+
+drums topDrop at 9 for 7 {
+  kit pack:free/unruly-drums/kit
+  pattern snare:....x.......x...@l-2 hat:o.x.o.x.o.x.o.xo@l-5 open:..x...x...x...x.@l-8
+}
+
+drums endHit at 24 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X............... crash:X...............@l-4
+}
+
+drums kickOut at 21 for 3 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:x...x...x...x...
+}
+
+drums hatsOut at 21 for 3 {
+  kit pack:free/unruly-drums/kit
+  pattern hat:..x...x...x...x.@l-6
+}
+
+mixer kicks {
+  from kickBuild.audio -> audio1
+  from kickDrop.audio -> audio2
+  from kickOut.audio -> audio3
+  from endHit.audio -> audio4
+}
+
+mda-subsynth kickSub {
+  type oscillator
+  level 12 %
+  tune 52 Hz
+  dry 100 %
+  threshold -28 dB
+  release 110 ms
+  from kicks.audio -> audio
+}
+
+# ---------------------------------------------------------------- mix
+mixer music {
+  from arp.audio -> audio1
+  from lead.audio -> audio2
+  from pad.audio -> audio3
+  from bassSub.audio -> audio4
+  from arpB.audio -> audio5
+}
+
+compressor pump {
+  threshold -30 dB
+  ratio 4
+  attack 3 ms
+  release 160 ms
+  from music.audio -> audio
+  from kicks.audio -> key
+}
+
+mixer drumBus {
+  from kickSub.audio -> audio1
+  from hatsIntro.audio -> audio2
+  from topBuild.audio -> audio3
+  from topDrop.audio -> audio4
+  from hatsOut.audio -> audio5
+  from crashDrop.audio -> audio6
+  from crashOut.audio -> audio7
+  from fill.audio -> audio8
+}
+
+mixer full {
+  from pump.audio -> audio1
+  from drumBus.audio -> audio2
+}
+
+eq tone {
+  low 0 dB
+  mid -1 dB
+  high 6 dB
+  low_hz 200 Hz
+  high_hz 4500 Hz
+  from full.audio -> audio
+}
+
+reverb room {
+  size 60%
+  decay 50%
+  mix 12%
+  from tone.audio -> audio
+}
+
+normalize level {
+  mode loudness
+  loudness -14
+  limit on
+  peak -2
+  from room.audio -> audio
+}
+
+master out {
+  limiter -2 dB
+  from level.audio -> audio
+}

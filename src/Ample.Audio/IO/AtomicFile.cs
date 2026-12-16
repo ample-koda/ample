@@ -9,6 +9,8 @@ public static class AtomicFile
     /// <summary>The suffix of temporary files; <c>ample doctor</c> reports leftovers.</summary>
     public const string TempSuffix = ".ample-tmp";
 
+    private static readonly UTF8Encoding Utf8 = new(false);
+
     /// <summary>Atomically replaces a file with UTF-8 text (no byte order mark).</summary>
     public static async ValueTask WriteTextAsync(IFileSystem fs, string path, string text, CancellationToken cancellationToken = default)
     {
@@ -70,6 +72,62 @@ public static class AtomicFile
         }
 
         MoveOrDelete(temp, path, overwrite);
+    }
+
+    /// <summary>
+    /// Replaces <paramref name="path"/> with UTF-8 text (no byte order mark) through a temporary file of <see cref="CreateTemp"/>: a file or a link at a fixed
+    /// temporary name (<c>&lt;file&gt;.tmp</c>) is never opened or written through (issue #2546). The temporary file is removed on failure.
+    /// </summary>
+    /// <param name="path">The file (its folder must exist).</param>
+    /// <param name="text">The text.</param>
+    public static void ReplaceText(string path, string text) => WriteNew(path, Utf8.GetBytes(text), overwrite: true);
+
+    /// <summary>
+    /// Writes <paramref name="data"/> into a new temporary file of <see cref="CreateTemp"/> next to <paramref name="path"/>, for a caller that moves it itself (a move
+    /// that waits for a scanner). The caller removes it with <see cref="TryDelete(string)"/> when the move fails.
+    /// </summary>
+    /// <param name="path">The file the temporary file is for (its folder must exist).</param>
+    /// <param name="data">The bytes.</param>
+    /// <returns>The path of the temporary file.</returns>
+    public static string WriteTemp(string path, ReadOnlySpan<byte> data)
+    {
+        string temp;
+        using (FileStream stream = CreateTemp(path, out temp))
+        {
+            try
+            {
+                stream.Write(data);
+                stream.Flush(flushToDisk: true);
+            }
+            catch
+            {
+                stream.Dispose();
+                TryDelete(temp);
+                throw;
+            }
+        }
+
+        return temp;
+    }
+
+    /// <summary><see cref="WriteTemp"/> for text: UTF-8 without a byte order mark, as <c>File.WriteAllText</c> writes it.</summary>
+    /// <param name="path">The file the temporary file is for.</param>
+    /// <param name="text">The text.</param>
+    /// <returns>The path of the temporary file.</returns>
+    public static string WriteTempText(string path, string text) => WriteTemp(path, Utf8.GetBytes(text));
+
+    /// <summary>
+    /// Makes an empty temporary file of <see cref="CreateTemp"/> and closes it, for an API that opens the file by its path (a zip, a cipher, a copy). The name is
+    /// random and the file was created exclusively; the caller removes it on failure.
+    /// </summary>
+    /// <param name="path">The file the temporary file is for (its folder must exist).</param>
+    /// <returns>The path of the temporary file.</returns>
+    public static string ReserveTemp(string path)
+    {
+        using (CreateTemp(path, out string temp))
+        {
+            return temp;
+        }
     }
 
     /// <summary>Moves a temporary file to its place; when that fails the temporary file is removed and the error is thrown on.</summary>

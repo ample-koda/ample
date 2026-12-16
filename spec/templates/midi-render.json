@@ -125,6 +125,28 @@
         "stereo"
       ],
       "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
+    },
+    {
+      "name": "meter",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "The bar the beats of the notes count in. song (ample 3): bars of the song's meter, so beat 2 of a 3/4 bar sounds on beat 2. ample-legacy-v0.2.2: bars of four quarters in every meter, as ample 1 and 2 did (a 3/4 bar held four quarters of notes; migrating writes it where the song is not in 4/4). The same in 4/4. Only notes from the notes input; a MIDI sequence plays at its own time either way."
+    },
+    {
+      "name": "math",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
     }
   ],
   "innerGraph": null,

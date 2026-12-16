@@ -52,6 +52,13 @@ public partial class MainWindow
             finally { song.BuildEnded(); }
             audioStream = outcome.Audio;
             if (audioStream is null) { Say(outcome.Message, ToastKind.Error); return; }
+            // a float master exports its float mix (real 24 bit, 32 bit float, limiter and dither as chosen); otherwise the 16-bit master
+            if (outcome.MixTakeId is { } mixId && current.OpenFloatExport(mixId, options, outcome.CeilingCentiDb, ticket.Token) is { } real)
+            {
+                audioStream.Dispose();
+                audioStream = real;
+            }
+
             string note = await SongExport.RunAsync(target, format, options, audioStream, p => Dispatcher.InvokeAsync(() => work.Report(p)), ticket.Token);
             if (current != session) return;
             if (current.InProject(target) is not null) Explorer.Reveal(target);   // a file inside the project shows in the Solution Explorer

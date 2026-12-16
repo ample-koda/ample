@@ -274,9 +274,7 @@ public sealed class BuildStats
                 ["bytesPerSecond"] = per,
                 ["paces"] = learned,
             };
-            string temp = path + ".tmp";
-            File.WriteAllText(temp, root.ToJsonString(Indented).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n");
-            File.Move(temp, path, true);
+            Ample.Audio.IO.AtomicFile.ReplaceText(path, root.ToJsonString(Indented).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

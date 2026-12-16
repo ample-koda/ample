@@ -9,6 +9,7 @@ namespace Ample.Core.Tests;
 /// <summary>
 /// Plan 23 T1b: the background walk makes checkpoints of the state of every instrument and effect, a far seek starts from the nearest one, and the memory of the saved states is bounded.
 /// </summary>
+[Collection("Performance")]
 public sealed class PulseCheckpointWalkTests(ITestOutputHelper output)
 {
     private const int Bars = 16, Spacing = 4;

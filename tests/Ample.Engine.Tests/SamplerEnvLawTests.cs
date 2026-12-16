@@ -1,3 +1,4 @@
+using Ample.Audio.Engine;
 using Ample.Audio.Voice;
 using Ample.Language;
 
@@ -21,7 +22,7 @@ public sealed class SamplerEnvLawTests
         }
 
         Assert.Empty(problems);
-        return SynthPatchReader.ReadSampler("sampler", sections, EngineRig.Spec.Templates["sampler"].Sections);
+        return SynthPatchReader.ReadSampler("sampler", sections, EngineRig.Spec.Templates["sampler"].Sections, SampleMath.Legacy);
     }
 
     [Fact]

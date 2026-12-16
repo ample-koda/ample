@@ -63,8 +63,7 @@ public sealed class VocoderCurveTests
 
     private static string CorpusFile(string name)
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !Directory.Exists(Path.Combine(root, "spec-tests"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         return Path.Combine(root ?? throw new DirectoryNotFoundException("spec-tests"), "spec-tests", "curves", name);
     }
 

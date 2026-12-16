@@ -2,7 +2,6 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Windows;
 using Ample.Audio.Engine;
 using Ample.Audio.IO;
 using Ample.Language;

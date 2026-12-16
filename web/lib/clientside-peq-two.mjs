@@ -5,6 +5,7 @@ import { curvePerSample } from './curve-reader.mjs';
 import { readPeq, sectionsOfText } from './effect-sections.mjs';
 import { AmpleError } from './voice-synth-patch.mjs';
 import { peqCoefficients, PEQ_CURVE_BLOCK } from './clientside-peq.mjs';
+import { cos, exp, exp10, log, pow, sin } from './engine-math.mjs';   // EngineMath of the build (ExtraPeqTwo.cs, ExtraPeqLinear*.cs) in every song version
 
 const DEFAULT_HZ = [80, 250, 800, 2500, 6000, 12000, 4000, 16000];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -14,7 +15,7 @@ const at = (curve, i, value) => (curve ? curve[Math.min(i, curve.length - 1)] : 
 
 /** The biquads [b0, b1, b2, a1, a2] of one band (twin of PeqRenderer.Stages). */
 export function peqStages(type, slope, hz, gainDb, q, rate) {
-  const w0 = 2 * Math.PI * Math.max(20, Math.min(rate * 0.45, hz)) / rate, cw = Math.cos(w0), sw = Math.sin(w0), stages = [];
+  const w0 = 2 * Math.PI * Math.max(20, Math.min(rate * 0.45, hz)) / rate, cw = cos(w0), sw = sin(w0), stages = [];
   if (type === 'tilt') {
     stages.push(peqCoefficients('lowshelf', hz, -gainDb / 2, q, rate), peqCoefficients('highshelf', hz, gainDb / 2, q, rate));
   } else if (type === 'bandpass') {
@@ -27,7 +28,7 @@ export function peqStages(type, slope, hz, gainDb, q, rate) {
       stages.push(high ? [1 / (1 + k), -1 / (1 + k), 0, (k - 1) / (1 + k), 0] : [k / (1 + k), k / (1 + k), 0, (k - 1) / (1 + k), 0]);
     }
     for (let s = 1; s <= Math.floor(order / 2); s++) {
-      let stageQ = 1 / (2 * Math.sin(Math.PI * (2 * s - 1) / (2 * order)));
+      let stageQ = 1 / (2 * sin(Math.PI * (2 * s - 1) / (2 * order)));
       if (s === Math.floor(order / 2)) stageQ *= Math.max(0.1, q) / 0.70710678118654752;
       stages.push(peqCoefficients(type, hz, 0, stageQ, rate));
     }
@@ -50,8 +51,8 @@ async function runBand(chs, b, rate, signal) {
   const state = chs.map(() => Array.from({ length: count }, () => [0, 0, 0, 0])), det = chs.map(() => [0, 0, 0, 0]);
   let stages = [], env = 0, attack = 0, release = 0, dc = null;
   if (dynamic) {
-    attack = Math.exp(-1 / (Math.max(0.1, b.attackMs) * 0.001 * rate));
-    release = Math.exp(-1 / (Math.max(1, b.releaseMs) * 0.001 * rate));
+    attack = exp(-1 / (Math.max(0.1, b.attackMs) * 0.001 * rate));
+    release = exp(-1 / (Math.max(1, b.releaseMs) * 0.001 * rate));
     dc = detectorStage(b.type, clamp(b.hz, 20, 20000), b.q, rate);
   }
   for (let start = 0; start < n; start += 65536) {
@@ -62,7 +63,7 @@ async function runBand(chs, b, rate, signal) {
         const hz = clamp(at(b.hzCurve, i, b.hz), 20, 20000), q = clamp(at(b.qCurve, i, b.q), 0.1, 18);
         let gain = clamp(at(b.gainCurve, i, b.gain), -24, 24);
         if (dynamic) {
-          const level = 8.685889638065037 * Math.log(Math.max(env, 1e-9));
+          const level = 8.685889638065037 * log(Math.max(env, 1e-9));
           const over = b.dynamic === 'above' ? level - b.thresholdDb : b.thresholdDb - level;
           const move = over > 0 ? over * (1 - 1 / Math.max(1, b.ratio)) : 0;
           gain = Math.abs(gain) < 1e-9 ? 0 : gain * Math.min(1, move / Math.abs(gain));
@@ -105,7 +106,7 @@ function fft(re, im, inverse) {
   }
   for (let len = 2; len <= n; len <<= 1) {
     const half = len / 2, wr = new Float64Array(half), wi = new Float64Array(half);
-    for (let k = 0; k < half; k++) { const a = 2 * Math.PI * k / len; wr[k] = Math.cos(a); wi[k] = inverse ? Math.sin(a) : -Math.sin(a); }
+    for (let k = 0; k < half; k++) { const a = 2 * Math.PI * k / len; wr[k] = cos(a); wi[k] = inverse ? sin(a) : -sin(a); }
     for (let i = 0; i < n; i += len) {
       for (let k = 0; k < half; k++) {
         const a = i + k, b = a + half, tr = re[b] * wr[k] - im[b] * wi[k], ti = re[b] * wi[k] + im[b] * wr[k];
@@ -117,7 +118,7 @@ function fft(re, im, inverse) {
 }
 
 function magnitude(bands, frequency, rate) {
-  const w = 2 * Math.PI * frequency / rate, s1 = Math.sin(w), c1 = Math.cos(w), s2 = Math.sin(2 * w), c2 = Math.cos(2 * w);
+  const w = 2 * Math.PI * frequency / rate, s1 = sin(w), c1 = cos(w), s2 = sin(2 * w), c2 = cos(2 * w);
   let power = 1;
   for (const band of bands) {
     for (const [b0, b1, b2, a1, a2] of peqStages(band.type, band.slope, band.hz, band.gain, band.q, rate)) {
@@ -125,7 +126,7 @@ function magnitude(bands, frequency, rate) {
       power *= (nr * nr + ni * ni) / Math.max(1e-24, dr * dr + di * di);
     }
   }
-  return Math.sqrt(power);
+  return pow(power, 0.5);   // EngineMath.Pow(power, 0.5), as ExtraPeqLinear.Magnitude
 }
 
 function kernelOf(bands, quality, rate) {
@@ -141,7 +142,7 @@ function kernelOf(bands, quality, rate) {
   fft(re, im, true);
   const kernel = new Float64Array(taps + 1), middle = taps / 2;
   for (let j = 0; j <= taps; j++) {
-    const window = 0.42 - 0.5 * Math.cos(2 * Math.PI * j / taps) + 0.08 * Math.cos(4 * Math.PI * j / taps);
+    const window = 0.42 - 0.5 * cos(2 * Math.PI * j / taps) + 0.08 * cos(4 * Math.PI * j / taps);
     kernel[j] = re[(((j - middle) % size) + size) % size] * window;
   }
   return kernel;
@@ -184,15 +185,15 @@ function trajectory(bands, listen, length, quality, rate) {
     const dynamic = b.dynamic !== 'off', detect = listen(b), det = detect.map(() => [0, 0, 0, 0]);
     let env = 0, attack = 0, release = 0, dc = null;
     if (dynamic) {
-      attack = Math.exp(-1 / (Math.max(0.1, b.attackMs) * 0.001 * rate));
-      release = Math.exp(-1 / (Math.max(1, b.releaseMs) * 0.001 * rate));
+      attack = exp(-1 / (Math.max(0.1, b.attackMs) * 0.001 * rate));
+      release = exp(-1 / (Math.max(1, b.releaseMs) * 0.001 * rate));
       dc = detectorStage(b.type, clamp(b.hz, 20, 20000), b.q, rate);
     }
     const bandAt = (i) => {
       const hz = clamp(at(b.hzCurve, i, b.hz), 20, 20000), q = clamp(at(b.qCurve, i, b.q), 0.1, 18);
       let gain = clamp(at(b.gainCurve, i, b.gain), -24, 24);
       if (dynamic) {
-        const level = 8.685889638065037 * Math.log(Math.max(env, 1e-9));
+        const level = 8.685889638065037 * log(Math.max(env, 1e-9));
         const over = b.dynamic === 'above' ? level - b.thresholdDb : b.thresholdDb - level;
         const move = over > 0 ? over * (1 - 1 / Math.max(1, b.ratio)) : 0;
         gain = Math.abs(gain) < 1e-9 ? 0 : gain * Math.min(1, move / Math.abs(gain));
@@ -295,7 +296,7 @@ export async function applyBands(l, r, stereo, bands, outputGainDb, rate, signal
     } else await runBand([l, r], band, rate, signal);
   }
   if (outputGainDb !== 0) {
-    const g = 10 ** (outputGainDb / 20);
+    const g = exp10(outputGainDb / 20);
     for (let i = 0; i < length; i++) { l[i] *= g; if (stereo) r[i] *= g; }
   }
 }

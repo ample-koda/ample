@@ -49,7 +49,7 @@ public sealed class DrumSelfChokeStepTests
     public void The_migration_writes_the_rule_without_the_self_name()
     {
         string old = Song("1", "  kit samples/kit\n  choke crash:crash,hat\n");
-        string migrated = AmpleMigration.Plan(old, Corpus.Spec).Text;
+        string migrated = AmpleMigration.Plan(old, Corpus.Spec, to: 2).Text;
         Assert.Contains("  choke crash:hat\n", migrated, StringComparison.Ordinal);
         Assert.Contains("ample 2", migrated, StringComparison.Ordinal);
     }

@@ -32,6 +32,9 @@ internal static partial class SampledInstruments
     /// <summary>Whether a stereo sample of an SFZ file plays stereo: from ample 2 on; ample 1 played its left channel only.</summary>
     internal static bool SfzStereo(RenderRequest r) => AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= 2;
 
+    /// <summary>The fingerprint of the wav files of a set (SetTuning.Fingerprint): how a copy of a pack in a project folder is known.</summary>
+    internal static string SetFingerprint(SampleSet set) => Ample.Language.SetTuning.Fingerprint(set.Files.Values.Select(f => (f.Name, f.Hash)));
+
     private static SampleSet Set(RenderRequest r, string folder, bool asDrumKit = false)
     {
         if (asDrumKit && DrumKitSources.IsSynth(folder))
@@ -45,7 +48,8 @@ internal static partial class SampledInstruments
         if (folder == DrumKits.Rusty) folder = DrumKits.RustyFolder;
         SampleSet set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, folder, r.SampleRate, r.SampleChannel, asDrumKit, SfzStereo(r), ProjectFileWhere.Of(r));
         if (set.Stereo && r.Probe is { } probe) probe.Seen = true;
-        return set;
+        // a set whose names are off the sound (tuning exact, SetTuning): the notes are read at the pitch that sounds
+        return asDrumKit ? set : set.WithRootShift(Ample.Language.SetTuning.RootShift(r.Block, r.AmpleVersion, folder, () => SetFingerprint(set)));
     }
 
     /// <summary>
@@ -59,11 +63,30 @@ internal static partial class SampledInstruments
         if (!probe.Seen || r.SampleChannel != 0) return first;
         IReadOnlyList<RenderOutput> second = await render(r with { SampleChannel = 2, Probe = probe }).ConfigureAwait(false);
         RenderOutput a = first.First(o => o.Role == audioRole), b = second.First(o => o.Role == audioRole);
-        (StereoBuffer left, int rate) = ChannelAudio.Decode(a.Data);
-        (StereoBuffer right, _) = ChannelAudio.Decode(b.Data);
-        short[] rightSide = ChannelAudio.IsStereo(b.Data) ? right.Right : right.Left;
-        byte[] joined = StereoWav.Encode(new StereoBuffer(left.Left, rightSide), rate);
+        byte[] joined = JoinPasses(a.Data, b.Data);
         return [.. first.Select(o => o.Role == audioRole ? o with { Data = joined } : o)];
+    }
+
+    /// <summary>
+    /// Joins the left pass and the right pass of a stereo set: the left channel of the first, the right channel (or the only channel) of the second.
+    /// Two float takes (ample 3) are joined as floats and give a float take; 16-bit takes give the 16-bit take as before.
+    /// </summary>
+    /// <param name="leftPass">The take of the left pass.</param>
+    /// <param name="rightPass">The take of the right pass.</param>
+    /// <returns>The stereo take.</returns>
+    internal static byte[] JoinPasses(byte[] leftPass, byte[] rightPass)
+    {
+        if (FloatTake.Is(leftPass) && FloatTake.Is(rightPass))
+        {
+            (float[] fl, _, _, int floatRate) = FloatTake.Decode(leftPass);
+            (float[] fr, float[] frRight, bool rightStereo, _) = FloatTake.Decode(rightPass);
+            return FloatTake.Encode(fl, rightStereo ? frRight : fr, floatRate);
+        }
+
+        (StereoBuffer left, int rate) = ChannelAudio.Decode(leftPass);
+        (StereoBuffer right, _) = ChannelAudio.Decode(rightPass);
+        short[] rightSide = ChannelAudio.IsStereo(rightPass) ? right.Right : right.Left;
+        return StereoWav.Encode(new StereoBuffer(left.Left, rightSide), rate);
     }
 
     internal sealed class MidiControlLane(MidiPerformanceEvent[] events)
@@ -139,7 +162,7 @@ internal static partial class SampledInstruments
 
         public string BlockType => "gm";
         public string Id => "builtin.gm-sf2";
-        public string Version => "34";
+        public string Version => "35";   // 35: the beats of the notes count in bars of the song's meter from ample 3 on (MidiMeter)
         public string Determinism => "exact";
         public string ToolprintJson => JsonSerializer.Serialize(new { engine = "ample-sf2", dsp = "integer" });
 
@@ -198,6 +221,12 @@ internal static partial class SampledInstruments
                         rightBuffer[target] += f.Right;
                         if (referenceRight is not null) referenceRight[target] += f.ReferenceRight;
                     }
+                }
+
+                if (InstrumentOut.Floats(r.Block.Type, r))
+                {
+                    // ample 3: the same sums, the level auto and the end fade in double, no limiter, no clip, a float take
+                    return ValueTask.FromResult(FloatOut(r, plan, length, [buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight, referenceLeft, referenceRight], warnings));
                 }
 
                 if (plan.LevelAuto)
@@ -263,6 +292,59 @@ internal static partial class SampledInstruments
             }
         }
 
+        /// <summary>
+        /// The outputs of a gm block in a float song (ample 3): the sums of the notes are scaled by the level auto factor and faded at the end in double, then written
+        /// as float takes (sum / 32768); no limiter and no clip. The twin <c>RenderFloat</c> of the live gm gives the same samples.
+        /// </summary>
+        /// <param name="r">The request.</param>
+        /// <param name="plan">The plan.</param>
+        /// <param name="length">The length in samples.</param>
+        /// <param name="sums">Left, right, send left, send right, chorus left, chorus right, reference left, reference right (null when not made).</param>
+        /// <param name="warnings">The warnings.</param>
+        /// <returns>The outputs.</returns>
+        internal static IReadOnlyList<RenderOutput> FloatOut(RenderRequest r, Sf2Plan plan, int length, long[]?[] sums, List<string> warnings)
+        {
+            double factor = LevelFactor(plan, length, sums[6], sums[7]);
+            double[]? Scaled(long[]? a)
+            {
+                if (a is null) return null;
+                double[] d = new double[length];
+                for (int i = 0; i < length; i++) d[i] = a[i] * factor;
+                EndDeclick.ApplyFloat(d, length, r.SampleRate);
+                return d;
+            }
+
+            byte[] Take(long[]? left, long[]? right, bool silentIfEmpty)
+            {
+                bool Any(long[] a)
+                {
+                    for (int i = 0; i < length; i++) if (a[i] != 0) return true;
+                    return false;
+                }
+
+                if (silentIfEmpty && (left is null || (!Any(left) && !(right is not null && Any(right))))) return InstrumentOut.Silence(length, r.SampleRate, true);
+                return InstrumentOut.Float(Scaled(left)!, Scaled(right), length, r.SampleRate);
+            }
+
+            return [
+                new RenderOutput("audio", Take(sums[0], sums[1], false)),
+                new RenderOutput("send", Take(sums[2], sums[3], true)),
+                new RenderOutput("chorus", Take(sums[4], sums[5], true)),
+                new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings))),
+            ];
+        }
+
+        /// <summary>The factor the level auto of a plan puts on every sum (1 without level auto): 16423 over the peak of the reference at unity gain.</summary>
+        internal static double LevelFactor(Sf2Plan plan, int length, long[]? referenceLeft, long[]? referenceRight)
+        {
+            if (!plan.LevelAuto || referenceLeft is null) return 1.0;
+            long peak = 0;
+            for (int i = 0; i < length; i++) peak = Math.Max(peak, Math.Abs(referenceLeft[i]));
+            if (referenceRight is not null) for (int i = 0; i < length; i++) peak = Math.Max(peak, Math.Abs(referenceRight[i]));
+            long unity = plan.GainQ15 > 0 ? peak * 32768 / plan.GainQ15 : 0;
+            return unity > 0 ? 16423.0 / unity : 1.0;
+        }
+
         /// <summary>The plan of a take (W19): the font, the preset's zones and the notes, read as Build reads them; the streaming twin plays the same plan.</summary>
         internal static Sf2Plan PlanOf(RenderRequest r, CancellationToken cancellationToken)
         {
@@ -304,7 +386,7 @@ internal static partial class SampledInstruments
                 warnings.AddRange(Sf2Program.UnsupportedFeatures(bank, presetBank, presetProgram));
                 if (regions.Any(region => region.InvalidLoop)) warnings.Add("SoundFont loop points fall outside the playable sample; one-shot playback is used for those zones");
             }
-            catch (Sf2FormatException ex) { throw new AmpleException("AMP5311", ex.Message); }
+            catch (Sf2FormatException ex) { throw new AmpleException("AMP5311", ex.Message, ex); }
 
             string limiter = Param(r, "limiter", "soft");
             if (limiter is not ("soft" or "off")) throw new AmpleException("AMP5352", "The limiter must be 'soft' or 'off'.");
@@ -357,6 +439,8 @@ internal static partial class SampledInstruments
             if (r.Inputs.TryGetValue("notes", out byte[]? noteData))
             {
                 using JsonDocument doc = JsonDocument.Parse(noteData);
+                // a note's beat is counted in bars of the song's meter from ample 3 on, of four quarters before (MidiMeter): quarters over `over` per bar
+                (long barQuarters, long over) = MidiMeter.BarOf(r.Block, r.AmpleVersion, r.BeatsPerBar);
                 foreach (JsonElement note in doc.RootElement.GetProperty("notes").EnumerateArray())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -377,15 +461,23 @@ internal static partial class SampledInstruments
                     if (note.TryGetProperty("tick", out JsonElement tick) && note.TryGetProperty("ticks", out JsonElement ticks) && note.TryGetProperty("ppq", out JsonElement notePpq))
                     {
                         beat = tick.GetInt64(); beats = ticks.GetInt64(); ppq = notePpq.GetInt32();
-                        if (ppq is < 1 or > 1_000_000 || beat < 0 || beat >= 4L * ppq || beats < 1 || beats > 4L * ppq - beat) throw new AmpleException("AMP5502", "The note input has invalid exact MIDI ticks.");
+                        if (ppq is < 1 or > 1_000_000 || beat < 0 || beat * over >= barQuarters * ppq || beats < 1 || (beat + beats) * over > barQuarters * ppq)
+                        {
+                            throw new AmpleException("AMP5502", "The note input has invalid exact MIDI ticks.");
+                        }
                     }
                     else
                     {
                         beat = note.TryGetProperty("beat", out JsonElement beatValue) ? Microbeats(beatValue) : 0; beats = Microbeats(note.GetProperty("beats")); ppq = StructuredMidiNotes.MicrobeatsPerBeat;
                     }
-                    long tickStart = (long)(bar - 1) * 4 * ppq + beat, tickEnd = tickStart + beats;
-                    int start = tempoTimeline is not null ? TempoSample(r, tickStart, tempoTimeline) : checked((int)((long)(bar - r.FirstBar) * r.SamplesPerBar + beat * r.SamplesPerBar / (4L * ppq)));
-                    int duration = tempoTimeline is not null ? Math.Max(1, TempoSample(r, tickEnd, tempoTimeline) - start) : Math.Max(1, checked((int)(beats * r.SamplesPerBar / (4L * ppq))));
+                    // ticks counted in 1/over of a tick, so a bar of 3.5 quarters is a whole number of them
+                    long barTicks = checked(barQuarters * ppq), tickStart = checked(((long)(bar - 1) * barTicks) + (beat * over)), tickEnd = checked(tickStart + (beats * over));
+                    int start = tempoTimeline is not null
+                        ? TempoSample(r, tickStart, over, tempoTimeline)
+                        : checked((int)(((long)(bar - r.FirstBar) * r.SamplesPerBar) + (beat * over * r.SamplesPerBar / barTicks)));
+                    int duration = tempoTimeline is not null
+                        ? Math.Max(1, TempoSample(r, tickEnd, over, tempoTimeline) - start)
+                        : Math.Max(1, checked((int)(beats * over * r.SamplesPerBar / barTicks)));
                     int noteChannel = note.TryGetProperty("channel", out JsonElement ch) ? ch.GetInt32() : channel;
                     MidiControlLane? lane = controlLanes.GetValueOrDefault(noteChannel);
                     bool tied = note.TryGetProperty("tie", out JsonElement tie) && tie.ValueKind == JsonValueKind.True;
@@ -456,7 +548,8 @@ internal static partial class SampledInstruments
             if (level is not ("auto" or "raw")) throw new AmpleException("AMP5351", "The gm level must be 'auto' or 'raw'.");
             bool levelAuto = level != "raw";
             return new Sf2Plan(
-                bank, regions, samples, smoothed, notes, checked(r.BarCount * r.SamplesPerBar), stereo, gainQ15, limiter == "soft", levelAuto, r.SampleRate, warnings);
+                bank, regions, samples, smoothed, notes, checked(r.BarCount * r.SamplesPerBar), stereo, gainQ15, limiter == "soft", levelAuto, r.SampleRate, warnings,
+                SampleMath.Of(r));
         }
 
         private static long Microbeats(JsonElement value)
@@ -466,16 +559,17 @@ internal static partial class SampledInstruments
             return (long)scaled;
         }
 
-        private static int TempoSample(RenderRequest request, long tick, MidiTempoPoint[] tempos)
+        // tick is counted in 1/over of a MIDI tick (over is 1 in every meter but x/8 and x/16 of ample 3)
+        private static int TempoSample(RenderRequest request, long tick, long over, MidiTempoPoint[] tempos)
         {
             int low = 0, high = tempos.Length - 1;
             while (low < high)
             {
                 int mid = low + (high - low + 1) / 2;
-                if (tempos[mid].Tick <= tick) low = mid; else high = mid - 1;
+                if (tempos[mid].Tick * over <= tick) low = mid; else high = mid - 1;
             }
-            BigInteger elapsed = tempos[low].Elapsed + (BigInteger)(tick - tempos[low].Tick) * tempos[low].MicrosecondsPerQuarter;
-            BigInteger sample = elapsed * request.SampleRate / ((BigInteger)request.MidiPpq * 1_000_000) - (BigInteger)(request.FirstBar - 1) * request.SamplesPerBar;
+            BigInteger elapsed = (tempos[low].Elapsed * over) + ((BigInteger)(tick - (tempos[low].Tick * over)) * tempos[low].MicrosecondsPerQuarter);
+            BigInteger sample = (elapsed * request.SampleRate / ((BigInteger)request.MidiPpq * 1_000_000 * over)) - ((BigInteger)(request.FirstBar - 1) * request.SamplesPerBar);
             return sample <= 0 ? 0 : sample >= (long)request.BarCount * request.SamplesPerBar ? checked(request.BarCount * request.SamplesPerBar) : (int)sample;
         }
 
@@ -614,6 +708,14 @@ internal static partial class SampledInstruments
     public static ValueTask<IReadOnlyList<RenderOutput>> Drums(RenderRequest r, string folder, SampleSet? given = null)
     {
         KitHits made = KitHitsOf(r, folder, given);
+        if (InstrumentOut.Floats(r.Block.Type, r))
+        {
+            // ample 3: the hits added without a clip, a float take
+            byte[] floated = InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, made.Left, made.Right, 0, r.SampleRate);
+            RenderOutput floatWarnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", floated), floatWarnings, .. made.Chokes]);
+        }
+
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
         ToneHit.AddInto(buf, made.Left);
         RenderOutput warnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
@@ -1140,7 +1242,8 @@ internal static partial class SampledInstruments
     /// note), or into a list (the streaming twin, which adds the same hits at each frame in the same order).
     /// </summary>
     /// <param name="buffer">The take, or null to keep the hits.</param>
-    internal sealed class HitSink(short[]? buffer)
+    /// <param name="sum">A float-mode sum (ample 3): the hits are added without a clip, at the 16-bit scale; the take is then null.</param>
+    internal sealed class HitSink(short[]? buffer, double[]? sum = null)
     {
         /// <summary>Gets the hits kept (only without a take).</summary>
         public List<ToneHit> Hits { get; } = [];
@@ -1149,7 +1252,8 @@ internal static partial class SampledInstruments
         /// <param name="hit">The hit.</param>
         public void Add(ToneHit hit)
         {
-            if (buffer is null) Hits.Add(hit);
+            if (sum is not null) ToneHit.AddInto(sum, hit);
+            else if (buffer is null) Hits.Add(hit);
             else ToneHit.AddInto(buffer, hit);
         }
     }
@@ -1357,6 +1461,9 @@ internal static partial class SampledInstruments
         private long filtered;
         private long pole1;
         private long pole2;
+        private double wideFiltered;
+        private double widePole1;
+        private double widePole2;
         private bool ended;
 
         protected override int Sample(int frame)
@@ -1403,12 +1510,61 @@ internal static partial class SampledInstruments
             return Bound(sample);
         }
 
+        // ample 3: the same voice with the filters, the interpolation and the envelope in double (no shift, no truncation); the phase stays the exact integer position
+        protected override double SampleWide(int frame)
+        {
+            if (ended || (v.Loop is null && phase >> 16 >= v.Source.Length - 1))
+            {
+                ended = true;
+                return 0;
+            }
+
+            Region region = v.Region;
+            int index = (int)(phase >> 16);
+            double fraction = phase & 65535;
+            double value = v.Loop is { } lp
+                ? (((double)lp.At(index) * (65536 - fraction)) + ((double)lp.At(index + 1) * fraction)) / 65536.0
+                : (((double)v.Source[index] * (65536 - fraction)) + ((double)v.Source[index + 1] * fraction)) / 65536.0;
+            if (region.FilterEnvelope is { } filterEnvelope)
+            {
+                long envGain = filterEnvelope.Gain(frame, v.Held);
+                long cutoffCents = (long)region.FilterEnvelopeDepthCents * envGain / 32768;
+                long hz = (long)v.FilterEnvelopeBaseHz * InstrumentMath.CentsToRatioQ16(cutoffCents) >> 16;
+                int frameCutoffHz = (int)Math.Clamp(hz, 1, v.Rate / 2 - 1);
+                double envAlpha = AudioEffects.Coefficient(frameCutoffHz, v.Rate) / 32768.0;
+                widePole1 += (value - widePole1) * envAlpha;
+                if (region.FilterPoles >= 2) widePole2 += (widePole1 - widePole2) * envAlpha;
+                value = region.FilterPoles >= 2 ? widePole2 : widePole1;
+            }
+
+            wideFiltered += (value - wideFiltered) * (v.Alpha / 32768.0);
+            long envelope = v.RegionEnvelope is { } re2
+                ? re2.Gain(frame, v.Held)
+                : frame < v.Held ? 32768 : (long)(Total - frame) * 32768 / v.Release;
+            double sample = wideFiltered * v.Amp * envelope / (32768.0 * 32768);
+            long lfoCents = 0;
+            if (region.LfoFreqMilliHz != 0 && frame >= region.LfoDelaySamples)
+            {
+                long lfoFrame = frame - region.LfoDelaySamples;
+                long lfoPhaseQ16 = lfoFrame * region.LfoFreqMilliHz % (1000L * v.Rate) * 65536 / (1000L * v.Rate);
+                lfoCents = (long)region.LfoDepthCents * LfoTriangleQ15(lfoPhaseQ16) / 32768;
+            }
+
+            int at = (int)(Start + frame);
+            long cents = ((long)(Pitch - region.Root) * 100) - region.Tune + v.Fine + NoteGlide.Cents(Pitch, at, v.Path) + lfoCents;
+            phase += Math.Max(1, InstrumentMath.CentsToRatioQ16(cents));
+            return sample;
+        }
+
         protected override void Restart()
         {
             phase = 0;
             filtered = 0;
             pole1 = 0;
             pole2 = 0;
+            wideFiltered = 0;
+            widePole1 = 0;
+            widePole2 = 0;
             ended = false;
         }
     }
@@ -1426,6 +1582,13 @@ internal static partial class SampledInstruments
     /// <summary>A piano (or any pitched instrument) from a sample folder: every note that arrives plays at its place and length, from the nearest recorded note moved to the right pitch.</summary>
     public static ValueTask<IReadOnlyList<RenderOutput>> Keys(RenderRequest r, string folder)
     {
+        if (InstrumentOut.Floats(r.Block.Type, r))
+        {
+            double[] sum = new double[r.BarCount * r.SamplesPerBar];
+            KeysInto(r, folder, new HitSink(null, sum));
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+        }
+
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
         KeysInto(r, folder, new HitSink(buf));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
@@ -1521,10 +1684,26 @@ internal static partial class SampledInstruments
     /// <summary>A bass from a sample folder: the root of each bar (an octave under the lowest note that arrives) on every beat.</summary>
     public static ValueTask<IReadOnlyList<RenderOutput>> Bass(RenderRequest r, string folder)
     {
+        if (InstrumentOut.Floats(r.Block.Type, r))
+        {
+            double[] sum = new double[r.BarCount * r.SamplesPerBar];
+            BassInto(r, folder, new HitSink(null, sum));
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+        }
+
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
         BassInto(r, folder, new HitSink(buf));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
     }
+
+    /// <summary>
+    /// How often a bass without slides strikes in a bar (#2563): once per beat of the song's meter from ample 3; ample 1 and 2 struck four times in every meter,
+    /// so in 3/4 the fourth strike fell on the next bar.
+    /// </summary>
+    /// <param name="r">The request.</param>
+    /// <returns>The strikes per bar.</returns>
+    internal static int BassStrikes(RenderRequest r) =>
+        AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= 3 ? Math.Max(1, (int)Math.Ceiling(r.BeatsPerBar - 1e-9)) : 4;
 
     /// <summary>The notes of a bass from a sample folder as their hits, in the order Build adds them (W21).</summary>
     /// <param name="r">The request (one channel of the files).</param>
@@ -1537,6 +1716,7 @@ internal static partial class SampledInstruments
         Dictionary<(string, int), short[]> shifted = [];
         RoundRobins robins = new(r.Seed);
         int beat = (int)(r.SamplesPerBar / r.BeatsPerBar);
+        int strikes = BassStrikes(r);
         Humanizer human = new(r.Seed, Humanize(r), r.SampleRate);
         var expressionPlan = SampleNoteExpression.Plan(SampleNoteExpression.Read(r), r.SampleRate);
         // with slides every note is played as written: in ample 2 a tied piece goes on with the note before it (ample 1 or ties restrike struck it again);
@@ -1565,7 +1745,7 @@ internal static partial class SampledInstruments
 
             (int Pitch, double Beat, double Beats, int Velocity) low = events.OrderBy(e => e.Pitch).First();
             SampleNoteExpression? expression = expressive ? expressionPlan.Voices.Where(n => n.Start / r.SamplesPerBar == bar - r.FirstBar).OrderBy(n => n.Pitch).FirstOrDefault() : null;
-            for (int b = 0; b < 4; b++)
+            for (int b = 0; b < strikes; b++)
             {
                 (int offset, int loud) = human.Next();
                 int at = ((bar - r.FirstBar) * r.SamplesPerBar) + (b * beat) + offset;
@@ -1616,6 +1796,13 @@ internal static partial class SampledInstruments
             }
 
             if (r.Probe is null && r.SampleChannel == 0) return Stereo(r, pass => RenderAsync(pass, cancellationToken));
+            if (InstrumentOut.Floats("guitar", r))
+            {
+                double[] sum = new double[r.BarCount * r.SamplesPerBar];
+                Into(r, folder, new HitSink(null, sum));
+                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+            }
+
             short[] buf = new short[r.BarCount * r.SamplesPerBar];
             Into(r, folder, new HitSink(buf));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate, cancellationToken))]);

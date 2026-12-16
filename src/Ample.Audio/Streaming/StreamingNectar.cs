@@ -8,8 +8,37 @@ public static partial class StreamingEffects
     // the measured reverb (room { model nectar }) live: the build's own rooms (one per side, ReverbNectar.Room) one frame at a time with their lines and filters
     // kept between buffers, then the dry and wet levels and the rounding of the build, so the frames are the take's frames bit for bit. The lines move on the song
     // clock: a jump in the take (a seek) starts new rooms at that frame, as a render of that part would.
-    private sealed class NectarTwoStream : IRetunableEffect, IStatefulEffect
+    private sealed class NectarTwoStream : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect, IFloatable
     {
+        /// <summary>Gets or sets a value indicating whether the twin reads and gives floats (ample 3): the build's rooms, nothing rounded or clipped.</summary>
+        public bool Floats { get; set; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame >= 0 && takeFrame != next) Start(takeFrame);
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                double dryL = interleaved[i] * 32768.0, dryR = interleaved[i + 1] * 32768.0;
+                double intoL = dryL, intoR = dryR;
+                if (tank)
+                {
+                    intoL = (dryL + dryR) / 2;
+                    intoR = intoL;
+                }
+
+                double wetL = left.Next(intoL), wetR = right.Next(intoR);
+                interleaved[i] = (float)(((dryL * knobs.Dry) + (wetL * knobs.Wet)) / 32768.0);
+                interleaved[i + 1] = (float)(((dryR * knobs.Dry) + (wetR * knobs.Wet)) / 32768.0);
+            }
+
+            next += frames;
+        }
+
         private readonly NectarKnobs knobs;
         private readonly int rate;
         private readonly long songStart;

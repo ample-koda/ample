@@ -1,3 +1,4 @@
+ample 1
 /** Repeats a pattern one bar count after another: a one-bar riff becomes a whole section. */
 #[DisplayName("Loop bars")]
 #[Category("Techno")]

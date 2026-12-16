@@ -1,9 +1,11 @@
 namespace Ample.Cli.Tests;
 
 [Trait("Category", "Modules")]
+[Collection("AMPLE_HOME env")]
 public sealed class ModuleCommandTests : IDisposable
 {
-    private const string Groove = "module groove version 1.0\nparam kit kit/tape\ninput chords\noutput audio mix.mix\n\nbass bass {\n  from in.chords -> notes\n}\ndrums drums {\n  kit $kit\n}\nmixer mix {\n  from drums.audio -> audio1\n  from bass.audio -> audio2\n}\n";
+    private const string Groove = "ample 1\nmodule groove version 1.0\nparam kit kit/tape\ninput chords\noutput audio mix.mix\n\n"
+        + "bass bass {\n  from in.chords -> notes\n}\ndrums drums {\n  kit $kit\n}\nmixer mix {\n  from drums.audio -> audio1\n  from bass.audio -> audio2\n}\n";
     private const string Song = "composition \"demo\" { ample 1  tempo 120  master-seed 7 }\nmidi-clip chords at 1 for 4 {\n  chords Am F C G\n}\nuse groove@1.0 as intro {\n  from chords.notes -> chords\n}\nmaster master {\n  from intro.audio -> audio\n}\n";
     private readonly string folder = Directory.CreateTempSubdirectory("ample-cli-modules-").FullName;
 
@@ -36,6 +38,7 @@ public sealed class ModuleCommandTests : IDisposable
         File.WriteAllText(module, Groove);
         File.WriteAllText(Path.Combine(project, "song.amplet"), Song);
         string home = Path.Combine(folder, "home");
+        string? before = Environment.GetEnvironmentVariable("AMPLE_HOME");
         Environment.SetEnvironmentVariable("AMPLE_HOME", home);
         try
         {
@@ -83,7 +86,7 @@ public sealed class ModuleCommandTests : IDisposable
         }
         finally
         {
-            Environment.SetEnvironmentVariable("AMPLE_HOME", null);
+            Environment.SetEnvironmentVariable("AMPLE_HOME", before);
         }
     }
 }

@@ -1,0 +1,30 @@
+composition "Old song gm a1" { ample 1  tempo 108  master-seed 2515 }
+
+# gm: the MuseScore General SoundFont (pack:musescore-general, installed with `ample packs install`), program 0 and 24 (nylon guitar), 4 bars. Its filter Q follows the block maths.
+
+midi-clip melody at 1 for 2 {
+  notes "1:0:1:60:92 1:1:1:64:78 1:2:1:67:100 1:3:1:72:110 2:0:2:69:90 2:2:2:64:90"
+  bars 2
+}
+
+gm piano at 1 for 2 {
+  file pack:musescore-general
+  program 0
+  from melody.notes -> notes
+}
+
+gm guitar at 1 for 2 {
+  file pack:musescore-general
+  program 24
+  level raw
+  from melody.notes -> notes
+}
+
+mixer mix {
+  from piano.audio -> audio1
+  from guitar.audio -> audio2
+}
+
+master master {
+  from mix.audio -> audio
+}

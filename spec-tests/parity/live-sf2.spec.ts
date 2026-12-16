@@ -13,10 +13,12 @@ test('browser SoundFont note against the server render (onset and level)', async
     const response = await fetch('/api/soundfont/general-midi', { headers: { 'X-Ample-Token': getToken() } });
     const sf = await response.arrayBuffer();
     const { createSf2Synth, renderSf2Note } = await import('/lib/sf2-voice.mjs');
+    // the level the note is brought to needs a block's maths (#2707, the code is right and the spec was stale): exact, the maths of a current song
+    const { EXACT } = await import('/lib/sample-math.mjs');
     const t0 = performance.now(), synth = createSf2Synth(sf, 44100), loadMs = performance.now() - t0;
     const out: any[] = [];
     for (const [program, channel, pitch] of [[0, 0, 60], [24, 0, 60], [33, 0, 60], [56, 0, 60], [0, 9, 36], [0, 9, 38]]) {
-      const t1 = performance.now(), [mine] = renderSf2Note(synth, { program, channel, pitch, velocity: 100, seconds: 0.25, tail: 0.75 }), renderMs = performance.now() - t1;
+      const t1 = performance.now(), [mine] = renderSf2Note(synth, { program, channel, pitch, velocity: 100, seconds: 0.25, tail: 0.75, maths: EXACT }), renderMs = performance.now() - t1;
       const body = { file: 'pack:musescore-general', bank: 0, program, channel, gain: 0, limiter: 'soft', notes: [{ bar: 1, tick: 0, ticks: 500000, ppq: 1000000, pitch, velocity: 100 }] };
       const resp = await fetch('/api/gm/audition', { method: 'POST', headers: { 'X-Ample-Token': getToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!resp.ok) return { missing: 'audition ' + resp.status + ' ' + (await resp.text()).slice(0, 200) }; const wav = await resp.arrayBuffer();
       const ctx = new OfflineAudioContext(2, 44100, 44100), decoded = await ctx.decodeAudioData(wav), theirs = decoded.getChannelData(0);

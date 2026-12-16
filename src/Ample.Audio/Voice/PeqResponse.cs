@@ -98,10 +98,12 @@ public static class PeqResponse
     {
         ArgumentNullException.ThrowIfNull(band);
         if (!band.Enabled || (band.HasGain && band.GainDb == 0)) return 0;
+        // sample-math-ok: the response curve the Studio draws, never in a sample
         double w = 2 * Math.PI * Math.Clamp(frequency, 1, Rate * 0.499) / Rate, c1 = Math.Cos(w), s1 = Math.Sin(w), c2 = Math.Cos(2 * w), s2 = Math.Sin(2 * w), db = 0;
         foreach ((double b0, double b1, double b2, double a1, double a2) in PeqRenderer.Stages(band.Type, band.Slope, band.Hz, band.GainDb, band.Q, Rate))
         {
             double nr = b0 + (b1 * c1) + (b2 * c2), ni = -(b1 * s1) - (b2 * s2), dr = 1 + (a1 * c1) + (a2 * c2), di = -(a1 * s1) - (a2 * s2);
+            // sample-math-ok: the response curve the Studio draws, never in a sample
             db += 10 * Math.Log10(Math.Max(1e-24, ((nr * nr) + (ni * ni)) / Math.Max(1e-24, (dr * dr) + (di * di))));
         }
 

@@ -96,8 +96,7 @@ public sealed class TemplatesPanelTests
 
     private static string FindRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "spec"))) dir = System.IO.Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         return dir ?? throw new System.IO.DirectoryNotFoundException("spec");
     }
     private static IEnumerable<T> Find<T>(System.Windows.DependencyObject root)

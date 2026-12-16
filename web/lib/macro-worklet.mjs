@@ -15,6 +15,7 @@ class MacroProcessor extends AudioWorkletProcessor {
     if (data.type === 'init') {
       setTables(new Uint8Array(data.tables));
       this.stage = new MacroStage(data.knobs, data.notes, sampleRate, BigInt.asUintN(64, BigInt(data.seed)), data.length, data.gain);
+      this.stage.float = data.float === true;   // ample 3
     } else if (data.type === 'seek' && this.stage) this.stage.skipTo(data.frame);
     else if (data.type === 'play') this.playing = data.on === true;
   }
@@ -25,8 +26,8 @@ class MacroProcessor extends AudioWorkletProcessor {
     for (let at = 0; at < n;) {
       const got = this.stage.render(n - at);
       for (let i = 0; i < got; i++) {
-        out[0][at + i] = this.stage.outLeft[i] / 32768;
-        out[1 % out.length][at + i] = this.stage.outRight[i] / 32768;
+        out[0][at + i] = this.stage.float ? this.stage.floatLeft[i] : this.stage.outLeft[i] / 32768;
+        out[1 % out.length][at + i] = this.stage.float ? this.stage.floatRight[i] : this.stage.outRight[i] / 32768;
       }
       at += got;
     }

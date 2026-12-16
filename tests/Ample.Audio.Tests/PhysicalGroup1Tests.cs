@@ -158,8 +158,11 @@ public sealed class PhysicalGroup1Tests
         Assert.Null(g.Voice(0));
     }
 
+    // tuning is left out: the renderer gives each voice the tuning of its song's version (PhysicalTuningPinTests); a model made alone plays STK's lengths
     private static Dictionary<string, string> Defaults() =>
-        Template.GetProperty("parameters").EnumerateArray().ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("default").GetString()!);
+        Template.GetProperty("parameters").EnumerateArray()
+            .Where(p => p.GetProperty("name").GetString() != "tuning")
+            .ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("default").GetString()!);
 
     private static Func<string, string> Text(params (string Name, string Value)[] written)
     {
@@ -194,11 +197,6 @@ public sealed class PhysicalGroup1Tests
 
     private static string FindRoot()
     {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "spec-tests")) && Directory.Exists(Path.Combine(dir.FullName, "src"))) return dir.FullName;
-        }
-
-        throw new DirectoryNotFoundException("AMPLE folder not found");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

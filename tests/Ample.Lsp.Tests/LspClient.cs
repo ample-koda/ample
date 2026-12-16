@@ -10,15 +10,7 @@ internal static class Root
 {
     private static readonly Lazy<string> Path = new(() =>
     {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (Directory.Exists(System.IO.Path.Combine(dir.FullName, "spec-tests")) && Directory.Exists(System.IO.Path.Combine(dir.FullName, "spec")))
-            {
-                return dir.FullName;
-            }
-        }
-
-        throw new DirectoryNotFoundException("AMPLE folder not found");
+        return global::Ample.Testing.RepoRoot.Folder;
     });
 
     private static readonly Lazy<SpecData> SpecValue = new(() =>

@@ -219,4 +219,40 @@ public static class NoteTheory
 
         return false;
     }
+
+    /// <summary>
+    /// The tones of one chord symbol as MIDI notes above <paramref name="octaveBase"/> (the C of the octave, for example 48), the one rule for slash chords:
+    /// <c>C/E</c> puts the named bass note lowest (an inversion when it is a tone of the chord, otherwise an extra bass note below the root).
+    /// Used by the clip shorthand (<c>ClipShorthand.ChordTones</c>) and the <c>chords(...)</c> helper, and mirrored by <c>chordTones</c> in web/lib/note-random.mjs.
+    /// </summary>
+    /// <param name="symbol">The symbol, with an optional <c>/bass</c>.</param>
+    /// <param name="octaveBase">The MIDI number of the C that the root is counted from.</param>
+    /// <param name="tones">The tones, lowest first when a bass note is named; without a valid chord it is empty.</param>
+    /// <param name="badBass">True when a slash is there but the bass is not a note name (the tones are then those of the chord alone).</param>
+    /// <returns>True when the part before the slash is a chord.</returns>
+    public static bool TryChordTones(string symbol, int octaveBase, out int[] tones, out bool badBass)
+    {
+        tones = [];
+        badBass = false;
+        string main = symbol, bass = string.Empty;
+        int slash = symbol.IndexOf('/', StringComparison.Ordinal);
+        if (slash > 0) { main = symbol[..slash]; bass = symbol[(slash + 1)..]; }
+        if (!TryChord(main, out int pc, out int[] intervals)) return false;
+        int root = octaveBase + pc;
+        tones = [.. intervals.Select(i => root + i)];
+        if (slash <= 0) return true;
+        if (!TryRoot(bass, out int bassClass)) { badBass = true; return true; }
+        int at = Array.FindIndex(tones, x => ((x % 12) + 12) % 12 == bassClass);
+        if (at >= 0)
+        {
+            // inversion: the tones below the bass note move up an octave
+            tones = [.. tones.Select((x, i) => i < at ? x + 12 : x).Order()];
+            return true;
+        }
+
+        int low = octaveBase + bassClass;
+        while (low >= tones.Min()) low -= 12;
+        tones = [low, .. tones];
+        return true;
+    }
 }

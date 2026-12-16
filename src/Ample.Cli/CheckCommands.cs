@@ -121,12 +121,13 @@ internal static class CheckCommands
             // the components of the song are known, so the old port names of a component instance (in1, mix) are renamed too
             SpecData migrateSpec = Load(parse.GetValue(root));
             string migrateText = File.ReadAllText(path);
+            if (Ample.Language.ComponentRegistry.IsComponentFile(path)) return MigrateComponentFile(output, path, migrateText, migrateSpec, parse.GetValue(write));
             using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(ProjectFolderOf(path), new Ample.Audio.IO.SystemClock());
             (IReadOnlyList<ComponentDefinition> imported, _) = modules.ComponentsForEditors(migrateText.Replace("\r\n", "\n", StringComparison.Ordinal), migrateSpec);
             SongMigrationPlan plan;
             try
             {
-                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported);
+                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported, null, Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path)));
             }
             catch (InvalidOperationException refused)
             {
@@ -163,6 +164,45 @@ internal static class CheckCommands
             return 0;
         });
         return command;
+    }
+
+    // a component file: the steps are written into the calls of its processes and the ample line is set; the same checked result as for a song
+    private static int MigrateComponentFile(TextWriter output, string path, string text, SpecData spec, bool write)
+    {
+        ComponentMigrationPlan plan;
+        try
+        {
+            plan = ComponentFileMigration.Plan(text, spec);
+        }
+        catch (InvalidOperationException refused)
+        {
+            output.WriteLine($"{path}: {refused.Message}");
+            return 1;
+        }
+
+        output.WriteLine($"{path}: written for AMPLE {plan.From}, current is AMPLE {plan.To}.");
+        if (!plan.Changed)
+        {
+            output.WriteLine("Nothing to change.");
+            return 0;
+        }
+
+        foreach (LineChange change in plan.Changes)
+        {
+            if (change.Before.Length > 0) output.WriteLine($"  {change.Line,4} - {change.Before}");
+            if (change.After.Length > 0) output.WriteLine($"  {change.Line,4} + {change.After}");
+        }
+
+        if (plan.Sealed) output.WriteLine("The file has a seal: after this it no longer matches the file. Seal the component again (`ample component seal`) when you are happy with it.");
+        if (!write)
+        {
+            output.WriteLine("Not written: run again with --write to apply.");
+            return 0;
+        }
+
+        File.WriteAllText(path, text.Contains("\r\n", StringComparison.Ordinal) ? plan.Text.Replace("\n", "\r\n", StringComparison.Ordinal) : plan.Text);
+        output.WriteLine("Written.");
+        return 0;
     }
 
     private static (Argument<string>, Option<string>, Option<string?>) Common() =>
@@ -202,6 +242,7 @@ internal static class CheckCommands
             ParseOptions componentOptions = new()
             {
                 RequireProjectLine = false,
+                ComponentFile = true,
                 ProjectStrict = Ample.Engine.Modules.ModuleService.ProjectStrictAt(folder),
                 ReadFile = target => { string full = Path.GetFullPath(Path.Combine(folder, target)); return File.Exists(full) ? File.ReadAllText(full) : null; },
             };

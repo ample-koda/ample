@@ -13,7 +13,7 @@ public sealed class LoudnessMeter
     private readonly List<double> energies = [];
     private double best;
     private long length;
-    private int samplePeak;
+    private double samplePeak;
 
     private sealed class Channel
     {
@@ -23,7 +23,7 @@ public sealed class LoudnessMeter
         public double Prefix;
         public readonly List<double> BlockEnergies = [];                    // finished blocks that wait for the other channels
         public readonly List<double> WindowSums = [];
-        public readonly short[] Recent = new short[Taps];                   // for the true peak: the last samples, by position modulo Taps
+        public readonly double[] Recent = new double[Taps];                   // for the true peak: the last samples, by position modulo Taps
         public double TruePeak;
     }
 
@@ -41,7 +41,7 @@ public sealed class LoudnessMeter
         channels = new Channel[channelCount];
         for (int c = 0; c < channelCount; c++)
         {
-            (Loudness.Filter shelf, Loudness.Filter high) = Loudness.KFilters(sampleRate);
+            (Loudness.Filter shelf, Loudness.Filter high) = Loudness.KFilters(sampleRate, SampleMath.Legacy);   // legacy: a live readout, never a sample
             channels[c] = new Channel { Shelf = shelf, High = high };
         }
     }
@@ -53,21 +53,45 @@ public sealed class LoudnessMeter
     {
         ArgumentNullException.ThrowIfNull(frames);
         if (frames.Count != channels.Length) throw new ArgumentException("One array per channel.", nameof(frames));
-        for (int c = 0; c < channels.Length; c++) Add(channels[c], frames[c].AsSpan(0, count));
+        for (int c = 0; c < channels.Length; c++)
+        {
+            double[] wide = new double[count];
+            for (int i = 0; i < count; i++) wide[i] = frames[c][i];
+            Add(channels[c], wide);
+        }
+
         length += count;
         Combine();
     }
 
-    private void Add(Channel channel, ReadOnlySpan<short> x)
+    /// <summary>Adds the next frames of a float take (1.0 is full scale): measured as they are, without a step to 16 bits.</summary>
+    /// <param name="frames">One array per channel.</param>
+    /// <param name="count">How many samples of each array count.</param>
+    public void Add(IReadOnlyList<float[]> frames, int count)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+        if (frames.Count != channels.Length) throw new ArgumentException("One array per channel.", nameof(frames));
+        for (int c = 0; c < channels.Length; c++)
+        {
+            double[] wide = new double[count];
+            for (int i = 0; i < count; i++) wide[i] = frames[c][i] * 32768.0;
+            Add(channels[c], wide);
+        }
+
+        length += count;
+        Combine();
+    }
+
+    private void Add(Channel channel, ReadOnlySpan<double> x)
     {
         double[][] phases = Loudness.TruePeakPhases;
         for (int i = 0; i < x.Length; i++)
         {
             long n = length + i;
-            short sample = x[i];
-            samplePeak = Math.Max(samplePeak, Math.Abs((int)sample));
+            double sample = x[i];
+            samplePeak = Math.Max(samplePeak, Math.Abs(sample));
             channel.Recent[n % Taps] = sample;
-            channel.TruePeak = Math.Max(channel.TruePeak, Math.Abs((double)sample) * (1 / 32768d));
+            channel.TruePeak = Math.Max(channel.TruePeak, Math.Abs(sample) * (1 / 32768d));
             foreach (double[] h in phases) channel.TruePeak = Math.Max(channel.TruePeak, Math.Abs(Filtered(channel, h, n, 0) * (1 / 32768d)));
 
             if (hop <= 0 || shortHop <= 0) continue;
@@ -96,7 +120,7 @@ public sealed class LoudnessMeter
     private static double Filtered(Channel channel, double[] h, long n, int skip)
     {
         double v = 0;
-        for (int j = skip; j < Taps && j <= n; j++) v += h[j] * (double)channel.Recent[(n - j) % Taps];
+        for (int j = skip; j < Taps && j <= n; j++) v += h[j] * channel.Recent[(n - j) % Taps];
         return v;
     }
 
@@ -125,13 +149,17 @@ public sealed class LoudnessMeter
     }
 
     /// <summary>The integrated loudness in LUFS, or null when the sound is too short or below the gate.</summary>
-    public double? IntegratedLufs => length < block || block <= 0 || hop <= 0 ? null : Loudness.Gated(energies);
+    public double? IntegratedLufs => length < block || block <= 0 || hop <= 0 ? null : Loudness.Gated(energies, SampleMath.Legacy);   // legacy: a readout
 
     /// <summary>The highest short-term loudness, or null when the sound is shorter than 3 s or silent.</summary>
+    // sample-math-ok: a meter reading for the Studio, never in a sample
     public double? ShortTermMaxLufs => length < window || shortHop <= 0 || best <= 0 ? null : -0.691 + (10 * Math.Log10(best));
 
     /// <summary>The highest sample, as 0..32768.</summary>
-    public int SamplePeak => samplePeak;
+    public int SamplePeak => (int)Math.Round(samplePeak);
+
+    /// <summary>The highest sample as it was added (a float take keeps its fractions), as 0..32768 or more.</summary>
+    public double SamplePeakExact => samplePeak;
 
     /// <summary>The true peak in dBTP of the sound added so far, its filter tail included; minus infinity for silence.</summary>
     public double TruePeakDb
@@ -149,6 +177,7 @@ public sealed class LoudnessMeter
                 }
             }
 
+            // sample-math-ok: a meter reading for the Studio, never in a sample
             return peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity;
         }
     }

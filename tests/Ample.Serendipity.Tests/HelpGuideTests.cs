@@ -81,8 +81,7 @@ public sealed class HelpGuideTests
     [Fact]
     public void Every_view_has_a_guide_page_that_exists_in_the_repository()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         Assert.NotNull(dir);
         foreach (int? view in new int?[] { null, 0, 1, 2, 3, 4, 5 })
         {

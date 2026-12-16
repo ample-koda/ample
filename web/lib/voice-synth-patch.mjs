@@ -8,6 +8,7 @@ import { nectarVolume } from './voice-core.mjs';
 import { modMatrixProblems } from './voice-modmatrix.mjs';
 import { DX_ALGORITHMS, DX_OPERATORS } from './voice-dx-algorithms.mjs';
 import { readShaper } from './voice-shaper.mjs';
+import { PLATFORM, requireMath } from './sample-math.mjs';
 
 export const MAX_PRODUCT = 1 << 16;
 
@@ -135,7 +136,10 @@ export function lfo(r) {
  * Reads a patch (twin of SynthPatchReader.Read). sections are the nodes of web/lib/sections.mjs (kind, label, params, sections), specs the "sections" of the
  * template. Returns { patch, files: { tables, samples } }.
  */
-export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowFollow = false) {
+export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowFollow = false, maths = undefined) {
+  // the block's maths (#2515): kept on the patch for the voice (renderSynth) and on every filter. A reader that only wants names or costs leaves it out: what it
+  // reads is worked out in the platform's maths, and renderSynth refuses its patch (#2707)
+  const M = requireMath(maths ?? PLATFORM);
   for (const once of ['voice', 'accent', 'filters', 'amp', 'shaper']) if (sections.filter((s) => s.kind === once).length > 1) throw new AmpleError(`${block}: there is more than one ${once} section`);
   const v = forKind(block, specs, 'voice', one(sections, 'voice'));
   const glide = v.text('glide').split(/\s+/).filter(Boolean), glideMode = glide.length ? glide[0] : 'off';
@@ -178,7 +182,7 @@ export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowF
       rightPhase: r.num('right-phase'), rightDetune: r.num('right-detune'), rightRandom: r.num('right-random'), amMode: r.choice('am-mode'), mute: r.flag('mute'),
     });
   });
-  const operatorTables = {}, operatorSamples = {}, fm = readFm(block, sections, specs, operatorTables, operatorSamples);
+  const operatorTables = {}, operatorSamples = {}, fm = readFm(block, sections, specs, operatorTables, operatorSamples, M);
   if (!oscillators.length && !fm) { oscillators.push({}); oscillatorFilter.push(1); }
   // the work of the patch: the voices times the work of one note (noteWork), as SynthPatchReader.NoteWork
   if (voice.polyphony * noteWork(oscillators, fm) > MAX_PRODUCT) {
@@ -201,14 +205,14 @@ export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowF
         type, model, slope: Number(r.choice('slope')), cutoff: cutoffCurve === null ? r.num('cutoff') : 1000,
         resonance: resonanceCurve === null ? r.num('resonance') : 0, drive: r.num('drive'), gainDb: r.num('gain'),
         keyTracking: r.num('key-tracking'), velocity: r.num('velocity'), envelopeAmount: r.num('env-amount'), vowel: r.num('vowel'),
-        envelopeLaw: r.choice('env-law'),
+        envelopeLaw: r.choice('env-law'), maths,
       }, env,
     });
   });
 
   const ampReader = forKind(block, specs, 'amp', one(sections, 'amp')), amp = adsr(ampReader, true);
   let volume = percent(ampReader, 'volume');
-  if (ampReader.choice('volume-curve') === 'nectar') volume = nectarVolume(volume);
+  if (ampReader.choice('volume-curve') === 'nectar') volume = nectarVolume(volume, M);
   const envelopes = new Array(8).fill(null);
   for (const s of sections.filter((x) => x.kind === 'env')) {
     const n = indexOf(block, s, 8, 'env');
@@ -244,7 +248,7 @@ export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowF
   return {
     patch: { voice, accent, oscillators, oscillatorFilter, filters, filterRouting, filterMix, amp, envelopes, lfos, mods, macros, gainDb,
         followAttackMs: v.num('follow-attack'), followReleaseMs: v.num('follow-release'), fm,
-        dcBlockHz: v.num('dc-block'), startOffset: Math.trunc(v.num('start-offset')), startNearest: v.choice('start-rounding') === 'nearest', volume, shaper },
+        dcBlockHz: v.num('dc-block'), startOffset: Math.trunc(v.num('start-offset')), startNearest: v.choice('start-rounding') === 'nearest', volume, shaper, maths },
     files: { tables, samples, operatorTables, operatorSamples },
   };
 }
@@ -280,7 +284,7 @@ function drawnCycle(r) {
 }
 
 // ratio or coarse and fine (DX7 style), or a fixed frequency, then moved by detune in cents (twin of SynthPatchReader.OperatorFrequency)
-function operatorFrequency(r) {
+function operatorFrequency(r, M) {
   let ratio = r.num('ratio');
   const fixedHz = r.num('fixed'), coarse = r.written('coarse');
   if (r.written('fine') && !coarse) throw r.fail('fine goes with coarse');
@@ -290,7 +294,7 @@ function operatorFrequency(r) {
     if (c !== Math.floor(c)) throw r.fail('coarse is a whole number');
     ratio = (c === 0 ? 0.5 : c) * (1 + r.num('fine') / 100);
   }
-  const move = r.num('detune') === 0 ? 1 : 2 ** (r.num('detune') / 1200);
+  const move = r.num('detune') === 0 ? 1 : M.exp2(r.num('detune') / 1200);
   return [ratio * move, fixedHz * move];
 }
 
@@ -313,7 +317,8 @@ function applyAlgorithm(a, ops, heardWritten, links) {
 }
 
 /** The FM operators (op N) and their matrix (link N, algorithm); null when the block writes neither (twin of SynthPatchReader.ReadFm). */
-export function readFm(block, sections, specs, operatorTables, operatorSamples) {
+export function readFm(block, sections, specs, operatorTables, operatorSamples, M) {
+  requireMath(M);
   const wrong = (message) => new AmpleError(`${block}: ${message}`);
   const opNodes = sections.filter((s) => s.kind === 'op'), linkNodes = sections.filter((s) => s.kind === 'link');
   if (!opNodes.length && !linkNodes.length) return null;
@@ -343,7 +348,7 @@ export function readFm(block, sections, specs, operatorTables, operatorSamples) 
       operatorSamples[n - 1] = sample;
     }
     if (noise(wave)) for (const name of ['ratio', 'fixed', 'coarse', 'fine', 'detune', 'feedback', 'phase', 'phase-mode']) if (r.written(name)) throw r.fail(`noise has no ${name}`);
-    const [ratio, fixedHz] = operatorFrequency(r);
+    const [ratio, fixedHz] = operatorFrequency(r, M);
     ops[n - 1] = {
       ratio, fixedHz, level: percent(r, 'level'), feedback: r.num('feedback'), env, output, filter: r.choice('filter'), wave, pulseWidth: r.num('pulse-width'), table,
       tablePosition: r.num('position') / 100, rootNote: Math.trunc(r.num('root')), quality: r.choice('quality'), phase: r.num('phase'), phaseMode: r.choice('phase-mode'),

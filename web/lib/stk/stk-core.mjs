@@ -12,7 +12,10 @@
 // THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
 // FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 // WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-import { sin as eSin, cos as eCos, log as eLog, pow as ePow, exp as eExp } from '../engine-math.mjs';
+import { sin as eSin, cos as eCos, log as eLog, pow as ePow, exp as eExp, tanh, REGISTER, expCore, sinCosCore, tanhCore, powCore } from '../engine-math.mjs';
+
+// the cores of engine-math for the sample path (#2744): a number in REGISTER, the result in REGISTER[0] (sinCosCore: sine in [0], cosine in [1])
+export { REGISTER, expCore, sinCosCore, tanhCore, powCore };
 
 export const PI = 3.14159265358979, TWO_PI = 2 * PI, ONE_OVER_128 = 0.0078125, RAND_MAX = 32767;
 
@@ -25,14 +28,30 @@ function atanSmall(t) {
   return 4 * t * sum;
 }
 
-/** EngineMath.Tanh: (e^2x - 1) / (e^2x + 1), the sign kept, large values at ±1. */
-export function tanh(x) {
-  if (Number.isNaN(x)) return NaN;
-  const a = Math.abs(x);
-  if (a > 20) return Math.sign(x);
-  const e = eExp(2 * a);
-  return Math.sign(x) * ((e - 1) / (e + 1));
+/** EngineMath.Tanh (one function, in engine-math.mjs). */
+export { tanh };
+
+/** M.atan2(REGISTER[0], REGISTER[1]) into REGISTER[0], with no number boxed (the sample path, #2744). */
+export function atan2Core() {
+  const y = REGISTER[0], x = REGISTER[1];
+  if (x === 0 && y === 0) { REGISTER[0] = 0; return; }
+  const ay = Math.abs(y), ax = Math.abs(x), swap = ay > ax;
+  let t = swap ? ax / ay : ay / ax;   // atanSmall(t)
+  for (let i = 0; i < 2; i++) t /= 1 + Math.sqrt(1 + (t * t));
+  const t2 = t * t;
+  let sum = 0;
+  for (let k = 23; k >= 1; k -= 2) sum = (1.0 / k) - (t2 * sum);
+  let a = 4 * t * sum;
+  if (swap) a = (Math.PI / 2) - a;
+  if (x < 0) a = Math.PI - a;
+  REGISTER[0] = y < 0 ? -a : a;
 }
+
+/**
+ * Each instrument's run() also leaves its sample here, and the Voicer sums it from here: the Voicer's loop meets every instrument class, and V8 boxes a
+ * double field read from that many shapes, so one shared slot keeps the sample path free of garbage (#2744).
+ */
+export const VOICE_OUT = new Float64Array(1);
 
 export const M = {
   sin: eSin, cos: eCos, log: eLog, pow: ePow, exp: eExp, tanh,
@@ -48,45 +67,50 @@ export const M = {
 
 /** The C library rand() of Windows: state x 214013 + 2531011, bits 16..30. */
 export class StkRandom {
-  constructor(seed) { this.state = seed >>> 0; }
+  constructor(seed) { this.state = seed >>> 0; this.out = 0; }
   next() { this.state = (Math.imul(this.state, 214013) + 2531011) >>> 0; return (this.state >>> 16) & 0x7fff; }
-  noise() { return (2.0 * this.next() / (RAND_MAX + 1.0)) - 1.0; }
+  noise() { this.noiseRun(); return this.out; }
+  noiseRun() { this.out = (2.0 * this.next() / (RAND_MAX + 1.0)) - 1.0; }
 }
 
 export class Envelope {
-  constructor() { this.value = 0; this.target = 0; this.rate = 0.001; this.state = 0; }
+  constructor() { this.value = 0; this.target = 0; this.rate = 0.001; this.state = 0; this.out = 0; }
   setTarget(t) { this.target = t; if (this.value !== this.target) this.state = 1; }
   setValue(v) { this.state = 0; this.target = v; this.value = v; }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     if (this.state !== 0) {
       if (this.target > this.value) { this.value += this.rate; if (this.value >= this.target) { this.value = this.target; this.state = 0; } }
       else { this.value -= this.rate; if (this.value <= this.target) { this.value = this.target; this.state = 0; } }
     }
-    return this.value;
+    this.out = this.value;
   }
 }
 
 const SINE_SIZE = 2048;
 const SINE = (() => { const t = new Float64Array(SINE_SIZE + 1), step = 1.0 / SINE_SIZE; for (let i = 0; i <= SINE_SIZE; i++) t[i] = eSin(TWO_PI * i * step); return t; })();
 export class SineWave {
-  constructor(rate) { this.sampleRate = rate; this.time = 0.0; this.rate = 1.0; }
-  setFrequency(f) { this.rate = SINE_SIZE * f / this.sampleRate; }
-  tick() {
+  constructor(rate) { this.sampleRate = rate; this.time = 0.0; this.rate = 1.0; this.out = 0; this.wanted = 0; }
+  setFrequency(f) { this.wanted = f; this.retune(); }
+  retune() { this.rate = SINE_SIZE * this.wanted / this.sampleRate; }   // setFrequency(f) with f in this.wanted (no number argument, #2744)
+  tick() { this.run(); return this.out; }
+  run() {
     while (this.time < 0.0) this.time += SINE_SIZE;
     while (this.time >= SINE_SIZE) this.time -= SINE_SIZE;
     const index = Math.trunc(this.time), alpha = this.time - index;
     let tmp = SINE[index];
     tmp += alpha * (SINE[index + 1] - tmp);
     this.time += this.rate;
-    return tmp;
+    this.out = tmp;
   }
 }
 
 export class OneZero {
-  constructor(zero = -1.0) { this.b0 = 0; this.b1 = 0; this.x1 = 0; this.setZero(zero); }
+  constructor(zero = -1.0) { this.b0 = 0; this.b1 = 0; this.x1 = 0; this.in = 0; this.out = 0; this.setZero(zero); }
   setZero(zero) { this.b0 = zero > 0.0 ? 1.0 / (1.0 + zero) : 1.0 / (1.0 - zero); this.b1 = -zero * this.b0; }
   clear() { this.x1 = 0; }
-  tick(input) { const y = (this.b1 * this.x1) + (this.b0 * input); this.x1 = input; return y; }
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() { const input = this.in, y = (this.b1 * this.x1) + (this.b0 * input); this.x1 = input; this.out = y; }
   phaseDelay(frequency, sampleRate) {
     const omegaT = 2 * PI * frequency / sampleRate;
     let real = 0.0, imag = 0.0;
@@ -102,45 +126,61 @@ export class OneZero {
 }
 
 export class OnePole {
-  constructor() { this.b0 = 0; this.a1 = 0; this.y1 = 0; }
+  constructor() { this.b0 = 0; this.a1 = 0; this.y1 = 0; this.in = 0; this.out = 0; }
   setCoefficients(b0, a1) { this.b0 = b0; this.a1 = a1; }
-  tick(input) { const y = (this.b0 * input) - (this.a1 * this.y1); this.y1 = y; return y; }
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() { const y = (this.b0 * this.in) - (this.a1 * this.y1); this.y1 = y; this.out = y; }
 }
 
 export class BiQuad {
-  constructor() { this.x1 = 0; this.x2 = 0; this.y1 = 0; this.y2 = 0; this.b0 = 1.0; this.b1 = 0; this.b2 = 0; this.a1 = 0; this.a2 = 0; }
-  tick(input) {
+  constructor() { this.x1 = 0; this.x2 = 0; this.y1 = 0; this.y2 = 0; this.b0 = 1.0; this.b1 = 0; this.b2 = 0; this.a1 = 0; this.a2 = 0; this.in = 0;
+    this.out = 0;
+  }
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() {
+    const input = this.in;
     let y = (this.b0 * input) + (this.b1 * this.x1) + (this.b2 * this.x2);
     y -= (this.a2 * this.y2) + (this.a1 * this.y1);
     this.x2 = this.x1; this.x1 = input; this.y2 = this.y1; this.y1 = y;
-    return y;
+    this.out = y;
   }
 }
 
 const grow = (a, delay) => { if (delay < a.length) return a; const b = new Float64Array(delay + 1); b.set(a); return b; };
 
 export class Delay {
-  constructor(delay = 0, maxDelay = 4095) { this.inputs = new Float64Array(maxDelay + 1); this.inPoint = 0; this.outPoint = 0; this.last = 0; this.setDelay(delay); }
+  constructor(delay = 0, maxDelay = 4095) {
+    this.inputs = new Float64Array(maxDelay + 1); this.inPoint = 0; this.outPoint = 0; this.last = 0; this.in = 0; this.out = 0; this.wanted = 0;
+    this.setDelay(delay);
+  }
   setMaximumDelay(d) { this.inputs = grow(this.inputs, d); }
-  setDelay(d) { this.outPoint = this.inPoint >= d ? this.inPoint - d : this.inputs.length + this.inPoint - d; }
+  setDelay(d) { this.wanted = d; this.retune(); }
+  retune() {   // setDelay(d) with d in this.wanted: the sample path calls it with no number argument (#2744)
+    const d = this.wanted;
+    this.outPoint = this.inPoint >= d ? this.inPoint - d : this.inputs.length + this.inPoint - d;
+  }
   nextOut() { return this.inputs[this.outPoint]; }
-  tick(input) {
-    this.inputs[this.inPoint++] = input;
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() {
+    this.inputs[this.inPoint++] = this.in;
     if (this.inPoint === this.inputs.length) this.inPoint = 0;
     this.last = this.inputs[this.outPoint++];
     if (this.outPoint === this.inputs.length) this.outPoint = 0;
-    return this.last;
+    this.out = this.last;
   }
 }
 
 export class DelayL {
   constructor(delay = 0.0, maxDelay = 4095) {
     this.inputs = new Float64Array(maxDelay + 1); this.inPoint = 0; this.outPoint = 0; this.alpha = 0; this.omAlpha = 0; this.nextOutput = 0; this.doNextOut = true; this.last = 0;
+    this.in = 0; this.out = 0; this.wanted = 0;
     this.setDelay(delay);
   }
   setMaximumDelay(d) { this.inputs = grow(this.inputs, d); }
   clear() { this.inputs.fill(0); this.last = 0; }
-  setDelay(delay) {
+  setDelay(delay) { this.wanted = delay; this.retune(); }
+  retune() {   // setDelay(d) with d in this.wanted: the sample path calls it with no number argument (#2744)
+    const delay = this.wanted;
     let outPointer = this.inPoint - delay;
     while (outPointer < 0) outPointer += this.inputs.length;
     this.outPoint = Math.trunc(outPointer);
@@ -149,33 +189,37 @@ export class DelayL {
     if (this.outPoint === this.inputs.length) this.outPoint = 0;
     this.doNextOut = true;
   }
-  nextOut() {
+  nextOut() { this.peek(); return this.nextOutput; }
+  peek() {   // the output is this.nextOutput
     if (this.doNextOut) {
       this.nextOutput = this.inputs[this.outPoint] * this.omAlpha;
       this.nextOutput += this.outPoint + 1 < this.inputs.length ? this.inputs[this.outPoint + 1] * this.alpha : this.inputs[0] * this.alpha;
       this.doNextOut = false;
     }
-    return this.nextOutput;
   }
-  tick(input) {
-    this.inputs[this.inPoint++] = input;
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() {
+    this.inputs[this.inPoint++] = this.in;
     if (this.inPoint === this.inputs.length) this.inPoint = 0;
-    this.last = this.nextOut();
+    this.peek();
+    this.last = this.nextOutput;
     this.doNextOut = true;
     if (++this.outPoint === this.inputs.length) this.outPoint = 0;
-    return this.last;
+    this.out = this.last;
   }
 }
 
 export class DelayA {
   constructor(delay = 0.5, maxDelay = 4095) {
     this.inputs = new Float64Array(maxDelay + 1); this.inPoint = 0; this.outPoint = 0; this.alpha = 0; this.coeff = 0; this.apInput = 0; this.nextOutput = 0;
-    this.doNextOut = true; this.last = 0;
+    this.doNextOut = true; this.last = 0; this.in = 0; this.out = 0; this.wanted = 0;
     this.setDelay(delay);
   }
   setMaximumDelay(d) { this.inputs = grow(this.inputs, d); }
   clear() { this.inputs.fill(0); this.last = 0; this.apInput = 0; }
-  setDelay(delay) {
+  setDelay(delay) { this.wanted = delay; this.retune(); }
+  retune() {   // setDelay(d) with d in this.wanted: the sample path calls it with no number argument (#2744)
+    const delay = this.wanted;
     const length = this.inputs.length;
     let outPointer = this.inPoint - delay + 1.0;
     while (outPointer < 0) outPointer += length;
@@ -185,22 +229,24 @@ export class DelayA {
     if (this.alpha < 0.5) { this.outPoint += 1; if (this.outPoint >= length) this.outPoint -= length; this.alpha += 1.0; }
     this.coeff = (1.0 - this.alpha) / (1.0 + this.alpha);
   }
-  nextOut() {
+  nextOut() { this.peek(); return this.nextOutput; }
+  peek() {   // the output is this.nextOutput
     if (this.doNextOut) {
       this.nextOutput = -this.coeff * this.last;
       this.nextOutput += this.apInput + (this.coeff * this.inputs[this.outPoint]);
       this.doNextOut = false;
     }
-    return this.nextOutput;
   }
-  tick(input) {
-    this.inputs[this.inPoint++] = input;
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() {
+    this.inputs[this.inPoint++] = this.in;
     if (this.inPoint === this.inputs.length) this.inPoint = 0;
-    this.last = this.nextOut();
+    this.peek();
+    this.last = this.nextOutput;
     this.doNextOut = true;
     this.apInput = this.inputs[this.outPoint++];
     if (this.outPoint === this.inputs.length) this.outPoint = 0;
-    return this.last;
+    this.out = this.last;
   }
 }
 
@@ -208,7 +254,7 @@ const ATTACK = 0, DECAY = 1, SUSTAIN = 2, RELEASE = 3, IDLE = 4;
 export class Adsr {
   constructor(rate) {
     this.sampleRate = rate; this.state = IDLE; this.value = 0; this.target = 0;
-    this.attackRate = 0.001; this.decayRate = 0.001; this.releaseRate = 0.005; this.releaseTime = -1.0; this.sustainLevel = 0.5;
+    this.attackRate = 0.001; this.decayRate = 0.001; this.releaseRate = 0.005; this.releaseTime = -1.0; this.sustainLevel = 0.5; this.out = 0;
   }
   keyOn() { if (this.target <= 0.0) this.target = 1.0; this.state = ATTACK; }
   keyOff() { this.target = 0.0; this.state = RELEASE; if (this.releaseTime > 0.0) this.releaseRate = this.value / (this.releaseTime * this.sampleRate); }
@@ -221,6 +267,7 @@ export class Adsr {
     if (decayTime > 0.0) this.decayRate = (1.0 - this.sustainLevel) / (decayTime * this.sampleRate);
     if (releaseTime > 0.0) { this.releaseRate = this.sustainLevel / (releaseTime * this.sampleRate); this.releaseTime = releaseTime; }
   }
+  hold() { this.target = this.sustainLevel; this.state = this.value < this.sustainLevel ? ATTACK : DECAY; }
   setTarget(v) {
     if (v < 0.0) return;
     this.target = v;
@@ -228,7 +275,8 @@ export class Adsr {
     if (this.value < this.target) this.state = ATTACK;
     if (this.value > this.target) this.state = DECAY;
   }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     switch (this.state) {
       case ATTACK:
         this.value += this.attackRate;
@@ -248,15 +296,16 @@ export class Adsr {
         if (this.value <= 0.0) { this.value = 0.0; this.state = IDLE; }
         break;
     }
-    return this.value;
+    this.out = this.value;
   }
 }
 
 export class PoleZero {
-  constructor() { this.x1 = 0; this.b0 = 1.0; this.b1 = 0; this.a1 = 0; this.gain = 1.0; this.last = 0; }
+  constructor() { this.x1 = 0; this.b0 = 1.0; this.b1 = 0; this.a1 = 0; this.gain = 1.0; this.last = 0; this.in = 0; this.out = 0; }
   setBlockZero(pole = 0.99) { this.b0 = 1.0; this.b1 = -1.0; this.a1 = -pole; }
   clear() { this.x1 = 0; this.last = 0; }
-  tick(input) { const x = this.gain * input; this.last = (this.b0 * x) + (this.b1 * this.x1) - (this.a1 * this.last); this.x1 = x; return this.last; }
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() { const x = this.gain * this.in; this.last = (this.b0 * x) + (this.b1 * this.x1) - (this.a1 * this.last); this.x1 = x; this.out = this.last; }
 }
 
 /** STK's Filter::phaseDelay of b and a with a gain. */
@@ -275,10 +324,11 @@ export function phaseDelay(b, a, gain, frequency, sampleRate) {
 }
 
 export class OnePoleGain {
-  constructor(pole = 0.9) { this.b0 = 0; this.a1 = 0; this.gain = 1.0; this.last = 0; this.setPole(pole); }
+  constructor(pole = 0.9) { this.b0 = 0; this.a1 = 0; this.gain = 1.0; this.last = 0; this.in = 0; this.out = 0; this.setPole(pole); }
   setPole(pole) { if (Math.abs(pole) >= 1.0) return; this.b0 = pole > 0.0 ? 1.0 - pole : 1.0 + pole; this.a1 = -pole; }
   clear() { this.last = 0; }
-  tick(input) { this.last = (this.b0 * (this.gain * input)) - (this.a1 * this.last); return this.last; }
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() { this.last = (this.b0 * (this.gain * this.in)) - (this.a1 * this.last); this.out = this.last; }
   phaseDelay(frequency, sampleRate) { return phaseDelay([this.b0], [1.0, this.a1], this.gain, frequency, sampleRate); }
 }
 
@@ -286,7 +336,7 @@ const IIR_MOST = 8;
 export class Iir {
   constructor() {
     this.b = new Float64Array(IIR_MOST); this.a = new Float64Array(IIR_MOST); this.inputs = new Float64Array(IIR_MOST); this.outputs = new Float64Array(IIR_MOST);
-    this.nb = 1; this.na = 1; this.b[0] = this.a[0] = 1.0; this.last = 0;
+    this.nb = 1; this.na = 1; this.b[0] = this.a[0] = 1.0; this.last = 0; this.in = 0; this.out = 0;
   }
   setCoefficients(numerator, denominator) {
     if (this.nb !== numerator.length) { this.nb = numerator.length; this.inputs.fill(0); }
@@ -299,15 +349,16 @@ export class Iir {
     }
   }
   clear() { this.inputs.fill(0); this.outputs.fill(0); this.last = 0; }
-  tick(input) {
+  tick(input) { this.in = input; this.run(); return this.out; }
+  run() {
     const b = this.b, a = this.a, x = this.inputs, y = this.outputs;
     y[0] = 0.0;
-    x[0] = input;
+    x[0] = this.in;
     for (let i = this.nb - 1; i > 0; i--) { y[0] += b[i] * x[i]; x[i] = x[i - 1]; }
     y[0] += b[0] * x[0];
     for (let i = this.na - 1; i > 0; i--) { y[0] += -a[i] * y[i]; y[i] = y[i - 1]; }
     this.last = y[0];
-    return this.last;
+    this.out = this.last;
   }
 }
 
@@ -316,6 +367,21 @@ export function reedTable(offset, slope, input) { let y = offset + (slope * inpu
 
 /** 220 x 2^((note - 57) / 12), as STK's Voicer. */
 export const frequencyOf = (noteNumber) => 220.0 * ePow(2.0, (noteNumber - 57.0) / 12.0);
+
+// The tuning of the physical block (PhysicalTuning of src/Ample.Language): `tuning exact` (ample 3) takes every delay of the loop off the length of a
+// string or bore, so the note sounds at its pitch; `tuning ample-legacy-v0.2.2` plays the lengths of STK 5.0.1 (ample 1 and 2), flat or sharp.
+export const TUNING_EXACT = 'exact', TUNING_LEGACY = 'ample-legacy-v0.2.2', TUNING_EXACT_SINCE = 3;
+
+/** Whether a tuning word as written (empty when not written) plays the exact tuning in a block of blockVersion (blockVersion of drum-grid.mjs). */
+export function tuningExact(written, blockVersion) {
+  const word = String(written ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim();
+  if (word) return word !== TUNING_LEGACY;
+  if (!Number.isInteger(blockVersion)) throw new Error('tuningExact: the version of the block is needed');
+  return blockVersion >= TUNING_EXACT_SINCE;
+}
+
+/** The exact tuning as a model reads it: the caller (physical-song, the live callers) has put the decided word into `tuning`. */
+export const exactOf = (text) => text('tuning') === TUNING_EXACT;
 
 /** STK's Voicer: a free voice or the one started longest ago; a released voice sounds on for decayTime. */
 export class Voicer {
@@ -326,6 +392,7 @@ export class Voicer {
     this.sounding = new Int32Array(instruments.length);
     this.muteTime = Math.trunc(decayTime * sampleRate);
     this.nextTag = 23456;
+    this.out = 0;
   }
   get count() { return this.instruments.length; }
   isHeld(v) { return this.sounding[v] > 0; }
@@ -347,14 +414,15 @@ export class Voicer {
       if (this.tags[i] === tag) { this.instruments[i].noteOff(amplitude * ONE_OVER_128); this.sounding[i] = -this.muteTime; break; }
     }
   }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     let sum = 0.0;
     for (let i = 0; i < this.instruments.length; i++) {
-      if (this.sounding[i] !== 0) sum += this.instruments[i].tick();
+      if (this.sounding[i] !== 0) { const instrument = this.instruments[i]; instrument.run(); sum += VOICE_OUT[0]; }
       if (this.sounding[i] < 0) this.sounding[i]++;
       if (this.sounding[i] === 0) this.noteNumbers[i] = -1;
     }
-    return sum;
+    this.out = sum;
   }
 }
 

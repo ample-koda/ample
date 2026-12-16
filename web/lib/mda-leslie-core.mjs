@@ -2,7 +2,7 @@
 // step is rounded to float32 as the C# code (and the original's processReplacing) does it; sin, cos and pow are the correctly rounded double ones of
 // deterministic-math.mjs rounded to float. The original works in host blocks of 64 frames (it steps its rotors and keeps its phases at the end of a
 // block), counted from frame 0 of the take, so the same object plays a whole take, a range from frame 0, or a live stream. @ample:mda-leslie
-import { sinCos, exp10 } from './deterministic-math.mjs';
+import { ANGLE, exp10, sinCosAngle } from './deterministic-math.mjs';
 import { number } from './mda-epiano-core.mjs';
 
 const f = Math.fround;
@@ -54,6 +54,7 @@ export class LeslieEngine {
     this.lspd = 0; this.hspd = 0; this.lphi = 0; this.hphi = f(1.6);
     this.hpos = 0;
     // the place inside the host block: frames left, the running phases and the step counter of the block
+    this.inputs = new Float64Array(2);   // the frame in for frame(): no number passed per frame (#2744)
     this.left = 0; this.lp = 0; this.hp = 0; this.k = 0; this.ht = 0; this.lt = 0;
     this.set(knobs);
   }
@@ -87,7 +88,11 @@ export class LeslieEngine {
   begin() {
     this.ht = f(this.hset * f(1 - this.hmom));
     this.lt = f(this.lset * f(1 - this.lmom));
-    const [hs, hc] = sinCos(this.hphi), [ls, lc] = sinCos(this.lphi);   // one series for both: the rotors' sin and cos are what costs here
+    // one series for both: the rotors' sin and cos are what costs here (through ANGLE: no array made, #2744)
+    ANGLE[0] = this.hphi; sinCosAngle();
+    const hs = ANGLE[1], hc = ANGLE[2];
+    ANGLE[0] = this.lphi; sinCosAngle();
+    const ls = ANGLE[1], lc = ANGLE[2];
     const chp = f(hc);
     this.chp = f(chp * f(chp * chp));
     this.clp = f(lc);
@@ -110,21 +115,26 @@ export class LeslieEngine {
   process(inL, inR, outL, outR, n, last = false) {
     for (let i = 0; i < n; i++) {
       if (this.left === 0) this.begin();
-      this.frame(inL[i], inR[i], outL, outR, i);
+      this.inputs[0] = inL[i]; this.inputs[1] = inR[i];
+      this.frame(outL, outR, i);
       this.left--;
       if (this.left === 0 || (last && i === n - 1)) { this.end(); this.left = 0; }
     }
   }
 
-  frame(x1, x2, outL, outR, i) {
-    let a = f(x1 + x2);
+  // one frame: the input in this.inputs (a double passed to a call that is not inlined is boxed, #2744)
+  frame(outL, outR, i) {
+    let a = f(this.inputs[0] + this.inputs[1]);
     if (this.k) this.k--;
     else {
       this.lspd = f(f(this.lmom * this.lspd) + this.lt);
       this.hspd = f(f(this.hmom * this.hspd) + this.ht);
       this.lp = f(this.lp + f(K1 * this.lspd));
       this.hp = f(this.hp + f(K1 * this.hspd));
-      const [hs, hc] = sinCos(f(this.hp + f(K1 * this.hspd))), [ls, lc] = sinCos(f(this.lp + f(K1 * this.lspd)));
+      ANGLE[0] = f(this.hp + f(K1 * this.hspd)); sinCosAngle();
+      const hs = ANGLE[1], hc = ANGLE[2];
+      ANGLE[0] = f(this.lp + f(K1 * this.lspd)); sinCosAngle();
+      const ls = ANGLE[1], lc = ANGLE[2];
       const d = f(hc);
       this.dchp = f(K0 * f(f(f(d * d) * d) - this.chp));
       this.dclp = f(K0 * f(f(lc) - this.clp));

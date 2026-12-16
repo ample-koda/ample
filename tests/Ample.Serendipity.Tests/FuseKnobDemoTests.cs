@@ -104,10 +104,9 @@ public sealed class FuseKnobDemoTests(ITestOutputHelper output)
         if (Environment.GetEnvironmentVariable("AMPLE_DEMO_OUT") is not { Length: > 0 } outFolder) return;
         Directory.CreateDirectory(outFolder);
         string folder = Path.Combine(Path.GetTempPath(), "ample-demo-" + Guid.NewGuid().ToString("N"));
-        DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Ample.sln"))) root = root.Parent;
+        string root = global::Ample.Testing.RepoRoot.Folder;
         string? given = Environment.GetEnvironmentVariable("AMPLE_DEMO_SONG") is { Length: > 0 } g ? g : null;
-        using StudioSession session = await StudioSession.OpenAsync(given is null ? Path.Combine(folder, "project") : Path.GetDirectoryName(given)!, root!.FullName);
+        using StudioSession session = await StudioSession.OpenAsync(given is null ? Path.Combine(folder, "project") : Path.GetDirectoryName(given)!, root);
         string song = given is null ? Song() : await File.ReadAllTextAsync(given), songPath = given ?? session.FirstSong;
         Knob[] knobs = given is null ? Knobs : Added;
         AmpleDocument parsed = session.ParseForPlay(song);
@@ -143,8 +142,9 @@ public sealed class FuseKnobDemoTests(ITestOutputHelper output)
                         {
                             step = now;
                             string draft = song.Replace(knob.Was, knob.At(now / (Glide * 20.0)), StringComparison.Ordinal);
-                            BlockNode node = session.ParseForPlay(draft).Blocks.First(b => b.Name == knob.Block);
-                            Assert.True(voice.Turn(node, FuseParameters.Of(node, session.Spec), "auto"), "the turn did not reach " + knob.Block);
+                            AmpleDocument played = session.ParseForPlay(draft);
+                            BlockNode node = played.Blocks.First(b => b.Name == knob.Block);
+                            Assert.True(voice.Turn(node, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(played)), "auto"), "the turn did not reach " + knob.Block);
                         }
                     }
 

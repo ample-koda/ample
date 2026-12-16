@@ -249,17 +249,16 @@ public sealed class SegmentStoreTests
     public async Task Producers_of_the_same_range_in_parallel_make_it_once()
     {
         SegmentStore store = new(Bytes(100), Bar);
-        int made = 0, started = 0;
-        // Every producer is on a thread of its own and the one that makes waits until all eight have started, so the other seven are at the claim (or about to be) while the
-        // segment is still unpublished. A fixed sleep was not enough on a loaded machine: a late producer found the published segment on its fast path and no one counted a wait.
+        int made = 0;
+        // Every producer is on a thread of its own and the one that makes waits until all eight hold or wait for the claim, so the other seven are at the claim while the
+        // segment is still unpublished; a late producer can then never find it published on its fast path.
         Task<short[][]>[] tasks = [.. Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() =>
         {
-            Interlocked.Increment(ref started);
             return store.GetOrMake("k", 0, 2 * Bar, () =>
             {
                 Interlocked.Increment(ref made);
-                SpinWait.SpinUntil(() => Volatile.Read(ref started) == 8, TimeSpan.FromSeconds(30));
-                Thread.Sleep(300);   // the last producers get from the counter to the claim
+                // the maker holds the claim until the other seven wait at it: a gate, not a sleep (a sleep fails a late producer on a loaded machine)
+                Assert.True(SpinWait.SpinUntil(() => store.ClaimUsers("k", 0, 2 * Bar) == 8, TimeSpan.FromSeconds(30)), "the producers did not all reach the claim");
                 return new SegmentMade(Ramp(0, 2 * Bar), 2 * Bar, true);
             });
         }, TaskCreationOptions.LongRunning))];

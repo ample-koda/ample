@@ -23,9 +23,7 @@ public sealed class SeekPolicyValueChangeTests
 
     private static string Source(string file)
     {
-        string dir = AppContext.BaseDirectory;
-        while (!Directory.Exists(Path.Combine(dir, "src", "Ample.Serendipity"))) dir = Path.GetDirectoryName(dir)!;
-        return File.ReadAllText(Path.Combine(dir, "src", "Ample.Serendipity", file)).Replace("\r\n", "\n", StringComparison.Ordinal);
+        return File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Serendipity", file)).Replace("\r\n", "\n", StringComparison.Ordinal);
     }
 
     [Fact]
@@ -34,7 +32,8 @@ public sealed class SeekPolicyValueChangeTests
         string text = Source("MainWindow.xaml.cs");
         int at = text.IndexOf("private void PositionValueChanged", StringComparison.Ordinal);
         string handler = text[at..text.IndexOf("\n    }\n", at, StringComparison.Ordinal)];
-        Assert.Contains("if (!seeking || !SeekPolicy.ScrubsLive(playModeNow, built is not null && !builds.ManualBusy)) return;", handler, StringComparison.Ordinal);
+        // the wiring of the handler (SeekPolicy itself is tested in SeekPolicyTests): its shape, not the names of its locals (#2538)
+        Assert.Matches(@"if\s*\(\s*!seeking\s*\|\|\s*!SeekPolicy\.ScrubsLive\([^;]*\)\s*\)\s*return\s*;", handler);
         string key = text[text.IndexOf("private void PositionKeyDown", StringComparison.Ordinal)..];
         key = key[..key.IndexOf("\n    }\n", StringComparison.Ordinal)];
         Assert.Contains("SeekTo(target);", key, StringComparison.Ordinal);

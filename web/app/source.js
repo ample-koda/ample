@@ -17,6 +17,7 @@ import { valueAudition } from './value-audition.js';
 import { placePopup } from './value-details.js';
 import { evaluate, seedSites, stableNameOf } from '../lib/note-pipeline.mjs';
 import { api } from './api.js';
+import { putWorkingCopy as putWorkingCopyOf } from '../lib/working-copy.mjs';
 import { FORMAT_STALE_MESSAGE, formatStillApplies } from '../lib/source-guards.mjs';
 import { $, ask, el, showMenu, toast } from './ui.js';
 import { S, applyText, edit, flat, forgetWork, notify, notifySelection, readOnly, refreshActiveModule, refreshInputs, select, setBeforeSave, subscribe } from './store.js';
@@ -32,6 +33,7 @@ import { UPLOAD_FOLDER, draggedFile, outsideDragKind } from './dragfile.js';
 import { uploadProjectFiles, openProjectFilePicker } from './filepicker.js';
 import { rankFiles } from '../lib/fuzzy.mjs';
 import { liveMarks } from '../lib/build-errors.mjs';
+import { groupAutoFixes, isAutoFix } from '../lib/quick-fixes.mjs';
 import { buildTargetNow, connectEditor, flushListening, listenBar, toggleListening } from './listen.js';
 import { beforeSave, createSaveControl, refreshSaveControls, typedProbe } from './savecontrol.js';
 import { resolveTypedConflict } from './typed-conflict.js';
@@ -470,7 +472,7 @@ async function loadFileNow(file, stillWanted) {
     const errorCount = (S.doc.diagnostics || []).filter((diagnostic) => diagnostic.severity === 'error').length;
     if (errorCount) S.sourceEditMessage = `Properties are hidden while the source has ${errorCount} error${errorCount === 1 ? '' : 's'}. Fix the code to sync the block view.`;
   } else if (!module && drafted !== saved) {
-    api.put('/api/wc', { path: file, text: drafted }).catch(() => {});
+    putWorkingCopyOf(api, file, drafted).catch(() => {});   // the version it read goes with the text (#2729)
   }
   SE.textFile = file;
   rememberRecentFile(file);
@@ -892,8 +894,17 @@ function showErrTip(mark, lineIndex) {
     const foot = tip.querySelector('.et-foot'), shown = tip;
     SE.lsp.ask('textDocument/codeAction', { range: mark.diags[0].range, context: { diagnostics: mark.diags } }).then((actions) => {
       if (tip !== shown || !foot.isConnected) return;
-      for (const action of (actions || []).filter((a) => a.kind === 'quickfix' && a.edit?.changes)) {
-        foot.prepend(el('button', { className: 'et-fix', textContent: action.title, onclick: () => { applyEdits(Object.values(action.edit.changes).flat()); hideErrTip(); } }));
+      // in the server's order, before the buttons already there; more than one autofix sit behind one button with a list
+      const fixes = (actions || []).filter((a) => a.kind === 'quickfix' && a.edit?.changes)
+        .map((a) => ({ label: a.title, autofix: isAutoFix(a), run: () => { applyEdits(Object.values(a.edit.changes).flat()); hideErrTip(); } }));
+      const before = foot.firstChild;
+      for (const row of groupAutoFixes(fixes)) {
+        const open = async (event) => {
+          const r = event.currentTarget.getBoundingClientRect();
+          const { showQuickList } = await import('./note-view.js');
+          showQuickList(row.children, { top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+        };
+        foot.insertBefore(el('button', { className: 'et-fix', textContent: row.children ? `${row.label} \u25B8` : row.label, onclick: row.children ? open : row.run }), before);
       }
     }).catch(() => {});
     const soft = mark.diags.filter((d) => d.severity > 1);

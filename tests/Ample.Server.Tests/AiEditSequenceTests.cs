@@ -9,11 +9,7 @@ public sealed class AiEditSequenceTests
 {
     private static SpecData Spec()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json")))
-        {
-            dir = Path.GetDirectoryName(dir);
-        }
+        string? dir = global::Ample.Testing.RepoRoot.Folder;
 
         string spec = Path.Combine(dir ?? throw new InvalidOperationException("AMPLE root not found."), "spec");
         return SpecData.FromFiles(Directory.GetFiles(spec, "*.json", SearchOption.AllDirectories).ToDictionary(f => Path.GetRelativePath(spec, f).Replace((char)92, '/'), File.ReadAllText));

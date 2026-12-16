@@ -11,6 +11,11 @@ public sealed class SamplerZoneMap : FrameworkElement
         Color.FromRgb(0x4C, 0xC9, 0xF0), Color.FromRgb(0xF7, 0x2B, 0x84), Color.FromRgb(0x80, 0xED, 0x99),
         Color.FromRgb(0xFF, 0xB7, 0x03), Color.FromRgb(0xB5, 0x83, 0xFF),
     ];
+    /// <summary>The colour of a zone on the map, by its place in the list (the list of zones shows the same colour).</summary>
+    /// <param name="index">The place of the zone.</param>
+    /// <returns>The colour.</returns>
+    public static Color ColorAt(int index) => Colors[index % Colors.Length];
+
     private IReadOnlyList<SamplerZone> zones = [];
     private string? selected;
 
@@ -34,17 +39,17 @@ public sealed class SamplerZoneMap : FrameworkElement
     /// <inheritdoc />
     protected override void OnRender(DrawingContext dc)
     {
-        Brush line = (Brush)(TryFindResource("Muted") ?? Brushes.Gray);
-        dc.DrawRectangle(Brushes.Transparent, new Pen(line, 1), new Rect(0, 0, ActualWidth, ActualHeight));
-        Pen octave = new(new SolidColorBrush(Color.FromArgb(0x40, 0x80, 0x80, 0x80)), 1);
-        for (int key = 0; key < 128; key += 12) dc.DrawLine(octave, new Point(key * ActualWidth / 128, 0), new Point(key * ActualWidth / 128, ActualHeight));
+        ScreenPaint.Screen(dc, RenderSize, 0, 4);   // popped at the end
+        for (int key = 12; key < 128; key += 12) dc.DrawLine(ScreenPaint.Major, new Point(key * ActualWidth / 128, 0), new Point(key * ActualWidth / 128, ActualHeight));
         for (int i = 0; i < zones.Count; i++)
         {
             (double x, double y, double w, double h) = SamplerZones.Rect(zones[i], ActualWidth, ActualHeight);
             Color c = Colors[i % Colors.Length];
             bool on = zones[i].Path == selected;
             Brush fill = new SolidColorBrush(Color.FromArgb(on ? (byte)0x90 : (byte)0x50, c.R, c.G, c.B));
-            dc.DrawRectangle(fill, new Pen(new SolidColorBrush(c), on ? 2 : 1), new Rect(x, y, Math.Max(1, w), Math.Max(1, h)));
+            dc.DrawRoundedRectangle(fill, new Pen(new SolidColorBrush(c), on ? 2 : 1), new Rect(x, y, Math.Max(1, w), Math.Max(1, h)), 2, 2);
         }
+
+        dc.Pop();
     }
 }

@@ -7,6 +7,7 @@ namespace Ample.Core.Tests;
 /// a chunk size near 2^31 overflowed an int in the walk over the chunks, and the data size of the header was used as the size of an array.
 /// </summary>
 [Trait("Category", "Sampler")]
+[Collection("Wall-clock limits (measured alone)")]
 public sealed class HostileWavTests
 {
     private static byte[] Wav(int rate, int samples, int? extraChunkSize = null, int? dataSizeClaim = null)

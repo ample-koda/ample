@@ -22,31 +22,50 @@ function featureText(id) {
   throw new Error(`feature ${id} is not closed`);
 }
 
-test('the web feature has a studio entry that does not need the tray hub', () => {
-  const program = featureText('Web');
-  assert.match(program, /<Shortcut Id="StudioCliShortcut"[^>]*Target="\[INSTALLFOLDER\]ample\.exe"[^>]*Arguments="open --last"/);
-  assert.doesNotMatch(program.match(/<Shortcut Id="StudioCliShortcut"[^>]*>/)[0], /Ample\.Hub\.exe/);
+test('the web feature has one studio entry, and its default target is the ample command (no tray hub needed)', () => {
+  const web = featureText('Web');
+  const shortcut = web.match(/<Shortcut Id="WebShortcut"[^>]*>/)[0];
+  assert.match(shortcut, /Name="AMPLE Web"/);
+  assert.match(shortcut, /Target="\[WEBSTART_TARGET\]"[^>]*Arguments="\[WEBSTART_ARGS\]"/);
+  assert.match(wxs, /<SetProperty Action="SetWebTargetCli" Id="WEBSTART_TARGET" Value="\[INSTALLFOLDER\]ample\.exe" Sequence="execute" After="CostFinalize" Condition="NOT &amp;Hub=3" \/>/);
+  assert.match(wxs, /<SetProperty Id="WEBSTART_TARGET" Value="\[INSTALLFOLDER\]ample\.exe" Sequence="execute" After="CostFinalize" \/>/, 'a build without the hub');
+  assert.match(wxs, /<Property Id="WEBSTART_ARGS" Value="open --last" \/>/);
 });
 
 test('the core feature cannot be left out (both studios read its spec and docs)', () => {
   assert.match(featureText('Program').split('\n')[0], /AllowAbsent="no"/);
 });
 
-test('with the tray hub installed the hub entry is the one that is shown, so the two never share a name', () => {
-  const hub = featureText('Hub');
-  assert.match(hub, /<Shortcut Id="StudioShortcut" Name="AMPLE"[^>]*Ample\.Hub\.exe/);
-  const cli = wxs.match(/<Shortcut Id="StudioCliShortcut"[^>]*>/)[0];
-  assert.doesNotMatch(cli, /Name="AMPLE"(\s|\/|>)/);
+test('with the tray hub installed the same entry starts the hub, decided after costing (a component condition is read too early)', () => {
+  assert.match(wxs, /<SetProperty Action="SetWebTargetHub" Id="WEBSTART_TARGET" Value="\[HUBFOLDER\]Ample\.Hub\.exe" Sequence="execute" After="CostFinalize" Condition="&amp;Hub=3" \/>/);
+  assert.match(wxs, /<SetProperty Action="SetWebArgsHub" Id="WEBSTART_ARGS" Value="--start-main --open-studio" Sequence="execute" After="CostFinalize" Condition="&amp;Hub=3" \/>/);
+  // the old design: two entries, one with a component condition on the hub. It installed both. It must not come back.
+  assert.doesNotMatch(wxs, /Id="StudioCliShortcut/);
+  assert.doesNotMatch(wxs, /<Component [^>]*Condition="[^"]*Hub/);
+  assert.doesNotMatch(featureText('Hub'), /<Shortcut /);
 });
 
-test('the fallback entry is only installed when the hub is not (a build with the hub says so in its condition)', () => {
-  assert.match(wxs, /<Component Id="StudioCliShortcutComponent"[^>]*Condition="NOT &amp;Hub=3"/);
+test('the web entry removes the entries of older versions that a major upgrade may have left (the names of before)', () => {
+  const web = featureText('Web');
+  for (const name of ['AMPLE studio.lnk', 'AMPLE Web (without tray).lnk', 'AMPLE.lnk']) {
+    assert.match(web, new RegExp(`<RemoveFile [^>]*Name="${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" On="install"`), name);
+  }
+  assert.match(web, /<RemoveRegistryValue Root="HKCU" Key="Software\\AMPLE\\msi" Name="menu-studio-cli"/);
+  assert.doesNotMatch(web, /<RemoveFile [^>]*Name="AMPLE Web\.lnk"/);
 });
 
-test('the fallback component is a normal per-user component: a registry key path and a folder removal on uninstall', () => {
-  const block = wxs.slice(wxs.indexOf('<Component Id="StudioCliShortcutComponent"'));
+test('the Start menu names are AMPLE Web, AMPLE Serendipity and AMPLE Tune-up', () => {
+  const names = [...wxs.matchAll(/<Shortcut Id="(\w+)" Name="([^"]+)"/g)].map((m) => `${m[1]}=${m[2]}`);
+  assert.ok(names.includes('WebShortcut=AMPLE Web'), names.join('; '));
+  assert.ok(names.includes('NativeShortcut=AMPLE Serendipity'), names.join('; '));
+  assert.ok(names.includes('SettingsShortcut=AMPLE Tune-up'), names.join('; '));
+  assert.ok(!names.some((n) => /beta/i.test(n)), 'no beta in a Start menu name');
+});
+
+test('the web entry is a normal per-user component: its marker is the key path and the folder goes on uninstall', () => {
+  const block = wxs.slice(wxs.indexOf('<Component Id="WebShortcutComponent"'));
   const component = block.slice(0, block.indexOf('</Component>'));
-  assert.match(component, /<RegistryValue Root="HKCU" Key="Software\\AMPLE\\msi" Name="menu-studio-cli"[^>]*KeyPath="yes"/);
+  assert.match(component, /<RegistryValue Root="HKCU" Key="Software\\AMPLE\\msi" Name="feature-web"[^>]*KeyPath="yes"/);
   assert.match(component, /<RemoveFolder Id="RemoveAmpleMenuFolder3" On="uninstall"/);
 });
 

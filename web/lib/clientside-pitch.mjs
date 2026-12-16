@@ -1,11 +1,13 @@
+import { floatAll } from './float-all.mjs';
 import { isAutomation } from './automation-model.mjs';
 import { panPoints } from './live-pan-auto.mjs';
 import { bendChannels } from './clientside-autotune.mjs';
-import { absolute, parse } from './notes-model.mjs';
 import { barBeats } from './meter.mjs';
 import { pitchChannel } from './pitch-core.mjs';
 import { hundredths } from './fixed-math.mjs';
 import { repsychoChannels } from './mda-repsycho.mjs';
+import { sampleMath } from './sample-math.mjs';
+import { mathIsExact } from './ample-steps.mjs';
 export function pitchWorkingSetBytes(frames, channels, method) { return frames * channels * (method === 'wsola' ? 20 : 16); }
 
 /**
@@ -38,6 +40,7 @@ export function pitchCurve(text, rangeText, sampleRate, tempo, firstBar, length)
 
 /** A float channel as the 16-bit values the worker reads. */
 const pcm16 = (input) => {
+  if (floatAll()) return Float32Array.from(input);   // ample 3: the float samples as they are
   const pcm = new Int16Array(input.length);
   for (let i = 0; i < input.length; i++) pcm[i] = Math.round(Math.max(-1, Math.min(1, input[i])) * (input[i] < 0 ? 32768 : 32767));
   return pcm;
@@ -57,7 +60,8 @@ export async function processPitchChannels(inputChannels, sampleRate, params, si
   if (isAutomation(params.semitones) || Array.isArray(params.semitones)) {
     const curve = pitchCurve(params.semitones, params.range, sampleRate, tempo, firstBar, inputChannels[0].length);
     signal?.throwIfAborted();
-    return bendChannels(inputChannels, sampleRate, (position) => curve[Math.min(curve.length - 1, Math.max(0, Math.round(position)))], method === 'voice');
+    return bendChannels(inputChannels, sampleRate, (position) => curve[Math.min(curve.length - 1, Math.max(0, Math.round(position)))], method === 'voice',
+      sampleMath(mathIsExact(params)));
   }
   if (method === 'voice') throw new Error('Voice pitch-period detection remains server-rendered for preview.');
   const semitones = Number(params.semitones ?? '0');
@@ -72,32 +76,8 @@ export async function processPitchChannels(inputChannels, sampleRate, params, si
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.channels.map((channel) => new Float32Array(channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local pitch preview failed.'));
       const channels = inputChannels.map(pcm16);
-      worker.postMessage({ channels: channels.map((channel) => channel.buffer), cents: Math.round(semitones * 100), method, sampleRate }, channels.map((channel) => channel.buffer));
+      const buffers = channels.map((channel) => channel.buffer);
+      worker.postMessage({ channels: buffers, cents: Math.round(semitones * 100), method, sampleRate, floatAll: floatAll() }, buffers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
-}
-
-/** The bend in semitones per sample of a midi-clip (its bend curve in percent of bend_range, 2 when empty, plus the ;bend= of single notes), or null when nothing bends. */
-export function clipBendCurve(params, sampleRate, tempo, firstBar, length) {
-  const clean = (v) => String(v ?? '').replace(/^"|"$/g, '').trim();
-  const samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round(tempo * 1000));
-  const curve = new Float64Array(length);
-  let any = false;
-  const bend = clean(params.bend);
-  if (isAutomation(bend)) {
-    const range = Math.min(48, Math.max(1, Number.parseInt(clean(params.bend_range), 10) || 2));
-    const part = pitchCurve(bend, String(range), sampleRate, tempo, firstBar, length);
-    for (let i = 0; i < length; i++) { curve[i] = part[i]; if (part[i]) any = true; }
-  }
-  const text = clean(params.notes);
-  if (/;bend=-?[1-9]/.test(text)) {
-    const ppq = Number(params.ppq) > 0 ? Number(params.ppq) : 1_000_000;
-    for (const note of absolute(parse(text, ppq))) {
-      if (!note.bend) continue;
-      const from = Math.round(note.at / ppq * samplesPerBar / 4) - (firstBar - 1) * samplesPerBar, span = Math.max(1, Math.round(note.length / ppq * samplesPerBar / 4));
-      for (let i = Math.max(0, from); i < Math.min(length, from + span); i++) curve[i] += Math.max(-2400, Math.min(2400, note.bend)) / 100 * (i - from) / span;
-      any = true;
-    }
-  }
-  return any ? curve : null;
 }

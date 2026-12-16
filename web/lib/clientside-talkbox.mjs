@@ -2,6 +2,7 @@
 // the voice (the modulator) is analysed by linear prediction in 50 % overlapping Hann windows and the carrier runs through the lattice filter of the result. Float math: an approximation
 // of the engine (it works in 32-bit floats). The result lags the voice by about 16 ms. @ample:talkbox
 import { pause } from './yield-slice.mjs';
+import { mathOf } from './sample-math.mjs';
 
 const BUF_MAX = 1600, ORD_MAX = 50, TWO_PI = 6.28318530717958647692528676655901;
 /** The average level the voice is brought to by matchVoice (RMS; twin of TalkBox.TargetRms). */
@@ -15,7 +16,7 @@ export function talkboxSettings(params) {
   return {
     wet: number(params.wet, 100, 0, 400), dry: number(params.dry, 0, 0, 400), swap: word(params.swap, 'off') === 'on', quality: number(params.quality, 100, 0, 100),
     gain: number(params.gain, 0, -36, 24), level: word(params.level, 'matched'), limit: word(params.limit, 'off') === 'on', ceiling: number(params.ceiling, 9, 0, 30),
-    enabled: word(params.enabled, 'on'),
+    enabled: word(params.enabled, 'on'), math: mathOf(params),
   };
 }
 
@@ -36,8 +37,8 @@ export function matchVoice(voice, rate) {
 }
 
 /** Holds the peaks of the voice to a ceiling in dB above the target level: instant attack, 30 ms release (twin of TalkBox.LimitVoice). */
-export function limitVoice(voice, rate, ceilingDb) {
-  const ceiling = TALKBOX_TARGET_RMS * 10 ** (ceilingDb / 20), back = 1 - Math.exp(-1 / (0.03 * rate)), result = new Float32Array(voice.length);
+export function limitVoice(voice, rate, ceilingDb, m) {
+  const ceiling = TALKBOX_TARGET_RMS * m.pow(10, ceilingDb / 20), back = 1 - m.exp(-1 / (0.03 * rate)), result = new Float32Array(voice.length);
   let gain = 1;
   for (let i = 0; i < voice.length; i++) {
     const a = Math.abs(voice[i]), want = a > ceiling ? ceiling / a : 1;
@@ -100,11 +101,11 @@ export class TalkboxMachine {
     this.n = Math.min(Math.floor(0.01633 * fs), BUF_MAX);
     this.order = Math.min(Math.floor((0.0001 + 0.0004 * (s.quality / 100)) * fs), ORD_MAX - 1);
     this.wet = 0.125 * s.wet / 100; this.dry = 0.5 * s.dry / 100;
-    this.factor = s.gain !== 0 ? 10 ** (s.gain / 20) : 1;
+    this.factor = s.gain !== 0 ? s.math.pow(10, s.gain / 20) : 1;
     this.window = new Float32Array(BUF_MAX);
     const dp = TWO_PI / this.n;
     let ph = 0;
-    for (let i = 0; i < this.n; i++) { this.window[i] = 0.5 - 0.5 * Math.cos(ph); ph += dp; }
+    for (let i = 0; i < this.n; i++) { this.window[i] = 0.5 - 0.5 * s.math.cos(ph); ph += dp; }
     this.buf0 = new Float32Array(BUF_MAX); this.buf1 = new Float32Array(BUF_MAX); this.car0 = new Float32Array(BUF_MAX); this.car1 = new Float32Array(BUF_MAX);
     this.work = scratch();
     this.st = new Float64Array(12);
@@ -171,7 +172,7 @@ export async function talkboxAudio(modulator, carrier, params, signal = null) {
   const frames = modulator.channels[0]?.length || 0, mono = new Float32Array(frames);
   for (let i = 0; i < frames; i++) { let m = 0; for (const c of modulator.channels) m += c[i]; mono[i] = m / modulator.channels.length; }
   let voice = s.level === 'raw' ? mono : matchVoice(mono, rate);
-  if (s.limit) voice = limitVoice(voice, rate, s.ceiling);
+  if (s.limit) voice = limitVoice(voice, rate, s.ceiling, s.math);
   const channels = [];
   for (const c of carrier.channels) channels.push(await talkboxProcess(voice, c, rate, s, signal));
   return { sampleRate: rate, channels };

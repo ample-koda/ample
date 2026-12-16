@@ -170,8 +170,11 @@ public sealed class LyricsEditorWindow : Window
                 line.Children.Add(barBox);
                 TextBlock seconds = new()
                 {
-                    Text = ((r.Bar - 1) * beats * 60 / tempo).ToString("0.0", CultureInfo.InvariantCulture) + " s", Width = 52, Opacity = 0.7,
-                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0),
+                    Text = ((r.Bar - 1) * beats * 60 / tempo).ToString("0.0", CultureInfo.InvariantCulture) + " s",
+                    Width = 52,
+                    Opacity = 0.7,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(4, 0, 4, 0),
                 };
                 DockPanel.SetDock(seconds, Dock.Left);
                 line.Children.Add(seconds);
@@ -186,7 +189,9 @@ public sealed class LyricsEditorWindow : Window
         {
             checksPanel.Children.Add(new TextBlock
             {
-                Text = (c.Severity == "error" ? "✕ " : c.Severity == "warning" ? "▲ " : "ⓘ ") + c.Message, FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                Text = (c.Severity == "error" ? "✕ " : c.Severity == "warning" ? "▲ " : "ⓘ ") + c.Message,
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
                 Foreground = c.Severity == "info" ? EffectPlot.Paint(0x9D, 0x9D, 0x9D) : EffectPlot.Paint(0xF4, 0x87, 0x71),
             });
         }

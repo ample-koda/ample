@@ -54,14 +54,9 @@ public sealed class StorageSafetyTests
         }
     }
 
-    [Fact]
+    [WindowsFact("file locks are only mandatory on Windows")]
     public async Task A_source_that_cannot_be_read_aborts_the_plan_and_nothing_is_removed()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;   // file locks are only mandatory on Windows
-        }
-
         (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
         try
         {
@@ -422,14 +417,9 @@ public sealed class StorageSafetyTests
         }
     }
 
-    [Fact]
+    [WindowsFact("a junction is a Windows kind of link")]
     public async Task A_temporary_folder_that_is_a_junction_to_somewhere_else_is_never_listed_or_emptied()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         (string root, Takebank _) = await TakeFixtures.NewBankAsync();
         string elsewhere = Directory.CreateTempSubdirectory("ample-docs-").FullName;
         try

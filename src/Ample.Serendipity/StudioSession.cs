@@ -454,7 +454,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             using Ample.Engine.Modules.ModuleService modules = Modules();
             AmpleDocument doc = modules.ParseExpanded(text, Spec);
             Diagnostic? error = doc.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error);
-            run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Warning));
+            run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Warning).Concat(FloatLint.Check(doc)));   // AMP1153
             if (error is not null)
             {
                 run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Error));
@@ -499,7 +499,8 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             Stream audio = bank.OpenDataSeekable(data.DataId, CreateScratch, cancellationToken);
             LastMasterTakeId = report.MasterTakeId;   // M10: what "Analyse the master" looks at
             lastReductions = ReductionData(doc, report, bank);
-            return new BuildOutcome(audio, message, LaneSources(doc, report, bank), WaveSources(report, bank, data.DataId), doc.ParsedAt, doc.Observations, report.MasterTakeId);
+            (string? mixTakeId, int ceiling) = MasterMix(doc, take, bank);
+            return new BuildOutcome(audio, message, LaneSources(doc, report, bank), WaveSources(report, bank, data.DataId), doc.ParsedAt, doc.Observations, report.MasterTakeId, mixTakeId, ceiling);
         }
         finally
         {
@@ -625,6 +626,37 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     }
 
     /// <summary>The take data behind each input lane of the mixers and buses of a built song: the data of the source block that has the lane's output as its role.</summary>
+    // the float mix the master read (plan/float-ample4 step 2): the take of its input and its ceiling, or nulls when the song has no float master
+    private static (string? MixTakeId, int Ceiling) MasterMix(AmpleDocument doc, TakeRecord master, Takebank bank)
+    {
+        if (doc.Project?.FloatTakes != true) return (null, -100);
+        BlockNode? block = doc.Blocks.FirstOrDefault(b => b.Type == "master");
+        string text = block?.Parameters.FirstOrDefault(p => p.Name == "limiter")?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : "-1 dB";
+        int ceiling = Math.Clamp(Decibels.Hundredths(text, -100), -1200, 0);
+        PlanInput? input = bank.GetPlan(master.PlanId).Plan.Inputs.FirstOrDefault(i => i.Kind == "take");
+        return (input?.Id, ceiling);
+    }
+
+    /// <summary>The real export of a float master: the float mix the master read, limited or not, written as 16, 24 or 32-bit float. Null when that take is not float.</summary>
+    /// <param name="mixTakeId">The take of the master's input.</param>
+    /// <param name="options">What the person chose (depth, limiter, dither).</param>
+    /// <param name="ceilingCentiDb">The ceiling of the master limiter.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The WAV stream, or null.</returns>
+    public Stream? OpenFloatExport(string mixTakeId, ExportFormatOptions options, int ceilingCentiDb, CancellationToken cancellationToken)
+    {
+        Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
+        TakeRecord take = bank.GetTake(mixTakeId);
+        TakeDataRef data = take.Data.FirstOrDefault(d => d.Role == "mix") ?? take.Data.First();
+        using Stream source = bank.OpenDataSeekable(data.DataId, CreateScratch, cancellationToken);
+        using MemoryStream copy = new();
+        source.CopyTo(copy);
+        byte[] mix = copy.ToArray();
+        if (!Ample.Audio.Engine.FloatTake.Is(mix)) return null;
+        Ample.Audio.Engine.ExportDepth depth = (Ample.Audio.Engine.ExportDepth)(options.BitDepth is 16 or 32 ? options.BitDepth : 24);
+        return new MemoryStream(Ample.Audio.Engine.FloatExport.Render(mix, ceilingCentiDb, options.Limiter, depth, options.Dither, 0, 0), writable: false);
+    }
+
     private static List<LaneSource> LaneSources(AmpleDocument doc, BuildReport report, Takebank bank)
     {
         List<LaneSource> lanes = [];
@@ -1119,6 +1151,29 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     private readonly Dictionary<string, MasterMeasure> measureCache = new(StringComparer.Ordinal);
 
+    /// <summary>Drops what is kept in memory of takes (waveforms, controls, measures): after a clean-up a removed take is not shown from memory.</summary>
+    internal void ForgetTakesInMemory()
+    {
+        lock (waveCache) waveCache.Clear();
+        lock (controlCache) controlCache.Clear();
+        lock (measureCache) measureCache.Clear();
+        lock (fineCache) fineCache.Clear();
+    }
+
+    /// <summary>Gets how many takes have something kept in memory (waveforms, controls, measures, fine waveforms), for tests.</summary>
+    internal int TakesInMemory
+    {
+        get
+        {
+            int n;
+            lock (waveCache) n = waveCache.Count;
+            lock (controlCache) n += controlCache.Count;
+            lock (measureCache) n += measureCache.Count;
+            lock (fineCache) n += fineCache.Count;
+            return n;
+        }
+    }
+
     /// <summary>Measures the master of a built song (loudness and highest sample), off the UI thread; one measure per take is kept.</summary>
     /// <param name="sources">The wave sources of the build: the one without a block name is the master.</param>
     /// <param name="cancellationToken">Stops the read.</param>
@@ -1183,7 +1238,8 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <returns>True when nothing is pending.</returns>
     public bool FlushRedux(TimeSpan timeout) => Task.Run(() => Redux.FlushAsync(timeout)).GetAwaiter().GetResult();
 
-    private const string StarterSong = "composition \"first\" { ample 2  tempo 100  master-seed 1 }\n\nsequencer sq at 1 for 4 {\n  lanes lane1=lead\n  sequence {\n"
+    private static readonly string StarterSong = "composition \"first\" { " + Ample.Language.AmpleVersions.Stated
+        + "  tempo 100  master-seed 1 }\n\nsequencer sq at 1 for 4 {\n  lanes lane1=lead\n  sequence {\n"
         + "    sequencer 1\n    channel lead notes wave=triangle vol=-8\n    pattern a bars=2\n      lead 1:0:1:60:96 1:1:1:64:96 1:2:2:67:96 2:0:2:72:96\n"
         + "    playlist\n      clip a track=1 at=1 for=4\n  }\n}\n\nmixer mix {\n  from sq.lane1 -> audio1\n}\n";
 }
@@ -1193,7 +1249,8 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 /// <param name="Message">What happened, for the log.</param>
 /// <param name="ClockAt">The clock the build read (what "bake clock values" writes into the source), or null.</param>
 public sealed record BuildOutcome(Stream? Audio, string Message, IReadOnlyList<LaneSource>? Lanes = null,
-    IReadOnlyList<WaveSource>? Waves = null, DateTime? ClockAt = null, IReadOnlyList<LogEvent>? Observations = null, string? MasterTakeId = null);
+    IReadOnlyList<WaveSource>? Waves = null, DateTime? ClockAt = null, IReadOnlyList<LogEvent>? Observations = null, string? MasterTakeId = null,
+    string? MixTakeId = null, int CeilingCentiDb = -100);
 
 /// <summary>The sound of the built takes of a song (O3): what the sound check found, the master levels, and how many blocks have no take yet.</summary>
 public sealed record SoundCheckResult(bool Ok, string Message, IReadOnlyList<SoundFinding> Findings, MasterLevels? Master, int NotBuilt);

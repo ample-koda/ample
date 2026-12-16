@@ -15,6 +15,17 @@ internal sealed class AudioRateRenderer(IBlockRenderer renderer) : IBlockRendere
         foreach (var port in request.Template.Inputs.Where(port => port.Type == "audio"))
         {
             if (!inputs.TryGetValue(port.Name, out byte[]? audio)) continue;
+            // a float take stays float: resampled in double, no step of 16 bit on the way (ample 3)
+            if (FloatTake.Is(audio))
+            {
+                (float[] floatLeft, float[] floatRight, bool floatStereo, int floatRate) = FloatTake.Decode(audio);
+                if (floatRate == request.SampleRate) continue;
+                float[] outLeft = ResampleFloat(floatLeft, floatRate, request.SampleRate, cancellationToken);
+                float[]? outRight = floatStereo ? ResampleFloat(floatRight, floatRate, request.SampleRate, cancellationToken) : null;
+                inputs[port.Name] = FloatTake.Encode(outLeft, outRight, request.SampleRate);
+                continue;
+            }
+
             (StereoBuffer channels, int rate) = ChannelAudio.Decode(audio);
             if (rate == request.SampleRate) continue;
             short[] left = Resample(channels.Left, rate, request.SampleRate, cancellationToken);
@@ -23,6 +34,25 @@ internal sealed class AudioRateRenderer(IBlockRenderer renderer) : IBlockRendere
                 : Wav.Encode(left, request.SampleRate, cancellationToken);
         }
         return renderer.RenderAsync(request with { Inputs = inputs }, cancellationToken);
+    }
+
+    /// <summary>The linear resampling of <see cref="Resample"/> for a float take: the same taps, the fraction in double, no rounding and no clip.</summary>
+    private static float[] ResampleFloat(float[] samples, int sourceRate, int targetRate, CancellationToken cancellationToken)
+    {
+        if (samples.Length == 0) return [];
+        float[] result = new float[checked((int)(((long)samples.Length * targetRate + sourceRate / 2) / sourceRate))];
+        for (int i = 0; i < result.Length; i++)
+        {
+            if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+            long position = (long)i * sourceRate;
+            int index = (int)(position / targetRate);
+            double fraction = (double)(position % targetRate) / targetRate;
+            double first = samples[Math.Min(index, samples.Length - 1)];
+            double second = samples[Math.Min(index + 1, samples.Length - 1)];
+            result[i] = (float)((first * (1 - fraction)) + (second * fraction));
+        }
+
+        return result;
     }
 
     private static short[] Resample(short[] samples, int sourceRate, int targetRate, CancellationToken cancellationToken)

@@ -6,6 +6,7 @@ import { noteWork, readSynthPatch, readSectionText } from '../voice-synth-patch.
 import { renderSynth, glideCents } from '../voice-synth.mjs';
 import { readCcLanes } from '../cc-lanes.mjs';
 import { sameSamples } from './sample-compare.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths, as the C# twins play
 
 // The shared corpus of the synth 2.0 (plan instrument-depth ID06); tests/Ample.Audio.Tests/VoiceSynthTests.cs reads the same file.
 const corpus = JSON.parse(readFileSync(new URL('../../../spec-tests/voice-synth/cases.json', import.meta.url), 'utf8'));
@@ -14,7 +15,7 @@ const near = (a, b, what, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol * Math
 const read = (text, rate = corpus.rate) => {
   const { sections, problems } = readSectionText(text, readSection, sectionStart);
   assert.deepEqual(problems, []);
-  return readSynthPatch('synth', sections, template.sections, rate, -6, true);
+  return readSynthPatch('synth', sections, template.sections, rate, -6, true, EXACT);
 };
 const sideOf = (c) => (c.sidechain ? Array.from({ length: corpus.frames }, (_, i) => (i > 2000 && i < 5000 ? Math.sin(i * 0.37) * 0.8 : 0)) : null);
 const render = (text, notes, options = {}) => renderSynth(read(text).patch, notes, corpus.frames, corpus.rate, 7n, { bpm: 120, beatsPerBar: 4, ...options });
@@ -105,13 +106,13 @@ test('the slide path in cents is the integer path of the 1.x synth', () => {
 test('the source follow needs a sound on the key input', () => {
   const { sections, problems } = readSectionText('osc 1 { wave saw }\nmod 1 { from follow  to amp.level  amount 20 % }', readSection, sectionStart);
   assert.deepEqual(problems, []);
-  assert.throws(() => readSynthPatch('synth', sections, template.sections, corpus.rate), /connect a sound to key/);
-  assert.doesNotThrow(() => readSynthPatch('synth', sections, template.sections, corpus.rate, -6, true));
+  assert.throws(() => readSynthPatch('synth', sections, template.sections, corpus.rate, -6, false, EXACT), /connect a sound to key/);
+  assert.doesNotThrow(() => readSynthPatch('synth', sections, template.sections, corpus.rate, -6, true, EXACT));
 });
 
 test('a shaper works on each voice: a chord through it is the sum of its notes through it', async () => {
   const { sections } = readSectionText(['osc 1 { wave saw }', 'shaper { type soft  drive 18 dB }'].join(String.fromCharCode(10)), readSection, sectionStart);
-  const { patch } = readSynthPatch('synth', sections, template.sections, 8000, -6, true);
+  const { patch } = readSynthPatch('synth', sections, template.sections, 8000, -6, true, EXACT);
   const note = (pitch) => ({ start: 0, held: 3000, pitch, velocity: 100 });
   const render = (notes) => renderSynth(patch, notes, 4000, 8000, 7n, { bpm: 120, beatsPerBar: 4, songStart: 0, sidechain: null });
   const chord = render([note(57), note(61), note(64)]), parts = [57, 61, 64].map((p) => render([note(p)]));

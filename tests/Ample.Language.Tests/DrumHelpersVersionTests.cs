@@ -44,10 +44,13 @@ public sealed class DrumHelpersVersionTests
             BlockNode block = doc.Blocks.Single();
             Assert.NotEmpty(block.Sections);
             Assert.False(AmpleVersions.HasOldShape(block));
-            Assert.Same(block, AmpleVersions.UpgradeBlock(block, 1));
+            // no ample 1 step touches it; the step from ample 2 writes only the maths of ample 1 and 2 (#2515)
+            BlockNode upgraded = AmpleVersions.UpgradeBlock(block, 1);
+            Assert.Equal(block.Parameters, upgraded.Parameters.Where(p => p.Name != "math"));
+            Assert.Equal(MathReading.Legacy, upgraded.Parameters.Single(p => p.Name == "math").Value);
             // the ample 1 warning stays; no block reads differently
             Assert.DoesNotContain(doc.Diagnostics, d => d.Code == "AMP1133" && d.Message.Contains("read differently", StringComparison.Ordinal));
-            Assert.Equal(AmpleVersions.Current, AmpleVersions.OfBlock(block, 1));
+            Assert.Equal(AmpleVersions.SectionsSince, AmpleVersions.OfBlock(block, 1));
         }
     }
 

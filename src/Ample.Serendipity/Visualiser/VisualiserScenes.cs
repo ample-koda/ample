@@ -308,8 +308,23 @@ public static class VisualiserScenes
         // every recipe starts from a full picture: long persistence, additive strokes, a coloured border that the warp pulls inwards, an echo, bloom and an overbright display
         FeedbackRecipe full = new()
         {
-            Inject = 1f, Opacity = 1f, Crisp = 0.4f, Decay = 0.975f, Overbright = 1.8f, EchoAlpha = 0.35f, EchoZoom = 1.04f, BloomThreshold = 0.4f, BloomGain = 0.9f,
-            Noise = 3f, Border = 0.9f, ZoomExp = 1f, WarpFreq = 5f, WarpSpeed = 0.8f, TileSides = 5, TileZoom = 0.55f, Segments = 6,
+            Inject = 1f,
+            Opacity = 1f,
+            Crisp = 0.4f,
+            Decay = 0.975f,
+            Overbright = 1.8f,
+            EchoAlpha = 0.35f,
+            EchoZoom = 1.04f,
+            BloomThreshold = 0.4f,
+            BloomGain = 0.9f,
+            Noise = 3f,
+            Border = 0.9f,
+            ZoomExp = 1f,
+            WarpFreq = 5f,
+            WarpSpeed = 0.8f,
+            TileSides = 5,
+            TileZoom = 0.55f,
+            Segments = 6,
         };
         FeedbackRecipe[] r = new FeedbackRecipe[Names.Length];
         // the four first scenes keep their sharp strokes on top and get the same full feedback underneath

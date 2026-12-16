@@ -312,7 +312,8 @@ public sealed class PulseBuildCheckpointTests(ITestOutputHelper output)
         Planner healed = m.Planner(m.Disk());
         Assert.Equal(0, P.Differ(healed.Range("master", a, b), m.Want, a, b));
         Assert.Equal(0, healed.ChainRepairs);
-        Assert.True(healed.DiskTransitions > 0);
+        // it reads the repair back from disk: as transitions, or as a state kept near the seek (which one depends on what the repair flushed first)
+        Assert.True(healed.DiskTransitions + healed.DiskStates > 0, $"{healed.DiskTransitions} transitions and {healed.DiskStates} states from disk");
     }
 
     [Fact]

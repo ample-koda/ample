@@ -32,24 +32,9 @@ public static class ClipShorthand
     /// </summary>
     public static int[] ChordTones(string symbol)
     {
-        string main = symbol, bass = string.Empty;
+        if (NoteTheory.TryChordTones(symbol, 48, out int[] tones, out _)) return tones;
         int slash = symbol.IndexOf('/', StringComparison.Ordinal);
-        if (slash > 0) { main = symbol[..slash]; bass = symbol[(slash + 1)..]; }
-        if (!NoteTheory.TryChord(main, out int pc, out int[] intervals)) return Triad(main);
-        int root = 48 + pc;
-        int[] tones = [.. intervals.Select(i => root + i)];
-        if (bass.Length == 0) return tones;
-        if (!NoteTheory.TryRoot(bass, out int bassClass)) return tones;
-        int at = Array.FindIndex(tones, x => ((x % 12) + 12) % 12 == bassClass);
-        if (at >= 0)
-        {
-            // inversion: the tones below the bass note move up an octave
-            return [.. tones.Select((x, i) => i < at ? x + 12 : x).Order()];
-        }
-
-        int low = 48 + bassClass;
-        while (low >= tones.Min()) low -= 12;
-        return [low, .. tones];
+        return Triad(slash > 0 ? symbol[..slash] : symbol);
     }
 
     /// <summary>The chords of one bar of the request (bar counted as the renderer counts it): the symbol of <c>chords[(bar - 1) % count]</c>, or several joined by <c>.</c> (<c>Am.F</c> is two chords of two beats) that share the bar evenly.</summary>

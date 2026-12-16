@@ -290,6 +290,27 @@ internal sealed class MdaLeslieRenderer : ExtraEffect
     /// <summary>A float of the plugin as the build writes it: times 32768, rounded half away from zero, clipped to 16 bits.</summary>
     internal static short ToSample(float x) => FixedAudio.Clip((long)Math.Round(x * 32768.0, MidpointRounding.AwayFromZero));
 
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        // the core is float at 1.0 full scale: the take goes in and comes out as it is, without ToSample
+        (float[] inL, float[] inR, int rate, _) = FloatInput(r);
+        MdaLeslieCore core = new(rate, KnobsOf(name => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value));
+        int n = inL.Length;
+        float[] outL = new float[n], outR = new float[n];
+        const int Chunk = 4096;
+        for (int at = 0; at < n; at += Chunk)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int m = Math.Min(Chunk, n - at);
+            core.Process(inL.AsSpan(at, m), inR.AsSpan(at, m), outL.AsSpan(at, m), outR.AsSpan(at, m), at + m == n);
+        }
+
+        return Out(EncodeFloat(outL, outR, rate, true));
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] inL, short[] inR, int rate, _) = Input(r);

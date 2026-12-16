@@ -6,6 +6,7 @@ import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/sea
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap } from '@codemirror/view';
 import tokens from '../../spec/tokens.json';
 import { NOTE_SIGNATURES, NOTE_TYPES } from '../lib/note-catalog.mjs';
+import { blobFolds, blobFoldText } from '../lib/blob-fold.mjs';
 
 const keywordSet = new Set(tokens.keywords);
 const blockHeader = /^[\t ]*([A-Za-z0-9_-]+)\s+(?:"(?:[^"\\]|\\.)*"|[A-Za-z0-9_-]+)[^{#\n]*\{/;
@@ -299,6 +300,54 @@ const noteViewField = (mirror) => StateField.define({
   },
   provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
 });
+// The content of a metadata blob (the state of a plugin) is hidden as one block: view only, a click shows it, a click on its header line hides it again.
+const toggleBlob = StateEffect.define();
+class BlobWidget extends WidgetType {
+  constructor(text) { super(); this.text = text; }
+  eq(other) { return other.text === this.text; }
+  toDOM() {
+    const span = document.createElement('span');
+    span.className = 'cm-ample-fold';
+    span.textContent = this.text;
+    span.title = 'Show the content';
+    span.setAttribute('role', 'button');
+    return span;
+  }
+  ignoreEvent() { return false; }
+}
+const blobField = StateField.define({
+  create: (state) => ({ open: new Set(), decorations: blobDecorations(state.doc.toString(), new Set()) }),
+  update(value, tr) {
+    let open = value.open;
+    for (const effect of tr.effects) {
+      if (!effect.is(toggleBlob)) continue;
+      open = new Set(open);
+      if (open.has(effect.value)) open.delete(effect.value); else open.add(effect.value);
+    }
+    if (!tr.docChanged && open === value.open) return value;
+    return { open, decorations: blobDecorations(tr.state.doc.toString(), open) };
+  },
+  provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
+});
+function blobDecorations(text, open) {
+  const ranges = [];
+  for (const fold of blobFolds(text)) {
+    if (open.has(fold.id)) continue;
+    ranges.push(Decoration.replace({ widget: new BlobWidget(blobFoldText(fold.bytes)), block: true }).range(fold.from, fold.to));
+  }
+  return Decoration.set(ranges, true);
+}
+const blobClicks = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    if (!event.target?.classList?.contains('cm-ample-fold') || event.target.textContent.indexOf('metadata blob') !== 0) return false;
+    const at = view.posAtDOM(event.target);
+    const fold = blobFolds(view.state.doc.toString()).find((f) => f.from <= at && at <= f.to);
+    if (!fold) return false;
+    event.preventDefault();
+    view.dispatch({ effects: toggleBlob.of(fold.id) });
+    return true;
+  },
+});
 class Controls extends GutterMarker {
   constructor(items) { super(); this.items = items; }
   eq(other) { return JSON.stringify(other.items) === JSON.stringify(this.items); }
@@ -343,7 +392,7 @@ export function createAmpleEditor(host, mirror, initialText) {
   let parseFrame = 0;
   const view = new EditorView({
     state: EditorState.create({ doc: initialText, extensions: [
-      ampleMode, ampleColors, marksField, gutterField, numbers.of(lineGutter(mirror)), noteView, controlGutter(mirror, noteView), history(), indentUnit.of('  '), keymap.of([{ key: 'Alt-Enter', run: quickActions }, { key: 'Mod-.', run: quickActions }, indentWithTab, ...searchKeymap, ...defaultKeymap, ...historyKeymap]), search({ top: true }), highlightSelectionMatches(),
+      ampleMode, ampleColors, marksField, gutterField, numbers.of(lineGutter(mirror)), noteView, blobField, blobClicks, controlGutter(mirror, noteView), history(), indentUnit.of('  '), keymap.of([{ key: 'Alt-Enter', run: quickActions }, { key: 'Mod-.', run: quickActions }, indentWithTab, ...searchKeymap, ...defaultKeymap, ...historyKeymap]), search({ top: true }), highlightSelectionMatches(),
       EditorView.updateListener.of(({ docChanged, viewportChanged, selectionSet, geometryChanged, view: updatedView }) => {
         if (selectionSet) updatedView.dom.onselectionchange?.();
         if (docChanged || geometryChanged) mirror.onViewChange?.(docChanged);
@@ -451,7 +500,12 @@ export function createAmpleEditor(host, mirror, initialText) {
     const l = view.state.doc.line(Math.min(line + 1, view.state.doc.lines));
     return view.coordsAtPos(Math.min(Math.max(view.state.selection.main.head, l.from), l.to)) || view.coordsAtPos(l.from);
   };
-  mirror.setSelectionRange = (from, to) => view.dispatch({ selection: { anchor: from, head: to } });
+  // as a textarea: a position past the end is the end (a caller that worked out an offset in a text the editor no longer holds, or before the song is
+  // in it, got "Selection points outside of document" from CodeMirror, #2796)
+  mirror.setSelectionRange = (from, to = from) => {
+    const length = view.state.doc.length, at = (value) => Math.max(0, Math.min(length, Math.trunc(Number(value) || 0)));
+    view.dispatch({ selection: { anchor: at(from), head: at(to) } });
+  };
   mirror.select = () => mirror.setSelectionRange(0, view.state.doc.length);
   mirror.setRangeText = (text, from, to, mode = 'preserve') => {
     const selection = mode === 'end' ? { anchor: from + text.length } : undefined;

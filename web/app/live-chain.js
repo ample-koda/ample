@@ -14,7 +14,7 @@ import { readReverb } from '../lib/effect-sections.mjs';
 import { setExternalPlayer, stop as stopPlayer } from './player.js';
 import { clearToast, toast } from './ui.js';
 import { onlyVoiceSections } from './drum-song.js';
-import { chainNodes, planChain, CHAIN_EFFECTS, SUM_TYPES, baseId, soloInPlan, upstreamOf, changedSources } from '../lib/live-chain-model.mjs';
+import { chainNodes, planChain, windowGate, CHAIN_EFFECTS, SUM_TYPES, baseId, soloInPlan, upstreamOf, changedSources } from '../lib/live-chain-model.mjs';
 import { mixerGraph, regionMergeGraph, sendGraph } from '../lib/live-mixer.mjs';
 import { getToken } from './api.js';
 import { padChannels } from '../lib/live-pad.mjs';
@@ -26,7 +26,7 @@ import { latencyReport } from '../lib/chain-latency.mjs';
 import { outputLatency, getContext } from '../lib/audio-engine.mjs';
 import { barBeats } from '../lib/meter.mjs';
 import { playedParams } from '../lib/ample-steps.mjs';
-import { songVersion } from '../lib/drum-grid.mjs';
+import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 import { chainLevel, chainTyped, controlTargets, controlledValue } from '../lib/control-live.mjs';
 import { followSeries } from '../lib/control-follow.mjs';
 import { parameterLive } from '../lib/live-parameters.mjs';
@@ -46,6 +46,8 @@ export const onChain = (f) => { listeners.add(f); return () => listeners.delete(
 
 // the values a block plays: an ample 1 song reads them through the steps (AmpleVersions.ForBuild), like the build does
 const nodeOf = (id) => flat().nodes.find((n) => n.id === id);
+// the version a chain item's block is read as (its params are stepped; a distortion's oversample still follows it, legacyOversample)
+const versionOf = (id) => blockVersion(nodeOf(baseId(id)), songVersion(S.doc?.project));
 // the knobs of a reverb with room { model nectar }, read from the song text as the build reads them (null for another block); the live chain plays them in a worklet
 const nectarOf = (node) => {
   if (!node || node.tpl !== 'reverb' || !node.hasSections) return null;
@@ -90,7 +92,7 @@ const withAuto = (id, params, s = session) => {
   return db === null ? params : { ...params, gain: `${Math.round(Math.max(-60, db) * 10) / 10} dB` };
 };
 const takeOf = (id) => S.build?.takes?.[id];
-const planNow = (target) => planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf });
+const planNow = (target) => planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf, songVersion: songVersion(S.doc?.project) });
 // the take of a local block (a synth 2.0 plays it only when its twin refuses) is not part of it: a rebuild of that block does not restart the chain
 // the level each talkbox gives its whole voice (TalkBox.MatchGain), when its modulator is a take the chain has whole; a voice that is made live is estimated
 function voiceGains(plan, buffers) {
@@ -468,7 +470,13 @@ async function renderUpstream(s, id) {
       const input = offline.createGain();
       for (const link of item.inputs) outs.get(link.from)?.connect(input);
       const params = { ...effective(item.id, s), ...(s.bypass.has(item.id) ? { enabled: 'off' } : {}) };
-      const graph = liveEffectGraph(offline, input, out, item.tpl, params, s.tempo, s.impulses.get(item.id), clock);
+      let into = input, from = out;
+      if (item.span) {   // the window's gate starts with the loop after the lead-in, as the sources do
+        const gates = windowGates(offline, item.span, seconds, s);
+        input.connect(gates.into); gates.from.connect(out); into = gates.into; from = gates.from;
+        gates.node.start(0, (seconds - (lead % seconds)) % seconds);
+      }
+      const graph = liveEffectGraph(offline, into, from, item.tpl, params, s.tempo, s.impulses.get(item.id), clock, versionOf(item.id));
       if (item.key && graph.keyInput) { outs.get(item.key)?.connect(graph.keyInput); graph.setKey(true); }
       if (item.key && graph.setVoiceGain) graph.setVoiceGain(s.voiceGains?.has(item.id) ? s.voiceGains.get(item.id) : undefined);
     } else {
@@ -509,7 +517,7 @@ export async function chainClipBuffer(target) {
 
 /** The blocks a Fuse chain starts from that have no built take yet (empty when it can play), or null when the chain cannot be planned for another reason. */
 export function chainMissingSources(target) {
-  const plan = planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf: (id) => takeOf(id) || 'unbuilt' });
+  const plan = planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf: (id) => takeOf(id) || 'unbuilt', songVersion: songVersion(S.doc?.project) });
   if (!plan.ok) return null;
   return [...new Set(plan.items.filter((i) => i.kind === 'source' && i.take === 'unbuilt').map((i) => baseId(i.id)))];
 }
@@ -607,6 +615,17 @@ function swap(s, id, buffer) {
   s.slots.set(id, { node, fade, out: slot.out, duration: buffer.duration });
 }
 
+// #2566: the gate of an effect window: a looping buffer of the loop's length drives the gain of the effect's input and output (0 outside the window's bars, 1 inside)
+function windowGates(context, span, loopSeconds, s) {
+  const gate = windowGate(span, { firstBar: liveFirstBar(), barSeconds: barSeconds(s), loopSeconds, sampleRate: context.sampleRate });
+  const buffer = context.createBuffer(1, gate.length, context.sampleRate);
+  buffer.copyToChannel(gate, 0);
+  const node = context.createBufferSource(), into = context.createGain(), from = context.createGain();
+  node.buffer = buffer; node.loop = true; into.gain.value = 0; from.gain.value = 0;
+  node.connect(into.gain); node.connect(from.gain);
+  return { node, into, from };
+}
+
 function build(s) {
   const { context, plan } = s, outs = new Map();
   const tap = (id, node) => {
@@ -637,7 +656,13 @@ function build(s) {
       pre.fftSize = post.fftSize = 4096; pre.smoothingTimeConstant = post.smoothingTimeConstant = .7;
       input.connect(pre); out.connect(post); s.disposables.push(pre, post);
       s.spectra.set(item.id, { pre, post, preBins: new Float32Array(pre.frequencyBinCount), postBins: new Float32Array(post.frequencyBinCount), preWave: new Float32Array(2048), postWave: new Float32Array(2048) });
-      const graph = liveEffectGraph(context, input, out, item.tpl, paramsOf(item.id), s.tempo, s.impulses.get(item.id), clock);
+      let into = input, from = out;
+      if (item.span) {   // the window's gate loops in step with the sources (s.tracked: a loop region moves it too)
+        const gates = windowGates(context, item.span, loop, s);
+        input.connect(gates.into); gates.from.connect(out); into = gates.into; from = gates.from;
+        s.sources.push(gates.node); s.tracked.add(gates.node); s.disposables.push(gates.node, gates.into, gates.from);
+      }
+      const graph = liveEffectGraph(context, into, from, item.tpl, paramsOf(item.id), s.tempo, s.impulses.get(item.id), clock, versionOf(item.id));
       if (item.key && graph.keyInput) { outs.get(item.key).connect(graph.keyInput); graph.setKey(true); }   // sidechain: the key take drives the detector
       if (item.key && graph.setVoiceGain) graph.setVoiceGain(s.voiceGains?.has(item.id) ? s.voiceGains.get(item.id) : undefined);
       s.built.set(item.id, { kind: 'effect', graph });

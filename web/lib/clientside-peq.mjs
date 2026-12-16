@@ -1,6 +1,8 @@
 import { pause } from './yield-slice.mjs';
+import { floatAll } from './float-all.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { peqWithSections } from './clientside-peq-two.mjs';
+import { cos, pow, sin } from './engine-math.mjs';   // EngineMath of the build (ExtraPeq.cs) in every song version (no math word)
 const number = (value, fallback, min, max) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(/dBFS|dB|Hz/gi, '').trim());
   return Math.max(min, Math.min(max, Number.isFinite(parsed) ? parsed : fallback));
@@ -8,7 +10,7 @@ const number = (value, fallback, min, max) => {
 
 /** The normalised biquad of one band (RBJ cookbook), the twin of PeqRenderer.Coefficients in Ample.Core. */
 export function peqCoefficients(type, hz, gainDb, q, rate) {
-  const w0 = 2 * Math.PI * Math.max(20, Math.min(rate * 0.45, hz)) / rate, cw = Math.cos(w0), sw = Math.sin(w0), alpha = sw / (2 * Math.max(0.1, q)), a = 10 ** (gainDb / 40);
+  const w0 = 2 * Math.PI * Math.max(20, Math.min(rate * 0.45, hz)) / rate, cw = cos(w0), sw = sin(w0), alpha = sw / (2 * Math.max(0.1, q)), a = pow(10, gainDb / 40);
   let b0, b1, b2, a0, a1, a2;
   if (type === 'lowcut') { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = b0; a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha; }
   else if (type === 'highcut') { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = b0; a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha; }
@@ -58,7 +60,7 @@ async function peqCurved(audio, params, signal, timing) {
   const at = (curve, i, value) => (curve ? curve[Math.min(i, curve.length - 1)] : value);
   const channels = [];
   for (const source of audio.channels) {
-    const y = Float32Array.from(source);
+    const y = (floatAll() ? Float64Array : Float32Array).from(source);   // float mode: double state as PeqRenderer.RunD
     for (const band of bands) {
       let x1 = 0, x2 = 0, y1 = 0, y2 = 0, b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
       for (let start = 0; start < y.length; start += 65536) {
@@ -76,7 +78,7 @@ async function peqCurved(audio, params, signal, timing) {
         await pause();
       }
     }
-    channels.push(y);
+    channels.push(floatAll() ? Float32Array.from(y) : y);
   }
   return { sampleRate: rate, channels };
 }
@@ -94,7 +96,7 @@ export async function peqAudio(audio, params, signal, timing = null, options = {
   if (!bands.length) return audio;
   const channels = [];
   for (const source of audio.channels) {
-    const y = Float32Array.from(source);
+    const y = (floatAll() ? Float64Array : Float32Array).from(source);   // float mode: double state as PeqRenderer.RunD
     for (const [b0, b1, b2, a1, a2] of bands) {
       let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
       for (let start = 0; start < y.length; start += 65536) {
@@ -107,7 +109,7 @@ export async function peqAudio(audio, params, signal, timing = null, options = {
         await pause();
       }
     }
-    channels.push(y);
+    channels.push(floatAll() ? Float32Array.from(y) : y);
   }
   return { sampleRate: rate, channels };
 }

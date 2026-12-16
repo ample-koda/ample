@@ -12,9 +12,8 @@ public sealed class FuseKnobParseMeasureTests(ITestOutputHelper output)
     {
         if (Environment.GetEnvironmentVariable("AMPLE_PARSE_SONG") is not { Length: > 0 } song) return;
         string folder = Path.Combine(Path.GetTempPath(), "ample-parse-" + Guid.NewGuid().ToString("N"));
-        DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Ample.sln"))) root = root.Parent;
-        using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), root!.FullName);
+        string root = global::Ample.Testing.RepoRoot.Folder;
+        using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), root);
         string text = await File.ReadAllTextAsync(song);
         for (int i = 0; i < 6; i++)
         {

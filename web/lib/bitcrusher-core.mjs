@@ -2,6 +2,8 @@
 // (bitcrusher-worklet.mjs), so the sound you hear while a knob moves is the sound of the render (issue 74). The sample counter that decides which sample is held runs
 // across blocks, and every channel has its own held value.
 
+import { floatAll } from './float-all.mjs';
+
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const read = (value, fallback, min, max) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(/dBFS|dB|%/gi, '').trim());
@@ -35,6 +37,12 @@ export class BitcrusherCore {
       if (this.passes) { for (let n = from; n < to; n++) out[n] = source[n]; continue; }
       let held = this.held[c];
       for (let n = from, i = this.index; n < to; n++, i++) {
+        if (floatAll()) {   // ample 3: the grid of the bits is the sound, nothing else is cut (twin of CrushD)
+          const wet = source[n] * 32768;
+          if (i % this.hold === 0) { const grid = 2 ** this.shift; held = Math.floor(wet / grid) * grid; }
+          out[n] = (wet * (10000 - this.mixQ) / 10000 + held * this.mixQ / 10000) / 32768;
+          continue;
+        }
         const dry = Math.trunc(clamp(source[n], -1, 1) * 32768);
         if (i % this.hold === 0) held = (dry >> this.shift) << this.shift;
         out[n] = clamp((Math.trunc(dry * (10000 - this.mixQ) / 10000) + Math.trunc(held * this.mixQ / 10000)) / 32768, -1, 1);

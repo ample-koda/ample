@@ -5,6 +5,34 @@ const download = (url) => { const link = el('a', { href: url, download: '' }); d
 export function exportOriginal(item) { download(`/api/project/export?path=${encodeURIComponent(item.path)}`); }
 
 /** Keep conversion/compression visible and cancellable without buffering the download in the browser. */
+/** What a WAV export does with the sound (kept in the browser): depth 16, 24 or 32 (float), the master limiter and TPDF dither. */
+export const exportChoice = () => {
+  try { return { depth: 24, limiter: true, dither: true, ...JSON.parse(localStorage.getItem('ample.export') || '{}') }; } catch { return { depth: 24, limiter: true, dither: true }; }
+};
+export const setExportChoice = (choice) => localStorage.setItem('ample.export', JSON.stringify(choice));
+
+/** The dialog of the WAV choices: depth, master limiter (off only for 32-bit float) and dither. */
+export function exportOptionsDialog() {
+  const now = exportChoice();
+  const choices = [[16, '16 bit'], [24, '24 bit'], [32, '32 bit float']];
+  const options = choices.map(([v, text]) => el('option', { value: String(v), textContent: text, selected: v === now.depth }));
+  const depth = el('select', { 'aria-label': 'Bit depth' }, options);
+  const limiter = el('input', { type: 'checkbox', checked: now.limiter, 'aria-label': 'Limiter' });
+  const dither = el('input', { type: 'checkbox', checked: now.dither, 'aria-label': 'Dither' });
+  const sync = () => { limiter.disabled = depth.value !== '32'; if (limiter.disabled) limiter.checked = true; };
+  depth.onchange = sync; sync();
+  const ok = el('button', { type: 'button', className: 'primary', textContent: 'Save' });
+  const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+  const head = el('div', { className: 'tx-head' }, [el('h2', { textContent: 'WAV export' })]);
+  const box = el('dialog', { className: 'tx-dialog', 'aria-label': 'WAV export options' }, [head,
+    el('div', { className: 'tx-body' }, [el('label', { textContent: 'Depth ' }, [depth]), el('label', { textContent: ' Limiter ' }, [limiter]), el('label', { textContent: ' Dither ' }, [dither])]),
+    el('div', { className: 'tx-foot' }, [cancel, ok])]);
+  document.body.append(box); box.showModal();
+  ok.onclick = () => { setExportChoice({ depth: Number(depth.value), limiter: limiter.checked, dither: dither.checked }); box.close(); };
+  cancel.onclick = () => box.close();
+  box.addEventListener('close', () => box.remove());
+}
+
 export async function exportAs(item, format) {
   const heading = el('h2', { textContent: `Export as ${format.toUpperCase()}` });
   const step = el('p', { textContent: 'Preparing export...', role: 'status', 'aria-live': 'polite' });
@@ -26,7 +54,9 @@ export async function exportAs(item, format) {
   box.addEventListener('cancel', (event) => { if (!terminal) { event.preventDefault(); requestCancel(); } });
   box.addEventListener('close', () => box.remove());
   try {
-    let job = await api.post('/api/project/export', { path: item.path, format });
+    const choice = exportChoice();
+    const wavChoice = format === 'wav' ? { bitDepth: choice.depth, limiter: choice.limiter, dither: choice.dither } : {};
+    let job = await api.post('/api/project/export', { path: item.path, format, ...wavChoice });
     id = job.id;
     if (cancelled) await api.post('/api/project/export/cancel', { id });
     while (true) {

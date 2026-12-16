@@ -1,0 +1,41 @@
+composition "Old song vocoder a2" { ample 2  tempo 84  master-seed 2515 }
+
+# vocoder: the voice of delay-llama (modulator) on a saw chord pad (carrier), 24 bands.
+
+midi-clip chant at 1 for 2 {
+  bars 2
+  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104
+}
+
+delay-llama llama at 1 for 2 {
+  vowel auto(1:100, 2:30, 3:0)
+  mouth auto(1:15, 2:85, 3:40)
+  voice 40
+  glide 120 ms
+  echo 0%
+  gain -4 dB
+  from chant.notes -> notes
+}
+
+midi-clip pad-notes at 1 for 2 {
+  bars 2
+  chords "Am F"
+}
+
+synth carrier at 1 for 2 {
+  wave saw
+  cutoff 6000 Hz
+  from pad-notes.notes -> notes
+}
+
+vocoder robot {
+  bands 24
+  sibilance 35 %
+  from llama.audio -> modulator
+  from carrier.audio -> carrier
+}
+
+master master {
+  tail off
+  from robot.audio -> audio
+}

@@ -41,8 +41,7 @@ public sealed class SpecialPlayBarTests
     [Fact]
     public void A_special_panel_has_a_play_bar_that_plays_the_block()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "spec"))) dir = System.IO.Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         Ample.Language.SpecData spec = Ample.Docs.SpecRoot.At(dir!).LoadSpecData();
         int played = 0;
         Exception? failure = null;

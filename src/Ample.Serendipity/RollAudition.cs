@@ -172,7 +172,7 @@ public static class RollAudition
         ArgumentNullException.ThrowIfNull(spec);
         if (doc is null || RouteOf(doc, block, spec) is not { } route) return new Voice(null, null, "no instrument reads these notes");
         BlockNode instrument = route.Instrument;
-        if (StreamingInstruments.TakeReason(instrument, projectRoot) is { } reason) return new Voice(instrument, null, reason);
+        if (StreamingInstruments.TakeReason(instrument, projectRoot, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks)) is { } reason) return new Voice(instrument, null, reason);
         try
         {
             byte[] notes = Notes(spec, projectRoot, doc, route.Steps, pitch, velocity, rate, beats);

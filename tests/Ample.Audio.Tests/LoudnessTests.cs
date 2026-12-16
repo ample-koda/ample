@@ -10,7 +10,7 @@ public sealed class LoudnessTests
     {
         const int rate = 48000;
         short[] sine = [.. Enumerable.Range(0, rate * 3).Select(i => (short)Math.Round(32768 * 0.1 * Math.Sin(2 * Math.PI * 1000 * i / rate)))];
-        double? lufs = Loudness.IntegratedLufs(sine, rate);
+        double? lufs = Loudness.IntegratedLufs(sine, rate, SampleMath.Legacy);
         Assert.NotNull(lufs);
         Assert.InRange(lufs!.Value, -23.5, -22.5);   // a sine of 0.1 peak has an rms of -23 dBFS, and the K-weighting is about flat at 1 kHz
     }
@@ -21,14 +21,14 @@ public sealed class LoudnessTests
         // web/lib/test/clientside-normalize.test.mjs checks the same sound (997 Hz, 0.05 peak, mono, 48 kHz, 3 s) against -29.0 LUFS within 0.1: the two implementations agree on it
         const int rate = 48000;
         short[] sine = [.. Enumerable.Range(0, rate * 3).Select(i => (short)Math.Round(32768 * 0.05 * Math.Sin(2 * Math.PI * 997 * i / rate)))];
-        Assert.InRange(Loudness.IntegratedLufs(sine, rate)!.Value, -29.1, -28.9);
+        Assert.InRange(Loudness.IntegratedLufs(sine, rate, SampleMath.Legacy)!.Value, -29.1, -28.9);
     }
 
     [Fact]
     public void Silence_and_very_short_sounds_have_no_loudness()
     {
-        Assert.Null(Loudness.IntegratedLufs(new short[48000 * 2], 48000));
-        Assert.Null(Loudness.IntegratedLufs(new short[1000], 48000));
+        Assert.Null(Loudness.IntegratedLufs(new short[48000 * 2], 48000, SampleMath.Legacy));
+        Assert.Null(Loudness.IntegratedLufs(new short[1000], 48000, SampleMath.Legacy));
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class LoudnessTests
         short[] sine = [.. Enumerable.Range(0, rate * 4).Select(i => (short)Math.Round(32768 * 0.1 * Math.Sin(2 * Math.PI * 997 * i / rate)))];
         double st = Loudness.ShortTermMaxLufs([sine], rate)!.Value;
         Assert.InRange(st, -23.2, -22.8);   // rms of -23.0 dBFS, K-weighting flat at 1 kHz: what ffmpeg ebur128 reports as S (-23.0)
-        Assert.Equal(Loudness.IntegratedLufs(sine, rate)!.Value, st, 0.1);
+        Assert.Equal(Loudness.IntegratedLufs(sine, rate, SampleMath.Legacy)!.Value, st, 0.1);
         Assert.Null(Loudness.ShortTermMaxLufs([sine[..(rate * 2)]], rate));
         Assert.Null(Loudness.ShortTermMaxLufs([new short[rate * 4]], rate));
     }

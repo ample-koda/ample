@@ -38,13 +38,14 @@ internal static class AudioCut
         _ => FadeCurve.EqualPower,
     };
 
-    /// <summary>The weight of the incoming side at fraction t (0..1) of the overlap; the outgoing side is the matching mirror (equal-power: sin and cos, the others: one minus).</summary>
-    private static (double In, double Out) Weights(FadeCurve curve, double t) => curve switch
+    /// <summary>The weight of the incoming side at fraction t (0..1) of the overlap; the outgoing side is the matching mirror (equal-power: sin and cos, the others: one minus).
+    /// The maths follow the block's math word (#2515).</summary>
+    private static (double In, double Out) Weights(FadeCurve curve, double t, SampleMath m) => curve switch
     {
         FadeCurve.Linear => (t, 1 - t),
-        FadeCurve.Cosine => ((1 - Math.Cos(Math.PI * t)) / 2, (1 + Math.Cos(Math.PI * t)) / 2),
-        FadeCurve.Log => (Math.Log10(1 + 9 * t), Math.Log10(1 + 9 * (1 - t))),
-        _ => (Math.Sin(t * Math.PI / 2), Math.Cos(t * Math.PI / 2)),
+        FadeCurve.Cosine => ((1 - m.Cos(Math.PI * t)) / 2, (1 + m.Cos(Math.PI * t)) / 2),
+        FadeCurve.Log => (m.Log10(1 + 9 * t), m.Log10(1 + 9 * (1 - t))),
+        _ => (m.Sin(t * Math.PI / 2), m.Cos(t * Math.PI / 2)),
     };
 
     /// <summary>A length as a count of samples: seconds (<c>3</c>, <c>3s</c>), beats (<c>2 beats</c>) or bars (<c>1 bar</c>); empty or not a length gives null.</summary>
@@ -71,10 +72,12 @@ internal static class AudioCut
     /// from the second pass on the start of a pass is blended with the tail of the previous one over the crossfade. loopFrom and loopTo (in the stretch) cut an intro that plays once before the loop, and an outro
     /// that plays once at the end of the block; both join the loop with the same crossfade.
     /// </summary>
-    internal static short[] Place(short[] stretch, long offset, int length, bool loop, int crossfade = 0, FadeCurve curve = FadeCurve.EqualPower, int loopFrom = 0, int loopTo = -1, bool[]? seam = null)
+    internal static short[] Place(
+        short[] stretch, long offset, int length, bool loop, SampleMath math, int crossfade = 0, FadeCurve curve = FadeCurve.EqualPower, int loopFrom = 0,
+        int loopTo = -1, bool[]? seam = null)
     {
         short[] result = new short[length];
-        Placement placed = new(stretch, offset, length, loop, crossfade, curve, loopFrom, loopTo);
+        Placement placed = new(stretch, offset, length, loop, crossfade, curve, loopFrom, loopTo, math);
         for (int i = 0; i < length; i++)
         {
             result[i] = placed.At(i, out bool join);
@@ -105,7 +108,7 @@ internal static class AudioCut
         private readonly long outroFrom;
 
         /// <summary>Initializes a new instance of the <see cref="Placement"/> class (the parameters of <see cref="Place"/>).</summary>
-        public Placement(short[] stretch, long offset, int length, bool loop, int crossfade = 0, FadeCurve curve = FadeCurve.EqualPower, int loopFrom = 0, int loopTo = -1)
+        public Placement(short[] stretch, long offset, int length, bool loop, int crossfade, FadeCurve curve, int loopFrom, int loopTo, SampleMath math)
         {
             this.stretch = stretch;
             this.offset = offset;
@@ -117,7 +120,7 @@ internal static class AudioCut
             to = loopTo < 0 ? stretch.Length : Math.Clamp(loopTo, from + 1, stretch.Length);
             fade = Math.Clamp(crossfade, 0, (to - from) / 2);
             period = (to - from) - fade;
-            weights = [.. Enumerable.Range(0, fade).Select(j => Weights(curve, (j + 0.5) / fade))];
+            weights = [.. Enumerable.Range(0, fade).Select(j => Weights(curve, (j + 0.5) / fade, math))];
             join = Math.Min(fade, from);
             start = from - join;   // where the first pass of the loop begins: it overlaps the end of the intro
             int outro = stretch.Length - to;
@@ -180,17 +183,49 @@ internal sealed class CutRenderer : IBlockRenderer
     public string Id => "builtin.cut";
     public string Version => "1";
 
+    private static IReadOnlyList<RenderOutput> RenderFloat(byte[] input, Func<string, string> value)
+    {
+        (float[] left, float[] right, bool stereo, int rate) = FloatTake.Decode(input);
+        (int Start, int End) range = AudioCut.Range(left.Length, rate, value("start"), value("end"), value("first"), value("last"));
+        bool loop = value("loop") == "on";
+        float[] l = CutFloat.Place(left[range.Start..range.End], left.Length, loop);
+        float[] r = stereo ? CutFloat.Place(right[range.Start..range.End], left.Length, loop) : l;
+        byte[] output = FloatTake.Encode(l, stereo ? r : null, rate);
+        return [new RenderOutput("audio", output), new RenderOutput("out", output)];
+    }
+
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest request, CancellationToken cancellationToken)
     {
         byte[] input = request.Inputs.TryGetValue("in", out byte[]? connected) ? connected : Wav.Encode(new short[request.BarCount * request.SamplesPerBar], request.SampleRate, cancellationToken);
         string Value(string name) => request.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? request.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
+        if (Value("enabled") != "off" && FloatTake.Makes(BlockType, false, request.FloatMode)) return ValueTask.FromResult(RenderFloat(input, Value));
         (StereoBuffer channels, int rate) = ChannelAudio.Decode(input);
         if (Value("enabled") == "off") return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", input), new RenderOutput("out", input)]);
         (int Start, int End) range = AudioCut.Range(channels.Length, rate, Value("start"), Value("end"), Value("first"), Value("last"));
         bool loop = Value("loop") == "on";
-        StereoBuffer cut = new(AudioCut.Place(AudioCut.Take(channels.Left, range), 0, channels.Length, loop), AudioCut.Place(AudioCut.Take(channels.Right, range), 0, channels.Length, loop));
+        // legacy (#2707): the cut block has no math word and no crossfade, so no weight is made with the maths
+        StereoBuffer cut = new(
+            AudioCut.Place(AudioCut.Take(channels.Left, range), 0, channels.Length, loop, SampleMath.Legacy),
+            AudioCut.Place(AudioCut.Take(channels.Right, range), 0, channels.Length, loop, SampleMath.Legacy));
         byte[] output = StereoWav.Encode(cut, rate);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", output), new RenderOutput("out", output)]);
+    }
+}
+
+/// <summary>The float path of the cut block (ample 3): the same stretch and placement on float samples.</summary>
+internal static class CutFloat
+{
+    internal static float[] Place(float[] stretch, int length, bool loop)
+    {
+        float[] result = new float[length];
+        if (stretch.Length == 0) return result;
+        for (int i = 0; i < length; i++)
+        {
+            if (loop) result[i] = stretch[i % stretch.Length];
+            else if (i < stretch.Length) result[i] = stretch[i];
+        }
+
+        return result;
     }
 }
 
@@ -205,6 +240,11 @@ internal sealed class JoinRenderer : IBlockRenderer
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest request, CancellationToken cancellationToken)
     {
         string Value(string name) => request.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? request.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
+        if (Value("enabled") != "off" && FloatTake.Makes(BlockType, false, request.FloatMode) && request.Inputs.Keys.Any(k => k.StartsWith("in", StringComparison.Ordinal)))
+        {
+            return ValueTask.FromResult(RenderFloat(request, Value, cancellationToken));
+        }
+
         List<(StereoBuffer Buffer, int Rate)> parts = [];
         for (int i = 1; i <= 8; i++)
         {
@@ -234,6 +274,35 @@ internal sealed class JoinRenderer : IBlockRenderer
 
         byte[] output = StereoWav.Encode(new StereoBuffer(left, right), rate);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", output), new RenderOutput("out", output)]);
+    }
+
+    // ample 3: the same gap and the same placing on float samples
+    private static IReadOnlyList<RenderOutput> RenderFloat(RenderRequest request, Func<string, string> value, CancellationToken cancellationToken)
+    {
+        List<(float[] Left, float[] Right, int Rate)> parts = [];
+        for (int i = 1; i <= 8; i++)
+        {
+            if (!request.Inputs.TryGetValue("in" + i, out byte[]? input)) continue;
+            (float[] l, float[] r, bool stereo, int partRate) = FloatTake.Decode(input);
+            parts.Add((l, stereo ? r : l, partRate));
+        }
+
+        int rate = parts[0].Rate;
+        long gap = Math.Max(0, (long)Math.Round((Number(value("seconds")) * rate) + (Number(value("beats")) * request.SamplesPerBar / request.BeatsPerBar)));
+        long total = parts.Sum(p => (long)p.Left.Length) + (gap * (parts.Count - 1));
+        if (total > 600L * rate) throw new AmpleException("AMP5100", "The joined sound would be longer than ten minutes.");
+        float[] left = new float[total], right = new float[total];
+        long at = 0;
+        foreach ((float[] pl, float[] pr, int _) in parts)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Array.Copy(pl, 0, left, at, pl.Length);
+            Array.Copy(pr, 0, right, at, pr.Length);
+            at += pl.Length + gap;
+        }
+
+        byte[] output = FloatTake.Encode(left, right, rate);
+        return [new RenderOutput("audio", output), new RenderOutput("out", output)];
     }
 
     private static double Number(string text)
@@ -273,6 +342,26 @@ internal sealed class ShiftRenderer : IBlockRenderer
             return moved;
         }
 
+        if (FloatTake.Makes(BlockType, false, request.FloatMode))
+        {
+            // ample 3: the same move on float samples
+            (float[] fl, float[] fr, bool _, int _) = FloatTake.Decode(input);
+            float[] MoveFloat(float[] source)
+            {
+                float[] moved = new float[outputLength];
+                for (int i = 0; i < moved.Length; i++)
+                {
+                    long from = i - shift;
+                    if (from >= 0 && from < source.Length) moved[i] = source[from];
+                }
+
+                return moved;
+            }
+
+            byte[] floatOutput = FloatTake.Encode(MoveFloat(fl), MoveFloat(fr), rate);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", floatOutput), new RenderOutput("out", floatOutput)]);
+        }
+
         byte[] output = StereoWav.Encode(new StereoBuffer(Move(channels.Left), Move(channels.Right)), rate);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", output), new RenderOutput("out", output)]);
     }
@@ -301,6 +390,7 @@ internal sealed class RegionMergeRenderer : IBlockRenderer
 
         int rate = parts.Count > 0 ? parts[0].Rate : request.SampleRate;
         int length = parts.Count > 0 ? parts.Max(p => p.Buffer.Length) : request.BarCount * request.SamplesPerBar;
+        if (FloatTake.Makes(BlockType, false, request.FloatMode)) return ValueTask.FromResult(RenderFloat(request, rate, length));   // ample 3: the sum as floats, no clamp
         short[] left = new short[length], right = new short[length];
         foreach ((StereoBuffer buffer, _) in parts)
         {
@@ -313,5 +403,24 @@ internal sealed class RegionMergeRenderer : IBlockRenderer
 
         byte[] output = StereoWav.Encode(new StereoBuffer(left, right), rate);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", output), new RenderOutput("out", output)]);
+    }
+
+    // body plus region as floats (the takes as Build decodes them, summed in float, body first), no clamp: a float take may pass full scale
+    private static IReadOnlyList<RenderOutput> RenderFloat(RenderRequest request, int rate, int length)
+    {
+        float[] left = new float[length], right = new float[length];
+        foreach (string name in new[] { "body", "region" })
+        {
+            if (!request.Inputs.TryGetValue(name, out byte[]? input)) continue;
+            (float[] l, float[] r, bool _, int _) = FloatTake.Decode(input);
+            for (int i = 0; i < l.Length && i < length; i++)
+            {
+                left[i] += l[i];
+                right[i] += r[i];
+            }
+        }
+
+        byte[] output = FloatTake.Encode(left, right, rate);
+        return [new RenderOutput("audio", output), new RenderOutput("out", output)];
     }
 }

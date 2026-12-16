@@ -11,6 +11,16 @@ internal sealed class SplitterRenderer : IBlockRenderer
     {
         cancellationToken.ThrowIfCancellationRequested();
         byte[] input = request.Inputs["in"];
+        if (FloatTake.Makes(BlockType, false, request.FloatMode))
+        {
+            (float[] fl, float[] fr, bool _, int floatRate) = FloatTake.Decode(input);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([
+                new RenderOutput("left", FloatTake.Encode(fl, null, floatRate)),
+                new RenderOutput("right", FloatTake.Encode(fr, null, floatRate)),
+                new RenderOutput("audio", input),
+            ]);
+        }
+
         (StereoBuffer channels, int rate) = ChannelAudio.Decode(input);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([
             new RenderOutput("left", Wav.Encode(channels.Left, rate, cancellationToken)),

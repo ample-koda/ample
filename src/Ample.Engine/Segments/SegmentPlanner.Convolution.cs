@@ -44,7 +44,7 @@ internal sealed partial class SegmentPlanner
         {
             Func<string, string> text = ConvolutionText(block);
             // a bypassed block never reads its response (Build passes the sound on first): an empty one stands in
-            return text("enabled") == "off" ? ConvolutionImpulse.Of([], 0, 0, 0) : ConvolutionImpulse.Load(ImpulseRoot, block, AmpleRoot, text, Rate);
+            return text("enabled") == "off" ? ConvolutionImpulse.Of([], 0, 0, 0, SampleMath.Of(text)) : ConvolutionImpulse.Load(ImpulseRoot, block, AmpleRoot, text, Rate, SampleMath.Of(text));
         });
     }
 
@@ -78,7 +78,7 @@ internal sealed partial class SegmentPlanner
 
     // the planner works off the audio thread: a response of any length (the live limit is the look-ahead of a stage that plays now)
     private IStreamingEffect MakeConvolution(BlockNode block) =>
-        StreamingEffects.Convolution(ConvolutionText(block), ImpulseOf(block), 2, Timing(1, songBars), worker: false, anyBlock: true)
+        StreamingEffects.Convolution(ConvolutionText(block), ImpulseOf(block), 2, Timing(1, songBars, block), worker: false, anyBlock: true)
         ?? throw new InvalidOperationException("no twin for " + block.Type);
 
     // frames [a, b) of a convolution: the twin from the block boundary one block before the first block the range reads

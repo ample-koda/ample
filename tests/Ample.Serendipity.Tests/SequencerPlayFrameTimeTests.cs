@@ -16,9 +16,7 @@ public sealed class SequencerPlayFrameTimeTests(ITestOutputHelper output)
 {
     internal static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     /// <summary>A sequence of 8 channels, 8 patterns and 128 clips on 16 tracks over 64 bars.</summary>
@@ -64,7 +62,8 @@ public sealed class SequencerPlayFrameTimeTests(ITestOutputHelper output)
         return view;
     }
 
-    [Fact]
+    [MeasureFact("the time and the bytes of one sequencer frame while it plays (prints, no limit)")]
+    [Trait("Category", "Benchmark")]
     public async Task One_frame_of_the_sequencer_while_its_playlist_plays_is_measured()
     {
         (StudioSession session, string folder) = await Project();
@@ -97,7 +96,6 @@ public sealed class SequencerPlayFrameTimeTests(ITestOutputHelper output)
         }
 
         output.WriteLine(FormattableString.Invariant($"PERF-SEQUENCER 128 clips on 16 tracks: {ms:0.000} ms per frame (median of 240), {bytes:0} bytes per frame"));
-        Assert.True(ms > 0);
     }
 
     private static void Frame(SequencerView view, double bar)

@@ -130,7 +130,7 @@ internal sealed partial class SegmentPlanner
         string? output = OutputOf(block.Name);
         using IDisposable scope = ControlBinding.Use(block.ControlRefs.Count == 0 || IsSumming(block) ? NoPoints : ResolveControls(block).Points);
         EffectSections? sections = SectionsOf(block);
-        return StreamingEffects.Create(block.Type, Text(block), Rate, 2, monoInput, Timing(1, songBars), keyed, output: output, sections: sections);
+        return StreamingEffects.Create(block.Type, Text(block), Rate, 2, monoInput, Timing(1, songBars, block), keyed, output: output, sections: sections);
     }
 
     private bool TalkBoxMatched(BlockNode block) => (Text(block)("level") ?? string.Empty).Trim().Trim('"') != "raw";

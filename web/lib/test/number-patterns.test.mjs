@@ -11,6 +11,7 @@ const timed = (name, run) => {
   const started = performance.now();
   const result = run();
   const took = performance.now() - started;
+  // test-pattern-ok: quadratic reading of 100,000 digits takes seconds, this about 2 ms alone: 300 ms is a 100x margin, a bound on a hang
   assert.ok(took < limitMs, `${name} took ${Math.round(took)} ms`);
   return result;
 };

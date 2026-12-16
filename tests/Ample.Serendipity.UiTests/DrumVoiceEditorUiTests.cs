@@ -1,6 +1,4 @@
-using System.Drawing;
 using System.IO;
-using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Tools;
@@ -19,32 +17,6 @@ public sealed class DrumVoiceEditorUiTests
 
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(200);
-
-    [DllImport("user32.dll")]
-    private static extern bool PrintWindow(IntPtr window, IntPtr device, uint flags);
-
-    // a picture of one window of the Studio (its own pixels, whatever is in front of it)
-    private static void Picture(AutomationElement window, string name)
-    {
-        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITEST_SHOTS") is not { Length: > 0 } folder) return;
-        Directory.CreateDirectory(folder);
-        System.Drawing.Rectangle bounds = window.BoundingRectangle;
-        using Bitmap bitmap = new(Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
-        using (Graphics graphics = Graphics.FromImage(bitmap))
-        {
-            IntPtr device = graphics.GetHdc();
-            try
-            {
-                _ = PrintWindow(window.Properties.NativeWindowHandle.Value, device, 2);   // PW_RENDERFULLCONTENT
-            }
-            finally
-            {
-                graphics.ReleaseHdc(device);
-            }
-        }
-
-        bitmap.Save(Path.Combine(folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
-    }
 
     // Picks an item of a combo box with patterns only and tries again until done() says the choice landed. FlaUI's Select(string) finds an item only when the
     // list has made it (a long list makes the visible part only) and gives null without a word; the editor also rebuilds the box after the write, so the box
@@ -71,7 +43,7 @@ public sealed class DrumVoiceEditorUiTests
                 entry.Patterns.SelectionItem.Pattern.Select();
                 if (combo.Patterns.ExpandCollapse.IsSupported) combo.Collapse();
             }
-            catch (Exception e) when (e is COMException or FlaUI.Core.Exceptions.FlaUIException or InvalidOperationException)
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or FlaUI.Core.Exceptions.FlaUIException or InvalidOperationException)
             {
                 return false;   // the box was rebuilt under the try
             }
@@ -97,14 +69,14 @@ public sealed class DrumVoiceEditorUiTests
         AutomationElement window = Retry.WhileNull(() => studio.FindAnywhere("Drum voices of kit"), Wait, Poll).Result ?? throw new TimeoutException("the editor did not open");
         studio.Need(Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByName("Preset of kick")), Wait, Poll).Result);
         Assert.NotNull(window.FindFirstDescendant(studio.By.ByName("Preset of snare")));
-        Picture(window, "drum-voice-native-open");
+        studio.Picture(window, "drum-voice-native-open");
 
         // the text was patched: the tab says changed
         Choose(studio, () => window.FindFirstDescendant(studio.By.ByName("Preset of kick").And(studio.By.ByControlType(ControlType.ComboBox)))?.AsComboBox(), "909-kick",
             () => studio.DocumentTab("song.amplet*") is not null);
         // the editor draws itself again from the patched text: the box of the kick now says the new preset
         UiAssert.True(Retry.WhileFalse(() => window.FindFirstDescendant(studio.By.ByName("Preset of kick"))?.AsComboBox().SelectedItem?.Name == "909-kick", Wait, Poll).Result);
-        Picture(window, "drum-voice-native-changed");
+        studio.Picture(window, "drum-voice-native-changed");
 
         studio.Menu("Edit", "Undo");
         studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet"), Wait, Poll).Result);   // one Undo: the saved text is back
@@ -131,12 +103,12 @@ public sealed class DrumVoiceEditorUiTests
         Assert.NotNull(Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByName("metal of kick")), Wait, Poll).Result);
         Assert.NotNull(window.FindFirstDescendant(studio.By.ByName("Cutoff sweep end (Hz) of kick")));
         Assert.False(window.FindFirstDescendant(studio.By.ByName("Add metal to kick"))!.IsEnabled);   // one metal layer
-        Picture(window, "drum-voice-native-cards");
+        studio.Picture(window, "drum-voice-native-cards");
         foreach (int width in new[] { 300, 240 })
         {
             window.Patterns.Transform.Pattern.Resize(width, window.BoundingRectangle.Height);
             Thread.Sleep(700);   // the window lays itself out again
-            Picture(window, "drum-voice-native-cards-" + width);
+            studio.Picture(window, "drum-voice-native-cards-" + width);
         }
 
         studio.Menu("Edit", "Undo");
@@ -161,7 +133,7 @@ public sealed class DrumVoiceEditorUiTests
         AutomationElement item = Retry.WhileNull(() => studio.FindAnywhere("ample-circuit"), Wait, TimeSpan.FromMilliseconds(20)).Result ?? throw new TimeoutException("the list did not open");
         AutomationElement popup = item;
         while (popup.ControlType != FlaUI.Core.Definitions.ControlType.Window && popup.Parent is not null) popup = popup.Parent;
-        Picture(popup, "kit-menu");
+        studio.Picture(popup, "kit-menu");
         item.Patterns.Invoke.Pattern.Invoke();
         _ = studio.WaitForTab("song.amplet*");   // the kit line was written
     }

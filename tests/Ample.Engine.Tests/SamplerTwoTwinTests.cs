@@ -53,7 +53,7 @@ public sealed class SamplerTwoTwinTests
     }
 
     private static IStreamingInstrument Twin(BlockNode block, string root) =>
-        StreamingInstruments.Create(block, EngineRig.Spec.Templates["sampler"], Notes, new StreamTiming(1, Bar, Rate, Rate), 2, 5, root)
+        StreamingInstruments.Create(block, EngineRig.Spec.Templates["sampler"], Notes, Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate), 2, 5, root)
         ?? throw new InvalidOperationException("no twin: " + StreamingInstruments.TakeReason(block, root));
 
     private static (short[] Left, short[] Right) Play(IStreamingInstrument twin, long frames, int size)
@@ -209,7 +209,7 @@ public sealed class SamplerTwoTwinTests
         AmpleDocument doc = Parser.Parse(text, EngineRig.Spec);
         Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
         BlockNode block = doc.Blocks.Single(b => b.Name == "lead");
-        Assert.Null(StreamingInstruments.Create(block, EngineRig.Spec.Templates["sampler"], Notes, new StreamTiming(1, Bar, Rate, Rate), 2, 5, Path.GetTempPath()));
+        Assert.Null(StreamingInstruments.Create(block, EngineRig.Spec.Templates["sampler"], Notes, Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate), 2, 5, Path.GetTempPath()));
         Assert.Contains("choke", StreamingInstruments.TakeReason(block, Path.GetTempPath()), StringComparison.Ordinal);
     }
 }

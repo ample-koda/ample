@@ -48,7 +48,7 @@
       "code": "AMP1004",
       "severity": "error",
       "title": "Unknown module",
-      "explanation": "features lists the opt-in modules: quality, credits, signing, secrets, lyrics, git-mirror.",
+      "explanation": "features lists the opt-in modules: quality, credits, signing, secrets, lyrics, git-mirror, plugins. The line may also stand in the braces of the composition line: features { plugins on }. From ample 3 an unknown switch is a warning (for now), before that an error.",
       "wrongExample": "features { qualty on }",
       "rightExample": "features { quality on }",
       "since": "1.0",
@@ -442,11 +442,11 @@
     },
     {
       "code": "AMP1118",
-      "severity": "warning",
+      "severity": "error",
       "title": "No AMPLE version stated",
-      "explanation": "The composition line can say which AMPLE version the song was written for (ample 2). A song that says nothing is read as AMPLE 1, the version before ample 2, and plays as it always did. This is a warning because it is most likely a mistake. The quick fix migrates it to the current version: it writes the blocks that read differently in the new form, with the same sound, and states the version. Other fixes state ample 1, or add # ample-ignore AMP1118 above the composition line to keep it on purpose. The sound and the build do not change, and the warning never fails ample check (also under strict).",
+      "explanation": "The composition line must say which AMPLE version the song was written for (ample 3). A song without it does not build. The first quick fix is \"Migrate to ample 3 (sound stays)\" (ample migrate does the same). The second, \"Add ample 3 (sound may change)\", only writes the current version: a very old .amplet file, written before songs stated a version, was read as ample 1, so that fix can change its sound. In a component file the first fix is the migration (the changes of the steps written into the calls of the process, then ample 3); when the migration is refused the first fix writes ample 1 (sound stays). The second is always ample 3 (sound may change).",
       "wrongExample": "composition \"x\" { tempo 100  master-seed 1 }",
-      "rightExample": "composition \"x\" { ample 2  tempo 100  master-seed 1 }",
+      "rightExample": "composition \"x\" { ample 3  tempo 100  master-seed 1 }",
       "since": "1.0",
       "retired": false,
       "stage": "static"
@@ -767,6 +767,17 @@
       "wrongExample": "autotune tune {\n  key A minor\n  from voice.audio -> audio\n}",
       "rightExample": "autotune tune {\n  method spectral\n  key A minor\n  from voice.audio -> audio\n}",
       "since": "1.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP2017",
+      "severity": "warning",
+      "title": "The note graph is too tangled to follow",
+      "explanation": "To give a block its length from its notes (for auto, and the hint AMP2049), the checker walks up the blocks that feed it notes. A graph whose walks take more than a million steps (many blocks that each feed several others, often with a loop) stops the walk there: this block and the blocks after it get no length from their notes, and the song is still checked. Untangle the from lines or give the blocks a fixed length.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "3.0",
       "retired": false,
       "stage": "static"
     },
@@ -2375,6 +2386,94 @@
       "stage": "runtime"
     },
     {
+      "code": "AMP5400",
+      "severity": "error",
+      "title": "Imported song not found",
+      "explanation": "An import-amplet block names a song that is not in the project, cannot be read, is larger than 4 MB, or names no song at all. The path is relative to the project, without .amplet.",
+      "wrongExample": "import-amplet intro at 1 for 8 {\n  file songs/missing\n}",
+      "rightExample": "import-amplet intro at 1 for 8 {\n  file songs/intro\n}",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5401",
+      "severity": "error",
+      "title": "Imported song cannot be built",
+      "explanation": "The song an import-amplet block imports has errors, states no ample version (AMP1118) or a newer one than this AMPLE reads (AMP1119), or the block it plays did not build. Open that song and fix it; it is never built with a guessed version.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5402",
+      "severity": "error",
+      "title": "Output not in the imported song",
+      "explanation": "The output parameter names a block the imported song does not have, or a port that is not an audio output of it; without output the song needs a master.",
+      "wrongExample": "import-amplet intro at 1 for 8 {\n  file songs/intro\n  output pads.lfo\n}",
+      "rightExample": "import-amplet intro at 1 for 8 {\n  file songs/intro\n  output pads.audio\n}",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5403",
+      "severity": "error",
+      "title": "Imported songs loop",
+      "explanation": "A song imports a song that is already being built above it (a song that imports itself, or a -> b -> a). The message shows the chain.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5404",
+      "severity": "error",
+      "title": "Too many imported songs",
+      "explanation": "Songs are imported more than 4 deep, or one build imports more than 32 songs (all levels together). Both are counted before an imported song is built.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5405",
+      "severity": "warning",
+      "title": "The baked import is stale",
+      "explanation": "A baked import-amplet block plays its baked take, but the song it imports changed since the bake: its text, a module or component it uses, a song it imports, or the output. Re-bake it, keep it, or write override after the recipe to play the baked take on purpose (the line then says so).",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5406",
+      "severity": "info",
+      "title": "The imported song has another tempo or meter",
+      "explanation": "The imported song plays at its own tempo and meter, as it sounds alone; its bars do not line up with the bars of this song. The line names both.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5407",
+      "severity": "info",
+      "title": "The imported song is an older ample version",
+      "explanation": "The imported song states an older ample N. It is built as that version says: the steps to the current version write the old reading, so it sounds as it does alone. The line names the block types of that song a step reads differently. Migrate that song to move it to the current reading.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
       "code": "AMP5420",
       "severity": "error",
       "title": "Duplicate path in package",
@@ -2610,6 +2709,17 @@
       "severity": "error",
       "title": "Project changed while Codex was working",
       "explanation": "The proposal is based on project files that changed during the task. Rebase or review the proposal against the current project before accepting it.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5466",
+      "severity": "error",
+      "title": "Server AI policy file is unusable",
+      "explanation": "The ai-policy.json file of this server exists but cannot be read or has a value of the wrong type. Until it is fixed the assistants and modes it guards stay off, and the policy is not changed over the API. Fix or remove the file as the administrator of this machine.",
       "wrongExample": "",
       "rightExample": "",
       "since": "1.0",
@@ -3192,9 +3302,9 @@
       "code": "AMP2049",
       "severity": "info",
       "title": "Fixed span differs from the notes",
-      "explanation": "A block says for N, but the only notes that feed it have a statically known or derived span of another length. The fix writes for auto, so the block follows the notes.",
+      "explanation": "A block says for N, but the only notes that feed it, plus the block's tail, have a statically known or derived span of another length (also through a pipeline over other clips: repeat, merge, shift, transpose, concat). When the block runs past its notes on purpose (a ring-out), the autofix adds tail with the exact difference (or corrects the tail there is). The suggestion Use auto span writes for auto, so the block follows the notes; it is not an autofix, because it drops the ring-out.",
       "wrongExample": "gm play at 1 for 4 { from melody.notes -> notes }   (melody is 2 bars)",
-      "rightExample": "gm play at 1 for auto { from melody.notes -> notes }",
+      "rightExample": "gm play at 1 for 4 { tail 2bars  from melody.notes -> notes }",
       "since": "1.0",
       "retired": false,
       "stage": "static"
@@ -4597,6 +4707,17 @@
       "stage": "runtime"
     },
     {
+      "code": "AMP5942",
+      "severity": "warning",
+      "title": "Delay llama peaks bent by the old knee",
+      "explanation": "A delay-llama of an ample 1 or 2 song plays the old output: its peaks pass a soft knee from -1.9 dBFS, which bends loud peaks and is heard as distortion. Shown when the knee takes more than 1 dB off a peak. With limit clean (the default from ample 3) the voice is turned down for a moment instead. Fix: migrate the song (ample migrate) and set limit clean on the block, or lower its gain. A delay-llama written in a module or component file gets no warning: that file states its own version, and the song cannot change the block.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
       "code": "AMP1121",
       "severity": "error",
       "since": "1.1",
@@ -4677,9 +4798,9 @@
       "code": "AMP1142",
       "severity": "error",
       "title": "An unknown take format",
-      "explanation": "The composition line knows one take format: takes float. Without it every take is 16-bit.",
-      "wrongExample": "composition \"song\" { ample 2  takes 24  tempo 120  master-seed 7 }",
-      "rightExample": "composition \"song\" { ample 2  takes float  tempo 120  master-seed 7 }",
+      "explanation": "The composition line knows two take formats: takes float and takes 16. Without it every take is 16-bit before ample 3 and float in ample 3.",
+      "wrongExample": "composition \"song\" { ample 3  takes 24  tempo 120  master-seed 7 }",
+      "rightExample": "composition \"song\" { ample 3  takes 16  tempo 120  master-seed 7 }",
       "since": "2.0",
       "retired": false,
       "stage": "static"
@@ -4692,6 +4813,50 @@
       "wrongExample": "composition \"song\" { ample 1  takes float  tempo 120  master-seed 7 }",
       "rightExample": "composition \"song\" { ample 2  takes float  tempo 120  master-seed 7 }",
       "since": "2.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1155",
+      "severity": "error",
+      "title": "An unknown legacy float word",
+      "explanation": "takes float may be followed by ample-legacy-v0.2.2: float takes in the four blocks of ample 2 (mixer, bus, volume, synth with sections) in an ample 3 song. No other word is known.",
+      "wrongExample": "composition \"song\" { ample 3  takes float ample-legacy-v9  tempo 120  master-seed 7 }",
+      "rightExample": "composition \"song\" { ample 3  takes float ample-legacy-v0.2.2  tempo 120  master-seed 7 }",
+      "since": "4.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1151",
+      "severity": "error",
+      "title": "takes on a block needs ample 3",
+      "explanation": "A block can keep its own take format with takes 16 or takes float from ample 3 on.",
+      "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
+      "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
+      "since": "4.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1153",
+      "severity": "info",
+      "title": "A block rounds a float take to 16 bit",
+      "explanation": "A block of a float song reads a float take and has no float path, so the chain rounds to 16 bit there. Write takes 16 on the block to keep it on purpose.",
+      "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\nmixer m at 1 for 1 {\n}\n\nchorus c at 1 for 1 {\n  audio <- m.audio\n}",
+      "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\nmixer m at 1 for 1 {\n}\n\nchorus c at 1 for 1 {\n  takes 16\n  audio <- m.audio\n}",
+      "since": "4.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1154",
+      "severity": "error",
+      "title": "An unknown take format of a block",
+      "explanation": "The takes of a block is 16 or float.",
+      "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 24\n}",
+      "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
+      "since": "4.0",
       "retired": false,
       "stage": "static"
     },
@@ -4760,6 +4925,105 @@
       "since": "2.0",
       "retired": false,
       "stage": "static"
+    },
+    {
+      "code": "AMP1150",
+      "severity": "info",
+      "title": "Written for ample 2, blocks read differently now",
+      "explanation": "The song states ample 2 and some of its blocks read differently in the current version (in ample 3 a delay-llama keeps its peaks clean; ample 2 bent them with a soft knee). The song plays as it did. The quick fix migrates it: it writes the old reading into those blocks (limit ample-legacy-v0.2.2) and states the version. An ample 2 song is not a mistake, so this is a note, not a warning.",
+      "wrongExample": "composition \"x\" { ample 2  tempo 100  master-seed 1 }\n\ndelay-llama v at 1 for 1 {\n  gain -6 dB\n}",
+      "rightExample": "composition \"x\" { ample 3  tempo 100  master-seed 1 }\n\ndelay-llama v at 1 for 1 {\n  limit ample-legacy-v0.2.2\n  gain -6 dB\n}",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1152",
+      "severity": "warning",
+      "title": "A plugin block in a song that does not switch plugins on",
+      "explanation": "A song that uses plugin blocks says so in its composition line: features { plugins on }. Without it the plugin blocks do nothing (a block with a stored take plays that take, any other block is silent), and under strict the build fails. The quick fix adds the switch. The machine has its own switch (Settings, Plugins): a song cannot turn plugins on when the machine has them off.",
+      "wrongExample": "composition \"x\" { ample 3  tempo 100  master-seed 1 }",
+      "rightExample": "composition \"x\" { ample 3  tempo 100  master-seed 1  features { plugins on } }",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP5003",
+      "severity": "warning",
+      "title": "Plugin support is off on this computer",
+      "explanation": "The block is a plugin block, but plugin support is switched off on this computer (Settings, Plugins). The block does nothing: a block with a stored take plays that take, any other block is silent, and a plugin effect passes its input through. Under strict the block fails instead.",
+      "wrongExample": "a block of a plugin",
+      "rightExample": "Switch plugin support on in Settings, Plugins.",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5005",
+      "severity": "warning",
+      "title": "A ui line of a plugin block cannot be used",
+      "explanation": "A line in the ui section of a plugin block has a word that is not understood, a control kind that does not fit the values of the parameter, a min that is not below the max, or a parameter the plugin does not have (in a song ui line). The line is ignored and the control the plugin suggests is used.",
+      "wrongExample": "ui { decay dial }",
+      "rightExample": "ui { decay fader alt label \"Decay time\" min 0.5 max 5 }",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP5006",
+      "severity": "error",
+      "title": "Plugin file not approved on this computer",
+      "explanation": "A plugin is native code of another maker. It starts only after the person approved that exact file (its SHA-256 hash) on this computer. A new file, or a file whose hash changed since the approval, waits. A block with a stored take plays the take and says UNAPPROVED. Approve the file in the plugin window of the Studio.",
+      "wrongExample": "a plugin file that was replaced by another build",
+      "rightExample": "Approve the file in the Plugins window.",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5007",
+      "severity": "warning",
+      "title": "A plugin block names a version but no valid hash",
+      "explanation": "A plugin block that names a version without a hash line gives a take that is not guaranteed to be reproducible: another build of the same version sounds different. A hash line must be sha256: and 64 hex digits; with another text no plugin file fits it and the block is not run.",
+      "wrongExample": "version \"1.2\"",
+      "rightExample": "version \"1.2\"  hash \"sha256:<64 hex digits>\"",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP5008",
+      "severity": "error",
+      "title": "The plugin file is not the one the block pins",
+      "explanation": "The hash line of a plugin block names the exact file the take was made with. The installed file has another hash, so it is not run: a stored take plays and is marked outdated, and without a stored take the block fails. Use the pinned file or change the hash line.",
+      "wrongExample": "hash \"sha256:0000...\" with another file installed",
+      "rightExample": "hash \"sha256:<hash of the installed file>\"",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5009",
+      "severity": "error",
+      "title": "A blob of the song cannot be used",
+      "explanation": "A blob block at the end of a song holds bytes, such as the state of a plugin, as base64url (A-Z a-z 0-9 - _) in lines, with the SHA-256 of the bytes as its id. The block is refused when it has a character outside that alphabet, is not closed, has an id that is not sha256: and 64 hex characters, is in the song twice, or is bigger than the limit (4 MiB each, 16 MiB together).",
+      "wrongExample": "blob \"sha256:0000...\" { AAAA+BBB }",
+      "rightExample": "blob \"sha256:<hash of the bytes>\" { <base64url lines> }",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP5004",
+      "severity": "warning",
+      "title": "Plugin block in a song that does not switch plugins on",
+      "explanation": "At build time: the song has plugin blocks but no features { plugins on } in its composition line, so the blocks do nothing (see AMP1152). Under strict the block fails instead.",
+      "wrongExample": "a block of a plugin",
+      "rightExample": "Write features { plugins on } in the composition line.",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
     },
     {
       "code": "AMP1128",
@@ -4900,6 +5164,17 @@
       "explanation": "An eq with sections has a section per band (low, mid, high) with gain, hz and q. The gain and the corner of a band are also flat options (low, low_hz, mid, high, high_hz) for songs without sections. Writing the same value as a flat option and in its section is an error; the quick fix removes the flat option and the section keeps the value.",
       "wrongExample": "eq tone { low 6 dB  low { gain 4 dB } }",
       "rightExample": "eq tone { low { gain 4 dB } }",
+      "since": "1.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP2268",
+      "severity": "error",
+      "title": "A tail that is not a length",
+      "explanation": "tail says how far a block runs on past its last note on purpose (a ring-out): a length in bars or beats, or a time in s or ms (turned into beats with the song tempo), at least 0. AMP2049 counts it, and for auto adds it to the notes; it never changes the sound. A block type with a tail option of its own (the master) keeps that meaning.",
+      "wrongExample": "synth arp at 1 for 24 { tail 3st }",
+      "rightExample": "synth arp at 1 for 24 { tail 1bar }",
       "since": "1.0",
       "retired": false,
       "stage": "static"

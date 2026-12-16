@@ -14,6 +14,7 @@ test('a hanging child is stopped at the time limit and the event loop keeps runn
   const began = Date.now();
   await assert.rejects(runProcess(node, hang, { ctx: never, timeoutMs: 800 }), e => e.kind === 'timeout');
   clearInterval(timer);
+  // test-pattern-ok: liveness bound: the child is stopped at 800 ms, a hang would run for ever; 5 s is 6x the stop time
   assert.ok(Date.now() - began < 5000);
   assert.ok(ticks >= 5, 'the event loop was blocked (ticks: ' + ticks + ')');
 });
@@ -24,6 +25,7 @@ test('cancel stops the child', async () => {
   const began = Date.now();
   await assert.rejects(
     runProcess(node, hang, { ctx: { isCancelled: () => cancelled }, timeoutMs: 60000, pollMs: 100 }), e => e.kind === 'cancelled');
+  // test-pattern-ok: liveness bound: cancelled after 300 ms, a cancel that does not stop the child would wait for its 60 s limit; 5 s is 16x
   assert.ok(Date.now() - began < 5000);
 });
 

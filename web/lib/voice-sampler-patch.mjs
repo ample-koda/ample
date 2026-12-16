@@ -96,7 +96,7 @@ function readZones(block, sections, specs) {
 }
 
 // the filters, envelopes, LFOs and matrix of a sampler (twin of ReadSamplerVoice)
-function readVoice(block, sections, specs) {
+function readVoice(block, sections, specs, maths) {
   const filters = [];
   const filterNodes = sections.filter((s) => s.kind === 'filter').sort((a, b) => indexOf(block, a, 2, 'filter') - indexOf(block, b, 2, 'filter'));
   filterNodes.forEach((s, i) => {
@@ -107,7 +107,7 @@ function readVoice(block, sections, specs) {
       spec: {
         type, model, slope: Number(r.choice('slope')), cutoff: r.num('cutoff'), resonance: r.num('resonance'), drive: r.num('drive'), gainDb: r.num('gain'),
         keyTracking: r.num('key-tracking'), velocity: r.num('velocity'), envelopeAmount: r.num('env-amount'), vowel: r.num('vowel'),
-        envelopeLaw: r.choice('env-law'),
+        envelopeLaw: r.choice('env-law'), maths,
       },
       env: r.written('env') ? Math.trunc(r.num('env')) : Math.min(8, i + 1),
     });
@@ -191,7 +191,7 @@ export function chokeSectionGroups(sections) {
   return { chokeGroup: readChokeGroup(value('group')).key ?? '', chokeCuts: readChokeGroup(value('cuts')).key ?? '' };
 }
 
-export function readSampler(block, sections, specs, bpm = 120, beatsPerBar = 4) {
+export function readSampler(block, sections, specs, bpm = 120, beatsPerBar = 4, maths = undefined) {
   for (const once of ['play', 'amp', 'choke', 'loop', 'tracking', 'velocity', 'slices', 'release-sample', 'sfz', 'shaper']) {
     if (sections.filter((s) => s.kind === once).length > 1) throw new AmpleError(`${block}: there is more than one ${once} section`);
   }
@@ -213,7 +213,7 @@ export function readSampler(block, sections, specs, bpm = 120, beatsPerBar = 4) 
   return {
     startMs: start, endMs: end, reverse: play.flag('reverse'), amp, fitMs: fit, stretch: play.choice('stretch'), chokeSelf: choke.flag('self'), chokeFadeMs: choke.num('fade'),
     loop: looped, tracking: percent(tracking, 'pitch'), tuneCents: roundHalfEven(tracking.num('tune')), keepFormants: tracking.choice('formant') === 'keep', velocityPitchCents: velocity.num('pitch'),
-    velocityStartMs: velocity.num('start'), voice: readVoice(block, sections, specs), slices: readSlices(forKind(block, specs, 'slices', one(sections, 'slices'))),
+    velocityStartMs: velocity.num('start'), voice: readVoice(block, sections, specs, maths), slices: readSlices(forKind(block, specs, 'slices', one(sections, 'slices'))),
     release: releaseFile.length ? { file: releaseFile, gainDb: releaseSection.num('gain'), velocity: percent(releaseSection, 'velocity') } : null,
     zones: readZones(block, sections, specs), sfz: sfz.length ? sfz : null, pan: percent(a, 'pan'),
     chokeGroup: group(choke, 'group'), chokeCuts: group(choke, 'cuts'),

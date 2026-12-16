@@ -19,7 +19,9 @@ public sealed class StreamingEffectBoundaryTests
         get
         {
             TheoryData<string> data = [];
-            foreach (string name in Names) data.Add(name);
+            // #2523: only the blocks with a live twin for their defaults (mono and stereo); the rest returned early and passed without a comparison.
+            // How many have none is bounded by the test below.
+            foreach (string name in Names.Where(n => Make(n, 1) is not null && Make(n, 2) is not null)) data.Add(name);
             return data;
         }
     }
@@ -74,8 +76,7 @@ public sealed class StreamingEffectBoundaryTests
         foreach (int channels in new[] { 1, 2 })
         {
             int[] source = Source(channels);
-            IStreamingEffect? whole = Make(blockType, channels);
-            if (whole is null) return;   // no live twin for the defaults of this block: nothing to compare
+            IStreamingEffect whole = Make(blockType, channels)!;
             int[] expected = Run(whole, source, channels, [Frames]);
             int[] uneven = Run(Make(blockType, channels)!, source, channels, [1, 7, 64, 255, 1000, 3]);
             int[] small = Run(Make(blockType, channels)!, source, channels, [128]);
@@ -91,12 +92,31 @@ public sealed class StreamingEffectBoundaryTests
         foreach (int channels in new[] { 1, 2 })
         {
             int[] source = Source(channels);
-            IStreamingEffect? effect = Make(blockType, channels);
-            if (effect is null) return;
+            IStreamingEffect effect = Make(blockType, channels)!;
             int[] first = Run(effect, source, channels, [512]);
             effect.Reset();
             int[] again = Run(effect, source, channels, [512]);
             Assert.True(first.AsSpan().SequenceEqual(again), $"{blockType} ({channels} channel): the sound after a reset is not the sound from the start");
+        }
+    }
+
+    // #2569: Fuse hands a twin the take frame minus its look-ahead, which is below 0 at the start of a take; the chorus indexed its ring by that frame and threw
+    [Theory]
+    [MemberData(nameof(Effects))]
+    public void A_take_frame_below_zero_is_played_like_any_other(string blockType)
+    {
+        foreach (int channels in new[] { 1, 2 })
+        {
+            int[] source = Source(channels);
+            IStreamingEffect effect = Make(blockType, channels)!;
+            int[] output = (int[])source.Clone();
+            for (int at = 0, take = -3000; at < Frames; at += 512, take += 512)
+            {
+                int n = Math.Min(512, Frames - at);
+                effect.Process(output.AsSpan(at * channels, n * channels), n, take);
+            }
+
+            Assert.Contains(output, x => x != 0);
         }
     }
 }

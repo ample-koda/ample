@@ -8,6 +8,7 @@ using Ample.Storage.Projects;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>AMPLE Redux in the native Studio: the policy per level, the patch, the queue and its writer, and the real journal with the project slot.</summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class ReduxTests
 {
     private sealed class FakeSink : IReduxSink
@@ -230,9 +231,7 @@ public sealed class ReduxTests
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static async Task<IReadOnlyList<JournalRecord>> ReadStepsAsync(string project)

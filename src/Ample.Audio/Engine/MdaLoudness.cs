@@ -1,5 +1,5 @@
 // Port of mdaLoudness.cpp of mda-vst2 (https://github.com/elk-audio/mda-vst2, commit 8ea6ef9), MIT licence:
-// Copyright (c) 2008 Paul Kellett, (c) 2021 Elk Audio (see THIRD-PARTY-NOTICES.md for the whole licence text).
+// Copyright (c) 2008 Paul Kellett, (c) 2019 Elk Audio (see THIRD-PARTY-NOTICES.md for the whole licence text).
 using Ample.Speech;
 
 namespace Ample.Audio.Engine;
@@ -215,20 +215,39 @@ internal sealed class MdaLoudnessRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] inL, short[] inR, int rate, _) = Input(r);
+        (float[] cl, float[] cr) = Run(r, [.. inL.Select(v => v / 32768f)], [.. inR.Select(v => v / 32768f)], rate, cancellationToken);
+        short[] outL = [.. cl.Select(v => ToSample(v))], outR = [.. cr.Select(v => ToSample(v))];
+        return Out(Encode(outL, outR, rate, true));
+    }
+
+    /// <inheritdoc/>
+    protected override bool HasFloatPath => true;
+
+    /// <summary>
+    /// The float path (ample 3): the core already works in floats at full scale 1.0 (its memory guards are at that scale too, so the input is not scaled);
+    /// the output is written as it is, without <see cref="ToSample"/>: no rounding and no clip.
+    /// </summary>
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] fl, float[] fr, int rate, _) = FloatInput(r);
+        (float[] cl, float[] cr) = Run(r, fl, fr, rate, cancellationToken);
+        return Out(EncodeFloat(cl, cr, rate, true));
+    }
+
+    /// <summary>The core over the whole take in host blocks of 4096 frames (the core's own blocks of 64 are inside it), floats in and out.</summary>
+    private static (float[] Left, float[] Right) Run(RenderRequest r, float[] inL, float[] inR, int rate, CancellationToken cancellationToken)
+    {
         MdaLoudnessCore core = new(rate, KnobsOf(name => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value));
         int n = inL.Length;
-        short[] outL = new short[n], outR = new short[n];
+        float[] outL = new float[n], outR = new float[n];
         const int Chunk = 4096;
-        float[] a = new float[Chunk], b = new float[Chunk], c = new float[Chunk], d = new float[Chunk];
         for (int at = 0; at < n; at += Chunk)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int m = Math.Min(Chunk, n - at);
-            for (int i = 0; i < m; i++) (a[i], b[i]) = (inL[at + i] / 32768f, inR[at + i] / 32768f);
-            core.Process(a.AsSpan(0, m), b.AsSpan(0, m), c.AsSpan(0, m), d.AsSpan(0, m), at + m == n);
-            for (int i = 0; i < m; i++) (outL[at + i], outR[at + i]) = (ToSample(c[i]), ToSample(d[i]));
+            core.Process(inL.AsSpan(at, m), inR.AsSpan(at, m), outL.AsSpan(at, m), outR.AsSpan(at, m), at + m == n);
         }
 
-        return Out(Encode(outL, outR, rate, true));
+        return (outL, outR);
     }
 }

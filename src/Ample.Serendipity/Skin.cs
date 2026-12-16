@@ -11,7 +11,16 @@ public static class Skin
 {
     private static readonly Dictionary<string, double> HueShift = new(StringComparer.Ordinal)
     {
-        ["op"] = 0, ["osc"] = 0, ["filter"] = 130, ["shaper"] = 20, ["env"] = 205, ["amp"] = 205, ["lfo"] = 275, ["loop"] = 165, ["zone"] = 320, ["link"] = 40,
+        ["op"] = 0,
+        ["osc"] = 0,
+        ["filter"] = 130,
+        ["shaper"] = 20,
+        ["env"] = 205,
+        ["amp"] = 205,
+        ["lfo"] = 275,
+        ["loop"] = 165,
+        ["zone"] = 320,
+        ["link"] = 40,
     };
 
     private static readonly Dictionary<string, string> Icons = new(StringComparer.Ordinal)
@@ -117,8 +126,15 @@ public static class Skin
     public static Border Card(string kind, string title, StackPanel actions, UIElement content, Color accent)
     {
         ArgumentNullException.ThrowIfNull(actions);
-        TextBlock name = new() { Text = title.ToUpperInvariant(), FontWeight = FontWeights.SemiBold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0),
-            TextTrimming = TextTrimming.CharacterEllipsis };
+        TextBlock name = new()
+        {
+            Text = title.ToUpperInvariant(),
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 8, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         Border icon = new()
         {
@@ -129,9 +145,15 @@ public static class Skin
             BorderBrush = new SolidColorBrush(accent),
             BorderThickness = new Thickness(1),
             Child = Icons.TryGetValue(kind, out string? path)
-                ? new System.Windows.Shapes.Path { Data = Geometry.Parse(path), Stroke = new SolidColorBrush(accent),
-                    StrokeThickness = 1.6, Stretch = Stretch.None, HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center }
+                ? new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse(path),
+                    Stroke = new SolidColorBrush(accent),
+                    StrokeThickness = 1.6,
+                    Stretch = Stretch.None,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
                 : new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = new SolidColorBrush(accent) },
             Effect = new DropShadowEffect { ShadowDepth = 0, BlurRadius = 8, Color = accent, Opacity = 0.5 },
         };
@@ -143,10 +165,14 @@ public static class Skin
         DockPanel.SetDock(icon, Dock.Left);
         head.Children.Add(icon);
         head.Children.Add(name);
-        Border strip = new() { Child = head, BorderThickness = new Thickness(0, 0, 0, 1),
+        Border strip = new()
+        {
+            Child = head,
+            BorderThickness = new Thickness(0, 0, 0, 1),
             BorderBrush = Vertical(Color.FromArgb(0x55, 0, 0, 0), Color.FromArgb(0x22, 255, 255, 255)),
             Background = Vertical(Color.FromArgb(0x26, 255, 255, 255), Color.FromArgb(0x0A, 255, 255, 255)),
-            CornerRadius = new CornerRadius(8, 8, 0, 0) };
+            CornerRadius = new CornerRadius(8, 8, 0, 0)
+        };
         StackPanel body = new();
         body.Children.Add(strip);
         content.SetValue(FrameworkElement.MarginProperty, new Thickness(12, 10, 8, 4));

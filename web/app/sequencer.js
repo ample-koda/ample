@@ -798,6 +798,14 @@ function paintRack(host, locked) {
       wave.onchange = () => commit(setChannel(Q.seq, c.name, { wave: wave.value }));
       details.append(wave, el('button', { textContent: `set: ${c.settings.set ? baseName(c.settings.set) : 'built-in tone'}`, title: 'Play a sample set (a folder of notes) instead of the built-in tone', disabled: locked, onclick: async () => { const chosen = await openProjectFilePicker(c.settings.set ?? '', [], 'folder'); if (chosen !== undefined) commit(setChannel(Q.seq, c.name, { set: chosen })); } }), number('shift', 'Shift in semitones', -48, 48, c.type === 'bass' ? -12 : 0));
     }
+    if (['guitar', 'notes', 'bass', 'piano'].includes(c.type)) {
+      // tuning of a sample set whose file names are an octave off (docs/sequencer.md); the old reading is the default and is not written
+      const tuning = el('select', { disabled: locked || !c.settings.set, title: 'How a set named growlybass, black-and-blue-basses or black-and-green-guitars is read',
+        'aria-label': `Tuning of ${c.name}` },
+        ['ample-legacy-v0.2.2', 'exact'].map((w) => el('option', { value: w, textContent: w, selected: w === (c.settings.tuning || 'ample-legacy-v0.2.2') })));
+      tuning.onchange = () => commit(setChannel(Q.seq, c.name, { tuning: tuning.value === 'ample-legacy-v0.2.2' ? '' : tuning.value }));
+      details.append(tuning);
+    }
     row.append(details);
     host.append(row);
   });

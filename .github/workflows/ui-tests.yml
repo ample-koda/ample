@@ -19,29 +19,34 @@ concurrency:
 
 jobs:
   serendipity:
-    # Serendipity, the native Windows Studio (WPF): it is not in Ample.sln and only builds on Windows. (The release-variant build guard is the job serendipity-build in ci.yml.) The tests that start the real window are not run here.
+    # Serendipity, the native Windows Studio (WPF): it is in Ample.sln (without Experimental), its tests are not; they run only on Windows. (The release-variant build guard is the job serendipity-build in ci.yml.) The tests that start the real window are not run here.
     if: github.repository == 'ample-koda/ample' || github.event_name == 'workflow_dispatch'
     name: Serendipity (Windows)
     runs-on: windows-latest
     # a hung test must not hold the runner for the default six hours
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
       # five of the tests compare the Studio with the browser studio through node: the version is the one of the other jobs, not what the image has
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
       - name: Keep the NuGet packages between runs
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-serendipity-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-serendipity-
       - name: Test Serendipity
-        run: dotnet test tests/Ample.Serendipity.Tests -c Release --nologo --filter "FullyQualifiedName!~Twenty_minutes"
+        run: dotnet test tests/Ample.Serendipity.Tests -c Release --nologo --filter "FullyQualifiedName!~Twenty_minutes" --logger trx --results-directory test-results
+      - name: Report the skipped tests
+        # a skipped test says why (no pwsh, no ffmpeg, a measurement that is off); the counts go to the run summary (#2523)
+        if: always() && hashFiles('tools/test-skips.mjs') != ''
+        shell: bash
+        run: node tools/test-skips.mjs test-results --summary "$GITHUB_STEP_SUMMARY"
 
   studio-plan:
     # How the browser tests are divided. The normal tests go in shards of about 100, one worker each (counted from the suite, so the number grows with it). A test whose title carries
@@ -54,8 +59,8 @@ jobs:
       matrix: ${{ steps.count.outputs.matrix }}
       playwright: ${{ steps.version.outputs.playwright }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -111,16 +116,16 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.studio-plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
       - name: Keep the NuGet packages between runs
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
@@ -131,12 +136,35 @@ jobs:
         run: npm ci
       - name: Cache the General MIDI SoundFont
         # the tests that play General MIDI need it; it is fetched once and kept between runs
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: audio-packs/licensed/musescore-general
           key: musescore-general-${{ hashFiles('tools/fetch-gm-soundfont.mjs') }}
+      - name: Install unzip
+        # the script unpacks the audio packs of the Lite demos with unzip, which the Playwright image does not have (#2522: every shard ended here);
+        # tools/fetch-gm-soundfont.test.mjs checks that a container job installs every program the script starts
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends unzip
+      - name: List the audio packs of the Lite demos
+        # their folders and digest markers under audio-packs/, for the cache below (#2522)
+        id: demo-packs
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo 'paths<<PACKS_END'
+            node tools/fetch-gm-soundfont.mjs --pack-cache-paths --into
+            echo 'PACKS_END'
+          } >> "$GITHUB_OUTPUT"
+      - name: Cache the audio packs of the Lite demos
+        # kept between runs; a pack whose digest in packs-index.json changed has another marker, and the script fetches it again
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.demo-packs.outputs.paths }}
+          key: demo-packs-${{ hashFiles('audio-packs/packs-index.json', 'web/remix/demos/**/song.amplet', 'web/remix/demos/catalog.json') }}
+          restore-keys: demo-packs-
       - name: Fetch the General MIDI SoundFont
-        # the script checks the size and the pinned SHA-256 of the SoundFont, and does not download again when the file is already there (from the cache)
+        # the script checks the size and the pinned SHA-256 of the SoundFont, and does not download again when the file is already there (from the cache);
+        # a demo pack that cannot be fetched after three tries is a warning on the run, and only the demos of that pack fail (#2522)
         run: node tools/fetch-gm-soundfont.mjs --download --into
       - name: Run this part of the browser tests
         # no retry: a test that fails fails (the owner's rule); the traces and the report below show why
@@ -152,7 +180,7 @@ jobs:
       - name: Keep the traces and the report of the failed tests
         # a trace shows the page, the steps and the console of a test that failed (npx playwright show-trace); the report feeds tools/quarantine-failed.mjs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: studio-test-failures-${{ matrix.kind }}-${{ matrix.shard }}
           path: |
@@ -173,11 +201,11 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: studio-test-failures-normal-*
           path: failures

@@ -16,6 +16,7 @@ namespace Ample.Serendipity.Playback;
 /// <param name="SourceOutput">The output of the source the chain reads (a send's send or through).</param>
 /// <param name="NotesFrom">When the source is an instrument that plays live (W18): the block and output its notes come from.</param>
 /// <param name="PlaysOwn">When the source is an instrument that plays live from its own text, without notes (W20: drums).</param>
+/// <param name="KeyFrom">When the source is a synth 2.0 that plays live with a sound on its key input (the follow source): the block and output of that sound.</param>
 /// <param name="Approximate">The live blocks whose twin is an approximation (W11): they are heard close to the build, not equal to it.</param>
 /// <param name="Stepped">
 /// The live blocks the budget stepped down to a cheaper strategy (W4, <see cref="FuseBudget"/>), with the value their twin is made with instead of the
@@ -28,7 +29,8 @@ namespace Ample.Serendipity.Playback;
 public sealed record FusePlan(
     string Target, string Source, IReadOnlyList<string> Live, string Why, IReadOnlyDictionary<string, FusePlan>? Keys = null, IReadOnlyDictionary<string, FusePlan>? Inputs = null,
     string? SourceOutput = null, (string Block, string Output)? NotesFrom = null, bool PlaysOwn = false, IReadOnlyList<string>? Approximate = null,
-    IReadOnlyDictionary<string, (string Name, string Value)>? Stepped = null, IReadOnlyDictionary<string, string>? Reads = null)
+    IReadOnlyDictionary<string, (string Name, string Value)>? Stepped = null, IReadOnlyDictionary<string, string>? Reads = null,
+    (string Block, string Output)? KeyFrom = null)
 {
     /// <summary>
     /// Gets the bar this chain is placed at in the song when it is an input of a live mixer or bus (the build's rule, BuildEngine.PlacedAt): its sound,
@@ -43,6 +45,12 @@ public sealed record FusePlan(
     /// <param name="block">The block.</param>
     /// <returns>Its sections and template sections, or null.</returns>
     public EffectSections? SectionsOf(string block) => Sections?.GetValueOrDefault(block);
+
+    /// <summary>
+    /// Gets the song an import-amplet source plays live (plan/amplet-render-block/pulse-live.md): its own plan to the output the block plays, made from the
+    /// song's own text; null when the source plays its take.
+    /// </summary>
+    public ImportedPlan? Imported { get; init; }
 
     /// <summary>The sections of a block and of its template, or null when it has none.</summary>
     /// <param name="spec">The templates.</param>
@@ -85,13 +93,22 @@ public sealed record FusePlan(
         Dictionary<string, string> reads = new(StringComparer.Ordinal);   // Z87: the same for every live block
         Dictionary<string, EffectSections> sections = new(StringComparer.Ordinal);   // the 2.0 effects: their twins read the sections
         (string Block, string Output)? notesFrom = null;
+        (string Block, string Output)? keyFrom = null;
         bool playsOwn = false;
+        ImportedPlan? imported = null;
         while (seen.Add(at) && doc.Blocks.FirstOrDefault(b => b.Name == at && !b.Skipped) is { } node)
         {
             if (policy.Hot is { } hot && !FusePolicy.HotUnder(doc, at, hot))
             {
                 // W63: nothing under this block changed while Fuse plays the song: it plays from its take (Build's sound), so only the changed path costs CPU
                 if (at == target) why = $"Nothing under {target} has changed: it plays from its take (Fuse runs live only the path to what you change).";
+                break;
+            }
+
+            if (node.Type == "import-amplet")
+            {
+                // P8: the imported song plays live through its own plan (Pulse gives the resolver); else, or when it cannot, the take of the whole song plays
+                imported = ImportedOf(doc, spec, node, rate, policy, out why);
                 break;
             }
 
@@ -111,11 +128,33 @@ public sealed record FusePlan(
                 // the notes come in on notes; a midi-render also plays a MIDI sequence (its input sequence)
                 bool NotesIn(FromLine f) => f.Input == "notes" || (node.Type == "midi-render" && f.Input == "sequence");
                 FromLine[] notes = [.. node.Froms.Where(f => !f.Disabled && NotesIn(f))];
+                // a synth 2.0 also reads its key (the follow source): its twin gets the key's take, as the build reads it when it is not placed or shifted
+                bool KeyIn(FromLine f) => node.Type == "synth" && node.Sections.Count > 0 && f.Input == "key";
+                FromLine[] keyed = [.. node.Froms.Where(f => !f.Disabled && KeyIn(f))];
                 // one part that starts where its notes do plays live on its own time (the mixer above places it, PlacedInput); more parts play the take
-                bool alone = OnePlace(doc, node, notes) && !node.Froms.Any(f => !f.Disabled && !NotesIn(f));
-                if (notes.Length == 1 && alone) notesFrom = (notes[0].Block, notes[0].Output);
+                bool alone = OnePlace(doc, node, notes) && !node.Froms.Any(f => !f.Disabled && !NotesIn(f) && !KeyIn(f));
+                FromLine? movedKey = keyed.FirstOrDefault(f => Ample.Engine.Engine.BuildEngine.PlacedAt(doc, spec, node, f) > 0
+                    || Ample.Engine.Engine.BuildEngine.InputShift(doc, spec, node, f) != 0);
+                if (notes.Length == 1 && alone && keyed.Length <= 1 && movedKey is null)
+                {
+                    notesFrom = (notes[0].Block, notes[0].Output);
+                    if (keyed.Length == 1) keyFrom = (keyed[0].Block, keyed[0].Output);
+                }
+                else if (notes.Length == 1 && alone)
+                {
+                    why = movedKey is { } k
+                        ? $"{node.Name} reads its key from {k.Block} at another bar: it plays from its take."
+                        : $"{node.Name} gets its key from more than one block: it plays from its take.";
+                }
                 else if (notes.Length == 0 && alone && StreamingInstruments.OwnText.Contains(node.Type)) playsOwn = true;
                 else why = InstrumentWhy(node, notes.Length, NotesIn);   // Z51: the take plays, and the board and the log say why
+                break;
+            }
+
+            // an effect with at/for after a mixer is a placed effect from ample 3 (EffectWindow): the build cuts its input to its own bars, so its take plays
+            if (EffectWindow.Of(node, doc.Blocks, AmpleVersions.Of(doc)) is not null)
+            {
+                why = $"{at} has at/for after a mixer: it plays only its own bars of the sound it reads, so its take plays.";
                 break;
             }
 
@@ -145,7 +184,7 @@ public sealed record FusePlan(
             // W5: a second sound input (a compressor's key, a vocoder's voice, a crossfade's b) runs beside the chain at the same take frames
             string? second = StreamingEffects.SecondInput(node.Type);
             FromLine[] key = [.. node.Froms.Where(f => !f.Disabled && f.Input == second && SoundInput(spec, node.Type, f.Input))];
-            Func<string, string> reader = Reader(node, spec, draft);
+            Func<string, string> reader = Reader(node, spec, draft, AmpleVersions.Of(doc));
             // what the host measures or reads first: a normalize's one gain (W30), a denoise's noise floor (Z63), a vocoder's scales (W29), the impulse
             // response of a convolution (W28)
             bool analysed = StreamingEffects.Measured(node.Type);
@@ -207,10 +246,49 @@ public sealed record FusePlan(
         string source = at;
         return new FusePlan(
             target, source, live, why, keys.Where(k => live.Contains(k.Key)).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal), inputs, via, notesFrom, playsOwn,
-            [.. approximate.Where(live.Contains)], Reads: reads.Count > 0 ? reads : null)
+            [.. approximate.Where(live.Contains)], Reads: reads.Count > 0 ? reads : null, KeyFrom: keyFrom)
         {
             Sections = sections.Where(s => live.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal) is { Count: > 0 } kept ? kept : null,
+            Imported = imported,
         };
+    }
+
+    /// <summary>The most songs deep an import plays live (as the build: ImportAmplet.MaxDepth).</summary>
+    public const int MaxImportDepth = 4;
+
+    // P8: the live plan of the song an import-amplet block plays, or null with the reason (its take plays)
+    private static ImportedPlan? ImportedOf(AmpleDocument doc, SpecData spec, BlockNode node, int rate, FusePolicy policy, out string why)
+    {
+        why = string.Empty;
+        if (policy.Imports is not { } imports) return null;
+        if (node.Flags.Contains("bake"))
+        {
+            why = $"{node.Name} is baked: its take plays.";   // the owner chose the take; a resolver never makes it live
+            return null;
+        }
+
+        if (policy.Depth >= MaxImportDepth)
+        {
+            why = $"{node.Name} imports songs more than {MaxImportDepth} deep: it plays from its take.";
+            return null;
+        }
+
+        if (imports(node, doc, out why) is not { } song) return null;   // the importing song gives its own tempo (A -> B -> C: C reads B's)
+        // v1 (owner 2026-12-14): live only when both songs are the same ample N; another version plays the take the build makes as that version
+        if (AmpleVersions.Of(song.Doc) is int inner && AmpleVersions.Of(doc) is int outer && inner != outer)
+        {
+            why = $"{node.Name} imports an ample {inner} song into an ample {outer} song: it plays from its take.";
+            return null;
+        }
+
+        // the inner song is its own song: no hot set and no draft of this one; one level deeper for its own imports
+        if (For(song.Doc, spec, song.Output, null, rate, policy with { Hot = null, Depth = policy.Depth + 1 }) is not { } plan)
+        {
+            why = $"{node.Name}: {song.Output} is not in the song it imports: it plays from its take.";
+            return null;
+        }
+
+        return new ImportedPlan(song, plan);
     }
 
     /// <summary>Every block of the tree that runs as an approximation (W11), in this plan and in its keys and inputs.</summary>
@@ -240,7 +318,8 @@ public sealed record FusePlan(
         }
 
         s.Append(Target).Append('|').Append(Source).Append('|').Append(SourceOutput).Append('|').Append(string.Join(",", Live));
-        s.Append("|n=").Append(NotesFrom is { } n ? n.Block + "." + n.Output : string.Empty).Append("|own=").Append(PlaysOwn).Append("|at=").Append(PlacedBar);
+        s.Append("|n=").Append(NotesFrom is { } n ? n.Block + "." + n.Output : string.Empty);
+        s.Append("|key=").Append(KeyFrom is { } kf ? kf.Block + "." + kf.Output : string.Empty).Append("|own=").Append(PlaysOwn).Append("|at=").Append(PlacedBar);
         s.Append("|a=").Append(string.Join(",", Approximate ?? []));
         Map("st", Stepped, v => v.Name + ":" + v.Value);
         Map("r", Reads, v => v);
@@ -349,7 +428,7 @@ public sealed record FusePlan(
     public static StreamTiming TimingOf(AmpleDocument doc, int deviceRate)
     {
         (int rate, int samplesPerBar) = Ample.Engine.Engine.BuildEngine.Clock(doc);
-        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), doc.Project?.FloatTakes == true);
+        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
     }
 
     /// <summary>The parameter reader of a block in a plan, with the dragged value when it is this block's.</summary>
@@ -357,8 +436,9 @@ public sealed record FusePlan(
     /// <param name="spec">The templates.</param>
     /// <param name="draft">The dragged value, or null.</param>
     /// <returns>The reader.</returns>
-    public static Func<string, string> Reader(BlockNode node, SpecData spec, (string Block, string Name, string Value)? draft) =>
-        FuseParameters.Of(node, spec, draft is { } d && d.Block == node.Name ? (d.Name, d.Value) : null);
+    /// <param name="songVersion">The version of the song (AmpleVersions.Of(doc)).</param>
+    public static Func<string, string> Reader(BlockNode node, SpecData spec, (string Block, string Name, string Value)? draft, int songVersion) =>
+        FuseParameters.Of(node, spec, songVersion, draft is { } d && d.Block == node.Name ? (d.Name, d.Value) : null);
 
     private static bool SoundInput(SpecData spec, string type, string input) =>
         spec.Templates.TryGetValue(type, out TemplateSpec? t) && t.Inputs.Any(i => i.Name == input && i.Type == "audio");
@@ -378,6 +458,19 @@ public sealed record FusePlan(
 public sealed record FusePolicy(
     bool Approximations = true, IReadOnlyCollection<string>? ExactBlocks = null, IReadOnlyCollection<string>? Hot = null, bool Pulse = false)
 {
+    /// <summary>The song an import-amplet block plays live, or null with the reason (P8, Pulse); null: every import-amplet plays its take.</summary>
+    /// <param name="block">The import-amplet block.</param>
+    /// <param name="importing">The song the block is in (its tempo is the one <c>tempo song</c> gives).</param>
+    /// <param name="why">Why it plays its take.</param>
+    /// <returns>The song, or null.</returns>
+    public delegate Ample.Engine.Engine.ImportedSong? ImportResolver(BlockNode block, AmpleDocument importing, out string why);
+
+    /// <summary>Gets how an import-amplet block finds the song it plays live (P8); null: it plays its take.</summary>
+    public ImportResolver? Imports { get; init; }
+
+    /// <summary>Gets how many imported songs deep this plan is (0: the song itself).</summary>
+    public int Depth { get; init; }
+
     /// <summary>Whether a block has a block of the hot set under it (itself included), following the links of the song.</summary>
     /// <param name="doc">The song.</param>
     /// <param name="block">The block.</param>
@@ -431,3 +524,8 @@ public sealed record FusePolicy(
     /// <returns>True when allowed.</returns>
     public bool Allows(string block) => Approximations && !(ExactBlocks?.Contains(block) ?? false);
 }
+
+/// <summary>A song an import-amplet source plays live, with its own plan (P8).</summary>
+/// <param name="Song">The song.</param>
+/// <param name="Plan">Its plan to the output the block plays.</param>
+public sealed record ImportedPlan(Ample.Engine.Engine.ImportedSong Song, FusePlan Plan);

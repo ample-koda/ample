@@ -120,7 +120,10 @@ public sealed class TakeStream : IDisposable
         TakeFeeder.Shared.Wake();
     }
 
-    /// <summary>Sets the loop region in frames (end 0 or less: no loop). When the frames read ahead already pass the new end, the stream reads again from where it plays.</summary>
+    /// <summary>
+    /// Sets the loop region in frames (end 0 or less: no loop). When the frames read ahead already pass the new end,
+    /// or the sound was read to its end without a loop, the stream reads again from where it plays.
+    /// </summary>
     /// <param name="start">The first frame of the loop.</param>
     /// <param name="end">The frame after the loop.</param>
     public void SetLoop(long start, long end)
@@ -131,7 +134,9 @@ public sealed class TakeStream : IDisposable
         Interlocked.Exchange(ref loopEnd, e);
         long at = PlayedFrame;
         if (e > 0 && (at >= e || at < s)) Seek(s);
-        else if (e > 0 && Interlocked.Read(ref writeFrame) > e) Seek(at);
+        // the feeder may have read the whole sound before the loop was set (a take shorter than the ring, #2548):
+        // it ended, so it reads again
+        else if (e > 0 && (Interlocked.Read(ref writeFrame) > e || Volatile.Read(ref ended) == 1)) Seek(at);
         else if (e == 0) Volatile.Write(ref ended, 0);
         TakeFeeder.Shared.Wake();
     }

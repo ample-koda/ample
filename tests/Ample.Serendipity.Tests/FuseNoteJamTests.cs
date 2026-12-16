@@ -62,10 +62,9 @@ public sealed class FuseNoteJamTests(ITestOutputHelper output)
         if (outFolder.Length == 0) return;
         Directory.CreateDirectory(outFolder);
         string? given = Environment.GetEnvironmentVariable("AMPLE_JAM_SONG") is { Length: > 0 } g ? g : null;
-        DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Ample.sln"))) root = root.Parent;
+        string root = global::Ample.Testing.RepoRoot.Folder;
         string temp = Path.Combine(Path.GetTempPath(), "ample-jam-" + Guid.NewGuid().ToString("N"));
-        using StudioSession session = await StudioSession.OpenAsync(given is null ? Path.Combine(temp, "project") : Path.GetDirectoryName(given)!, root!.FullName);
+        using StudioSession session = await StudioSession.OpenAsync(given is null ? Path.Combine(temp, "project") : Path.GetDirectoryName(given)!, root);
         string song = given is null ? Small : await File.ReadAllTextAsync(given), path = given ?? session.FirstSong;
         string clip = Env("AMPLE_JAM_CLIP", "melody"), pitch = Env("AMPLE_JAM_PITCH", "76");
         AmpleDocument parsed = session.ParseForPlay(song);

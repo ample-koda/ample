@@ -12,6 +12,7 @@ namespace Ample.Server.Tests;
 public sealed class LiteLanguageTests : IAsyncLifetime, IDisposable
 {
     private const string UpComponent = """
+        ample 1
         component koda.notes.up version 1.0.0 current {
           id "demo.koda.test.up"
           input source: Notes
@@ -36,6 +37,7 @@ public sealed class LiteLanguageTests : IAsyncLifetime, IDisposable
         """;
 
     private const string CallingComponent = """
+        ample 1
         import "components/up.amplec"
 
         component koda.notes.twice version 1.0.0 current {
@@ -87,9 +89,7 @@ public sealed class LiteLanguageTests : IAsyncLifetime, IDisposable
 
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("AMPLE root not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private Uri SocketUrl => new(server.Url.Replace("http", "ws", StringComparison.Ordinal) + "/lsp/remix");

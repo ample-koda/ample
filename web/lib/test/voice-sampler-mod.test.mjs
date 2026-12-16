@@ -7,12 +7,13 @@ import { readSampler } from '../voice-sampler-patch.mjs';
 import { sectionsOfText } from '../effect-sections.mjs';
 import { readFileSync } from 'node:fs';
 import { sameSamples } from './sample-compare.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths, as the C# twins play
 
 const specs = JSON.parse(readFileSync(new URL('../../../spec/templates/sampler.json', import.meta.url), 'utf8')).sections;
-const lfo = readSampler('s', sectionsOfText('lfo 1 { shape sine  rate 5 }\nmod 1 { from lfo1  to amp.level }'), specs, 120, 4).voice.lfos[0];
+const lfo = readSampler('s', sectionsOfText('lfo 1 { shape sine  rate 5 }\nmod 1 { from lfo1  to amp.level }'), specs, 120, 4, EXACT).voice.lfos[0];
 const slot = (source, destination, amount) => ({ source, destination, amount, curve: 'linear', via: '', smoothMs: 0, table: null, stepCc: 0 });
 const spec = (...mods) => ({ filters: [], envelopes: new Array(8).fill(null), lfos: [lfo, ...new Array(7).fill(null)], mods, shaper: null });
-const shape = (s) => shapeSamplerVoice(new Int16Array(4000).fill(16000), s, 8000, 60, 100, Number.MAX_SAFE_INTEGER, 0, 120, 4, 0, false, 0);
+const shape = (s) => shapeSamplerVoice(new Int16Array(4000).fill(16000), s, 8000, 60, 100, Number.MAX_SAFE_INTEGER, 0, 120, 4, 0, false, 0, {}, null, EXACT);
 
 test('an lfo at depth zero moves nothing from the second frame on', () => {
   const moving = shape(spec(slot('lfo1', 'amp.level', 0.25)));
@@ -30,11 +31,11 @@ test('an lfo at half depth moves half as far (a source is clipped at 1, so a dep
 });
 
 test('a slot opens a shaper written at mix 0 as far as the shaper written at that mix, and needs a shaper section', () => {
-  const read = (text) => readSampler('s', sectionsOfText(text), specs, 120, 4).voice;
+  const read = (text) => readSampler('s', sectionsOfText(text), specs, 120, 4, EXACT).voice;
   const opened = read('shaper { type soft  drive 12 dB  mix 0 % }\nmod 1 { from constant  to shaper.mix  amount 100 % }');
   const written = read('shaper { type soft  drive 12 dB  mix 100 % }');
   const wave = Int16Array.from({ length: 4000 }, (_, i) => Math.round(20000 * Math.sin(i / 7)));
-  const run = (s) => shapeSamplerVoice(wave, s, 8000, 60, 100, Number.MAX_SAFE_INTEGER, 0, 120, 4, 0, false, 0);
+  const run = (s) => shapeSamplerVoice(wave, s, 8000, 60, 100, Number.MAX_SAFE_INTEGER, 0, 120, 4, 0, false, 0, {}, null, EXACT);
   const a = run(opened), b = run(written), dry = run(read('shaper { type soft  drive 12 dB  mix 0 % }'));
   assert.notDeepEqual(Array.from(dry.slice(10, 400)), Array.from(b.slice(10, 400)), 'the written shaper changes the sound');
   sameSamples(Array.from(a.slice(10)), Array.from(b.slice(10)));
@@ -44,7 +45,7 @@ test('a slot opens a shaper written at mix 0 as far as the shaper written at tha
 });
 
 test('formant keep is opt-in, and it keeps the length and the ringing of a voice while the pulses move up', () => {
-  const read = (text) => readSampler('s', sectionsOfText(text), specs, 120, 4);
+  const read = (text) => readSampler('s', sectionsOfText(text), specs, 120, 4, EXACT);
   assert.equal(read('tracking { tune 30 cents }').keepFormants, false);
   assert.equal(read('tracking { formant move }').keepFormants, false);
   assert.equal(read('tracking { formant keep }').keepFormants, true);

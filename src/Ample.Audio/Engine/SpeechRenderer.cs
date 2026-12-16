@@ -51,7 +51,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
     /// An unplaced text-mode block lasts as long as its speech: the same plan that the render uses (so the two cannot differ), counted in samples; the build
     /// rounds only the bar count up. Words mode has no length of its own yet (the Notes decide), and a block that cannot be planned says nothing: the render reports it.
     /// </summary>
-    public long? PlannedSamples(BlockNode block, TemplateSpec blockTemplate, int sampleRate)
+    public long? PlannedSamples(BlockNode block, TemplateSpec blockTemplate, int sampleRate, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
         string Written(string name) => Decode(block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty);
@@ -73,6 +73,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
                 : flitePlan ? Number("pitch_range", FliteSpeechEngine.DefaultPitchRangeHz) : FliteSpeechEngine.DefaultPitchRangeHz;
             SpeechRequest request = new(text, sampleRate, Number("rate", 1), plannedPitch)
             {
+                Maths = SampleMath.Of(block, songVersion),   // the plan of flite is its render: with the maths the render takes, so the memo serves it
                 Engine = engine,
                 Voice = plannedVoice,
                 Phonemes = phonemes.Length == 0 ? null : phonemes,
@@ -232,7 +233,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         {
             try
             {
-                FliteMarkup.Parse(inputText, pitch);
+                FliteMarkup.Parse(inputText, pitch, SampleMath.Of(request));
             }
             catch (ArgumentException error)
             {
@@ -247,6 +248,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             throw new AmpleException("AMP5351", "fit_max_rate must be at least rate and no greater than 2.");
         SpeechRequest speechRequest = new(inputText, request.SampleRate, rate, pitch, request.Seed, maxSamples, maxWorkingSamples)
         {
+            Maths = SampleMath.Of(request),
             Engine = engine,
             Phonemes = phonemes.Length == 0 ? null : phonemes,
             Voice = voice,
@@ -265,16 +267,23 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             ? perPhrase ? RenderPhrases(speechRequest, inputText, originSample, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
             : engine == "flite" ? FliteSpeechEngine.Render(speechRequest, cancellationToken) : HumanicoSpeechEngine.Render(speechRequest, cancellationToken)
             : new([], request.SampleRate, [], IdentityOf(engine, voice));
+        // ample 3: the word mix is summed in double with no rounding and no clip (wide, 16-bit scale); the engines' PCM stays 16-bit source data
+        bool floating = InstrumentOut.Floats("speech", request);
+        double[]? wide = floating && mode == "words" && request.ActiveBars.Count > 0 ? new double[output.Length] : null;
         SpeechWordsRender musical = mode == "words" && request.ActiveBars.Count > 0
-            ? RenderWords(request, output, inputText, rate, pitch, fitMaxRate, durationPolicy, engine,
+            ? RenderWords(request, output, wide, inputText, rate, pitch, fitMaxRate, durationPolicy, engine,
                 maxWorkingSamples, maxNoteEvents, brightness, userLexicon, voice, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
             : new([], []);
         IReadOnlyList<SpeechWordTiming> musicalTimings = musical.Timings;
         if (mode != "words") CopyText(request, output, speech, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        double levelDb = level == SpeechLevels.Matched ? SpeechLevels.OffsetDb(engine) : level == SpeechLevels.Peak ? PeakOffsetDb(output) : 0;   // level matched: the same gain is equally loud for every engine
+        // level matched: the same gain is equally loud for every engine
+        double levelDb = level == SpeechLevels.Matched ? SpeechLevels.OffsetDb(engine)
+            : level == SpeechLevels.Peak ? (wide is not null ? PeakOffsetDbWide(wide, SampleMath.Of(request)) : PeakOffsetDb(output, SampleMath.Of(request))) : 0;
         double[]? gainCurve = CurveOf("gain");
-        long gainClipped = gainCurve is null ? ApplyGain(output, gainDb + levelDb, cancellationToken) : ApplyGainCurve(output, gainCurve, levelDb, cancellationToken);
+        // ample 3: the gain stage in double without the rounding and the clip to 16 bits; the take is float (the engines give 16-bit PCM, the mix of words clips at 16 bits)
+        float[]? floated = floating ? GainFloat(wide ?? [.. output.Select(s => (double)s)], gainCurve, gainDb + levelDb, levelDb, cancellationToken) : null;
+        long gainClipped = floating ? 0 : gainCurve is null ? ApplyGain(output, gainDb + levelDb, cancellationToken) : ApplyGainCurve(output, gainCurve, levelDb, cancellationToken);
         // saturation is never the normal strategy and never silent: it is reported with the take (kind and the number of samples that were cut)
         List<SpeechWarning> reported = [.. musical.Warnings];
         if (musical.MixClippedSamples > 0) reported.Add(new("mix-clipped", -1) { Samples = musical.MixClippedSamples });
@@ -325,7 +334,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             }
         });
         cancellationToken.ThrowIfCancellationRequested();
-        byte[] wav = Wav.Encode(output, request.SampleRate, cancellationToken);
+        byte[] wav = floated is not null ? FloatTake.Encode(floated, null, request.SampleRate) : Wav.Encode(output, request.SampleRate, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", wav) { MetadataJson = metadata }]);
     }
@@ -420,6 +429,30 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         return new SpeechResult([.. samples], whole.SampleRate, words, identity) { Spans = spans };
     }
 
+    /// <summary>
+    /// The gain stage of a float song (ample 3): the same factors as <see cref="ApplyGain"/> and <see cref="ApplyGainCurve"/>,
+    /// the samples divided by 32768 as floats, no rounding and no clip.
+    /// </summary>
+    private static float[] GainFloat(double[] samples, double[]? gainCurve, double fixedDb, double offsetDb, CancellationToken token)
+    {
+        float[] result = new float[samples.Length];
+        double lastDb = double.NaN, factor = 1;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
+            double db = gainCurve is null ? fixedDb : Math.Clamp(gainCurve[Math.Min(i, gainCurve.Length - 1)], -60, 12) + offsetDb;
+            if (db != lastDb)
+            {
+                lastDb = db;
+                factor = db == 0 ? 1 : DeterministicMath.Exp10(db / 20);
+            }
+
+            result[i] = (float)(samples[i] * factor / 32768.0);
+        }
+
+        return result;
+    }
+
     // a gain in dB per sample (a curve on gain), plus the offset of the level; the samples are rounded and counted as in ApplyGain
     private static long ApplyGainCurve(short[] samples, double[] gainDb, double offsetDb, CancellationToken token)
     {
@@ -444,7 +477,18 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
     }
 
     /// <summary>The gain in dB that brings the loudest sample to <see cref="SpeechLevels.PeakDb"/>; 0 for silence.</summary>
-    internal static double PeakOffsetDb(short[] samples)
+    internal static double PeakOffsetDbWide(double[] samples, SampleMath math)
+    {
+        double peak = 0;
+        foreach (double s in samples) peak = Math.Max(peak, Math.Abs(s));
+        return peak == 0 ? 0 : SpeechLevels.PeakDb - (20 * math.Log10(peak / 32768.0));
+    }
+
+    /// <summary>The gain in dB that brings the loudest sample to <see cref="SpeechLevels.PeakDb"/>; 0 for silence.</summary>
+    /// <param name="samples">The samples.</param>
+    /// <param name="math">The maths.</param>
+    /// <returns>The offset.</returns>
+    internal static double PeakOffsetDb(short[] samples, SampleMath math)
     {
         int peak = 0;
         foreach (short s in samples)
@@ -452,7 +496,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             peak = Math.Max(peak, Math.Abs((int)s));
         }
 
-        return peak == 0 ? 0 : SpeechLevels.PeakDb - (20 * Math.Log10(peak / 32768.0));
+        return peak == 0 ? 0 : SpeechLevels.PeakDb - (20 * math.Log10(peak / 32768.0));
     }
 
     private static long ApplyGain(short[] samples, double gainDb, CancellationToken token)
@@ -471,10 +515,11 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         return clipped;
     }
 
-    private static SpeechWordsRender RenderWords(RenderRequest request, short[] output, string text, double rate, double pitch,
+    private static SpeechWordsRender RenderWords(RenderRequest request, short[] output, double[]? wide, string text, double rate, double pitch,
         double fitMaxRate, string policy, string engine, int maxWorkingSamples, int maxNoteEvents, double brightness, FliteUserLexicon userLexicon, string fliteVoice,
         Func<string, double, long, double> follow, CancellationToken token)
     {
+        ISpeechMath maths = SampleMath.Of(request);   // the block's maths (#2519): the pitch of a note, the planner's contour and the voices
         int[] mix = new int[output.Length];
         string[] words = [.. SpeechText.Words(text)];
         if (words.Length == 0) return new([], []);   // an explicit empty text, or one without words (only punctuation): silence, with or without Notes
@@ -514,13 +559,13 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             {
                 token.ThrowIfCancellationRequested();
                 SpeechNoteEvent note = assignment.Note;
-                SpeechNotePitch mapped = HumanicoNotePitchMapper.Map(note, referenceMidi, referenceHz);
+                SpeechNotePitch mapped = HumanicoNotePitchMapper.Map(note, referenceMidi, referenceHz, maths);
                 // a word may use only what is left of the cumulative budget, so nothing large is planned once the limit is reached
                 int remainingFrames = (int)Math.Max(1, maxWorkingSamples / 50 - plannedWorkingSamples / 50);
                 int frames = engine == "humanico"
                     ? HumanicoCalibratedVoice.PlanPhones(HumanicoFrontEnd.WordToPhones(assignment.Word), rate,
                         remainingFrames, token).Count
-                    : HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord(assignment.Word, token), mapped.FundamentalHz, rate, token).Count;
+                    : HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanWord(assignment.Word, token), mapped.FundamentalHz, rate, maths, token).Count;
                 plannedWorkingSamples = checked(plannedWorkingSamples + (long)frames * 50);
                 if (plannedWorkingSamples > maxWorkingSamples)
                     throw new SpeechResourceLimitException($"Speech words require {plannedWorkingSamples} working samples, above the configured limit of {maxWorkingSamples}.");
@@ -542,7 +587,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             // reference_hz not written: pitch_hz is the reference
             string referenceName = request.Block.Parameters.Any(p => p.Name == "reference_hz") ? "reference_hz" : "pitch_hz";
             double wordReferenceHz = concert ? referenceHz : follow(referenceName, referenceHz, placement.Start);
-            SpeechNotePitch mapped = HumanicoNotePitchMapper.Map(placement.Note, referenceMidi, wordReferenceHz);
+            SpeechNotePitch mapped = HumanicoNotePitchMapper.Map(placement.Note, referenceMidi, wordReferenceHz, maths);
             short[] samples;
             if (engine == "flite")
             {
@@ -558,7 +603,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
                 double effectiveRate = wordRate;
                 int frameCount = engine == "humanico"
                     ? HumanicoCalibratedVoice.PlanPhones(phones, wordRate, frameLimit, token).Count
-                    : SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, wordRate, token).Count;
+                    : SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, wordRate, maths, token).Count;
                 int internalSamples = checked(frameCount * 50);
                 if (maxWorkingSamples > 0 && internalSamples > maxWorkingSamples)
                     throw new SpeechResourceLimitException($"Speech word {assignment.WordIndex + 1} requires {internalSamples} working samples, above the configured limit of {maxWorkingSamples}.");
@@ -576,15 +621,15 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
                 if (engine == "humanico")
                 {
                     double[] audio = HumanicoCalibratedVoice.RenderPhones(phones, mapped.FundamentalHz,
-                        effectiveRate, wordSeed, frameLimit, token);
+                        effectiveRate, wordSeed, frameLimit, maths, token);
                     HumanicoPcmResult pcm = HumanicoCalibratedVoice.ToPcm(audio, token);
                     if (pcm.ClippedSamples > 0) throw new InvalidOperationException("Humanico voice exceeded its PCM headroom.");
                     samples = pcm.Samples;
                 }
                 else
                 {
-                    IReadOnlyList<SpeechFrame> frames = SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, effectiveRate, token);
-                    samples = HumanicoFrameSynthesizer.Render(frames, wordSeed, token);
+                    IReadOnlyList<SpeechFrame> frames = SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, effectiveRate, maths, token);
+                    samples = HumanicoFrameSynthesizer.Render(frames, wordSeed, maths, token);
                 }
                 samples = Resample(samples, 10_000, request.SampleRate, request.Report, token);
             }
@@ -611,13 +656,19 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
                 double fade = voice.FadeSamples > 0 && i >= voice.Length - voice.FadeSamples
                     ? (voice.Length - i - 1d) / voice.FadeSamples
                     : 1;
+                if (wide is not null)
+                {
+                    wide[index] += voice.Samples[i] * voice.Amplitude * Math.Max(0, fade) / WordsMixVoiceHeadroom;
+                    continue;
+                }
+
                 int contribution = (int)Math.Round(voice.Samples[i] * voice.Amplitude * Math.Max(0, fade) / WordsMixVoiceHeadroom, MidpointRounding.ToEven);
                 mix[index] = checked(mix[index] + contribution);
             }
         }
 
         long mixClipped = 0;
-        for (int i = 0; i < output.Length; i++)
+        for (int i = 0; wide is null && i < output.Length; i++)
         {
             if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
             if (mix[i] is > short.MaxValue or < short.MinValue) mixClipped++;

@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formant, llamaCurve, llamaNotes, llamaSettings, renderLlama } from '../clientside-delay-llama.mjs';
 import { detectPitch } from '../clientside-autotune.mjs';
+import { PLATFORM } from '../sample-math.mjs';
 
 const RATE = 22050;
 // the note name of the pitch that is sung (a formant voice has a weak fundamental: the octave is not compared)
-const pitchClass = (x, from, to) => { const v = [...detectPitch(x.subarray(from, to), RATE).midi].filter((m) => !Number.isNaN(m)).sort((a, b) => a - b); return ((v[v.length >> 1] % 12) + 12) % 12; };
+const pitchClass = (x, from, to) => {
+  const v = [...detectPitch(x.subarray(from, to), RATE, PLATFORM).midi].filter((m) => !Number.isNaN(m)).sort((a, b) => a - b);
+  return ((v[v.length >> 1] % 12) + 12) % 12;
+};
 const off = (a, b) => Math.abs((((a - b) % 12) + 18) % 12 - 6);
 
 test('a note is sung at its pitch at a healthy level, like the engine', () => {
@@ -17,7 +21,7 @@ test('a note is sung at its pitch at a healthy level, like the engine', () => {
 
 test('the vowel table, the settings and the curves read like the engine', () => {
   assert.ok(Math.abs(formant(1, 0.5) - 2140) < 1e-9 && Math.abs(formant(1, 1) - 600) < 1e-9 && formant(0, 0) > formant(0, 0.5));
-  const s = llamaSettings({ vowel: 'o', unison: '3', glide: '120 ms', echo: '20%' });
+  const s = llamaSettings({ vowel: 'o', unison: '3', glide: '120 ms', echo: '20%' }, 3);
   assert.equal(s.vowel, 0.75); assert.equal(s.unison, 3); assert.equal(s.glideMs, 120); assert.equal(s.echo, 0.2);
   const curve = llamaCurve('auto(1:0, 3:100)', 1, 1000, 3000);
   assert.equal(curve[0], 0); assert.equal(curve[1000], 0.5); assert.equal(curve[2999], 1);

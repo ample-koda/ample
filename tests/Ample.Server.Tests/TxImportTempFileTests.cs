@@ -17,8 +17,7 @@ public sealed class TxImportTempFileTests
     [InlineData("convert")]
     public async Task A_failed_move_leaves_no_temporary_file_in_the_project(string mode)
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         string root = ampleRoot ?? throw new InvalidOperationException("AMPLE root not found.");
         string folder = Path.Combine(Path.GetTempPath(), "ample-tximport-temp-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";
