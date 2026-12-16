@@ -12,6 +12,8 @@ Pictures of AMPLE on a page: `{{shot name | what it shows | caption}}` shows `ge
 
 Build with `node docs-site/build.mjs`, pack `docs-site/site/` as a tar.gz with a `sha256sum` list of its files, upload both to the server and run `tools/remote/webroot-deploy.sh <webroot> <site.tar.gz> <site.sha256>` there as root. The script sets the owner and the modes itself (root:root, folders 755, files 644), checks the files against the list and fails if anything below the web root is writable by others; do not unpack the archive by hand (a tar made on Windows carries 777 and a Windows owner).
 
+The Remix links of the site point at shares named by a hash of each song's code (`remix-ids.js`, `lib/md.mjs` `remixId`). When a song of the site changes, its share is new: after every deploy, run `node docs-site/tools/publish-remix-shares.mjs --post <Remix base URL>` against the Remix server with `AMPLE_REMIX_ADMIN_KEY` set (it posts every song of the site). Without it the changed songs open in Remix with "This share does not exist".
+
 ## What is here
 
 | Path | What |
