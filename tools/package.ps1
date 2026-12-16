@@ -21,6 +21,9 @@ $version = ([xml](Get-Content -LiteralPath (Join-Path $ample 'Directory.Build.pr
 if (-not $version) { throw 'No <Version> in Directory.Build.props.' }
 Remove-Item -LiteralPath $dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $dist | Out-Null
+# The commit that `ample --version` shows: the CI sha, else the checked-out commit (a build without it says "commit unknown").
+$sourceRevision = if ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { (git -C $ample rev-parse HEAD 2>$null) }
+if (-not $sourceRevision) { $sourceRevision = 'unknown' }
 $metrics = Join-Path $dist 'package-metrics.tsv'
 "step`tseconds" | Set-Content -LiteralPath $metrics -Encoding utf8
 
@@ -92,7 +95,7 @@ Step 'help' { dotnet run --project $cli -c Release -- docs build --app $ample }
 
 foreach ($rid in $Runtimes) {
   $stage = Join-Path $dist "stage-$rid"
-  Step "publish $rid" { dotnet publish $cli -c Release -r $rid --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o (Join-Path $stage 'bin') --nologo -v q }
+  Step "publish $rid" { dotnet publish $cli -c Release -r $rid --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o (Join-Path $stage 'bin') -p:SourceRevisionId=$sourceRevision --nologo -v q }
   $root = Join-Path $stage "ample-$version-$rid"
   New-Item -ItemType Directory -Path $root | Out-Null
   $program = if ($rid -like 'win-*') { 'Ample.Cli.exe' } else { 'Ample.Cli' }
@@ -145,7 +148,7 @@ if ($Runtimes -contains 'win-x64') {
   }
 }
 
-Step 'pack tool' { dotnet pack $cli -c Release -o $dist --nologo -v q }
+Step 'pack tool' { dotnet pack $cli -c Release -o $dist -p:SourceRevisionId=$sourceRevision --nologo -v q }
 
 if (-not $SkipVsix) {
   $ext = Join-Path $ample 'editors\vscode'
