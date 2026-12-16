@@ -108,25 +108,25 @@ P['/'] = () => `
 <tr><td><a href="#/learn/ample/language/versions"><code>ample 3</code></a></td><td>New in 0.3.0: the language version of new songs.
 <code>ample migrate &lt;file&gt; --write</code> (or the quick fix "Migrate to ample 3 (sound stays)") converts an older song and writes the
 legacy words that keep its sound, such as <code>math ample-legacy-v0.2.2</code>. A file without <code>ample N</code> is <code>AMP1118</code>.</td></tr>
-<tr><td><code>takes float</code></td>
+<tr><td><a href="#/learn/ample/language/float-takes"><code>takes float</code></a></td>
 <td>New in 0.3.0: takes of mixers, buses, volumes and synths with sections are stored as floats in ample 3.
 <code>takes 16</code> keeps 16-bit takes. An ample 2 song keeps its bytes.</td></tr>
-<tr><td><a href="#/blocks/plugin-instrument"><code>plugin-instrument</code></a>,
-<a href="#/blocks/plugin-effect"><code>plugin-effect</code></a></td>
+<tr><td><a href="#/learn/ample/language/plugins"><code>plugin-instrument</code></a>,
+<a href="#/learn/ample/language/plugins"><code>plugin-effect</code></a></td>
 <td>New in 0.3.0:
 runs a CLAP, VST3 or legacy 2.x plugin from a song. The song names the plugin and its version; the file runs only after you approved it. The
 plugin state is saved in the song.</td></tr>
-<tr><td><code>pulse.cache</code></td>
+<tr><td><a href="#/learn/ample/language/pulse-settings"><code>pulse.cache</code></a></td>
 <td>New in 0.3.0: a project setting (MiB, 256 to 1048576, default 4096) that limits the disk space of each
 Pulse segment cache.</td></tr>
-<tr><td><code>tail 1bar</code></td><td>New in 0.3.0: a block option for a block that runs on past its last note on purpose.
+<tr><td><a href="#/learn/ample/language/tail"><code>tail 1bar</code></a></td><td>New in 0.3.0: a block option for a block that runs on past its last note on purpose.
 <code>AMP2049</code> counts it and <code>for auto</code> adds it; the sound does not change.</td></tr>
 <tr><td><a href="#/learn/ample/expert/marbles"><code>marbles</code></a></td>
 <td>New in 0.3.0: a MIDI effect after Marbles of Mutable Instruments:
 random notes and rhythms that stay musical, with a deja-vu loop, spread, bias and scales.</td></tr>
 <tr><td><a href="#/learn/ample/expert/mda-subsynth"><code>mda-subsynth</code></a></td><td>New in 0.3.0: a sub-octave under kick and bass
 (<code>type distort|divide|invert|oscillator</code>, <code>level</code>, <code>tune</code>).</td></tr>
-<tr><td><code>pack:free/tr-808/kit</code></td><td>New in 0.3.0: the free <code>tr-808</code> sound pack, a drum kit and a tuned bass
+<tr><td><a href="#/learn/ample/tour/drum-packs"><code>pack:free/tr-808/kit</code></a></td><td>New in 0.3.0: the free <code>tr-808</code> sound pack, a drum kit and a tuned bass
 (<code>pack:free/tr-808/bass</code>). Install it with <code>ample packs install tr-808</code>.</td></tr>
 <tr><td><a href="#/learn/ample/language/versions"><code>ample 2</code></a></td>
 <td>New in 0.2.0: stricter reading of a number, unit or choice word a block does not take

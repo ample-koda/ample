@@ -48,4 +48,4 @@ The knobs are the knobs of the original, in percent of their range.
 | `gain` | 0 dB | 0 dB is the level of the original. A full chord can clip, so use -6 to -9 dB for chords. |
 | `enabled` | on | `off` makes silence. |
 
-For an electric piano with the same kind of engine, see [mda ePiano](#/learn/expert/mda-epiano). The port is checked against the original plugin source compiled as it is: the same float output, sample for sample.
+For an electric piano with the same kind of engine, see [mda ePiano](#/learn/ample/expert/mda-epiano). The port is checked against the original plugin source compiled as it is: the same float output, sample for sample.

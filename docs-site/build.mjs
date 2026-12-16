@@ -92,6 +92,13 @@ if (statusOnly) process.exit(0);
 fs.mkdirSync(path.join(here, 'site'), { recursive: true });
 for (const f of fs.readdirSync(path.join(here, 'src'))) fs.copyFileSync(path.join(here, 'src', f), path.join(here, 'site', f));
 fs.copyFileSync(path.join(here, 'lib/amplet.js'), path.join(here, 'site/amplet.js'));
+{ /* the footer names the current language version: AmpleVersions.Current, the one source of truth */
+  const cur = fs.readFileSync(path.join(here, '../src/Ample.Language/AmpleVersions.cs'), 'utf8').match(/public const int Current = (\d+);/);
+  if (!cur) throw new Error('AmpleVersions.Current not found');
+  const f = path.join(here, 'site/app.js'), t = fs.readFileSync(f, 'utf8');
+  if (!t.includes('Language version: 1.0 (provisional)')) throw new Error('app.js: footer text not found');
+  fs.writeFileSync(f, t.replace('Language version: 1.0 (provisional)', 'Language version: ample ' + cur[1]));
+}
 { // share IDs of every sample in AMPLE Remix (https://remix.ample-koda.dev/mix/<ID>), used by previews.js
   const ids = {}; for (const s of JSON.parse(rd('samples.json'))) if (s.code) ids[s.id] = remixId(s.code);
   W('site/remix-ids.js', 'window.REMIX_IDS = ' + JSON.stringify(ids, null, 1) + ';\n');
