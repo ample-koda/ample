@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { regionMergeGraph } from '../live-mixer.mjs';
+import { setFloatAll } from '../float-all.mjs';
 
 const fake = () => {
   const made = [];
@@ -22,4 +23,14 @@ test('the region merge adds body and region on two lanes and saturates the sum a
   graph.update({}, { anySolo: false });   // no knobs: nothing happens and nothing throws
   graph.dispose();
   assert.equal(shaper.to.length, 0);
+});
+
+test('in ample 3 the region merge has no saturation: both lanes feed the output directly', () => {
+  setFloatAll(true);
+  try {
+    const context = fake();
+    const graph = regionMergeGraph(context);
+    assert.equal(context.made.some((n) => n.kind === 'shaper'), false);
+    graph.lanes.forEach((lane) => assert.ok(lane.to.includes(graph.output)));
+  } finally { setFloatAll(false); }
 });

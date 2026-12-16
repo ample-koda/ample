@@ -5,6 +5,7 @@
 import { f } from './macro-stmlib.mjs';
 import { setTables } from './macro-tables.mjs';
 import { knobsOf, renderMacro, gainFactor, toInt16 } from './macro-core.mjs';
+import { instrumentFloatSample } from './instrument-float.mjs';
 import { synthOneVoices } from './synth-one.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { loadTwinData, renderFramesFromBarOne, connectedOf } from './twin-data.mjs';
@@ -76,7 +77,10 @@ export function renderMacroRange(job) {
   const played = voices.map((n) => ({ start: n.start, held: n.held, pitch: f(n.pitch + f(n.fine / 100)), velocity: n.velocity }));
   const { left, right } = renderMacro(k, played, rate, BigInt.asUintN(64, BigInt(seed)), total, null, null);
   const gain = gainFactor(text('gain'));
-  const cut = (channel) => Float32Array.from(toInt16(channel, gain).subarray(from, from + length), (v) => v / 32768);
+  // ample 3 (job.float): the take's floats, (float)(x * gain / 32768), nothing clipped or rounded (MacroRenderer.FloatSample)
+  const cut = job.float === true
+    ? (channel) => Float32Array.from(channel.subarray(from, from + length), (v) => instrumentFloatSample(v, gain))
+    : (channel) => Float32Array.from(toInt16(channel, gain).subarray(from, from + length), (v) => v / 32768);
   return { sampleRate: rate, channels: [cut(left), cut(right)] };
 }
 

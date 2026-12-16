@@ -19,6 +19,12 @@ let kindsCache = null;
 const projectKinds = async () => kindsCache || (kindsCache = await api.get('/api/project/kinds'));
 
 /** Creates a file or folder of a kind in a folder (the Add menu), then opens it in the editor that fits. */
+function downloadAs(item) {
+  const open = (name, ...args) => import('./project-export.js').then((module) => module[name](...args));
+  const formats = (item.isDir ? ['zip'] : ['wav', 'mp3', 'flac']).map((format) => ({ label: format.toUpperCase(), fn: () => open('exportAs', item, format) }));
+  return item.isDir ? formats : [...formats, { label: 'WAV options...', fn: () => open('exportOptionsDialog') }];
+}
+
 export async function addNew(kind, inFolder) {
   try {
     // a file browser: the folders and what is in them, a name with the extension after it, and what is made (the folder the kind prefers, or the one this was started from)
@@ -589,7 +595,7 @@ async function contextMenu(event, item) {
     { label: 'Reveal', fn: () => revealInProject(item.path) },
     copyMenuItem(item.path),
     ...(!item.isDir ? [{ label: 'Download', title: 'Download the file as it is', fn: () => import('./project-export.js').then((module) => module.exportOriginal(item)) }] : []),
-    ...(item.isDir || AUDIO_NAME.test(item.name || item.path) ? [{ label: 'Download as', children: (item.isDir ? ['zip'] : ['wav', 'mp3', 'flac']).map((format) => ({ label: format.toUpperCase(), fn: () => import('./project-export.js').then((module) => module.exportAs(item, format)) })) }] : []),
+    ...(item.isDir || AUDIO_NAME.test(item.name || item.path) ? [{ label: 'Download as', children: downloadAs(item) }] : []),
     { label: 'Duplicate...', fn: () => duplicateItem(item) },
     { label: 'Rename...', fn: () => renameItem(item, true) },
     { label: 'Move...', fn: () => moveItem(item, true) },

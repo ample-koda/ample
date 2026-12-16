@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using Ample.Plugins.Standard;
 
 namespace Ample.Serendipity;
 

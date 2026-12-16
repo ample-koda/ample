@@ -1,5 +1,6 @@
 import { pause } from './yield-slice.mjs';
 import { BitcrusherCore } from './bitcrusher-core.mjs';
+import { floatAll } from './float-all.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { barBeats } from './meter.mjs';
 const number = (value, fallback, min, max) => {
@@ -38,12 +39,13 @@ function crushCurved(source, core, bitsCurve, holdCurve) {
   const out = new Float32Array(source.length), fixedBits = 16 - core.shift, mixQ = core.mixQ;
   let held = 0, count = 0;
   for (let i = 0; i < source.length; i++) {
-    const dry = Math.trunc(Math.max(-1, Math.min(1, source[i])) * 32768);
+    const dry = floatAll() ? source[i] * 32768 : Math.trunc(Math.max(-1, Math.min(1, source[i])) * 32768);
     const bits = bitsCurve ? Math.max(2, Math.min(16, Math.round(bitsCurve[Math.min(i, bitsCurve.length - 1)]))) : fixedBits;
     const hold = holdCurve ? Math.max(1, Math.min(64, Math.round(holdCurve[Math.min(i, holdCurve.length - 1)]))) : core.hold;
-    if (count === 0) held = (dry >> (16 - bits)) << (16 - bits);
+    if (count === 0) held = floatAll() ? Math.floor(dry / 2 ** (16 - bits)) * 2 ** (16 - bits) : (dry >> (16 - bits)) << (16 - bits);
     if (++count >= hold) count = 0;
-    out[i] = Math.max(-1, Math.min(1, (Math.trunc(dry * (10000 - mixQ) / 10000) + Math.trunc(held * mixQ / 10000)) / 32768));   // as BitcrusherCore
+    out[i] = floatAll() ? (dry * (10000 - mixQ) / 10000 + held * mixQ / 10000) / 32768
+      : Math.max(-1, Math.min(1, (Math.trunc(dry * (10000 - mixQ) / 10000) + Math.trunc(held * mixQ / 10000)) / 32768));   // as BitcrusherCore
   }
   return out;
 }

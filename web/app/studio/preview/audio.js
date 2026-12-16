@@ -1,4 +1,6 @@
 import { getToken } from '../../api.js';
+import { blockMode } from '../../../lib/take-precision.mjs';
+import { floatAll } from '../../../lib/float-all.mjs';
 import { filterLaw, cutoffHz } from '../../../lib/live-filter-law.mjs';
 import { exp10, log10 } from '../../../lib/engine-math.mjs';   // the maths of the build in every song version (these blocks have no math word)
 import { serverDb } from '../../../lib/server-int.mjs';
@@ -42,6 +44,21 @@ const peqBand = (params, n) => {
   if (type === 'lowcut' || type === 'highcut') return { type: type === 'lowcut' ? 'highpass' : 'lowpass', hz, q: 20 * log10(q), gain: 0 };
   if (type !== 'notch' && gain === 0) return { type: 'allpass', hz, q, gain: 0 };
   return { type: type === 'peak' ? 'peaking' : type, hz, q, gain: type === 'notch' ? 0 : gain };
+};
+
+/** Whether a block of this version leaves its 16-bit steps out (ample 3, FloatMode.All; a block with takes 16 keeps them). */
+const floatAllOf = (version, params) => Number.isInteger(version) && version >= 3 && blockMode('all', params?.takes) === 'all';
+/**
+ * The AudioWorkletNode of a graph of one block: it hands the worklet the float flag in its processorOptions (the worklet sets it before each block of samples,
+ * so the cores leave their 16-bit steps out). Undefined where there are no worklets.
+ */
+const floatingNode = (version, params) => {
+  const Base = globalThis.AudioWorkletNode;
+  if (!Base) return undefined;
+  const flag = floatAllOf(version, params);
+  return class extends Base {
+    constructor(context, name, options = {}) { super(context, name, { ...options, processorOptions: { ...options.processorOptions, floatAll: flag } }); }
+  };
 };
 
 // AudioWorklet blocks (the exact reverb): the module is loaded once per audio context; a graph built before it is ready falls back to the Web Audio nodes.
@@ -104,6 +121,7 @@ export const delaySeconds = (params, rate, tempo) => (syncSamples(params, rate, 
 // Persistent nodes: changing a knob never replaces or restarts the playing sample. `clock` ({ position(), loop(), tracked }) lets the LFOs follow the loop of the chain (see lfoNode).
 // `version`: the version the block is read as (blockVersion of drum-grid.mjs); a distortion without an oversample line follows it (legacyOversample).
 export function liveEffectGraph(context, source, output, type, initial, tempo, impulse, clock = null, version = undefined) {
+  const AudioWorkletNode = floatingNode(version, initial);
   const nodes = [], node = (value) => { nodes.push(value); return value; };
   const dry = node(context.createGain()), wet = node(context.createGain()), input = node(context.createGain());
   source.connect(dry).connect(output); source.connect(input); wet.connect(output);
@@ -362,7 +380,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
   } else if (type === 'orbitkick' && workletReady(context)) {
     // the exact orbitkick: the core of the offline render (orbitkick-core.mjs, the engine's kick synth) in an AudioWorklet; a knob keeps the state
     const stage = node(new AudioWorkletNode(context, 'ample-orbitkick', {
-      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial },
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial, float: floatAll() },
     }));
     input.connect(stage).connect(wet);
     updateEffect = (params) => stage.port.postMessage({ params });
@@ -612,7 +630,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     updateEffect = (params) => stage.port.postMessage({ params });
   } else if (type === 'mda-loudness' && workletReady(context)) {
     // the mda Loudness of the build (mda-loudness-core.mjs) in an AudioWorklet: a turned knob keeps the filter memories; without the worklet it passes the sound
-    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial } };
+    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial, float: floatAll() } };
     const stage = node(new AudioWorkletNode(context, 'ample-mda-loudness', options));
     input.connect(stage).connect(wet);
     updateEffect = (params) => stage.port.postMessage({ params });
@@ -739,6 +757,7 @@ function wetDry(context, input, effect, output, mix, law = 'linear') {
 
 // `version`: the version the block is read as; the exact distortion needs it when the block has no oversample line (else the approximate one plays)
 export function effectGraph(context, source, output, type, params, tempo, duration, version = undefined) {
+  const AudioWorkletNode = floatingNode(version, params);
   if (!effectTypes.has(type) || params.enabled === 'off') { source.connect(output); return; }
   if (type === 'volume') { liveEffectGraph(context, source, output, type, params, tempo); return; }
   if (type === 'eq') {

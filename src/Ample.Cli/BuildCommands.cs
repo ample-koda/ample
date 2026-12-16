@@ -110,6 +110,12 @@ internal static class BuildCommands
                 output.WriteLine($"{song}({d.Line},{d.Col}): {(d.Severity == Severity.Error ? "error" : "warning")} {d.Code}: {d.Message}");
             }
 
+            // AMP1153: a 16-bit block after a float block in a float song (info, never stops the build)
+            foreach (Diagnostic d in FloatLint.Check(doc))
+            {
+                output.WriteLine($"{song}({d.Line},{d.Col}): info {d.Code}: {d.Message}");
+            }
+
             if (doc.Diagnostics.Any(d => d.Severity == Severity.Error))
             {
                 output.WriteLine("The song has errors; fix them first (ample check).");
@@ -173,16 +179,34 @@ internal static class BuildCommands
                 // both channels of a stereo master: a mono mixdown read 3 dB and more too low and could hide the peak of one side
                 byte[] master = ms.ToArray();
                 bool stereo = WavChannels(master) == 2;
-                (short[][] channels, int rate) = MasterChannels(master, stereo);
-                short[] samples = channels[0];
-                short[] all = [.. channels.SelectMany(c => c)];
+                bool floatMaster = FloatTake.Is(master);
+                short[][] channels = [];
+                int rate = 0;
+                if (!floatMaster) (channels, rate) = MasterChannels(master, stereo);
+                float[][] floatChannels = [];
+                if (floatMaster)
+                {
+                    // a float master (ample 3): the statistics are read from the floats, without a step to 16 bits
+                    (float[] fl, float[] fr, bool floatStereo, rate) = FloatTake.Decode(master);
+                    floatChannels = floatStereo ? [fl, fr] : [fl];
+                }
+
+                int frames = floatMaster ? floatChannels[0].Length : channels[0].Length;
+                short[] all = floatMaster ? [] : [.. channels.SelectMany(c => c)];
                 if (outFile is null && context.Isolated) throw new AmpleException("AMP5210", "This build keeps the folder of the files untouched: give --out for the master.");
                 string target = outFile ?? Path.Combine(projectRoot, "out", Path.GetFileNameWithoutExtension(song) + ".wav");
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
                 AudioFile.WriteAs(master, target);
-                string length = samples.Length.ToString(CultureInfo.InvariantCulture), hertz = rate.ToString(CultureInfo.InvariantCulture);
-                string peak = AudioMeter.Format(AudioMeter.PeakDbfs(all)), rms = AudioMeter.Format(AudioMeter.RmsDbfs(all));
-                double? lufs = Loudness.IntegratedLufs(channels, rate, SampleMath.Legacy);   // legacy: the printed analysis of the CLI, never a sample
+                string length = frames.ToString(CultureInfo.InvariantCulture), hertz = rate.ToString(CultureInfo.InvariantCulture);
+                float[] floatAll = [.. floatChannels.SelectMany(c => c)];
+                string peak = AudioMeter.Format(floatMaster ? AudioMeter.PeakDbfs(floatAll) : AudioMeter.PeakDbfs(all));
+                string rms = AudioMeter.Format(floatMaster ? AudioMeter.RmsDbfs(floatAll) : AudioMeter.RmsDbfs(all));
+                // legacy maths: the printed analysis of the CLI, never a sample
+                double? lufs = !floatMaster
+                    ? Loudness.IntegratedLufs(channels, rate, SampleMath.Legacy)
+                    : frames < rate * 400 / 1000
+                        ? null
+                        : Loudness.IntegratedLufsOfWeighted([.. floatChannels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], rate, SampleMath.Legacy))], rate, SampleMath.Legacy);
                 string loudness = lufs is { } l ? l.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS" : "n/a";
                 output.WriteLine($"master: {length} samples at {hertz} Hz, peak {peak}, rms {rms}, loudness {loudness}; written to {target}");
             }

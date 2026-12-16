@@ -203,7 +203,12 @@ public static class Vocoder
     /// <summary>A sample of the 16-bit scale through the soft limit, then rounded: what the take keeps.</summary>
     /// <param name="value">The sample, in the 16-bit scale.</param>
     /// <returns>The 16-bit sample.</returns>
-    public static short Limited(double value) => Round(short.MaxValue * SoftLimit(value / short.MaxValue));
+    public static short Limited(double value) => Round(LimitedD(value));
+
+    /// <summary>The soft limit of <see cref="Limited"/> without the rounding (ample 3).</summary>
+    /// <param name="value">The sample, in the 16-bit scale.</param>
+    /// <returns>The limited sample, in the 16-bit scale.</returns>
+    public static double LimitedD(double value) => short.MaxValue * SoftLimit(value / short.MaxValue);
 
     internal static double ScaleOf(double energyOut, double energyCarrier, Settings s)
     {
@@ -531,6 +536,50 @@ internal sealed class VocoderRenderer : ExtraEffect
     /// <param name="stereo">Whether the voice is stereo.</param>
     /// <returns>The sample.</returns>
     internal static double VoiceOf(int left, int right, bool stereo) => stereo ? (left + (double)right) / 2 : left;
+
+    /// <summary><see cref="VoiceOf(int, int, bool)"/> for samples that are not whole numbers (ample 3).</summary>
+    /// <param name="left">The left side.</param>
+    /// <param name="right">The right side.</param>
+    /// <param name="stereo">Whether the voice is stereo.</param>
+    /// <returns>The sample.</returns>
+    internal static double VoiceOf(double left, double right, bool stereo) => stereo ? (left + right) / 2 : left;
+
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        if (!r.Inputs.TryGetValue("modulator", out byte[]? voiceBytes) || !r.Inputs.TryGetValue("carrier", out byte[]? carrierBytes))
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5398", "A vocoder needs a voice on its modulator input and a sound on its carrier input.");
+        }
+
+        (float[] voiceLeft, float[] voiceRight, bool voiceStereo, int rate) = FloatTake.Decode(voiceBytes);
+        (float[] carrierLeft, float[] carrierRight, bool stereo, int carrierRate) = FloatTake.Decode(carrierBytes);
+        if (carrierRate != rate)
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5398", "The voice and the carrier of a vocoder must have the same sample rate.");
+        }
+
+        // the same steps as Process on the 16-bit scale (x * 32768) in double; the soft limit stays (it is the sound), the rounding to 16 bits goes
+        double[] mono = new double[voiceLeft.Length];
+        for (int i = 0; i < mono.Length; i++)
+        {
+            mono[i] = VoiceOf(voiceLeft[i] * 32768.0, voiceRight[i] * 32768.0, voiceStereo);
+        }
+
+        double[][] channels = stereo
+            ? [[.. carrierLeft.Select(v => v * 32768.0)], [.. carrierRight.Select(v => v * 32768.0)]]
+            : [[.. carrierLeft.Select(v => v * 32768.0)]];
+        double[]? Curve(string name, double min, double max) => CurveReader.PerSample(Text(r, name), r.SamplesPerBar, rate, r.FirstBar, Math.Max(mono.Length, carrierLeft.Length), min, max);
+        Vocoder.VocoderCurves curves = new(Curve("low", 40, 2000), Curve("high", 1000, 16000), Curve("width", 50, 300), Curve("sibilance", 0, 100), Curve("shift", -24, 24),
+            Curve("mix", 0, 100), Curve("gain", -36, 12));
+        bool curved = curves.Retunes || curves.Sibilance is not null || curves.Mix is not null || curves.Gain is not null;
+        Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curved ? curves : null, Exact = SampleMath.Of(r).Exact };
+        double[][] made = Vocoder.Process(mono, channels, rate, settings, r.Seed, cancellationToken);
+        float[][] limited = [.. made.Select(c => c.Select(v => (float)(Vocoder.LimitedD(v) / 32768.0)).ToArray())];
+        return Out(EncodeFloat(limited[0], stereo ? limited[1] : limited[0], rate, stereo));
+    }
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {

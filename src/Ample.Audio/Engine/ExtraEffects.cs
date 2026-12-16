@@ -179,8 +179,42 @@ internal abstract class ExtraEffect : IBlockRenderer
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", same), new RenderOutput("audio", same)]);
         }
 
+        // ample 3: a block with a float path reads and writes float takes (TakePrecision), so nothing is rounded to 16 bit here
+        if (HasFloatPath && FloatTake.Makes(BlockType, false, r.FloatMode)) return ValueTask.FromResult(ProcessFloat(r, cancellationToken));
         return ValueTask.FromResult(Process(r, cancellationToken));
     }
+
+    /// <summary>Gets a value indicating whether the block has <see cref="ProcessFloat"/>; its entry in <see cref="TakePrecision"/> says the same.</summary>
+    protected virtual bool HasFloatPath => false;
+
+    /// <summary>The float path: the same steps as <see cref="Process"/> on float samples, giving a float take.</summary>
+    /// <param name="r">The request.</param>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    /// <returns>The outputs.</returns>
+    protected virtual IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken) => throw new NotSupportedException(BlockType + " has no float path");
+
+    /// <summary>The input as float samples (a 16-bit take divides by 32768); a missing input is silence.</summary>
+    /// <param name="r">The request.</param>
+    /// <returns>The channels, the rate and whether the input is stereo.</returns>
+    protected static (float[] Left, float[] Right, int Rate, bool Stereo) FloatInput(RenderRequest r)
+    {
+        if (!r.Inputs.TryGetValue("in", out byte[]? input))
+        {
+            float[] silence = new float[r.BarCount * r.SamplesPerBar];
+            return (silence, silence, r.SampleRate, false);
+        }
+
+        (float[] left, float[] right, bool stereo, int rate) = FloatTake.Decode(input);
+        return (left, stereo ? right : left, rate, stereo);
+    }
+
+    /// <summary>A float take of one or two channels.</summary>
+    /// <param name="left">The left channel.</param>
+    /// <param name="right">The right channel.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <param name="stereo">Whether to write two channels.</param>
+    /// <returns>The WAV bytes.</returns>
+    protected static byte[] EncodeFloat(float[] left, float[] right, int rate, bool stereo) => FloatTake.Encode(left, stereo ? right : null, rate);
 
     protected abstract IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken);
 

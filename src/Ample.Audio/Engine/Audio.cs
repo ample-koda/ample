@@ -262,6 +262,23 @@ public static class AudioMeter
         return peak == 0 ? double.NegativeInfinity : 20 * Math.Log10(peak / 32768.0);   // sample-math-ok: a meter readout, never in a sample
     }
 
+    /// <summary>Gets the sample peak of a float take in dB relative to full scale (1.0), as it is, without a step to 16 bits.</summary>
+    public static double PeakDbfs(ReadOnlySpan<float> samples)
+    {
+        double peak = 0;
+        foreach (float s in samples) peak = Math.Max(peak, Math.Abs((double)s));
+        return peak == 0 ? double.NegativeInfinity : 20 * Math.Log10(peak);   // sample-math-ok: a meter readout, never in a sample
+    }
+
+    /// <summary>Gets the RMS level of a float take in dB relative to full scale (1.0).</summary>
+    public static double RmsDbfs(ReadOnlySpan<float> samples)
+    {
+        if (samples.IsEmpty) return double.NegativeInfinity;
+        double sum = 0;
+        foreach (float s in samples) sum += (double)s * s;
+        return sum == 0 ? double.NegativeInfinity : 10 * Math.Log10(sum / samples.Length);   // sample-math-ok: a meter readout, never in a sample
+    }
+
     /// <summary>Gets the RMS level in dB relative to full scale.</summary>
     public static double RmsDbfs(ReadOnlySpan<short> samples)
     {

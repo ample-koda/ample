@@ -201,6 +201,28 @@ internal sealed class BassKitRenderer : ExtraEffect
     /// <summary>A -100 to 100 percent parameter as the plugin's 0 to 1 value (0 % is the plugin's 0.5).</summary>
     internal static double Signed(Func<string, string> text, string name, double fallback) => (double)(float)((Math.Clamp(NumberOf(text(name), fallback), -100, 100) / 200) + 0.5);
 
+    /// <inheritdoc />
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        // the core runs on 1.0 = full scale already: the float take goes in and out without the 16-bit grid and without the clip
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        BassKitCore core = CoreOf(name => Text(r, name), rate);
+        float[] l = new float[left.Length], rr = new float[left.Length];
+        for (int i = 0; i < left.Length; i++)
+        {
+            if ((i & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+            double outL = left[i], outR = right[i];
+            core.Next(ref outL, ref outR);
+            l[i] = (float)outL;
+            rr[i] = (float)outR;
+        }
+
+        return Out(EncodeFloat(l, rr, rate, stereo));
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);

@@ -36,7 +36,7 @@ public sealed class DrumFeelTests
             + Drums("still", "  kit ample-legacy-v0.1.32\n  humanize 0\n")
             + Drums("swung", "  kit ample-legacy-v0.1.32\n  swing 50\n")
             + Drums("said", "  kit ample-legacy-v0.1.32\n  humanize 40\n  feel all\n");
-        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
+        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec, to: 3);   // the step 2 to 3
         AmpleDocument after = Parse(plan.Text);
         Assert.Equal(3, plan.To);
         Assert.Equal(DrumFeel.Legacy, Feel(after, "legacy"));

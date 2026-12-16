@@ -1,4 +1,5 @@
 import { barBeats } from './meter.mjs';
+import { floatAll } from './float-all.mjs';
 import { setName } from './drum-kits.mjs';
 import { isTableKit } from './drum-kit-names.mjs';
 import { RUSTY } from './drum-sample-set.mjs';
@@ -74,7 +75,7 @@ export async function renderBuiltinDrumChannels(params, seed, sampleRate, firstB
       const done = (data) => Object.assign(data.channels.map((channel) => new Float32Array(channel)), { warnings: data.warnings ?? [] });
       worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(done(data)));
       worker.onerror = (event) => reject(new Error(event.message || 'The built-in drum preview failed.'));
-      worker.postMessage({ params, seed: String(seed), sampleRate, firstBar, bars, activeBars, beatsPerBar: barBeats(), folders, context });
+      worker.postMessage({ params, seed: String(seed), sampleRate, firstBar, bars, activeBars, beatsPerBar: barBeats(), folders, context, floatAll: floatAll() });
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

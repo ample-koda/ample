@@ -12,11 +12,10 @@ public sealed class AmpleThreeTests
     private static BlockNode Block(AmpleDocument doc, string name) => doc.Blocks.Single(b => b.Name == name);
 
     [Fact]
-    public void The_current_version_is_3_and_new_text_states_it()
+    public void Stamp_writes_the_current_version()
     {
-        Assert.Equal(3, AmpleVersions.Current);
-        Assert.Equal("ample 3", AmpleVersions.Stated);
-        Assert.Equal("composition \"x\" { ample 3  tempo 100  master-seed 1 }", AmpleMigration.Stamp("composition \"x\" { ample 2  tempo 100  master-seed 1 }"));
+        Assert.Equal("ample " + AmpleVersions.Current, AmpleVersions.Stated);
+        Assert.Equal($"composition \"x\" {{ ample {AmpleVersions.Current}  tempo 100  master-seed 1 }}", AmpleMigration.Stamp("composition \"x\" { ample 2  tempo 100  master-seed 1 }"));
     }
 
     [Fact]
@@ -78,7 +77,7 @@ public sealed class AmpleThreeTests
         string text = Head2 + Llama
             + "\ndelay-llama off at 1 for 1 {\n  enabled off\n  from n.notes -> notes\n}\n"
             + "\ndelay-llama set at 1 for 1 {\n  limit clean\n  from n.notes -> notes\n}\n";
-        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
+        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec, to: 3);   // the step 2 to 3 (the llama knee)
         Assert.Equal(2, plan.From);
         Assert.Equal(3, plan.To);
         AmpleDocument after = Parse(plan.Text);
@@ -100,7 +99,7 @@ public sealed class AmpleThreeTests
     {
         Diagnostic note = Assert.Single(Parse(Head2 + Llama).Diagnostics, d => d.Code == "AMP1150");
         Assert.Equal(Severity.Info, note.Severity);
-        Assert.Equal("Migrate to ample 3", note.Fix!.Label);
+        Assert.Equal("Migrate to ample " + AmpleVersions.Current, note.Fix!.Label);
         Assert.Contains("limit " + LlamaLimit.Legacy, note.Fix.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(Parse(Head2 + "midi-clip n at 1 for 1 {\n  bars 1\n}\n").Diagnostics, d => d.Code is "AMP1150" or "AMP1133" or "AMP1118");
         Assert.DoesNotContain(Parse(Head3 + Llama).Diagnostics, d => d.Code is "AMP1150" or "AMP1133" or "AMP1118");
@@ -111,8 +110,8 @@ public sealed class AmpleThreeTests
     public void The_writing_note_of_an_ample_2_song_names_the_llama_step()
     {
         string note = AmpleVersions.WritingNote(Head2 + Llama)!;
-        Assert.Contains("The song is ample 2; the current version is 3", note, StringComparison.Ordinal);
+        Assert.Contains("The song is ample 2; the current version is " + AmpleVersions.Current, note, StringComparison.Ordinal);
         Assert.Contains("delay-llama", note, StringComparison.Ordinal);
-        Assert.Null(AmpleVersions.WritingNote(Head3 + Llama));
+        Assert.DoesNotContain("delay-llama", AmpleVersions.WritingNote(Head3 + Llama) ?? string.Empty, StringComparison.Ordinal);   // an ample 3 song has no llama step left
     }
 }

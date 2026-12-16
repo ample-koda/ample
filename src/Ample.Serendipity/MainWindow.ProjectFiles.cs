@@ -4,7 +4,6 @@ using Ample.Audio.IO;
 using Ample.Audio.Midi;
 using Ample.Core.Abstractions;
 using Ample.Language;
-using Ample.Storage.Projects;
 
 namespace Ample.Serendipity;
 

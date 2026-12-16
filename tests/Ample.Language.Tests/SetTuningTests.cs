@@ -59,7 +59,7 @@ public sealed class SetTuningTests
             + Block("bass", "sfz", "samples/keys.sfz")
             + Block("bass", "builtin", "analog-808")
             + Block("bass", "set", "pack:free/growlybass/sustain", "  tuning exact\n");
-        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
+        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec, to: 3);   // the step 2 to 3
         AmpleDocument after = Parse(plan.Text);
         Assert.Equal(3, plan.To);
         foreach (string n in (string[])["gb", "bl", "gg"]) Assert.Equal(SetTuning.Legacy, Tuning(after, n));

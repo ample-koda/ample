@@ -2,12 +2,12 @@ import { preRollBar, cutRange } from './pre-roll.mjs';
 import { splitAtBars } from './note-frames.mjs';
 import { messageMath } from './sample-math.mjs';
 
-const clip = (value) => Math.max(-1, Math.min(1, value));
+const clipTo = (float) => (float ? (value) => value : (value) => Math.max(-1, Math.min(1, value)));   // ample 3: no clip
 
 self.onmessage = ({ data }) => {
   try {
     // a note held over a bar line comes as the engine's midi block gives it: a piece per bar, each played as a note of its own (the engine reads no tie here); joined notes (ties join) already hold over the bar line and are not cut again
-    const M = messageMath(data.exact);   // the block's maths (#2515): the gain and the steps of the notes
+    const clip = clipTo(data.floatAll === true), M = messageMath(data.exact);   // the block's maths (#2515): the gain and the steps of the notes
     const { samples: raw, mode, gainDb, sampleRate, firstBar: rangeFirst, bars: rangeBars, samplesPerBar } = data, notes = data.joined ? data.notes : splitAtBars(data.notes, data.beatsPerBar ?? 4);
     const samples = raw.map((sample) => ({ pitch: sample.pitch, rate: sample.sourceRate / sampleRate, data: new Float32Array(sample.data) })).sort((a, b) => a.pitch - b.pitch);
     // a range starts early enough for the notes before it that still sound in it (pre-roll.mjs, #1813): a bass bar rings a bar, a note its length and a quarter second

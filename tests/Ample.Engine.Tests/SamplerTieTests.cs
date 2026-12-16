@@ -25,7 +25,7 @@ public sealed class SamplerTieTests
     private static readonly string LegacyMath = "  math " + MathReading.Legacy + "\n";
 
     private static string Song(int version, string mode, string notes, string extra = "") =>
-        $"composition \"t\" {{ ample {version}  tempo 120  master-seed 1 }}\n\nmidi-clip c {{\n  notes {notes}\n}}\n\n"
+        $"composition \"t\" {{ ample {version}{(version >= 3 ? "  takes 16" : "")}  tempo 120  master-seed 1 }}\n\nmidi-clip c {{\n  notes {notes}\n}}\n\n"
         + $"sampler voice {{\n{extra}  file hit.wav\n  root 60\n  mode {mode}\n  release 20\n  from c.notes -> notes\n}}\n";
 
     private const string Crossing = "1:2:4:60:100", Inside = "1:0:2:60:100";

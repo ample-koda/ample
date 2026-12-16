@@ -11,7 +11,7 @@ public sealed class VocoderLaterTests
     private const int Rate = 44100;
     private const int Bar = 8_000;   // samples of a bar
     private const int Frames = 3 * Bar;
-    private static readonly StreamTiming Timing = new(1, Bar, Rate, Rate);
+    private static readonly StreamTiming Timing = Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate);
 
     private static string Values(string name) => name == "mix" ? "60" : string.Empty;
 

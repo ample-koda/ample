@@ -141,6 +141,9 @@ public sealed partial class SegmentJobs
 
         public short[][]? Tail { get; set; }
 
+        // ample 3: the held tail as floats (null for a 16-bit song)
+        public float[][]? TailFloat { get; set; }
+
         public long TailStart { get; set; }
 
         public long TailEnd { get; set; }
@@ -246,12 +249,16 @@ public sealed partial class SegmentJobs
         double seconds = Stopwatch.GetElapsedTime(t0).TotalSeconds;
         double rate = seconds > 0 ? (end - from) / seconds : 0;   // the unit's frames per second of making it, its pre-roll included: what the start rule may count on
         short[][] frames = made.Frames;
+        float[][]? framesF = made.FloatFrames;
         if (state.Tail is { } tail) Blend(tail, frames);
+        if (framesF is not null && state.Tail is not null && state.TailFloat is { } tailF) Blend(tailF, framesF);
         int hold = end < input.Length ? (int)Math.Min(crossfade, (end - from) / 2) : 0;   // the last frames wait for the next unit's start to blend with
         int head = frames[0].Length - hold;
         short[][] part = hold == 0 ? frames : [frames[0][..head], frames[1][..head]];
         short[][]? held = hold == 0 ? null : [frames[0][head..], frames[1][head..]];
-        ApproximatePut put = input.PutApproximate(epoch, from, part, held, rate);
+        float[][]? partF = framesF is null ? null : hold == 0 ? framesF : [framesF[0][..head], framesF[1][..head]];
+        float[][]? heldF = framesF is null || hold == 0 ? null : [framesF[0][head..], framesF[1][head..]];
+        ApproximatePut put = input.PutApproximate(epoch, from, part, held, rate, partF, heldF);
         Interlocked.Increment(ref adaptiveUnits);
         Interlocked.Add(ref adaptiveFrames, made.RenderedFrames);
         Interlocked.Add(ref adaptiveBlocks, made.BlocksMade);
@@ -278,6 +285,7 @@ public sealed partial class SegmentJobs
         if (put == ApproximatePut.Taken && held is not null)
         {
             state.Tail = held;
+            state.TailFloat = heldF;
             state.TailStart = from + head;
             state.TailEnd = end;
         }
@@ -368,6 +376,16 @@ public sealed partial class SegmentJobs
 
     // a straight (equal-gain) fade over the tail's length. The two units hold the same stretch of the same song and are mostly the same samples: an equal-power fade would
     // raise such a stretch by up to 3 dB, this one leaves equal samples as they are. Whole numbers only, so every machine gets the same frames
+    // the same blend over floats (a float song): the tail and the new frames in double, one rounding to float
+    internal static void Blend(float[][] tail, float[][] frames)
+    {
+        int n = Math.Min(tail[0].Length, frames[0].Length);
+        for (int c = 0; c < 2; c++)
+        {
+            for (int i = 0; i < n; i++) frames[c][i] = (float)(tail[c][i] + (((double)frames[c][i] - tail[c][i]) * (i + 1) / (n + 1)));
+        }
+    }
+
     internal static void Blend(short[][] tail, short[][] frames)
     {
         int n = Math.Min(tail[0].Length, frames[0].Length);

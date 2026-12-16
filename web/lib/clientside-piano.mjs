@@ -1,5 +1,6 @@
 import { pianoWithGain } from './gain-curve.mjs';
 import { requireMath } from './sample-math.mjs';
+import { floatAll } from './float-all.mjs';
 
 export function pianoWorkingSetBytes(frames) { return frames * 8; }
 
@@ -21,7 +22,7 @@ export async function renderPianoChannels(notes, sampleRate, firstBar, bars, sam
       const take = (channel) => (params ? pianoWithGain(channel, params, { samplesPerBar, rate: sampleRate, firstBar }) : channel);
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(take(new Float32Array(data.channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local piano preview failed.'));
-      worker.postMessage({ notes, sampleRate, firstBar, bars, samplesPerBar, exact: M.exact });
+      worker.postMessage({ notes, sampleRate, firstBar, bars, samplesPerBar, exact: M.exact, floatAll: floatAll() });
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

@@ -99,6 +99,49 @@ public sealed class DistortionOversampler
         return hard ? Math.Clamp(v, -Top, Top) : v * Top / (Knee + Math.Abs(v));
     }
 
+    /// <summary>
+    /// The same shaping in double (ample 3): the taps divided by 65536, the points not rounded, the output not rounded. The scale is the 16-bit one (full scale 32768),
+    /// the soft curve and the hard clip keep their 32767 ceiling and 32768 knee. <see cref="Latency"/> zeros follow the end as in <see cref="Run"/>.
+    /// </summary>
+    /// <param name="x">The input at the 16-bit scale.</param>
+    /// <param name="count">The samples.</param>
+    /// <param name="gainAt">The drive (1 is 0 dB) of a sample index.</param>
+    /// <param name="hard">Hard clip, else the soft curve.</param>
+    /// <param name="driven">The output (at least <paramref name="count"/> long).</param>
+    public static void RunD(double[] x, int count, Func<int, double> gainAt, bool hard, double[] driven)
+    {
+        ArgumentNullException.ThrowIfNull(x);
+        ArgumentNullException.ThrowIfNull(gainAt);
+        ArgumentNullException.ThrowIfNull(driven);
+        double[] inputs = new double[2 * UpLength], points = new double[2 * Ring];
+        int inputAt = 0, pointAt = 0;
+        for (int t = 0; t < count + Latency; t++)
+        {
+            double gain = gainAt(Math.Clamp(t - (Latency / 2), 0, Math.Max(0, count - 1)));
+            double v = t < count ? x[t] : 0;
+            inputs[inputAt] = v;
+            inputs[inputAt + UpLength] = v;
+            int newest = inputAt + UpLength;
+            for (int phase = 0; phase < 4; phase++)
+            {
+                int[] taps = Up[phase];
+                double sum = 0;
+                for (int m = 0; m < taps.Length; m++) sum += taps[m] / 65536.0 * inputs[newest - m];
+                double driven4 = sum * gain;
+                double shaped = hard ? Math.Clamp(driven4, -32767.0, 32767.0) : driven4 * 32767.0 / (32768.0 + Math.Abs(driven4));
+                points[pointAt + phase] = shaped;
+                points[pointAt + phase + Ring] = shaped;
+            }
+
+            int centre = pointAt + Ring;
+            double acc = 0;
+            for (int j = 0; j < Down.Length; j++) acc += Down[j] / 65536.0 * points[centre - j];
+            inputAt = inputAt == UpLength - 1 ? 0 : inputAt + 1;
+            pointAt = pointAt == Ring - 4 ? 0 : pointAt + 4;
+            if (t >= Latency) driven[t - Latency] = acc;
+        }
+    }
+
     /// <summary>Forgets every sample (silence before the next one).</summary>
     public void Reset()
     {

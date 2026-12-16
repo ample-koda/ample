@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO;
 using System.Text;
 using Ample.Audio.Engine;
 using Ample.Audio.Midi;

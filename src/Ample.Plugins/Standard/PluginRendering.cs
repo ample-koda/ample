@@ -187,6 +187,21 @@ internal static class PluginRender
             StandardHost.Value(request.Block, "gain").Replace("dB", string.Empty, StringComparison.OrdinalIgnoreCase).Trim(),
             NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed) ? Math.Clamp(parsed, -60, 24) : 0;
         double gain = Math.Pow(10, db / 20);
+        if (FloatTake.Makes(request.Block.Type, false, request.FloatMode))
+        {
+            // ample 3: the plugin's floats times the gain at unit scale, no x32767, no round, no clamp
+            float[] fl = new float[length], fr = new float[length];
+            bool floatStereo = false;
+            for (int i = 0; i < length; i++)
+            {
+                fl[i] = (float)(audio[(i + latency) * 2] * gain);
+                fr[i] = (float)(audio[((i + latency) * 2) + 1] * gain);
+                floatStereo |= fl[i] != fr[i];
+            }
+
+            return FloatTake.Encode(fl, floatStereo ? fr : null, request.SampleRate);
+        }
+
         short[] left = new short[length], right = new short[length];
         bool stereo = false;
         for (int i = 0; i < length; i++)

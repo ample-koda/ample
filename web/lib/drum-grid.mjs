@@ -207,3 +207,6 @@ export const LEGACY_KIT = 'ample-legacy-v0.1.32';
 /** The kits that mean the drums sound of 0.1.32 (DrumKitCatalog.Legacy and LegacySpellings). */
 export const LEGACY_KITS = ['builtin', 'kit/tape', LEGACY_KIT];
 
+
+/** Whether every block with a float path keeps float takes (ample 3 without takes 16 and without the legacy word). */
+export const songFloatAll = (project) => (project?.floatAll ?? project?.FloatAll) === true;

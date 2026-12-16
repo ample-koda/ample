@@ -69,7 +69,10 @@ internal static class ProjectFilesApi
     internal static async Task<IResult> ExportTo(ProjectSession s, HttpContext c)
     {
         JsonElement body = await Body(c);
-        return Ok(ProjectExports.Start(s.Root, Str(body, "path"), Str(body, "format")));
+        int depth = body.TryGetProperty("bitDepth", out JsonElement d) && d.ValueKind == JsonValueKind.Number ? d.GetInt32() : 24;
+        bool limiter = !body.TryGetProperty("limiter", out JsonElement l) || l.ValueKind != JsonValueKind.False;
+        bool dither = !body.TryGetProperty("dither", out JsonElement dt) || dt.ValueKind != JsonValueKind.False;
+        return Ok(ProjectExports.Start(s.Root, Str(body, "path"), Str(body, "format"), new ProjectExports.ExportChoice(depth, limiter, dither)));
     }
 
     /// <summary>Streams an audio file of the project. (GET /api/project/audio)</summary>

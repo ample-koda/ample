@@ -672,6 +672,19 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             return instrumentStart == PlannerStart.Sequential && ctx.Adaptive is null ? Slice(Play(ctx, block, b), a, b) : Jump(ctx, block, a, b);
         }
 
+        if (FloatPlays is not null && FloatPlays.Contains(name) && Takes is not null && Takes.TryGetValue(name, out short[][]? played))
+        {
+            // a block that keeps a float take plays it (PulseSession built it); frames outside are silence
+            short[][] taken = [new short[b - a], new short[b - a]];
+            for (int c = 0; c < 2; c++)
+            {
+                short[] side = played[Math.Min(c, played.Length - 1)];
+                for (long i = Math.Max(0, a); i < Math.Min(b, side.Length); i++) taken[c][i - a] = side[i];
+            }
+
+            return taken;
+        }
+
         long length = Length(name);
         if (a < 0 || b > length)
         {
@@ -686,6 +699,9 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
 
             return y;
         }
+
+        // ample 3 (FloatMode All): a block that has a float form runs as floats end to end (SegmentPlanner.Float.cs) and gives 16-bit steps only to a reader of steps
+        if (b > a && UsesFloat(ctx, block, KeyOf(block) is not null)) return RoundSteps(FloatRange(ctx, name, a, b));
 
         if (block.Type is "mixer" or "bus") return Mix(ctx, block, a, b);
         if (block.Type == "crossfade") return Crossfade(ctx, block, a, b);
@@ -745,6 +761,9 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             buffer[(2 * f) + 1] = heard[1][f];
         }
 
+        // the master of a float song reads the float take of its input, as Build does (FloatMaster), not the 16-bit steps of it
+        bool floatFeed = FloatMixes is not null && FloatMixes.ContainsKey(input.Block) && twin is IFloatStreamingEffect floatMaster && floatMaster.TakesFloat(true);
+        if (floatFeed) FloatLane.Fill(FloatMixes![input.Block], start - shift, buffer);
         int[]? keyBuffer = KeyFrames(ctx, keyFrom, start - shift, b + latency - shift, count, length);   // the key at the same take frames as the sound that reaches the twin
 
         // one exact bar from its own saved state: stop at the bar line (as a state pass does), keep the state, then go on for the latency
@@ -754,7 +773,12 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         {
             ctx.Check();
             n = Math.Min(377, (learn && at < Bar ? Bar : count) - at);
-            if (keyBuffer is null) twin.Process(buffer.AsSpan(2 * at, 2 * n), n, start + at);
+            if (floatFeed)
+            {
+                ((IFloatStreamingEffect)twin).ProcessFloat(FloatLane.As(buffer.AsSpan(2 * at, 2 * n)), n, start + at);
+                FloatLane.Round(buffer.AsSpan(2 * at, 2 * n));   // a master gives 16-bit steps
+            }
+            else if (keyBuffer is null) twin.Process(buffer.AsSpan(2 * at, 2 * n), n, start + at);
             else ((IKeyedStreamingEffect)twin).Process(buffer.AsSpan(2 * at, 2 * n), keyBuffer.AsSpan(2 * at, 2 * n), n, start + at);
             if (learn && at + n == Bar) Learn(ctx, name, a, entry, ((IStatefulEffect)twin).SaveState());
         }
@@ -769,7 +793,8 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     private long TakeFrames(BlockNode block) => (long)BuildEngine.EffectiveBars(block, doc, ProjectRoot, spec) * Bar;
 
     // the song's stated version, as Build hands it to a renderer (BuildEngine: AmpleVersions.Of(doc.Project)); a twin reads its defaults by it (the llama's limit)
-    internal StreamTiming Timing(int firstBar, int bars) => new(firstBar, Bar, Rate, Rate, AmpleVersion: AmpleVersions.Of(doc.Project));
+    internal StreamTiming Timing(int firstBar, int bars) =>
+        new(firstBar, Bar, Rate, Rate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), FloatTakes: doc.Project?.FloatTakes == true, FloatAll: doc.Project?.FloatAll == true);
 
     // the instrument from its first frame to at least `to` (an instrument has no checkpoint yet: it plays from its start, once)
     private short[][] Play(PlanContext ctx, BlockNode block, long to)

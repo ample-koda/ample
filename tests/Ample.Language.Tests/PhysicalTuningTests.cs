@@ -51,7 +51,7 @@ public sealed class PhysicalTuningTests
             + Physical("cl", "  model clarinet\n")
             + Physical("none", string.Empty)
             + Physical("set", "  model sitar\n  tuning exact\n");
-        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
+        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec, to: 3);   // the step 2 to 3
         Assert.Equal(2, plan.From);
         Assert.Equal(3, plan.To);
         AmpleDocument after = Parse(plan.Text), before = Parse(text);

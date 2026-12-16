@@ -17,7 +17,7 @@ public sealed class FuseTwinBudgetTests
         // W46: ten seconds of stereo through sixteen twins at 48 kHz in buffers of 480; a guard against a twin that became very slow, not a benchmark of the machine
         Dictionary<string, string> none = [];
         string T(string name) => none.GetValueOrDefault(name, string.Empty);
-        StreamTiming timing = new(1, 96000, 48000, 48000);
+        StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, 96000, 48000, 48000);
         string[] types = ["eq", "compressor", "reverb", "delay", "chorus", "phaser", "filter", "distortion", "bitcrusher", "gate", "deesser", "width", "pan", "volume", "peq", "limiter"];
         IStreamingEffect[] chain = [.. types.Select(t => StreamingEffects.Create(t, T, 48000, 2, timing: timing) ?? throw new InvalidOperationException(t))];
         int[] buffer = new int[480 * 2];

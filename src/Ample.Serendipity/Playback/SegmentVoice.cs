@@ -14,7 +14,9 @@ public sealed class SegmentVoice : IAudioVoice
     private readonly int channels;
     private readonly short[] left = new short[Chunk], right = new short[Chunk];
     private readonly int[] whole = new int[2 * Chunk];
+    private readonly float[] wholeF = new float[2 * Chunk];
     private readonly float[] made = new float[2 * Chunk];
+    private readonly float[] leftF = new float[Chunk], rightF = new float[Chunk];
     private int seeks;
     private volatile bool paused;
     private int seen;
@@ -163,6 +165,18 @@ public sealed class SegmentVoice : IAudioVoice
 
     private int Direct(int want)
     {
+        if (input.HasFloat)
+        {
+            int got = input.PullFloat(leftF.AsSpan(0, want), rightF.AsSpan(0, want));   // ample 3: the floats of the float take, no 16-bit step
+            for (int f = 0; f < got; f++)
+            {
+                made[2 * f] = leftF[f];
+                made[(2 * f) + 1] = rightF[f];
+            }
+
+            return got;
+        }
+
         int n = input.Pull(left.AsSpan(0, want), right.AsSpan(0, want));
         for (int f = 0; f < n; f++)
         {
@@ -176,7 +190,18 @@ public sealed class SegmentVoice : IAudioVoice
     private int Resampled(int want)
     {
         int needed = Math.Min(Chunk, resampler!.Wanted(want));
-        if (needed > 0)
+        if (needed > 0 && input.HasFloat)
+        {
+            int got = input.PullFloat(leftF.AsSpan(0, needed), rightF.AsSpan(0, needed));
+            for (int f = 0; f < got; f++)
+            {
+                wholeF[2 * f] = leftF[f];
+                wholeF[(2 * f) + 1] = rightF[f];
+            }
+
+            resampler.Append(wholeF, got);
+        }
+        else if (needed > 0)
         {
             int n = input.Pull(left.AsSpan(0, needed), right.AsSpan(0, needed));
             for (int f = 0; f < n; f++)

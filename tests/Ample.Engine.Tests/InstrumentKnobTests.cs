@@ -38,7 +38,7 @@ public sealed class InstrumentKnobTests
     }
 
     private static IStreamingInstrument Twin(string type, string body, byte[]? notes) =>
-        StreamingInstruments.Create(Block(type, body), EngineRig.Spec.Templates[type], notes, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 1), Bars, 1, Path.GetTempPath())
+        StreamingInstruments.Create(Block(type, body), EngineRig.Spec.Templates[type], notes, new StreamTiming(1, Bar, Rate, Rate, 4, 1, false, false), Bars, 1, Path.GetTempPath())
         ?? throw new InvalidOperationException("no twin for " + type);
 
     private static byte[]? NotesOf(string type) => type == "drums" ? null : Notes;
@@ -232,7 +232,7 @@ public sealed class InstrumentKnobTests
             string song = "composition \"x\" { ample 2  tempo 120  master-seed 7 }\n\nmidi-clip m at 1 for 2 {\n  chords Am F\n}\n\nsynth lead {\n  from m.notes -> notes\n"
                 + patch.Replace("{0}", value, StringComparison.Ordinal) + "}\n";
             BlockNode block = Parser.Parse(song, EngineRig.Spec).Blocks.Single(b => b.Name == "lead");
-            return StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], notes, new StreamTiming(1, bar, rate, rate, AmpleVersion: 2), 2, 9, Path.GetTempPath())
+            return StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], notes, new StreamTiming(1, bar, rate, rate, 4, 2, false, false), 2, 9, Path.GetTempPath())
                 ?? throw new InvalidOperationException("no twin");
         }
 
@@ -293,7 +293,7 @@ public sealed class InstrumentKnobTests
         IStreamingInstrument bass = Twin("bass", string.Empty, Notes);
         Assert.False(((IRetunableInstrument)Twin("piano", string.Empty, Notes)).TakeOver(bass));
         Assert.False(((IRetunableInstrument)Twin("synth", string.Empty, Notes)).TakeOver(bass));
-        IStreamingInstrument shorter = StreamingInstruments.Create(Block("bass", string.Empty), EngineRig.Spec.Templates["bass"], Notes, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 1), 2, 1,
+        IStreamingInstrument shorter = StreamingInstruments.Create(Block("bass", string.Empty), EngineRig.Spec.Templates["bass"], Notes, new StreamTiming(1, Bar, Rate, Rate, 4, 1, false, false), 2, 1,
             Path.GetTempPath())!;
         Assert.False(((IRetunableInstrument)shorter).TakeOver(bass));
     }

@@ -8,7 +8,6 @@ using Ample.Engine.Engine;
 using Ample.Engine.Modules;
 using Ample.Language;
 using Ample.Plugins.Package;
-using Ample.Storage.Package;
 using Ample.Storage.Projects;
 using Ample.Storage.Takes;
 

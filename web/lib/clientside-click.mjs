@@ -4,14 +4,16 @@
  */
 
 import { barBeats } from './meter.mjs';
+import { floatAll } from './float-all.mjs';
 
 const burst = (samples, start, sampleRate, accent, step) => {
   const length = Math.min(Math.max(1, Math.trunc(sampleRate * 25 / 1000)), step);
   const period = Math.max(2, Math.trunc(sampleRate / (accent ? 1500 : 1000)));
   const peak = accent ? 16000 : 9000;
   for (let k = 0; k < length && start + k < samples.length; k++) {
-    const amplitude = Math.trunc(peak * (length - k) / length);
-    samples[start + k] = ((Math.trunc(k / Math.trunc(period / 2))) % 2 === 0 ? amplitude : -amplitude) / 32768;
+    // ample 3: the burst falls linearly with no integer step (ClickTake.FloatAt)
+    const amplitude = floatAll() ? peak * (length - k) / length : Math.trunc(peak * (length - k) / length);
+    samples[start + k] = Math.fround(((Math.trunc(k / Math.trunc(period / 2))) % 2 === 0 ? amplitude : -amplitude) / 32768);
   }
 };
 

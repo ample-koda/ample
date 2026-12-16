@@ -13,7 +13,7 @@ public static partial class StreamingEffects
         return new MdaLeslieStream(off, MdaLeslieRenderer.KnobsOf(Written), sampleRate, valuesOnly);
     }
 
-    private sealed class MdaLeslieStream(bool off, float[] knobs, int rate, bool valuesOnly) : IRetunableEffect, IStatefulEffect
+    private sealed class MdaLeslieStream(bool off, float[] knobs, int rate, bool valuesOnly) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
     {
         private const int Chunk = 256;
         private readonly bool isOff = off;
@@ -64,6 +64,40 @@ public static partial class StreamingEffects
             }
         }
 
+        /// <summary>Gets or sets a value indicating whether the effect reads and gives floats (ample 3): the core runs on the floats as they are, no 16-bit step.</summary>
+        public bool Floats { get; set; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame >= 0) take = takeFrame;
+            if (!started) core.StartAt(take);
+            started = true;
+            take += frames;
+            if (isOff) return;
+            for (int at = 0; at < frames; at += Chunk)
+            {
+                int n = Math.Min(Chunk, frames - at);
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    inL[i] = interleaved[j];
+                    inR[i] = interleaved[j + 1];
+                }
+
+                core.Process(inL.AsSpan(0, n), inR.AsSpan(0, n), outL.AsSpan(0, n), outR.AsSpan(0, n));
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    interleaved[j] = outL[i];
+                    interleaved[j + 1] = outR[i];
+                }
+            }
+        }
+
         public bool TryRetune(IStreamingEffect fresh)
         {
             if (fresh is not MdaLeslieStream other || other.isOff != isOff) return false;
@@ -99,14 +133,14 @@ public static partial class StreamingEffects
     }
 
     // the mda Loudness (MdaLoudnessCore): stereo only; the host blocks of 64 frames are counted from frame 0 of the take, as the build counts them
-    private static MdaLoudnessStream? MdaLoudness(Func<string, string> text, bool off, int sampleRate, int channels, bool valuesOnly)
+    private static MdaLoudnessStream? MdaLoudness(Func<string, string> text, bool off, int sampleRate, int channels, bool valuesOnly, bool floats = false)
     {
         if (channels != 2) return null;   // it always writes stereo (the cut mode feeds the left into the right)
         string? Written(string name) => text(name);
-        return new MdaLoudnessStream(off, MdaLoudnessRenderer.KnobsOf(Written), sampleRate, valuesOnly);
+        return new MdaLoudnessStream(off, MdaLoudnessRenderer.KnobsOf(Written), sampleRate, valuesOnly) { Floats = floats };
     }
 
-    private sealed class MdaLoudnessStream(bool off, float[] knobs, int rate, bool valuesOnly) : IRetunableEffect, IStatefulEffect
+    private sealed class MdaLoudnessStream(bool off, float[] knobs, int rate, bool valuesOnly) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
     {
         private const int Chunk = 256;
         private readonly bool isOff = off;
@@ -157,9 +191,43 @@ public static partial class StreamingEffects
             }
         }
 
+        /// <summary>Gets or sets a value indicating whether the effect reads and gives floats (ample 3): the core runs on the floats as they are, no 16-bit step.</summary>
+        public bool Floats { get; set; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame >= 0) take = takeFrame;
+            if (!started) core.StartAt(take);
+            started = true;
+            take += frames;
+            if (isOff) return;
+            for (int at = 0; at < frames; at += Chunk)
+            {
+                int n = Math.Min(Chunk, frames - at);
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    inL[i] = interleaved[j];
+                    inR[i] = interleaved[j + 1];
+                }
+
+                core.Process(inL.AsSpan(0, n), inR.AsSpan(0, n), outL.AsSpan(0, n), outR.AsSpan(0, n));
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    interleaved[j] = outL[i];
+                    interleaved[j + 1] = outR[i];
+                }
+            }
+        }
+
         public bool TryRetune(IStreamingEffect fresh)
         {
-            if (fresh is not MdaLoudnessStream other || other.isOff != isOff) return false;
+            if (fresh is not MdaLoudnessStream other || other.isOff != isOff || other.Floats != Floats) return false;
             other.knobs.CopyTo(knobs, 0);
             core.Set(knobs);
             return true;
@@ -199,7 +267,7 @@ public static partial class StreamingEffects
         return new MdaSubSynthStream(off, MdaSubSynthRenderer.KnobsOf(Written, sampleRate), valuesOnly);
     }
 
-    private sealed class MdaSubSynthStream(bool off, float[] knobs, bool valuesOnly) : IRetunableEffect, IStatefulEffect
+    private sealed class MdaSubSynthStream(bool off, float[] knobs, bool valuesOnly) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
     {
         private const int Chunk = 256;
         private readonly bool isOff = off;
@@ -246,6 +314,40 @@ public static partial class StreamingEffects
                     int j = 2 * (at + i);
                     interleaved[j] = MdaSubSynthRenderer.ToSample(outL[i]);
                     interleaved[j + 1] = MdaSubSynthRenderer.ToSample(outR[i]);
+                }
+            }
+        }
+
+        /// <summary>Gets or sets a value indicating whether the effect reads and gives floats (ample 3): the core runs on the floats as they are, no 16-bit step.</summary>
+        public bool Floats { get; set; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame >= 0) take = takeFrame;
+            if (!started) core.StartAt(take);
+            started = true;
+            take += frames;
+            if (isOff) return;
+            for (int at = 0; at < frames; at += Chunk)
+            {
+                int n = Math.Min(Chunk, frames - at);
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    inL[i] = interleaved[j];
+                    inR[i] = interleaved[j + 1];
+                }
+
+                core.Process(inL.AsSpan(0, n), inR.AsSpan(0, n), outL.AsSpan(0, n), outR.AsSpan(0, n));
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    interleaved[j] = outL[i];
+                    interleaved[j + 1] = outR[i];
                 }
             }
         }

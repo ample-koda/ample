@@ -7,7 +7,8 @@ import { faderGain, gainQ15Wide, volumeCurve } from './volume-auto.mjs';
 import { exp10 } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 import { gainFromCentiDb, hundredths } from './fixed-math.mjs';
 import { panGainsQ15 } from './live-pan-auto.mjs';
-import { floatMaster } from './float-take.mjs';
+import { floatMaster, floatMasterRender } from './float-take.mjs';
+import { floatAll } from './float-all.mjs';
 import { cutTail } from './master-tail.mjs';
 
 const gain = (text, fallback) => {
@@ -148,6 +149,7 @@ export async function masterAudioBuffer(audio, options, tempo, signal) {
 function floatMasterAudio(audio, options, tempo) {
   const ceiling = Math.max(-1200, Math.min(0, hundredths(options.limiter ?? '-1', -100)));
   const samplesPerBar = Math.floor(audio.sampleRate * (barBeats() * 60) / tempo), firstFrame = ((options.firstBar ?? 1) - 1) * samplesPerBar;
+  if (floatAll()) return { sampleRate: audio.sampleRate, channels: floatMasterRender(audio.channels, ceiling, audio.sampleRate) };   // ample 3: the master keeps floats
   const rounded = floatMaster(audio.channels, ceiling, audio.sampleRate, 0, firstFrame);
   return { sampleRate: audio.sampleRate, channels: rounded.map((channel) => Float32Array.from(channel, (v) => v / 32768)) };
 }

@@ -7,7 +7,8 @@ class OrbitKickProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.silence = new Silence();   // the channel and the lists of process() are made once: a block makes no garbage (#2744)
-    this.stage = new OrbitKickStage(sampleRate, options.processorOptions?.params || {});
+    // float: the song is ample 3 with float takes (the preview passes it; a 16-bit song keeps the grid)
+    this.stage = new OrbitKickStage(sampleRate, options.processorOptions?.params || {}, options.processorOptions?.float === true);
     this.port.onmessage = ({ data }) => { if (data.params) this.stage.configure(data.params); };
   }
 

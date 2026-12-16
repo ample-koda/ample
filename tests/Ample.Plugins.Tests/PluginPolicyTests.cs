@@ -11,11 +11,12 @@ public sealed class PluginPolicyTests
         Parser.Parse($"composition \"x\" {{ {head} }}\n\nplugin-instrument p at 1 for 1 {{\n  plugin \"clap.example.synth\"\n}}\n", Paths.Spec);
 
     [Fact]
-    public void A_song_in_ample_3_has_plugins_off_unless_it_says_on()
+    public void A_song_in_ample_2_has_plugins_off_unless_it_says_on_and_ample_3_has_them_on()
     {
-        Assert.Equal("AMP5004", PluginPolicy.Off("plugin-instrument", Parse("ample 3  tempo 100  master-seed 1"))![..7]);
-        Assert.Null(PluginPolicy.Off("plugin-instrument", Parse("ample 3  tempo 100  master-seed 1  features { plugins on }")));
-        Assert.Equal("AMP5004", PluginPolicy.Off("plugin-effect", Parse("ample 3  tempo 100  master-seed 1  features { plugins off }"))![..7]);
+        Assert.Equal("AMP5004", PluginPolicy.Off("plugin-instrument", Parse("ample 2  tempo 100  master-seed 1"))![..7]);
+        Assert.Null(PluginPolicy.Off("plugin-instrument", Parse("ample 2  tempo 100  master-seed 1  features { plugins on }")));
+        Assert.Equal("AMP5004", PluginPolicy.Off("plugin-effect", Parse("ample 2  tempo 100  master-seed 1  features { plugins off }"))![..7]);
+        Assert.Null(PluginPolicy.Off("plugin-instrument", Parse("ample 3  tempo 100  master-seed 1")));
     }
 
     [Fact]

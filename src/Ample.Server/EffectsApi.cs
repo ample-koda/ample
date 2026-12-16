@@ -181,6 +181,7 @@ internal static class EffectsApi
                     {
                         AmpleVersion = AmpleVersions.Of(document.Project),
                         FloatTakes = document.Project?.FloatTakes == true,
+                        FloatAll = document.Project?.FloatAll == true,
                     };
                     IReadOnlyList<RenderOutput> outputs = await renderer.RenderAsync(request, c.RequestAborted).ConfigureAwait(false);
                     byte[] rendered = outputs.FirstOrDefault(output => output.Role == "out")?.Data ?? throw new AmpleException("AMP5530", "The effect renderer returned no audio preview.");

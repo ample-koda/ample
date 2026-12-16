@@ -2,6 +2,7 @@
 // The two channels are summed and run through a 22-stage subtracting low pass; the rest becomes a head bump (a soft-saturating integrator that rotates through three
 // states) and a sub-octave bump (rectified, its sign turned at every second zero crossing). Both are added back to both channels. @ample:basskit
 import { GridScratch, gridRound, to16Block } from './sample-grid.mjs';
+import { floatAll } from './float-all.mjs';
 const SEED_LEFT = 0x9E3779B9, SEED_RIGHT = 0x85EBCA6B, FUZZ = 0.111, UINT_MAX = 4294967295;
 
 /** A percent text as the engine reads it: the leading number, clamped, as the plugin's float 0..1 value (BassKitRenderer.Unit / Signed). */
@@ -130,10 +131,11 @@ export class BassKitCore {
 /** The 16-bit grid of the build: the sample as the engine reads it in. */
 const ROTATE = new Float64Array(5);   // the register of rotateIn
 
-export const grid16 = (value) => Math.round(value * 32768) / 32768;
+export const grid16 = (value) => (floatAll() ? value : Math.round(value * 32768) / 32768);   // ample 3: no 16-bit grid
 
 /** Math.Round of .NET (half to even) on the 16-bit grid, clipped as FixedAudio.Clip: what the build writes for one output sample. */
 export function to16(value) {
+  if (floatAll()) return value;   // ample 3: the output is not rounded or clipped (ProcessFloat)
   const scaled = value * 32768, floor = Math.floor(scaled), diff = scaled - floor;
   const rounded = diff < 0.5 ? floor : diff > 0.5 ? floor + 1 : (floor % 2 === 0 ? floor : floor + 1);
   return Math.max(-32768, Math.min(32767, rounded)) / 32768;
@@ -151,11 +153,21 @@ export class BassKitStage {
     // the grid at both ends over the whole block (sample-grid.mjs): no number into or out of a call per sample (#2744)
     const core = this.core, inputs = core.inputs, mono = ins.length === 1, s = (this.scratch ??= new GridScratch()).of(end);
     const inL = s.inL, inR = s.inR, outL = s.outL, outR = s.outR;
-    gridRound(ins[0], inL, start, end); gridRound(ins[ins.length - 1], inR, start, end);
+    const float = floatAll();
+    if (float) {
+      for (let i = start; i < end; i++) { inL[i] = ins[0][i]; inR[i] = ins[ins.length - 1][i]; }
+    } else {
+      gridRound(ins[0], inL, start, end); gridRound(ins[ins.length - 1], inR, start, end);
+    }
     for (let i = start; i < end; i++) {
       inputs[0] = inL[i]; inputs[1] = inR[i];
       core.run();
       outL[i] = core.outLeft; outR[i] = mono ? core.outLeft : core.outRight;
+    }
+    if (float) {
+      for (let i = start; i < end; i++) outs[0][i] = outL[i];
+      if (outs.length > 1) for (let i = start; i < end; i++) outs[1][i] = outR[i];
+      return;
     }
     to16Block(outL, outs[0], start, end);
     if (outs.length > 1) to16Block(outR, outs[1], start, end);

@@ -884,25 +884,40 @@ public static partial class Parser
                     }
                     // AMP1118 (no version) and AMP1133 (an older version) are added at the end of the parse, with the migration as their fix (VersionOffer)
 
-                    // takes float: the song asks for float takes (ample 2 on); without it every take is 16-bit
-                    bool floatTakes = false;
+                    // takes: float (ample 2 on), 16, or float ample-legacy-v0.2.2 (the four float blocks of ample 2, kept in an ample 3 song);
+                    // nothing written: 16-bit takes, and from ample 3 float takes everywhere (TakePrecision)
+                    int songVersion = ample ?? AmpleVersions.Unstated;
+                    bool floatTakes = songVersion >= AmpleVersions.FloatAllFrom, floatAll = floatTakes;
                     if (composition.Takes is { } takesText)
                     {
                         int takesEnd = composition.TakesIndex + takesText.Length;
-                        if (takesText != "float")
+                        string[] takesWords = takesText.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                        Opts takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = "Write takes float, takes 16, or leave it out." };
+                        if (takesWords[0] == "16" && takesWords.Length == 1)
                         {
-                            Opts takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = "Write takes float, or leave it out for 16-bit takes." };
-                            Add(i, "AMP1142", Severity.Error, $"takes {takesText} is not a take format: the only one is float.", takesOpts);
+                            floatTakes = floatAll = false;
                         }
-                        else if ((ample ?? AmpleVersions.Unstated) < 2)
+                        else if (takesWords[0] != "float")
                         {
-                            const string hint = "Float takes come with ample 2: change the version, or leave takes float out.";
-                            Opts takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = hint };
+                            Add(i, "AMP1142", Severity.Error, $"takes {takesText} is not a take format: they are float and 16.", takesOpts);
+                            floatTakes = floatAll = false;
+                        }
+                        else if (songVersion < 2)
+                        {
+                            takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = "Float takes come with ample 2: change the version, or leave takes float out." };
                             Add(i, "AMP1143", Severity.Error, "takes float needs ample 2 or later.", takesOpts);
+                            floatTakes = floatAll = false;
+                        }
+                        else if (takesWords.Length > 1 && takesWords[1] != AmpleVersions.LegacyFloat)
+                        {
+                            takesOpts = new() { ColStart = composition.TakesIndex, ColEnd = takesEnd, Hint = "Write takes float " + AmpleVersions.LegacyFloat + ", or takes float." };
+                            Add(i, "AMP1155", Severity.Error, $"{takesWords[1]} is not a legacy float word.", takesOpts);
+                            floatTakes = floatAll = false;
                         }
                         else
                         {
                             floatTakes = true;
+                            floatAll = songVersion >= AmpleVersions.FloatAllFrom && takesWords.Length == 1;
                         }
                     }
 
@@ -926,7 +941,7 @@ public static partial class Parser
                         }
                     }
 
-                    Project = new ProjectInfo(Unquote(composition.Name), tempo, seed, i, ample, meterNumerator, meterDenominator, floatTakes) { Strict = strict };
+                    Project = new ProjectInfo(Unquote(composition.Name), tempo, seed, i, ample, meterNumerator, meterDenominator, floatTakes) { Strict = strict, FloatAll = floatAll };
                     if (line.StartsWith("project", StringComparison.Ordinal))
                     {
                         // the old word still works (the song builds as it is); the error offers the new one
@@ -3124,6 +3139,24 @@ public static partial class Parser
                         if (!TintNames.Contains(p.Value.Trim().Trim('"')))
                         {
                             Add(p.Line, "AMP2022", Severity.Error, $"Unknown tint \"{p.Value.Trim().Trim('"')}\" on {b.Name}.", new Opts { Needle = p.Name, Hint = "Use one of: " + string.Join(", ", TintNames) + "." });
+                        }
+
+                        continue;
+                    }
+
+                    if (p.Name == "takes" && !t.Parameters.ContainsKey("takes"))
+                    {
+                        // a block can keep its own take format (ample 3): takes 16 keeps a lo-fi effect 16-bit in a float song, takes float asks for float
+                        string word = p.Value.Trim().Trim('"');
+                        if (SongVersion < AmpleVersions.FloatAllFrom)
+                        {
+                            Opts old = new() { Needle = p.Name, Hint = "Change the version, or write takes on the composition line." };
+                            Add(p.Line, "AMP1151", Severity.Error, $"takes on {b.Name} needs ample 3 or later.", old);
+                        }
+                        else if (word is not ("16" or "float"))
+                        {
+                            Opts bad = new() { Needle = p.Name, Hint = "Write takes 16 or takes float." };
+                            Add(p.Line, "AMP1154", Severity.Error, $"takes {word} is not a take format of a block: float or 16.", bad);
                         }
 
                         continue;

@@ -3,6 +3,7 @@
 // added into the take one after the other with a clip at every add. Shared with the engine through the vectors of web/lib/dsp-vectors/ (sampler~*). @ample:voice-sampler
 import { curveAtSample } from './curve-at-note.mjs';
 import { exp2 } from './engine-math.mjs';
+import { floatAll } from './float-all.mjs';
 import { gainFromCentiDb } from './fixed-math.mjs';
 import { requireMath } from './sample-math.mjs';
 import { envelopeLevel } from './voice-core.mjs';
@@ -476,9 +477,11 @@ const samplerHit = (start, pitched, length, noteGain, hold, fade) => {
     return v;
   } };
 };
-const envelopeHit = (start, pitched, noteGain, amp, gate, rate, velocity, pitch, M) => {
+const envelopeHit = (start, pitched, noteGain, amp, gate, rate, velocity, pitch, M, float) => {
   const total = gate === MAX ? pitched.length : Math.min(pitched.length, gate + Math.ceil(amp.release * 4 * rate / 1000));
-  return { start, total, step: (i) => roundHalfEven(Math.floor(pitched[i] * noteGain / 32768) * envelopeLevel(amp, i, gate, rate, velocity, pitch, 0, M)) };
+  // ample 3 (EnvelopeSamplerHit.SampleWide): no integer step and no rounding
+  const level = (i) => envelopeLevel(amp, i, gate, rate, velocity, pitch, 0, M);
+  return { start, total, step: (i) => (float ? pitched[i] * noteGain / 32768 * level(i) : roundHalfEven(Math.floor(pitched[i] * noteGain / 32768) * level(i))) };
 };
 const chokedHit = (inner, cutAt, fade) => ({
   start: inner.start, total: Math.min(inner.total, cutAt + fade),
@@ -515,7 +518,8 @@ export function renderSampler(o) {
   const probe = { seen: false };
   const panned = !!two && (two.pan !== 0 || (two.zones ?? []).some((z) => z.pan !== 0) || (two.voice?.mods.some((m) => m.destination === 'amp.pan') ?? false)
     || (!!two.sfz && sfzZones(o, two.sfz, 0).some((z) => z.pan !== 0 || (z.sfz?.voice?.mods.some((m) => m.destination === 'amp.pan') ?? false))));
-  const pass = (sampleChannel, panSide) => hitsToBuffer(hitsOf(o, sampleChannel, panSide, probe), total);
+  const float = o.float ?? floatAll();   // ample 3: the hits are added without the clip (InstrumentOut.Hits)
+  const pass = (sampleChannel, panSide) => hitsToBuffer(hitsOf(o, sampleChannel, panSide, probe), total, float);
   if (panned) {
     const left = pass(1, 1), right = pass(2, 2);
     return { left: toFloat(left), right: toFloat(right) };
@@ -525,14 +529,14 @@ export function renderSampler(o) {
 }
 
 const toFloat = (buffer) => Float32Array.from(buffer, (v) => v / 32768);
-function hitsToBuffer(hits, total) {
+function hitsToBuffer(hits, total, float = false) {
   const buffer = new Int32Array(total);
   for (const hit of hits) {
     for (let s = 0; s < hit.total; s++) {
       const place = hit.start + s;
       if (place >= total) break;
       const v = hit.step(s);
-      if (place >= 0) buffer[place] = clip16(buffer[place] + v);
+      if (place >= 0) buffer[place] = float ? buffer[place] + v : clip16(buffer[place] + v);
     }
   }
   return buffer;
@@ -664,9 +668,11 @@ function hitsOf(o, sampleChannel, panSide, probe) {
           shapedFrames = reserveShaped(shapedFrames, Math.ceil(noteLength * stretch));
           const looped = loopedPart(skipped, loop, ampAt(atFrame), rate, two.keepFormants,
             sliceList ? sliceCents(two) : centsOf(two, notePitch - root, noteVelocity, zone.tune), Math.ceil(noteLength * stretch), Math.ceil((total - atFrame) * stretch));
-          return envelopeHit(atFrame, shaped(atFrame, looped, noteLength, notePitch, noteVelocity, true), level, ampAt(atFrame), Math.max(1, noteLength), rate, noteVelocity, notePitch, M);
+          return envelopeHit(atFrame, shaped(atFrame, looped, noteLength, notePitch, noteVelocity, true), level, ampAt(atFrame),
+            Math.max(1, noteLength), rate, noteVelocity, notePitch, M, o.float ?? floatAll());
         }
-        return envelopeHit(atFrame, shaped(atFrame, from, noteLength, notePitch, noteVelocity, hold), level, ampAt(atFrame), hold ? Math.max(1, noteLength) : MAX, rate, noteVelocity, notePitch, M);
+        return envelopeHit(atFrame, shaped(atFrame, from, noteLength, notePitch, noteVelocity, hold), level, ampAt(atFrame),
+          hold ? Math.max(1, noteLength) : MAX, rate, noteVelocity, notePitch, M, o.float ?? floatAll());
       };
       if (start < total) {
         struck.push({ index: hits.length, start, pitched, gain: noteGain, pitch: root + semitones, end: start + noteSamples, velocity, note: noteIndex, made });

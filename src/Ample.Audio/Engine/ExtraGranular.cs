@@ -10,6 +10,25 @@ internal sealed class GranularRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
+        (double[] l, double[] rr) = Grains(r, [.. left.Select(v => (double)v)], [.. right.Select(v => (double)v)], rate, stereo, cancellationToken);
+        short[] ls = Dsp.ToShort(l);
+        return Out(Encode(ls, stereo ? Dsp.ToShort(rr) : ls, rate, stereo));
+    }
+
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        (double[] l, double[] rr) = Grains(r, [.. left.Select(v => v * 32768.0)], [.. right.Select(v => v * 32768.0)], rate, stereo, cancellationToken);
+        float[] fl = [.. l.Select(v => (float)(v / 32768.0))];
+        return Out(EncodeFloat(fl, stereo ? [.. rr.Select(v => (float)(v / 32768.0))] : fl, rate, stereo));
+    }
+
+    // the grains in double at the 16-bit scale; the 16-bit path rounds the result, the float path does not
+    private static (double[] Left, double[] Right) Grains(RenderRequest r, double[] left, double[] right, int rate, bool stereo, CancellationToken cancellationToken)
+    {
         SampleMath m = SampleMath.Of(r);
         int n = left.Length;
         int grain = Math.Max(64, (int)(Math.Clamp(Num(r, "grain", 120), 10, 1000) * rate / 1000));
@@ -87,7 +106,6 @@ internal sealed class GranularRenderer : ExtraEffect
             }
         }
 
-        short[] ls = Dsp.ToShort(l);
-        return Out(Encode(ls, stereo ? Dsp.ToShort(rr) : ls, rate, stereo));
+        return (l, rr);
     }
 }

@@ -150,7 +150,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
     public void The_audio_thread_does_not_allocate_while_instruments_play_a_take_full_of_hits()
     {
         // ZI3: a synth with many overlapping notes and a drums block with a busy pattern (a live bottom without notes), through a chain, across the loop of the take
-        StreamTiming timing = new(1, 96000, 48000, 48000);   // one bar is two seconds: the 240 renders below wrap the loop
+        StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, 96000, 48000, 48000);   // one bar is two seconds: the 240 renders below wrap the loop
         System.Text.StringBuilder json = new("{\"notes\":[");
         for (int i = 0; i < 64; i++)
         {
@@ -288,7 +288,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
         chain.SetOutputRate(Rate);
         Dictionary<string, string> values = new(StringComparer.Ordinal) { ["wave"] = "saw", ["release"] = "300" };
         byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"beat\":0,\"beats\":3,\"pitch\":48,\"velocity\":100}]}");
-        IStreamingInstrument synth = StreamingInstruments.Create("synth", n => values.GetValueOrDefault(n, string.Empty), notes, new(1, 88200, SongRate, SongRate), 1)!;
+        IStreamingInstrument synth = StreamingInstruments.Create("synth", n => values.GetValueOrDefault(n, string.Empty), notes, Ample.Testing.TwinTimings.Sixteen(1, 88200, SongRate, SongRate), 1)!;
         FuseChainVoice played = new(new InstrumentInput(synth, SongRate, 2), []);
         played.SetOutputRate(Rate);
         Assert.Equal(Rate, chain.OutputRate);

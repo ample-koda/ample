@@ -86,4 +86,39 @@ internal static class ResonantFilter
 
         return y;
     }
+
+    /// <summary>The filter in double (ample 3): the coefficients and state of the int Process, no rounding between passes and no clamp.</summary>
+    /// <param name="x">The samples at the 16-bit scale.</param>
+    /// <param name="cutoffs">The cutoff for every sample.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <param name="shape">The shape.</param>
+    /// <param name="resonance">Resonance in percent, used when resonances is null.</param>
+    /// <param name="resonances">The resonance for every sample, or null.</param>
+    /// <param name="passes">How many times the filter runs in a row.</param>
+    /// <param name="unit">The parts of a hertz and of a percent in cutoffs and resonances.</param>
+    /// <returns>The filtered samples.</returns>
+    internal static double[] ProcessD(double[] x, int[] cutoffs, int rate, int shape, double resonance, int[]? resonances, int passes, double unit = 1)
+    {
+        double[] y = x;
+        for (int p = 0; p < Math.Max(1, passes); p++) y = PassD(y, cutoffs, rate, shape, resonance, resonances, unit);
+        return y;
+    }
+
+    private static double[] PassD(double[] x, int[] cutoffs, int rate, int shape, double resonance, int[]? resonances, double unit)
+    {
+        double[] y = new double[x.Length];
+        double k = 1 / QOf(resonance), ic1 = 0, ic2 = 0;
+        for (int i = 0; i < x.Length; i++)
+        {
+            if (resonances is not null) k = 1 / QOf(resonances[i] / unit);
+            double g = EngineMath.Tan(Math.PI * Math.Min(cutoffs[i] / unit, rate * 0.45) / rate);
+            double a1 = 1 / (1 + (g * (g + k))), a2 = g * a1, a3 = g * a2;
+            double v3 = x[i] - ic2, v1 = (a1 * ic1) + (a2 * v3), v2 = ic2 + (a2 * ic1) + (a3 * v3);
+            ic1 = (2 * v1) - ic1;
+            ic2 = (2 * v2) - ic2;
+            y[i] = shape switch { HighPass => x[i] - (k * v1) - v2, BandPass => k * v1, Notch => x[i] - (k * v1), _ => v2 };
+        }
+
+        return y;
+    }
 }

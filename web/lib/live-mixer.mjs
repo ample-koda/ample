@@ -3,6 +3,7 @@
 import { panGains } from './mix-laws.mjs';
 import { serverDb } from './server-int.mjs';
 import { faderGain } from './volume-auto.mjs';
+import { floatAll } from './float-all.mjs';
 import { exp10 } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 /** A whole number as the server reads it (int.TryParse): an optional sign and digits only. "-12.041", "6dB" or "x" are not numbers there, and the lane then gets 0. */
@@ -72,9 +73,10 @@ export function sendGraph(context, lanes) {
 /** The region merge (issue 79): the body of a loop and its processed seam add up, and the sum saturates at full scale like the 16 bit sum of the build. Lane 0 is the body, lane 1 the region. */
 export function regionMergeGraph(context) {
   const nodes = [], make = (node) => { nodes.push(node); return node; };
-  const output = make(context.createGain()), saturate = make(context.createWaveShaper());
-  saturate.curve = Float32Array.of(-1, 1);   // a straight line between the full scales: what lies outside them stays on them
-  saturate.connect(output);
+  const output = make(context.createGain());
+  // ample 3: a float sum passes full scale (the float take has no clamp); before it, the 16 bit sum saturates
+  const saturate = floatAll() ? output : make(context.createWaveShaper());
+  if (saturate !== output) { saturate.curve = Float32Array.of(-1, 1); saturate.connect(output); }   // a straight line between the full scales: what lies outside them stays on them
   const inputs = [0, 1].map(() => { const input = make(context.createGain()); input.channelCount = 2; input.channelCountMode = 'explicit'; input.connect(saturate); return input; });
   return { lanes: inputs, update() { /* nothing to set: a region merge has no knobs */ }, setLane() {}, output, dispose: () => nodes.forEach((node) => node.disconnect()) };
 }

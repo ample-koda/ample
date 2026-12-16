@@ -83,8 +83,21 @@ internal static class FinalsApi
             wav = copy.ToArray();
         }
 
-        (StereoBuffer buffer, int rate) = StereoWav.Decode(wav);
-        StereoBuffer cut = FinalsStore.Cut(buffer, rate, parsed.Project?.Tempo ?? 92, info.Spec);
+        StereoBuffer cut;
+        int rate;
+        if (FloatTake.Is(wav))
+        {
+            // a float master (ample 3): cut and faded as floats, rounded once into the 16-bit file
+            (float[] fl, float[] fr, bool floatStereo, rate) = FloatTake.Decode(wav);
+            (float[] cl, float[] cr) = FinalsStore.CutFloat(fl, floatStereo ? fr : fl, rate, parsed.Project?.Tempo ?? 92, info.Spec);
+            cut = new StereoBuffer([.. cl.Select(v => (short)FloatTake.Round(v))], [.. cr.Select(v => (short)FloatTake.Round(v))]);
+        }
+        else
+        {
+            (StereoBuffer buffer, rate) = StereoWav.Decode(wav);
+            cut = FinalsStore.Cut(buffer, rate, parsed.Project?.Tempo ?? 92, info.Spec);
+        }
+
         byte[] cutWav = StereoWav.Encode(cut, rate);
         byte[] output = cutWav;
         string encoder = "none";

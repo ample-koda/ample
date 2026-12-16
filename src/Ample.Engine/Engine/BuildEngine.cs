@@ -1209,7 +1209,9 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             ["source"] = new { block.Type, block.Name, block.Class, block.Version, block.Parts, Froms = block.Froms.Select(f => new { f.Block, f.Output, f.Input, f.Disabled }) },
         };
         if (block.Sections.Count > 0) settings["sections"] = UnitValues.SectionValues(block.Sections, template.Sections);   // the voices of a drum-voice and the like are the sound too
-        if (FloatTake.Makes(block.Type, block.Sections.Count > 0, doc.Project?.FloatTakes == true)) settings["take"] = "float";
+        FloatMode songMode = TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
+        FloatMode takeMode = TakePrecision.BlockMode(songMode, block.Parameters.FirstOrDefault(p => p.Name == "takes")?.Value);
+        if (FloatTake.Makes(block.Type, block.Sections.Count > 0, takeMode)) settings["take"] = takeMode == FloatMode.All ? "float-all" : "float";   // old plans keep "float"
         if (doc.Project is { } meterOf && (meterOf.MeterNumerator != 4 || meterOf.MeterDenominator != 4)) settings["meter"] = $"{meterOf.MeterNumerator}/{meterOf.MeterDenominator}";
         if (ov?.Parameters is { Count: > 0 } effectiveParameters)
             settings["variantChanges"] = effectiveParameters.Select(parameter => new { name = parameter.Key, from = ov.ParameterOriginals?.GetValueOrDefault(parameter.Key) ?? string.Empty, to = parameter.Value }).ToArray();
@@ -1315,6 +1317,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
                 BeatsPerBar = doc.Project?.BeatsPerBar ?? 4.0,
                 AmpleVersion = AmpleVersions.Of(doc.Project),
                 FloatTakes = doc.Project?.FloatTakes == true,
+                FloatAll = doc.Project?.FloatAll == true,
                 ExactSamplesPerBar = (doc.Project?.BeatsPerBar ?? 4.0) * 60.0 * rate * 1000 / tempoMilli,
                 Blocks = voiceBlocks,
                 SynthSound = block.Type == "drums" ? DrumSynthSounds.For(doc, spec, renderers, rate, projectRoot, ampleRoot, spb, cancellationToken) : null,

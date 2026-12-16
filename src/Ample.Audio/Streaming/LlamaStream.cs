@@ -94,7 +94,7 @@ internal sealed class LlamaCurve
 /// The grains of a voice that are still ringing, the voice's envelope, glide, vibrato and random stream, the echo lines and the leveler are the state
 /// (<see cref="SaveState"/>); a start inside the take needs it, so <see cref="SkipTo"/> says false except at the first frame.
 /// </summary>
-internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
+internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument, IFloatInstrument
 {
     private const int Chunk = 512;
     private const double Feedback = 0.45;
@@ -338,6 +338,37 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
 
                 (double left, double right) = Step(Position, owners[f]);
                 int l = Round(left), r = Round(right);
+                interleaved[at] = l;
+                for (int c = 1; c < channels; c++) interleaved[at + c] = stereo && c == 1 ? r : l;
+            }
+
+            done += n;
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool GivesFloat => FloatTake.Makes("delay-llama", false, request.FloatMode);
+
+    /// <inheritdoc/>
+    public void RenderFloat(Span<float> interleaved, int frames, int channels)
+    {
+        int done = 0;
+        while (done < frames)
+        {
+            int n = Math.Min(Chunk, frames - done);
+            FillOwners(Position, n);
+            for (int f = 0; f < n; f++, Position++)
+            {
+                int at = (done + f) * channels;
+                if (silent || Position >= length)
+                {
+                    for (int c = 0; c < channels; c++) interleaved[at + c] = 0;
+                    continue;
+                }
+
+                // the build's float take: the same scale (1.0 is 32767 of 32768), nothing rounded
+                (double left, double right) = Step(Position, owners[f]);
+                float l = (float)(left * 32767.0 / 32768.0), r = (float)(right * 32767.0 / 32768.0);
                 interleaved[at] = l;
                 for (int c = 1; c < channels; c++) interleaved[at + c] = stereo && c == 1 ? r : l;
             }

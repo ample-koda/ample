@@ -5,6 +5,7 @@
 // difference stays far below the 16-bit grid (the vectors measure it).
 import { REGISTER, mathOf, PLATFORM } from './sample-math.mjs';
 import { GridScratch, gridRound, to16Block } from './sample-grid.mjs';
+import { floatAll } from './float-all.mjs';
 const SEED_LEFT = 0x9E3779B9, SEED_RIGHT = 0x85EBCA6B;
 
 /** A percent text as the engine reads it: the leading number, clamped, as the plugin's float 0..1 value (OrbitKickRenderer.Unit). */
@@ -85,10 +86,11 @@ export class OrbitKickCore {
   }
 }
 /** The 16-bit grid of the build: the sample as the engine reads it in. */
-export const grid16 = (value) => Math.round(value * 32768) / 32768;
+export const grid16 = (value) => (floatAll() ? value : Math.round(value * 32768) / 32768);   // ample 3: no 16-bit grid
 
 /** Math.Round of .NET (half to even) on the 16-bit grid, clipped as FixedAudio.Clip: what the build writes for one output sample. */
 export function to16(value) {
+  if (floatAll()) return value;   // ample 3: the output is not rounded or clipped (ProcessFloat)
   const scaled = value * 32768, floor = Math.floor(scaled), diff = scaled - floor;
   const rounded = diff < 0.5 ? floor : diff > 0.5 ? floor + 1 : (floor % 2 === 0 ? floor : floor + 1);
   return Math.max(-32768, Math.min(32767, rounded)) / 32768;
@@ -96,7 +98,8 @@ export function to16(value) {
 
 /** The live block: the core in blocks of the audio thread, with the sound on the 16-bit grid of the build at both ends (orbitkick-worklet.mjs runs it). */
 export class OrbitKickStage {
-  constructor(rate, params = {}) { this.rate = rate; this.core = new OrbitKickCore(rate, orbitkickSettings(params)); }
+  // float: ample 3 (float-all), the sound in and out as floats, no grid at either end (twin of OrbitKickRenderer.ProcessFloat)
+  constructor(rate, params = {}, float = false) { this.rate = rate; this.float = float; this.core = new OrbitKickCore(rate, orbitkickSettings(params)); }
 
   /** New values: the same state goes on. */
   configure(params = {}) { this.core.retune(this.rate, orbitkickSettings(params)); }
@@ -106,11 +109,17 @@ export class OrbitKickStage {
     // the grid at both ends over the whole block (sample-grid.mjs): no number into or out of a call per sample (#2744)
     const core = this.core, inputs = core.inputs, mono = ins.length === 1, s = (this.scratch ??= new GridScratch()).of(end);
     const inL = s.inL, inR = s.inR, outL = s.outL, outR = s.outR;
-    gridRound(ins[0], inL, start, end); gridRound(ins[ins.length - 1], inR, start, end);
+    if (this.float) { for (let i = start; i < end; i++) { inL[i] = ins[0][i]; inR[i] = ins[ins.length - 1][i]; } }
+    else { gridRound(ins[0], inL, start, end); gridRound(ins[ins.length - 1], inR, start, end); }
     for (let i = start; i < end; i++) {
       inputs[0] = inL[i]; inputs[1] = inR[i];
       core.run();
       outL[i] = core.outLeft; outR[i] = mono ? core.outLeft : core.outRight;
+    }
+    if (this.float) {
+      outs[0].set(outL.subarray(start, end), start);
+      if (outs.length > 1) outs[1].set(outR.subarray(start, end), start);
+      return;
     }
     to16Block(outL, outs[0], start, end);
     if (outs.length > 1) to16Block(outR, outs[1], start, end);

@@ -37,7 +37,7 @@ public sealed class PulseMdaPianoTwinTests
     private static IStreamingInstrument? TwinOf(AmpleDocument doc, byte[] notes)
     {
         BlockNode node = doc.Blocks.Single(b => b.Name == "bell");
-        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], notes, new StreamTiming(1, P.Bar, P.Rate, P.Rate), Bars,
+        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], notes, Ample.Testing.TwinTimings.Sixteen(1, P.Bar, P.Rate, P.Rate), Bars,
             BuildEngine.SongSeed(doc, node), string.Empty);
     }
 

@@ -120,7 +120,7 @@ public sealed class FaderTests
         const int bars = 3;
         short[] built = await RenderAsync($"  gain {gain}\n  fader {fader}\n  fader-curve {curve}\n", bars);
         string Text(string n) => n switch { "gain" => gain, "fader" => fader, "fader-curve" => curve, _ => string.Empty };
-        IStreamingEffect live = StreamingEffects.Create("volume", Text, Rate, 2, timing: new StreamTiming(1, Bar, Rate, Rate))!;
+        IStreamingEffect live = StreamingEffects.Create("volume", Text, Rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate))!;
         Assert.NotNull(live);
         int[] frames = new int[2 * bars * Bar];
         for (int i = 0; i < bars * Bar; i++) frames[2 * i] = frames[(2 * i) + 1] = Level;

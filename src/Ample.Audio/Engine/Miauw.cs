@@ -403,7 +403,7 @@ internal sealed class MiauwRenderer : IBlockRenderer
         int length = checked(r.BarCount * r.SamplesPerBar);
         if (Text("enabled").Trim().Trim('"') == "off")
         {
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(new short[length], r.SampleRate, cancellationToken))]);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Silence(length, r.SampleRate, InstrumentOut.Floats("miauw", r), cancellationToken))]);
         }
 
         double tempo = 60.0 * r.SampleRate * r.BeatsPerBar / r.SamplesPerBar;
@@ -434,6 +434,14 @@ internal sealed class MiauwRenderer : IBlockRenderer
         }
 
         cat.Render(left, right, done, length);
+        if (InstrumentOut.Floats("miauw", r))
+        {
+            // ample 3: the unit-scale sound as it is (the 32767 of the 16-bit take kept as the level), no rounding, no clip
+            float[] fl = [.. left.Select(v => (float)(v * 32767.0 / 32768.0))];
+            float[] fr = [.. right.Select(v => (float)(v * 32767.0 / 32768.0))];
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(fl, fl.AsSpan().SequenceEqual(fr) ? null : fr, r.SampleRate))]);
+        }
+
         short[] l = [.. left.Select(v => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue))];
         short[] rr = [.. right.Select(v => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue))];
         byte[] wav = l.AsSpan().SequenceEqual(rr) ? Wav.Encode(l, r.SampleRate, cancellationToken) : StereoWav.Encode(new StereoBuffer(l, rr), r.SampleRate);

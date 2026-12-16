@@ -4798,9 +4798,9 @@
       "code": "AMP1142",
       "severity": "error",
       "title": "An unknown take format",
-      "explanation": "The composition line knows one take format: takes float. Without it every take is 16-bit.",
-      "wrongExample": "composition \"song\" { ample 2  takes 24  tempo 120  master-seed 7 }",
-      "rightExample": "composition \"song\" { ample 2  takes float  tempo 120  master-seed 7 }",
+      "explanation": "The composition line knows two take formats: takes float and takes 16. Without it every take is 16-bit before ample 3 and float in ample 3.",
+      "wrongExample": "composition \"song\" { ample 3  takes 24  tempo 120  master-seed 7 }",
+      "rightExample": "composition \"song\" { ample 3  takes 16  tempo 120  master-seed 7 }",
       "since": "2.0",
       "retired": false,
       "stage": "static"
@@ -4813,6 +4813,50 @@
       "wrongExample": "composition \"song\" { ample 1  takes float  tempo 120  master-seed 7 }",
       "rightExample": "composition \"song\" { ample 2  takes float  tempo 120  master-seed 7 }",
       "since": "2.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1155",
+      "severity": "error",
+      "title": "An unknown legacy float word",
+      "explanation": "takes float may be followed by ample-legacy-v0.2.2: float takes in the four blocks of ample 2 (mixer, bus, volume, synth with sections) in an ample 3 song. No other word is known.",
+      "wrongExample": "composition \"song\" { ample 3  takes float ample-legacy-v9  tempo 120  master-seed 7 }",
+      "rightExample": "composition \"song\" { ample 3  takes float ample-legacy-v0.2.2  tempo 120  master-seed 7 }",
+      "since": "4.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1151",
+      "severity": "error",
+      "title": "takes on a block needs ample 3",
+      "explanation": "A block can keep its own take format with takes 16 or takes float from ample 3 on.",
+      "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
+      "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
+      "since": "4.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1153",
+      "severity": "info",
+      "title": "A block rounds a float take to 16 bit",
+      "explanation": "A block of a float song reads a float take and has no float path, so the chain rounds to 16 bit there. Write takes 16 on the block to keep it on purpose.",
+      "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\nmixer m at 1 for 1 {\n}\n\nchorus c at 1 for 1 {\n  audio <- m.audio\n}",
+      "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\nmixer m at 1 for 1 {\n}\n\nchorus c at 1 for 1 {\n  takes 16\n  audio <- m.audio\n}",
+      "since": "4.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP1154",
+      "severity": "error",
+      "title": "An unknown take format of a block",
+      "explanation": "The takes of a block is 16 or float.",
+      "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 24\n}",
+      "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
+      "since": "4.0",
       "retired": false,
       "stage": "static"
     },

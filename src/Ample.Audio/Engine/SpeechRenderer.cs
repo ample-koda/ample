@@ -267,8 +267,11 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             ? perPhrase ? RenderPhrases(speechRequest, inputText, originSample, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
             : engine == "flite" ? FliteSpeechEngine.Render(speechRequest, cancellationToken) : HumanicoSpeechEngine.Render(speechRequest, cancellationToken)
             : new([], request.SampleRate, [], IdentityOf(engine, voice));
+        // ample 3: the word mix is summed in double with no rounding and no clip (wide, 16-bit scale); the engines' PCM stays 16-bit source data
+        bool floating = InstrumentOut.Floats("speech", request);
+        double[]? wide = floating && mode == "words" && request.ActiveBars.Count > 0 ? new double[output.Length] : null;
         SpeechWordsRender musical = mode == "words" && request.ActiveBars.Count > 0
-            ? RenderWords(request, output, inputText, rate, pitch, fitMaxRate, durationPolicy, engine,
+            ? RenderWords(request, output, wide, inputText, rate, pitch, fitMaxRate, durationPolicy, engine,
                 maxWorkingSamples, maxNoteEvents, brightness, userLexicon, voice, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
             : new([], []);
         IReadOnlyList<SpeechWordTiming> musicalTimings = musical.Timings;
@@ -276,9 +279,11 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         cancellationToken.ThrowIfCancellationRequested();
         // level matched: the same gain is equally loud for every engine
         double levelDb = level == SpeechLevels.Matched ? SpeechLevels.OffsetDb(engine)
-            : level == SpeechLevels.Peak ? PeakOffsetDb(output, SampleMath.Of(request)) : 0;
+            : level == SpeechLevels.Peak ? (wide is not null ? PeakOffsetDbWide(wide, SampleMath.Of(request)) : PeakOffsetDb(output, SampleMath.Of(request))) : 0;
         double[]? gainCurve = CurveOf("gain");
-        long gainClipped = gainCurve is null ? ApplyGain(output, gainDb + levelDb, cancellationToken) : ApplyGainCurve(output, gainCurve, levelDb, cancellationToken);
+        // ample 3: the gain stage in double without the rounding and the clip to 16 bits; the take is float (the engines give 16-bit PCM, the mix of words clips at 16 bits)
+        float[]? floated = floating ? GainFloat(wide ?? [.. output.Select(s => (double)s)], gainCurve, gainDb + levelDb, levelDb, cancellationToken) : null;
+        long gainClipped = floating ? 0 : gainCurve is null ? ApplyGain(output, gainDb + levelDb, cancellationToken) : ApplyGainCurve(output, gainCurve, levelDb, cancellationToken);
         // saturation is never the normal strategy and never silent: it is reported with the take (kind and the number of samples that were cut)
         List<SpeechWarning> reported = [.. musical.Warnings];
         if (musical.MixClippedSamples > 0) reported.Add(new("mix-clipped", -1) { Samples = musical.MixClippedSamples });
@@ -329,7 +334,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             }
         });
         cancellationToken.ThrowIfCancellationRequested();
-        byte[] wav = Wav.Encode(output, request.SampleRate, cancellationToken);
+        byte[] wav = floated is not null ? FloatTake.Encode(floated, null, request.SampleRate) : Wav.Encode(output, request.SampleRate, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", wav) { MetadataJson = metadata }]);
     }
@@ -424,6 +429,30 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         return new SpeechResult([.. samples], whole.SampleRate, words, identity) { Spans = spans };
     }
 
+    /// <summary>
+    /// The gain stage of a float song (ample 3): the same factors as <see cref="ApplyGain"/> and <see cref="ApplyGainCurve"/>,
+    /// the samples divided by 32768 as floats, no rounding and no clip.
+    /// </summary>
+    private static float[] GainFloat(double[] samples, double[]? gainCurve, double fixedDb, double offsetDb, CancellationToken token)
+    {
+        float[] result = new float[samples.Length];
+        double lastDb = double.NaN, factor = 1;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
+            double db = gainCurve is null ? fixedDb : Math.Clamp(gainCurve[Math.Min(i, gainCurve.Length - 1)], -60, 12) + offsetDb;
+            if (db != lastDb)
+            {
+                lastDb = db;
+                factor = db == 0 ? 1 : DeterministicMath.Exp10(db / 20);
+            }
+
+            result[i] = (float)(samples[i] * factor / 32768.0);
+        }
+
+        return result;
+    }
+
     // a gain in dB per sample (a curve on gain), plus the offset of the level; the samples are rounded and counted as in ApplyGain
     private static long ApplyGainCurve(short[] samples, double[] gainDb, double offsetDb, CancellationToken token)
     {
@@ -448,6 +477,17 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
     }
 
     /// <summary>The gain in dB that brings the loudest sample to <see cref="SpeechLevels.PeakDb"/>; 0 for silence.</summary>
+    internal static double PeakOffsetDbWide(double[] samples, SampleMath math)
+    {
+        double peak = 0;
+        foreach (double s in samples) peak = Math.Max(peak, Math.Abs(s));
+        return peak == 0 ? 0 : SpeechLevels.PeakDb - (20 * math.Log10(peak / 32768.0));
+    }
+
+    /// <summary>The gain in dB that brings the loudest sample to <see cref="SpeechLevels.PeakDb"/>; 0 for silence.</summary>
+    /// <param name="samples">The samples.</param>
+    /// <param name="math">The maths.</param>
+    /// <returns>The offset.</returns>
     internal static double PeakOffsetDb(short[] samples, SampleMath math)
     {
         int peak = 0;
@@ -475,7 +515,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         return clipped;
     }
 
-    private static SpeechWordsRender RenderWords(RenderRequest request, short[] output, string text, double rate, double pitch,
+    private static SpeechWordsRender RenderWords(RenderRequest request, short[] output, double[]? wide, string text, double rate, double pitch,
         double fitMaxRate, string policy, string engine, int maxWorkingSamples, int maxNoteEvents, double brightness, FliteUserLexicon userLexicon, string fliteVoice,
         Func<string, double, long, double> follow, CancellationToken token)
     {
@@ -616,13 +656,19 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
                 double fade = voice.FadeSamples > 0 && i >= voice.Length - voice.FadeSamples
                     ? (voice.Length - i - 1d) / voice.FadeSamples
                     : 1;
+                if (wide is not null)
+                {
+                    wide[index] += voice.Samples[i] * voice.Amplitude * Math.Max(0, fade) / WordsMixVoiceHeadroom;
+                    continue;
+                }
+
                 int contribution = (int)Math.Round(voice.Samples[i] * voice.Amplitude * Math.Max(0, fade) / WordsMixVoiceHeadroom, MidpointRounding.ToEven);
                 mix[index] = checked(mix[index] + contribution);
             }
         }
 
         long mixClipped = 0;
-        for (int i = 0; i < output.Length; i++)
+        for (int i = 0; wide is null && i < output.Length; i++)
         {
             if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
             if (mix[i] is > short.MaxValue or < short.MinValue) mixClipped++;

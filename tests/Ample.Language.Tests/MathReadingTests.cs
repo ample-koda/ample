@@ -43,7 +43,7 @@ public sealed partial class MathReadingTests
             + Normalize("plain", string.Empty)
             + Normalize("said", "  math exact\n")
             + "volume v {\n  gain 0 dB\n}\n\n";
-        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
+        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec, to: 3);   // the step 2 to 3
         AmpleDocument after = Parse(plan.Text);
         Assert.Equal(3, plan.To);
         Assert.Equal(MathReading.Legacy, Math(after, "plain"));

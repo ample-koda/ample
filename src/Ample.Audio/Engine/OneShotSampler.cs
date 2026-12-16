@@ -25,6 +25,12 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         if (r.Probe is null && r.SampleChannel == 0 && r.PanSide == 0 && Panned(r)) return PannedAsync(r, cancellationToken);
         // a stereo file is played once per channel and the two renders are joined (A02)
         if (r.Probe is null && r.SampleChannel == 0) return SampledInstruments.Stereo(r, pass => RenderAsync(pass, cancellationToken));
+        if (InstrumentOut.Floats("sampler", r))
+        {
+            // ample 3: the hits added without a clip, a float take
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, HitsOf(r), null, 0, r.SampleRate))]);
+        }
+
         short[] buffer = new short[r.BarCount * r.SamplesPerBar];
         ToneHit.AddInto(buffer, HitsOf(r));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buffer, r.SampleRate, cancellationToken))]);
@@ -49,9 +55,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         IReadOnlyList<RenderOutput> left = await RenderAsync(r with { PanSide = 1, SampleChannel = 1, Probe = probe }, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<RenderOutput> right = await RenderAsync(r with { PanSide = 2, SampleChannel = 2, Probe = probe }, cancellationToken).ConfigureAwait(false);
         RenderOutput a = left.First(o => o.Role == "audio"), b = right.First(o => o.Role == "audio");
-        (StereoBuffer l, int rate) = ChannelAudio.Decode(a.Data);
-        (StereoBuffer rr, _) = ChannelAudio.Decode(b.Data);
-        byte[] joined = StereoWav.Encode(new StereoBuffer(l.Left, ChannelAudio.IsStereo(b.Data) ? rr.Right : rr.Left), rate);
+        byte[] joined = SampledInstruments.JoinPasses(a.Data, b.Data);
         return [.. left.Select(o => o.Role == "audio" ? o with { Data = joined } : o)];
     }
 

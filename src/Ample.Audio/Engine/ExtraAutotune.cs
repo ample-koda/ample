@@ -150,7 +150,10 @@ public static class Autotune
     public sealed record Track(int Hop, double[] Midi);
 
     /// <summary>Follows the pitch of a mono sound with YIN on a copy at about 11 kHz, every 10 ms, from 65 Hz to 1000 Hz; the period is then refined at the full rate and octave errors are moved back.</summary>
-    public static Track Detect(short[] x, int rate, SampleMath math, CancellationToken cancellationToken = default)
+    public static Track Detect(short[] x, int rate, SampleMath math, CancellationToken cancellationToken = default) => Detect([.. x.Select(v => (double)v)], rate, math, cancellationToken);
+
+    /// <summary><see cref="Detect(short[], int, SampleMath, CancellationToken)"/> on samples of the 16-bit scale that need not be whole numbers (ample 3).</summary>
+    public static Track Detect(double[] x, int rate, SampleMath math, CancellationToken cancellationToken = default)
     {
         int d = Math.Max(1, rate / 11025);
         int sr = rate / d;
@@ -280,7 +283,7 @@ public static class Autotune
     }
 
     // the period at the full rate: the difference of the window with itself one period later is lowest at the true period; only lags close to the coarse one are tried
-    private static double Refine(short[] x, int start, int length, double coarse, int reach)
+    private static double Refine(double[] x, int start, int length, double coarse, int reach)
     {
         int from = Math.Max(2, (int)Math.Floor(coarse) - reach - 1), to = (int)Math.Ceiling(coarse) + reach + 1;
         double[] difference = new double[to - from + 1];
@@ -691,6 +694,14 @@ public static class Autotune
     /// where nothing is corrected (breath, consonants, silence) the original is heard, with 10 ms joins.
     /// </summary>
     public static short[][] Apply(short[][] channels, int rate, Track track, double[] corrections, bool spectral, SampleMath math,
+        CancellationToken cancellationToken = default) =>
+        corrections.All(c => Math.Abs(c) < 1e-4)
+            ? channels
+            : [.. ApplyD([.. channels.Select(c => c.Select(v => (double)v).ToArray())], rate, track, corrections, spectral, math, cancellationToken)
+                .Select(c => c.Select(v => (short)Math.Clamp(Math.Round(v), short.MinValue, short.MaxValue)).ToArray())];
+
+    /// <summary><see cref="Apply"/> on doubles of the 16-bit scale, without the rounding and the clamp (ample 3). The blend is the same expression.</summary>
+    public static double[][] ApplyD(double[][] channels, int rate, Track track, double[] corrections, bool spectral, SampleMath math,
         CancellationToken cancellationToken = default)
     {
         if (corrections.All(c => Math.Abs(c) < 1e-4))
@@ -698,17 +709,17 @@ public static class Autotune
             return channels;
         }
 
-        double[][] tuned = spectral ? Spectral(channels, rate, position => CorrectionAt(corrections, track.Hop, position), true, math, cancellationToken)
+        double[][] tuned = spectral ? SpectralD(channels, rate, position => CorrectionAt(corrections, track.Hop, position), true, math, cancellationToken)
             : Psola(channels, rate, track, corrections, math, cancellationToken);
         double[] wet = Wet(track, corrections);
-        short[][] result = new short[channels.Length][];
+        double[][] result = new double[channels.Length][];
         for (int c = 0; c < channels.Length; c++)
         {
-            result[c] = new short[channels[c].Length];
+            result[c] = new double[channels[c].Length];
             for (int i = 0; i < result[c].Length; i++)
             {
                 double w = CorrectionAt(wet, track.Hop, i);
-                result[c][i] = (short)Math.Clamp(Math.Round((w * tuned[c][i]) + ((1 - w) * channels[c][i])), short.MinValue, short.MaxValue);
+                result[c][i] = (w * tuned[c][i]) + ((1 - w) * channels[c][i]);
             }
         }
 
@@ -719,7 +730,7 @@ public static class Autotune
     /// PSOLA with a ratio per sample: the pitch marks come from the track (one period apart where it is voiced, 10 ms where not), a window of two periods around a mark is laid
     /// down one period divided by the ratio after the one before.
     /// </summary>
-    private static double[][] Psola(short[][] channels, int rate, Track track, double[] corrections, SampleMath math, CancellationToken cancellationToken)
+    private static double[][] Psola(double[][] channels, int rate, Track track, double[] corrections, SampleMath math, CancellationToken cancellationToken)
     {
         int length = channels[0].Length;
         int fallback = Math.Max(2, rate / 100);
@@ -734,8 +745,8 @@ public static class Autotune
         int PeriodAt(long position) => Math.Max(2, (int)Math.Round(ExactPeriodAt(position)));
 
         // the marks on the sum of the channels: one period apart, each moved to the strongest sample close to where it should be
-        int[] sum = new int[length];
-        foreach (short[] channel in channels)
+        double[] sum = new double[length];
+        foreach (double[] channel in channels)
         {
             for (int i = 0; i < length; i++)
             {
@@ -822,6 +833,11 @@ public static class Autotune
     /// spectrum moves (like a tape or a sampler: the colour moves with the pitch). <paramref name="semitonesAt"/> gives the move at a sample.
     /// </summary>
     internal static double[][] Spectral(short[][] channels, int rate, Func<double, double> semitonesAt, bool keepFormants, SampleMath math,
+        CancellationToken cancellationToken) =>
+        SpectralD([.. channels.Select(c => c.Select(v => (double)v).ToArray())], rate, semitonesAt, keepFormants, math, cancellationToken);
+
+    /// <summary><see cref="Spectral(short[][], int, Func{double, double}, bool, SampleMath, CancellationToken)"/> on doubles of the 16-bit scale (ample 3).</summary>
+    internal static double[][] SpectralD(double[][] channels, int rate, Func<double, double> semitonesAt, bool keepFormants, SampleMath math,
         CancellationToken cancellationToken)
     {
         int n = Dsp.NextPow2(Math.Max(512, rate / 22)), hop = n / 4, half = n / 2;
@@ -836,7 +852,7 @@ public static class Autotune
         double[][] result = new double[channels.Length][];
         for (int c = 0; c < channels.Length; c++)
         {
-            short[] x = channels[c];
+            double[] x = channels[c];
             double[] y = new double[length], norm = new double[length];
             double[] lastPhase = new double[half + 1], sumPhase = new double[half + 1];
             double[] magnitude = new double[half + 1], trueBin = new double[half + 1], envelope = new double[half + 1];
@@ -943,6 +959,20 @@ internal sealed class AutotuneRenderer : ExtraEffect
 
     public override string Version => "3";
 
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] fl, float[] fr, int rate, bool stereo) = FloatInput(r);
+        double[] left = [.. fl.Select(v => v * 32768.0)], right = [.. fr.Select(v => v * 32768.0)];
+        double[] mono = [.. left.Select((v, i) => (v + right[i]) / 2)];
+        (Autotune.Track track, double[] corrections) = Plan(r, mono, rate, SampleMath.Of(r), cancellationToken);
+        double[][] tuned = Autotune.ApplyD(stereo ? [left, right] : [left], rate, track, corrections, Text(r, "method") != "psola", SampleMath.Of(r), cancellationToken);
+        float[] ol = [.. tuned[0].Select(v => (float)(v / 32768.0))], or = stereo ? [.. tuned[1].Select(v => (float)(v / 32768.0))] : ol;
+        return Out(EncodeFloat(ol, or, rate, stereo));
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
@@ -953,6 +983,14 @@ internal sealed class AutotuneRenderer : ExtraEffect
         }
 
         SampleMath math = SampleMath.Of(r);
+        (Autotune.Track track, double[] corrections) = Plan(r, [.. mono.Select(v => (double)v)], rate, math, cancellationToken);
+        short[][] tuned = Autotune.Apply(stereo ? [left, right] : [left], rate, track, corrections, Text(r, "method") != "psola", math, cancellationToken);
+        return Out(Encode(tuned[0], stereo ? tuned[1] : tuned[0], rate, stereo));
+    }
+
+    // the pitch track and the correction of every step: the same for the 16-bit and the float path
+    private static (Autotune.Track Track, double[] Corrections) Plan(RenderRequest r, double[] mono, int rate, SampleMath math, CancellationToken cancellationToken)
+    {
         Autotune.Track track = Autotune.Detect(mono, rate, math, cancellationToken);
         (bool[] scale, _) = Autotune.Scale(Text(r, "key"), track);
         Autotune.Settings settings = new(
@@ -970,8 +1008,6 @@ internal sealed class AutotuneRenderer : ExtraEffect
             settings = settings with { AmountCurve = [.. Enumerable.Range(0, track.Midi.Length).Select(f => amountCurve[(int)Math.Min((long)f * track.Hop, amountCurve.Length - 1)] / 100)] };
         }
 
-        double[] corrections = Autotune.Corrections(track, settings, melody, fixes, math);
-        short[][] tuned = Autotune.Apply(stereo ? [left, right] : [left], rate, track, corrections, Text(r, "method") != "psola", math, cancellationToken);
-        return Out(Encode(tuned[0], stereo ? tuned[1] : tuned[0], rate, stereo));
+        return (track, Autotune.Corrections(track, settings, melody, fixes, math));
     }
 }

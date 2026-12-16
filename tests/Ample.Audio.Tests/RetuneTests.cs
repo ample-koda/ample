@@ -316,7 +316,7 @@ public sealed class RetuneSafeguardTests
     [Fact]
     public void A_twin_behind_another_rate_is_not_retunable_so_it_is_made_again()
     {
-        IStreamingEffect offRate = StreamingEffects.Create("eq", RetuneTests.Text("low=6"), 48000, 2, timing: new StreamTiming(1, 88200, 44100, 48000))!;
+        IStreamingEffect offRate = StreamingEffects.Create("eq", RetuneTests.Text("low=6"), 48000, 2, timing: Ample.Testing.TwinTimings.Sixteen(1, 88200, 44100, 48000))!;
         Assert.IsNotAssignableFrom<IRetunableEffect>(offRate);
     }
 

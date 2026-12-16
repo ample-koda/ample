@@ -31,6 +31,18 @@ internal sealed class PhysicalRenderer : IBlockRenderer
         short[] left = new short[length], right = new short[length];
         if (PlayerOf(r, cancellationToken) is { } take)
         {
+            if (FloatTake.Makes(Type, false, r.FloatMode))
+            {
+                float[] floats = new float[length];
+                for (int i = 0; i < length; i++)
+                {
+                    if ((i & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+                    floats[i] = InstrumentFloat.Sample(take.Next(), 1.0);
+                }
+
+                return ValueTask.FromResult(InstrumentFloat.Out(floats, null, 32768.0, r.SampleRate));
+            }
+
             for (int i = 0; i < length; i++)
             {
                 if ((i & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();

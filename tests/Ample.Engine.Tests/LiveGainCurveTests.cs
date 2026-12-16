@@ -20,7 +20,8 @@ public sealed class LiveGainCurveTests
     {
         BlockNode curved = Block(type, "auto(1:-20, 3:0)");
         Assert.Contains("gain", StreamingInstruments.TakeReason(curved, Path.GetTempPath()), StringComparison.Ordinal);
-        Assert.Null(StreamingInstruments.Create(curved, EngineRig.Spec.Templates[type], System.Text.Encoding.UTF8.GetBytes(Notes), new StreamTiming(1, 88200, 44100, 44100), 4, 1, Path.GetTempPath()));
+        byte[] notes = System.Text.Encoding.UTF8.GetBytes(Notes);
+        Assert.Null(StreamingInstruments.Create(curved, EngineRig.Spec.Templates[type], notes, Ample.Testing.TwinTimings.Sixteen(1, 88200, 44100, 44100), 4, 1, Path.GetTempPath()));
         Assert.Null(StreamingInstruments.TakeReason(Block(type, "-3"), Path.GetTempPath()));
     }
 
@@ -30,6 +31,6 @@ public sealed class LiveGainCurveTests
     public void A_plain_gain_keeps_the_live_twin(string type)
     {
         byte[] notes = System.Text.Encoding.UTF8.GetBytes(Notes);
-        Assert.NotNull(StreamingInstruments.Create(Block(type, "-3"), EngineRig.Spec.Templates[type], notes, new StreamTiming(1, 88200, 44100, 44100), 4, 1, Path.GetTempPath()));
+        Assert.NotNull(StreamingInstruments.Create(Block(type, "-3"), EngineRig.Spec.Templates[type], notes, Ample.Testing.TwinTimings.Sixteen(1, 88200, 44100, 44100), 4, 1, Path.GetTempPath()));
     }
 }

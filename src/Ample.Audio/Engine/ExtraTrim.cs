@@ -111,6 +111,16 @@ public static class TrimBlock
             }
 
             byte[] output = stereo ? StereoWav.Encode(new StereoBuffer(cutLeft, cutRight), rate) : Wav.Encode(cutLeft, rate, cancellationToken);
+            if (FloatTake.Makes(BlockType, false, r.FloatMode))
+            {
+                // ample 3: the stretch is found on the rounded take (as above) and cut out of the float take, with the same fades in float
+                (float[] fl, float[] fr, bool _, int _) = FloatTake.Decode(input);
+                float[] floatLeft = fl[from..to], floatRight = stereo ? fr[from..to] : floatLeft;
+                int fadeIn = FadeLength(ControlBlocks.Text(r, "fadein"), floatLeft.Length, rate);
+                FadeFloat(floatLeft, stereo ? floatRight : null, fadeIn, FadeLength(ControlBlocks.Text(r, "fadeout"), floatLeft.Length, rate));
+                output = FloatTake.Encode(floatLeft, stereo ? floatRight : null, rate);
+            }
+
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", output), new RenderOutput("audio", output), new RenderOutput("report", Encoding.UTF8.GetBytes(report.ToString()))]);
         }
 
@@ -120,6 +130,26 @@ public static class TrimBlock
             string t = text.Trim();
             if (t.EndsWith('%') && double.TryParse(t[..^1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent)) return (int)Math.Clamp(length * Math.Clamp(percent, 0, 100) / 100, 0, length);
             return (int)Math.Min(length, (long)ControlBlocks.Milliseconds(t, 0) * rate / 1000);
+        }
+
+        private static void FadeFloat(float[] left, float[]? right, int inLength, int outLength)
+        {
+            inLength = Math.Min(left.Length, inLength);
+            outLength = Math.Min(left.Length, outLength);
+            for (int i = 0; i < inLength; i++)
+            {
+                float gain = (float)((long)i * 65536 / inLength) / 65536f;
+                left[i] *= gain;
+                if (right is not null) right[i] *= gain;
+            }
+
+            for (int i = 0; i < outLength; i++)
+            {
+                int at = left.Length - 1 - i;
+                float gain = (float)((long)i * 65536 / outLength) / 65536f;
+                left[at] *= gain;
+                if (right is not null) right[at] *= gain;
+            }
         }
 
         private static void Fade(short[] left, short[]? right, int rate, int inLength, int outLength)

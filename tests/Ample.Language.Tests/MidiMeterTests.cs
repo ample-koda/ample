@@ -69,7 +69,7 @@ public sealed class MidiMeterTests
     public void Migrating_an_ample_2_song_outside_4_4_writes_the_legacy_word_into_midi_gm_and_midi_render_and_keeps_a_written_meter(string meter)
     {
         string text = Head(2, meter) + Clip + Blocks;
-        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
+        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec, to: 3);   // the step 2 to 3
         Assert.Equal(2, plan.From);
         Assert.Equal(3, plan.To);
         AmpleDocument after = Parse(plan.Text), before = Parse(text);

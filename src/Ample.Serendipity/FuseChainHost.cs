@@ -840,6 +840,23 @@ public sealed partial class FuseChainHost
         ArgumentNullException.ThrowIfNull(reader);
         NAudio.Wave.WaveFormat format = reader.WaveFormat;
         long songEnd = frames - ((long)Ample.Audio.Engine.MasterTail.Bars(format.SampleRate, samplesPerBar) * samplesPerBar);
+        if (songEnd > 0 && format.Encoding == NAudio.Wave.WaveFormatEncoding.IeeeFloat && format.BitsPerSample == 32 && format.Channels is 1 or 2)
+        {
+            // a float master (ample 3): the part after the song is read as floats and cut where it stays quiet (MasterTail.EndFloat)
+            int floatChannels = format.Channels;
+            byte[] floatBytes = new byte[(int)(frames - songEnd) * floatChannels * 4];
+            reader.Position = songEnd * floatChannels * 4;
+            int floatRead = 0, floatGot;
+            while (floatRead < floatBytes.Length && (floatGot = reader.Read(floatBytes, floatRead, floatBytes.Length - floatRead)) > 0) floatRead += floatGot;
+            float[][] floatAfter = [.. Enumerable.Range(0, floatChannels).Select(_ => new float[floatRead / (floatChannels * 4)])];
+            for (int f = 0; f < floatAfter[0].Length; f++)
+            {
+                for (int c = 0; c < floatChannels; c++) floatAfter[c][f] = BitConverter.ToSingle(floatBytes, ((f * floatChannels) + c) * 4);
+            }
+
+            return songEnd + Ample.Audio.Engine.MasterTail.EndFloat(floatAfter, 0, format.SampleRate);
+        }
+
         if (songEnd <= 0 || format.Encoding != NAudio.Wave.WaveFormatEncoding.Pcm || format.BitsPerSample != 16 || format.Channels is < 1 or > 2) return frames;
         int channels = format.Channels;
         int count = (int)(frames - songEnd);
@@ -1418,7 +1435,7 @@ public sealed partial class FuseChainHost
             if (hot.Count == 0) return true;   // asked already: the new tree is on its way
             hotOrder.AddRange(hot);
             while (hotOrder.Count > 0 && FusePolicy.LiveCount(Heard(current), plan.Target, hotOrder) > MaxLiveBlocks) hotOrder.RemoveAt(0);
-            Relisten($"{block} is turned: the path to it runs live now");
+            RelistenForDrag(block);
             return true;
         }
 
@@ -1956,6 +1973,9 @@ public sealed partial class FuseChainHost
                 : read.Impulse is { } impulse ? StreamingEffects.Convolution(Pieces(FuseBudget.ReaderOf(plan, node.Name, values), impulse), impulse, channels, timing) : null;   // Z98
         }
 
+        // takes float / ample 3: a block that keeps a float take and has no float twin (the volume, mixer and bus carry floats) plays its take, as Build wrote it
+        if (Ample.Audio.Engine.TakePrecision.MakesFloat(node, timing.FloatMode) && node.Type is not ("volume" or "mixer" or "bus" or "master")) return null;
+
         bool near = plan.Approximate?.Contains(node.Name) == true;
         // W4: a block the budget stepped down is made with the value of its cheaper strategy (a limiter's shorter look-ahead)
         return StreamingEffects.Create(
@@ -2079,10 +2099,25 @@ public sealed partial class FuseChainHost
         int ch = reader.WaveFormat.Channels;
         byte[] bytes = new byte[reader.Length];
         int got = reader.Read(bytes, 0, bytes.Length);
-        // a float take (ample 2) is read as the 16-bit step the build's blocks read
-        short[][] take = Ample.Audio.Engine.FloatTake.Channels16(bytes.AsSpan(0, got), ch, reader.WaveFormat.Encoding == NAudio.Wave.WaveFormatEncoding.IeeeFloat);
         int takeRate = reader.WaveFormat.SampleRate;
-        if (type == "denoise") return new NormalizeAnalysis(0, null) { Denoise = new DenoiseInput(take, takeRate) };
+        bool floatTake = reader.WaveFormat.Encoding == NAudio.Wave.WaveFormatEncoding.IeeeFloat;
+        if (type == "denoise")
+        {
+            // a float take (ample 3) teaches the floor as the floats the build reads
+            DenoiseInput learnt = floatTake
+                ? new DenoiseInput(FloatChannels(bytes.AsSpan(0, got), ch), takeRate)
+                : new DenoiseInput(Ample.Audio.Engine.FloatTake.Channels16(bytes.AsSpan(0, got), ch, false), takeRate);
+            return new NormalizeAnalysis(0, null) { Denoise = learnt };
+        }
+
+        if (floatTake && through.Count == 0)
+        {
+            // a float take (ample 3) with no volume under it is analysed as the floats the float blocks read
+            return StreamingEffects.Analyse(FloatChannels(bytes.AsSpan(0, got), ch), takeRate, math);
+        }
+
+        // else a float take is read as the 16-bit step the build's blocks read (the live volumes under it run on 16-bit steps)
+        short[][] take = Ample.Audio.Engine.FloatTake.Channels16(bytes.AsSpan(0, got), ch, floatTake);
         foreach (BlockNode volume in through) take = Applied(current, volume, take, takeRate, parsed, plan);
         return StreamingEffects.Analyse(take, takeRate, math);
     }
@@ -2158,6 +2193,12 @@ public sealed partial class FuseChainHost
     private static Task<VocoderInput> VocoderMeasured(IFuseProject current, WaveSource carrier, WaveSource spoken, Func<string, string> values, ulong seed) =>
         Task.Run(() =>
         {
+            if (FloatChannelsOf(current, carrier) is { Channels: { } carrierFloats } carrierRead
+                && FloatChannelsOf(current, spoken) is { Channels: { } voiceFloats })
+            {
+                return VocoderInput.Measure(voiceFloats, carrierFloats, carrierRead.Rate, values, seed);   // float takes (ample 3): measured as floats
+            }
+
             (short[][] carried, int rate) = ChannelsOf(current, carrier);
             return VocoderInput.Measure(ChannelsOf(current, spoken).Channels, carried, rate, values, seed);
         });
@@ -2185,6 +2226,30 @@ public sealed partial class FuseChainHost
 
         pulse.Landed += Landed;
         Try();
+    }
+
+    // the float channels of the data bytes of a 32-bit float take
+    private static float[][] FloatChannels(ReadOnlySpan<byte> data, int channels)
+    {
+        int frames = data.Length / (4 * channels);
+        float[][] result = [.. Enumerable.Range(0, channels).Select(_ => new float[frames])];
+        for (int f = 0; f < frames; f++)
+        {
+            for (int c = 0; c < channels; c++) result[c][f] = BitConverter.ToSingle(data.Slice(((f * channels) + c) * 4, 4));
+        }
+
+        return result;
+    }
+
+    // the float channels of a take when it is a float take (ample 3), else null
+    private static (float[][]? Channels, int Rate) FloatChannelsOf(IFuseProject current, WaveSource sound)
+    {
+        using Stream wav = current.OpenBlockSound(sound, CancellationToken.None);
+        using NAudio.Wave.WaveFileReader reader = new(wav);
+        if (reader.WaveFormat.Encoding != NAudio.Wave.WaveFormatEncoding.IeeeFloat) return (null, reader.WaveFormat.SampleRate);
+        byte[] bytes = new byte[reader.Length];
+        int got = reader.Read(bytes, 0, bytes.Length);
+        return (FloatChannels(bytes.AsSpan(0, got), reader.WaveFormat.Channels), reader.WaveFormat.SampleRate);
     }
 
     // the channels of a take (one for a mono take) and its rate
@@ -2236,11 +2301,32 @@ public sealed partial class FuseChainHost
     }
 
     // a change the live chain cannot follow: the tree is made again after a pause in typing, at the place that is heard now
-    private void Relisten(string why)
+    /// <summary>The wait before the tree is made again for a knob that is turned (the first drag of a block that is not live): nothing is typed, so no pause for more keys.</summary>
+    internal static readonly TimeSpan DragRelistenDelay = TimeSpan.FromMilliseconds(30);
+
+    /// <summary>The wait before the tree is made again after an edit of the text (a burst of changes is made again once).</summary>
+    internal static readonly TimeSpan EditRelistenDelay = TimeSpan.FromMilliseconds(400);
+
+    private bool relistenTicking;
+
+    /// <summary>Gets how long the last request to make the tree again waits (the test seam).</summary>
+    internal TimeSpan? LastRelistenWait { get; private set; }
+
+    // the first drag of a block that is not live: the tree is made again with its path live
+    internal void RelistenForDragForTest(string block) => RelistenForDrag(block);
+
+    internal void RelistenForEditForTest() => Relisten("edit");
+
+    private void RelistenForDrag(string block) => Relisten($"{block} is turned: the path to it runs live now", DragRelistenDelay);
+
+    private void Relisten(string why, TimeSpan? wait = null)
     {
-        if (relisten is null)
+        relisten ??= new System.Windows.Threading.DispatcherTimer();
+        LastRelistenWait = wait ?? EditRelistenDelay;
+        relisten.Interval = LastRelistenWait.Value;
+        if (!relistenTicking)
         {
-            relisten = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            relistenTicking = true;
             relisten.Tick += (_, _) =>
             {
                 relisten.Stop();

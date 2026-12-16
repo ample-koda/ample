@@ -8,6 +8,7 @@ import { gainFromCentiDb } from './fixed-math.mjs';
 // EngineMath of the build in every song version (these blocks have no math word); a per-sample one goes through the register (#2744)
 import { REGISTER, exp10, exp10Core } from './engine-math.mjs';
 import { MdaDeEss, mdaDeEssShort } from './mda-deess.mjs';
+import { floatAll, step16 } from './float-all.mjs';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 /** A number from a parameter text such as "-50 dB" or "5 ms" (any unit words are ignored). */
@@ -17,7 +18,7 @@ export const readNumber = (value, fallback, unitPattern = /db|ms/gi) => {
 };
 
 // ---- envelope legacy: version 1.0 of the gate, de-esser and compressor, in the whole numbers of the server (server: Envelopes) ----
-const isLegacy = (params) => String(params.envelope ?? '').replace(/"/g, '') === 'legacy';
+const isLegacy = (params) => !floatAll() && String(params.envelope ?? '').replace(/"/g, '') === 'legacy';
 /** The server's threshold in whole 16-bit steps: the table gain * 32767 >> 15. */
 const wholeThreshold = (linear) => Math.trunc(Math.trunc(linear * 32768) * 32767 / 32768);
 
@@ -131,7 +132,7 @@ export class DeesserCore {
       const left = ins[0], right = ins.length > 1 ? ins[1] : ins[0];
       this.mda.process(left, right, outs[0], to - from, this.frame, from);
       const o = outs[0];
-      for (let i = from; i < to; i++) o[i] = mdaDeEssShort(o[i]) / 32768;   // the 16-bit samples of the build
+      for (let i = from; i < to; i++) o[i] = floatAll() ? o[i] : mdaDeEssShort(o[i]) / 32768;   // the 16-bit samples of the build (float-all: as the core gives them)
       for (let c = 1; c < outs.length; c++) { const d = outs[c]; for (let i = from; i < to; i++) d[i] = o[i]; }   // no view per block
       this.frame += to - from;
       return;
@@ -199,9 +200,9 @@ export class LimiterCore {
     let { head, tail, previous, floorSum } = this, i = this.index;
     for (let n = from; n < to; n++, i++) {
       let level = 0;
-      for (const channel of ins) level = Math.max(level, Math.abs(Math.round(channel[n] * 32768)));
-      const wanted = level > ceilingPcm ? Math.floor(ceilingPcm * 32768 / level) : 32768;
-      previous = wanted < previous ? wanted : Math.min(wanted, previous + Math.max(1, Math.floor((32768 - previous) / this.release)));
+      for (const channel of ins) level = Math.max(level, Math.abs(step16(channel[n] * 32768)));
+      const wanted = level > ceilingPcm ? (floatAll() ? ceilingPcm * 32768 / level : Math.floor(ceilingPcm * 32768 / level)) : 32768;
+      previous = wanted < previous ? wanted : Math.min(wanted, previous + Math.max(1, floatAll() ? (32768 - previous) / this.release : Math.floor((32768 - previous) / this.release)));
       while (tail > head) {
         if (queueValue[(tail - 1) % capacity] < previous) break;
         tail--;
@@ -213,7 +214,7 @@ export class LimiterCore {
       floorSum += floor;
       const ring = i % floorRing.length, old = i >= look ? floorRing[(i - look) % floorRing.length] : 0;
       if (i >= look) floorSum -= old;
-      const gain = Math.floor(floorSum / look) / 32768, slotIn = i % look;
+      const gain = (floatAll() ? floorSum / look : Math.floor(floorSum / look)) / 32768, slotIn = i % look;
       for (let c = 0; c < ins.length; c++) {
         const delayed = this.delay[c][slotIn];   // the sample that went in `look` samples ago (silence while the window fills)
         outs[c][n] = i >= look ? delayed * gain : 0;
@@ -269,11 +270,13 @@ export class CompressorCore {
       const c = this.curves;
       const attackNow = c?.attack ? Math.max(1, Math.trunc(c.attack[i] * this.rate / 1000)) : this.attack;
       const releaseNow = c?.release ? Math.max(1, Math.trunc(c.release[i] * this.rate / 1000)) : this.release;
-      const step = (Math.round(level * 32768) - envelope) / (Math.round(level * 32768) > envelope ? attackNow : releaseNow);
+      const units = step16(level * 32768), step = (units - envelope) / (units > envelope ? attackNow : releaseNow);
       envelope += this.legacy ? Math.trunc(step) : step;   // precise (1.1): nothing is lost
-      const heard = Math.floor(envelope);
+      const heard = floatAll() ? envelope : Math.floor(envelope);
       const limit = limits ? limits[i] : Math.trunc(this.threshold * 32767);
-      const gain = heard > limit && heard > 0 ? Math.trunc((limit + Math.trunc((heard - limit) / (c?.ratio ? c.ratio[i] : this.ratio))) * 32768 / heard) / 32768 : 1;
+      const ratioNow = c?.ratio ? c.ratio[i] : this.ratio;
+      const gain = heard > limit && heard > 0
+        ? (floatAll() ? (limit + (heard - limit) / ratioNow) / heard : Math.trunc((limit + Math.trunc((heard - limit) / ratioNow)) * 32768 / heard) / 32768) : 1;
       const makeupNow = c?.makeup ? (REGISTER[0] = c.makeup[i] / 20, exp10Core(), REGISTER[0]) : this.makeup;
       for (let ch = 0; ch < ins.length; ch++) outs[ch][i] = ins[ch][i] * gain * makeupNow;
     }

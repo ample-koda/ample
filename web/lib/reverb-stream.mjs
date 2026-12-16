@@ -3,6 +3,7 @@
 // parallel and four all-passes smooth the tail; the dry sound stays and mix sets the level of the room. Integer arithmetic like the server (Effects.cs Reverb).
 // precise (the default) carries 16 extra bits as the server does; rounding legacy is version 1.0, in whole 16-bit steps (every value stays below 2^53, so it is exact).
 import { cutoffCoefficient } from './one-pole.mjs';
+import { floatAll } from './float-all.mjs';
 
 // The comb and all-pass lengths of the classic Freeverb (samples at 44.1 kHz); the right channel is a little longer.
 const COMBS = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], ALLPASSES = [556, 441, 341, 225], SPREAD = 23, DAMPING = 9830;
@@ -81,6 +82,7 @@ export class ReverbStream {
       COMBS.forEach((base, k) => { const length = combLength(base + this.spread, this.rate, size); c.taps[k] = i === 0 ? length : c.next[k]; c.next[k] = length; });
       c.fade = 0;
     }
+    if (floatAll()) return this.curvedFloat(input, c, i);
     const pcm = inputPcm(input), raised = pcm * this.unit;
     this.state += Math.floor(this.low * (raised - this.state) / 32768);
     const feed = Math.floor((raised - this.state) * this.gain / 32768);
@@ -105,11 +107,58 @@ export class ReverbStream {
     return sample < 0 ? sample / 32768 : sample / 32767;
   }
 
+  // ample 3 (ReverbCurvedD): doubles of the 16-bit scale, the Q15 numbers divided by 32768, nothing rounded or clamped
+  curvedFloat(input, c, i) {
+    const x = input * 32768, damping = DAMPING / 32768, feedback = this.feedback / 32768;
+    this.state += (this.low / 32768) * (x - this.state);
+    const feed = (x - this.state) * (this.gain / 32768);
+    let wet = 0;
+    this.combs.forEach((comb, k) => {
+      const ring = comb.ring, n = ring.length;
+      let delayed = ring[(c.write - c.taps[k] + n) % n];
+      if (c.next[k] !== c.taps[k]) delayed += (ring[(c.write - c.next[k] + n) % n] - delayed) * c.fade / ROOM_FADE;
+      comb.store = delayed * (1 - damping) + comb.store * damping;
+      ring[c.write % n] = feed + comb.store * feedback;
+      wet += delayed;
+    });
+    c.write++; c.fade++;
+    for (const allpass of this.allpasses) {
+      const delayed = allpass.ring[allpass.at], current = wet;
+      wet = delayed - current;
+      allpass.ring[allpass.at] = current + delayed * 0.5;
+      allpass.at = allpass.at + 1 === allpass.length ? 0 : allpass.at + 1;
+    }
+    return (x + wet * Math.round(this.mix * 100) / 10000) / 32768;
+  }
+
   /** One sample in (-1..1), one sample out. */
   process(input) { this.in = input; this.run(); return this.out; }
 
+  // ample 3 (ReverbD): the same combs and all-passes in doubles of the 16-bit scale
+  plainFloat(input) {
+    const x = input * 32768, damping = DAMPING / 32768, feedback = this.feedback / 32768;
+    this.state += (this.low / 32768) * (x - this.state);
+    const feed = (x - this.state) * (this.gain / 32768);
+    let wet = 0;
+    for (const comb of this.combs) {
+      const delayed = comb.ring[comb.at];
+      comb.store = delayed * (1 - damping) + comb.store * damping;
+      comb.ring[comb.at] = feed + comb.store * feedback;
+      wet += delayed;
+      comb.at = comb.at + 1 === comb.length ? 0 : comb.at + 1;
+    }
+    for (const allpass of this.allpasses) {
+      const delayed = allpass.ring[allpass.at], current = wet;
+      wet = delayed - current;
+      allpass.ring[allpass.at] = current + delayed * 0.5;
+      allpass.at = allpass.at + 1 === allpass.length ? 0 : allpass.at + 1;
+    }
+    return (x + wet * Math.round(this.mix * 100) / 10000) / 32768;
+  }
+
   /** process() with the sample in this.in and the result in this.out: the worklet's per-sample call passes and returns no number, so none is boxed (#2744). */
   run() {
+    if (floatAll()) { this.out = this.plainFloat(this.in); return; }
     const pcm = inputPcm(this.in);
     const raised = pcm * this.unit;
     this.state += Math.floor(this.low * (raised - this.state) / 32768);

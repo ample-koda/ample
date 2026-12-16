@@ -1,3 +1,4 @@
+import { floatAll } from './float-all.mjs';
 import { isAutomation } from './automation-model.mjs';
 import { panPoints } from './live-pan-auto.mjs';
 import { bendChannels } from './clientside-autotune.mjs';
@@ -39,6 +40,7 @@ export function pitchCurve(text, rangeText, sampleRate, tempo, firstBar, length)
 
 /** A float channel as the 16-bit values the worker reads. */
 const pcm16 = (input) => {
+  if (floatAll()) return Float32Array.from(input);   // ample 3: the float samples as they are
   const pcm = new Int16Array(input.length);
   for (let i = 0; i < input.length; i++) pcm[i] = Math.round(Math.max(-1, Math.min(1, input[i])) * (input[i] < 0 ? 32768 : 32767));
   return pcm;
@@ -74,7 +76,8 @@ export async function processPitchChannels(inputChannels, sampleRate, params, si
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.channels.map((channel) => new Float32Array(channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local pitch preview failed.'));
       const channels = inputChannels.map(pcm16);
-      worker.postMessage({ channels: channels.map((channel) => channel.buffer), cents: Math.round(semitones * 100), method, sampleRate }, channels.map((channel) => channel.buffer));
+      const buffers = channels.map((channel) => channel.buffer);
+      worker.postMessage({ channels: buffers, cents: Math.round(semitones * 100), method, sampleRate, floatAll: floatAll() }, buffers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

@@ -1,10 +1,12 @@
 // The AudioWorklet of the live distortion: the same core as the offline render (distortion-core.mjs), a block of 128 samples at a time; the mix is inside it. @ample:distortion
+import { setFloatAll } from './float-all.mjs';
 import { DistortionCore, OVERSAMPLE_SINCE } from './distortion-core.mjs';
 import { ChannelList } from './worklet-channels.mjs';
 
 class DistortionProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
+    this.float = options?.processorOptions?.floatAll === true;   // ample 3: the cores leave their 16-bit steps out
     // the channel lists of process() are made once: a block makes no garbage (#2744)
     this.ins = new ChannelList(); this.outs = new ChannelList(); this.in1 = [null]; this.out1 = [null];
     this.core = new DistortionCore(sampleRate, 2);
@@ -14,6 +16,7 @@ class DistortionProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
+    setFloatAll(this.float);
     const out = outputs[0], input = inputs[0];
     if (!input.length) { for (const channel of out) channel.fill(0); return true; }
     const n = out[0].length;

@@ -1,13 +1,15 @@
 // The measured reverb (room { model nectar }) live: the rooms of clientside-reverb-nectar.mjs (twin of ReverbNectar.Room) one sample at a time with their state, then the dry and wet
 // levels, with the sound on the 16-bit grid of the build at both ends (twin of NectarTwoStream in StreamingNectar.cs). nectar-worklet.mjs runs it in the audio thread. @ample:nectar
 import { nectarRun } from './clientside-reverb-nectar.mjs';
+import { floatAll } from './float-all.mjs';
 import { GridScratch, gridRound, to16Block } from './sample-grid.mjs';
 
 /** The 16-bit grid of the build: the sample as the engine reads it in. */
-export const grid16 = (value) => Math.round(value * 32768) / 32768;
+export const grid16 = (value) => (floatAll() ? value : Math.round(value * 32768) / 32768);   // float mode (ample 3): no 16-bit grid
 
 /** Math.Round of .NET (half to even) on the 16-bit grid, clipped as FixedAudio.Clip: what the build writes for one output sample. */
 export function to16(value) {
+  if (floatAll()) return value;
   const scaled = value * 32768, floor = Math.floor(scaled), diff = scaled - floor;
   const rounded = diff < 0.5 ? floor : diff > 0.5 ? floor + 1 : (floor % 2 === 0 ? floor : floor + 1);
   return Math.max(-32768, Math.min(32767, rounded)) / 32768;

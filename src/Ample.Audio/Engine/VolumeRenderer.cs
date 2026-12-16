@@ -24,7 +24,7 @@ internal sealed class VolumeRenderer : IBlockRenderer
     {
         byte[] input = request.Inputs.TryGetValue("in", out byte[]? connected) ? connected : Wav.Encode(new short[request.BarCount * request.SamplesPerBar], request.SampleRate, cancellationToken);
         string Value(string name) => request.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') ?? request.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
-        bool floats = FloatTake.Makes(BlockType, false, request.FloatTakes);
+        bool floats = FloatTake.Makes(BlockType, false, request.FloatMode);
         (float[] floatLeft, float[] floatRight, _, _) = floats ? FloatTake.Decode(input) : default;
         (StereoBuffer channels, int rate) = floats ? (new StereoBuffer(new short[floatLeft.Length], new short[floatLeft.Length]), request.SampleRate) : ChannelAudio.Decode(input);
         if (floats) floatRight = floatRight == floatLeft ? (float[])floatLeft.Clone() : floatRight;

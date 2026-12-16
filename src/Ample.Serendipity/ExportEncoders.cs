@@ -1,5 +1,4 @@
 using System.IO;
-using Ample.Core.Abstractions;
 using NAudio.Lame;
 using NAudio.MediaFoundation;
 using NAudio.Wave;

@@ -356,6 +356,39 @@ internal sealed class TalkBoxRenderer : ExtraEffect
 
     public override string Version => "3";
 
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        if (!r.Inputs.TryGetValue("modulator", out byte[]? voiceBytes) || !r.Inputs.TryGetValue("in", out byte[]? carrierBytes))
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5482", "A talkbox needs a voice on its modulator input and a sound on its audio input.");
+        }
+
+        (float[] voiceLeft, float[] voiceRight, bool voiceStereo, int rate) = FloatTake.Decode(voiceBytes);
+        (float[] carrierLeft, float[] carrierRight, bool stereo, int carrierRate) = FloatTake.Decode(carrierBytes);
+        if (carrierRate != rate)
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5482", "The voice and the carrier of a talkbox must have the same sample rate.");
+        }
+
+        // the same steps as Process on float takes: the voice is the mean of its channels, nothing is rounded or clipped on the way out
+        float[] mono = new float[voiceLeft.Length];
+        for (int i = 0; i < mono.Length; i++)
+        {
+            mono[i] = (float)(voiceStereo ? ((double)voiceLeft[i] + voiceRight[i]) / 2 : voiceLeft[i]);
+        }
+
+        if (Text(r, "level") != "raw") mono = TalkBox.MatchVoice(mono, rate);
+        bool exact = SampleMath.Of(r).Exact;
+        if (Text(r, "limit") == "on") mono = TalkBox.LimitVoice(mono, rate, Num(r, "ceiling", 9), exact);
+        TalkBox.Settings settings = TalkBox.Settings.Of(name => Text(r, name)) with { Exact = exact };
+        float[] left = TalkBox.Process(mono, carrierLeft, rate, settings);
+        float[] right = stereo ? TalkBox.Process(mono, carrierRight, rate, settings) : left;
+        return Out(EncodeFloat(left, right, rate, stereo));
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         if (!r.Inputs.TryGetValue("modulator", out byte[]? voiceBytes) || !r.Inputs.TryGetValue("in", out byte[]? carrierBytes))

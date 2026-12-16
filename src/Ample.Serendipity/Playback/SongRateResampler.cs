@@ -100,6 +100,16 @@ public sealed class SongRateResampler
         count += n;
     }
 
+    /// <summary>Adds input frames of the song's rate as floats (a float song; the audio thread).</summary>
+    /// <param name="interleaved">The frames.</param>
+    /// <param name="frames">How many.</param>
+    public void Append(ReadOnlySpan<float> interleaved, int frames)
+    {
+        int n = Math.Min(frames, Room);
+        interleaved[..(n * channels)].CopyTo(history.AsSpan(count * channels, n * channels));
+        count += n;
+    }
+
     /// <summary>Adds the output frames the input given so far allows into a buffer (the audio thread).</summary>
     /// <param name="into">The device's buffer, interleaved, to add into.</param>
     /// <param name="outFrames">How many frames are wanted.</param>

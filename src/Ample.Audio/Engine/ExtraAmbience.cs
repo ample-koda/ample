@@ -17,7 +17,10 @@ internal sealed class AmbienceRenderer : IBlockRenderer
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
         IFrameSource take = AmbienceTake.Of(r, cancellationToken);
-        byte[] audio = FrameSources.Encode(take, r.SampleRate, cancellationToken);
+        // ample 3: the sum of the crossfaded stretches as a float, no rounding and no clip (the recording itself is read as 16 bits)
+        byte[] audio = InstrumentOut.Floats(BlockType, r) && take is IFloatFrameSource floating
+            ? FrameSources.EncodeFloat(floating, r.SampleRate, cancellationToken)
+            : FrameSources.Encode(take, r.SampleRate, cancellationToken);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", audio), new RenderOutput("out", audio)]);
     }
 }
@@ -26,7 +29,7 @@ internal sealed class AmbienceRenderer : IBlockRenderer
 /// The take of an ambience block as a function of the frame (W23): the stretches are drawn once (where each starts in the take, where in the recording and
 /// how long), and a frame is the sum of the one or two stretches under it, added in the order Build added them (a sum of doubles depends on its order).
 /// </summary>
-internal sealed class AmbienceTake : IFrameSource
+internal sealed class AmbienceTake : IFloatFrameSource
 {
     private readonly short[] left;
     private readonly short[] right;
@@ -145,6 +148,21 @@ internal sealed class AmbienceTake : IFrameSource
         }
 
         return new AmbienceTake(sl, sr, stereo, [.. starts], [.. begins], [.. lengths], fade, offset, need, total, SampleMath.Of(r));
+    }
+
+    /// <inheritdoc />
+    public float FloatAt(long frame, int channel)
+    {
+        long g = offset + frame;
+        if (frame < 0 || frame >= Length || g < 0 || g >= need) return 0;
+        short[] source = channel == 0 || Channels == 1 ? left : right;
+        int found = Array.BinarySearch(at, g);
+        int last = found >= 0 ? found : ~found - 1;
+        if (last < 0) return 0;
+        double sum = 0;
+        if (last > 0) sum = Add(sum, last - 1, g, source);
+        sum = Add(sum, last, g, source);
+        return (float)(sum / 32768.0);
     }
 
     /// <inheritdoc />

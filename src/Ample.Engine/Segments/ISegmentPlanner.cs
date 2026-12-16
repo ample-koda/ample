@@ -136,6 +136,9 @@ public sealed record ApproximateResult(short[][] Frames, long StartFrame, long R
 
     /// <summary>Gets the follow blocks whose control was estimated from the part played, not yet measured over the whole song.</summary>
     public IReadOnlyList<string> Estimated { get; init; } = [];
+
+    /// <summary>Gets the same frames as floats when the song is a float song (ample 3, <see cref="Frames"/> are then their 16-bit steps), else null.</summary>
+    public float[][]? FloatFrames { get; init; }
 }
 
 /// <summary>

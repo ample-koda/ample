@@ -697,7 +697,7 @@ const VOCODER_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-s
   + NL + 'vocoder fx {' + NL + '  from voice.audio -> modulator' + NL + '  from sound.audio -> carrier' + NL + body + '}' + NL
   + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 // the talkbox: the same two recordings, the sound that speaks on audio and the voice on modulator; the defaults, and every option away from its default
-const TALKBOX_SONG = (body) => 'composition "vec" { ample ' + CURRENT_AMPLE + '  tempo 120  master-seed 17 }' + NL + NL
+const TALKBOX_SONG = (body) => 'composition "vec" { ample ' + CURRENT_AMPLE + '  takes 16  tempo 120  master-seed 17 }' + NL + NL
   + 'import-audio voice at 1 for 1 {' + NL + '  file recordings/voice.wav' + NL + '}' + NL + NL + 'import-audio sound at 1 for 1 {' + NL + '  file recordings/sound.wav' + NL + '}' + NL
   + NL + 'talkbox fx {' + NL + '  from sound.audio -> audio' + NL + '  from voice.audio -> modulator' + NL + body + '}' + NL
   + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
@@ -738,7 +738,7 @@ Object.assign(CONFORMANCE_SONGS, {
 Object.assign(CONFORMANCE_PARAMS, CONFORMANCE_SONGS);
 // the physical block (STK): the twin in stk/stk-models.mjs plays the samples of the build (the same player, PhysicalPlayer.cs); one case per model
 // of the pilot, group 1 and group 2 with its own options written, a pressure curve with a gain, and the block off
-const PHYSICAL_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => 'composition "vec" { ample ' + CURRENT_AMPLE + '  tempo 120  master-seed 17 }' + NL + NL
+const PHYSICAL_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => 'composition "vec" { ample ' + CURRENT_AMPLE + '  takes 16  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody ' + melody + NL + '  bars 1' + NL + '}' + NL
   + NL + 'physical fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 const physicalCase = (model, options = '', melody = undefined) => ({ song: PHYSICAL_SONG('  model ' + model + NL

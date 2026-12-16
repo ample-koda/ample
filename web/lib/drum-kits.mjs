@@ -4,7 +4,7 @@ import { KIT_VOICES } from './drum-kits-table.mjs';
 import { isTableKit, kitVoiceTexts, kitGainDb } from './drum-kit-names.mjs';
 import { readVoiceFile } from './drum-voice-file.mjs';
 import { drumVoiceOf, renderDrumVoice } from './drum-voice.mjs';
-import { playKit, mixHitSamples, mixHits, classify } from './drum-kit-play.mjs';
+import { playKit, mixHitSamples, mixHits, mixHitsFloat, classify } from './drum-kit-play.mjs';
 import { voiceSet, setFromData, RUSTY, RUSTY_FOLDER } from './drum-sample-set.mjs';
 import { gainQ15Wide } from './volume-auto.mjs';
 import { songVersionOf } from './statements.mjs';
@@ -177,7 +177,8 @@ export function kitHits(args) {
 
 /** One take of the block as the 16-bit channels the server writes: one, or two when a voice is panned. */
 export function renderKitChannels(args) {
-  const { left, right, total, warnings } = kitPlay(args), channels = right ? [mixHits(left, total), mixHits(right, total)] : [mixHits(left, total)];
+  const { left, right, total, warnings } = kitPlay(args), mix = args.float === true ? mixHitsFloat : mixHits;   // float: ample 3, no clip
+  const channels = right ? [mix(left, total), mix(right, total)] : [mix(left, total)];
   channels.warnings = warnings;
   return channels;
 }

@@ -6,7 +6,7 @@ public static partial class StreamingEffects
 {
     // the galactic block live: the engine's GalacticCore itself, one frame at a time with its lines, filters and drift kept between buffers, so the
     // output is the build's take sample for sample (the build runs the same core over the whole take and rounds each frame the same way)
-    private static IStreamingEffect? GalacticTwin(Func<string, string> text, int sampleRate, int channels, bool off, bool valuesOnly)
+    private static IStreamingEffect? GalacticTwin(Func<string, string> text, int sampleRate, int channels, bool off, bool valuesOnly, StreamTiming? timing = null)
     {
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         string[] names = ["replace", "brightness", "detune", "bigness", "mix"];
@@ -15,15 +15,35 @@ public static partial class StreamingEffects
         if (channels < 2) return null;   // the build writes a stereo take also for a mono input: the chain gives it two channels
         double Unit(string name, double fallback) => Math.Clamp(ExtraEffect.NumberOf(T(name), fallback), 0, 100) / 100;
         return new GalacticStream(new GalacticCore(
-            sampleRate, Unit("replace", 50), Unit("brightness", 50), Unit("detune", 50), Unit("bigness", 100), Unit("mix", 100), valuesOnly), valuesOnly);
+            sampleRate, Unit("replace", 50), Unit("brightness", 50), Unit("detune", 50), Unit("bigness", 100), Unit("mix", 100), valuesOnly), valuesOnly)
+        { Floats = FloatsOf("galactic", timing) };
     }
 
-    private sealed class GalacticStream(GalacticCore core, bool valuesOnly) : IRetunableEffect, IStatefulEffect
+    private sealed class GalacticStream(GalacticCore core, bool valuesOnly) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
     {
         private readonly GalacticCore core = core;
         private readonly bool valuesOnly = valuesOnly;
 
         public string BlockType => "galactic";
+
+        /// <summary>Gets a value indicating whether the galactic reads and gives floats (ample 3): the core runs on the floats, nothing rounded or clipped.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (valuesOnly) throw new InvalidOperationException("a values-only twin has no lines: it only hands its values to TryRetune");
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                (double l, double r) = core.Next(interleaved[i], interleaved[i + 1]);
+                interleaved[i] = (float)l;
+                interleaved[i + 1] = (float)r;
+            }
+        }
 
         public bool Exact => true;
 

@@ -1,3 +1,4 @@
+import { floatAll } from './float-all.mjs';
 // Twin of GalacticCore (src/Ample.Audio/Engine/ExtraGalactic.cs), sample for sample: the Airwindows Galactic reverb (MIT, Chris Johnson). A vibrato pre-delay, a low pass,
 // three blocks of four delay lines mixed by a Householder-style matrix, the last block fed back crossed into the first. @ample:galactic
 import { REGISTER, sinCosCore } from './engine-math.mjs';
@@ -192,10 +193,11 @@ export class GalacticCore {
 const TAP = new Float64Array(1), REF = new Float64Array(1);
 
 /** A sample on the 16-bit grid of the build's input (FixedAudio: short / 32768). */
-export const grid16 = (value) => Math.round(value * 32768) / 32768;
+export const grid16 = (value) => (floatAll() ? value : Math.round(value * 32768) / 32768);   // float mode (ample 3): no 16-bit grid
 
 /** Math.Round of .NET (half to even) on the 16-bit grid, clipped as FixedAudio.Clip: what the build writes for one output sample. */
 export function to16(value) {
+  if (floatAll()) return value;   // float mode (ample 3): the output is not rounded or clipped
   const scaled = value * 32768, floor = Math.floor(scaled), diff = scaled - floor;
   const rounded = diff < 0.5 ? floor : diff > 0.5 ? floor + 1 : (floor % 2 === 0 ? floor : floor + 1);
   return Math.max(-32768, Math.min(32767, rounded)) / 32768;

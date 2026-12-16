@@ -12,7 +12,7 @@ public sealed class MelodyLengthsVersionTests
     private const string Melody = "c4:1/8 d4:1/2 r:3/8 e4:1/4 f4:2";
 
     private static string Song(int version, string melody, string extra = "") =>
-        $"composition \"m\" {{ ample {version}  tempo 120  master-seed 1 }}\n\nmidi-clip clip at 1 for 2 {{\n{extra}  melody \"{melody}\"\n}}\n";
+        $"composition \"m\" {{ ample {version}{(version >= 3 ? "  takes 16" : "")}  tempo 120  master-seed 1 }}\n\nmidi-clip clip at 1 for 2 {{\n{extra}  melody \"{melody}\"\n}}\n";
 
     private static async Task<byte[]> Notes(string song)
     {

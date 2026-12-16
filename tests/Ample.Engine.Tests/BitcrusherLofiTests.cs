@@ -41,7 +41,7 @@ public sealed class BitcrusherLofiTests(Xunit.Abstractions.ITestOutputHelper out
 
     private static IStreamingEffect? Twin(BlockNode block, int channels = 2) =>
         StreamingEffects.Create(
-            "bitcrusher", Reader(block), Rate, channels, channels < 2, new StreamTiming(1, Frames, Rate, Rate),
+            "bitcrusher", Reader(block), Rate, channels, channels < 2, Ample.Testing.TwinTimings.Sixteen(1, Frames, Rate, Rate),
             sections: new EffectSections(block.Sections, EngineRig.Spec.Templates["bitcrusher"].Sections));
 
     public static TheoryData<string, string> Models => new()

@@ -72,7 +72,7 @@ public sealed class DelayLlamaMathWordTests : IDisposable
     public void The_step_from_ample_2_writes_no_math_line_in_a_delay_llama_block()
     {
         SongMigrationPlan plan = AmpleMigration.Plan(Song(2, string.Empty), EngineRig.Spec);
-        Assert.Equal(3, plan.To);
+        Assert.Equal(AmpleVersions.Current, plan.To);
         string llama = plan.Text[plan.Text.IndexOf("delay-llama voice", StringComparison.Ordinal)..plan.Text.IndexOf("master out", StringComparison.Ordinal)];
         Assert.DoesNotContain("math", llama, StringComparison.Ordinal);
         Assert.Contains("limit ample-legacy-v0.2.2", llama, StringComparison.Ordinal);   // its other step stays: the knee of ample 2

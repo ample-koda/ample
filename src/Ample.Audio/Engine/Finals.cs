@@ -129,6 +129,44 @@ public sealed class FinalsStore(string projectRoot)
         return new StereoBuffer(left, right);
     }
 
+    /// <summary>The same cut and fades on a float master (ample 3): the samples keep their fractions until the one rounding of the file that is written.</summary>
+    /// <param name="left">The left side.</param>
+    /// <param name="right">The right side (the left again for a mono take).</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <param name="tempo">The tempo.</param>
+    /// <param name="spec">The final.</param>
+    /// <returns>The cut sides.</returns>
+    public static (float[] Left, float[] Right) CutFloat(float[] left, float[] right, int sampleRate, double tempo, FinalSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(spec);
+        double beat = sampleRate * 60.0 / tempo;
+        double bar = beat * 4;
+        int start = (int)Math.Clamp(Math.Round((Math.Max(1, spec.FromBar) - 1) * bar), 0, left.Length);
+        int end = spec.Bars <= 0 ? left.Length : (int)Math.Clamp(Math.Round(((Math.Max(1, spec.FromBar) - 1 + spec.Bars) * bar)), start, left.Length);
+        int length = end - start;
+        float[] l = left.AsSpan(start, length).ToArray(), r = right.AsSpan(start, length).ToArray();
+        int fadeIn = (int)Math.Min(length, Math.Round(spec.FadeInBeats * beat));
+        int fadeOut = (int)Math.Min(length, Math.Round(spec.FadeOutBars * bar));
+        for (int i = 0; i < fadeIn; i++)
+        {
+            double g = (double)i / fadeIn;
+            l[i] = (float)(l[i] * g);
+            r[i] = (float)(r[i] * g);
+        }
+
+        for (int i = 0; i < fadeOut; i++)
+        {
+            double g = (double)i / fadeOut;
+            int at = length - 1 - i;
+            l[at] = (float)(l[at] * g);
+            r[at] = (float)(r[at] * g);
+        }
+
+        return (l, r);
+    }
+
     private List<(string Song, FinalInfo Info)> Read()
     {
         List<(string, FinalInfo)> list = [];

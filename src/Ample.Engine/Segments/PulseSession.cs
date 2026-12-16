@@ -42,7 +42,7 @@ public sealed class PulseSession : IDisposable
             ? $"Pulse: {block} cannot be played: {e.Message}"
             : $"Pulse: the exact sound of {block} cannot be made, so the approximation plays on: {e.Message}");
         long reserve = (long)options.BufferMilliseconds * SampleRate / 1000;   // pulse.buffer: the ring and the lead can hold it, so the start can reach it
-        Input = new SegmentInput(store, (from, to, obsolete) => jobs.KeyOf(master, from, to, obsolete), Length, windowBars: 4, reserveFrames: reserve);
+        Input = new SegmentInput(store, (from, to, obsolete) => jobs.KeyOf(master, from, to, obsolete), Length, windowBars: 4, reserveFrames: reserve, floatSource: planner.FloatSourceOf(master));
         attachment = jobs.Attach(master, Input, [master], SegmentClass.Interactive, 0);
 
         // the follows and the checkpoint walk take seconds on a big song: play does not wait for them
@@ -124,7 +124,6 @@ public sealed class PulseSession : IDisposable
         doc = Ample.Language.AmpleVersions.ForBuild(doc);   // the blocks of an older song as the build reads them
         ArgumentNullException.ThrowIfNull(options);
         string master = doc.Blocks.FirstOrDefault(b => b.Type == "master" && !b.Skipped)?.Name ?? throw new NotSupportedException("the song has no master block");
-        if (FloatRefusal(doc) is { } floats) throw new NotSupportedException(floats);
         if (MeasuredRefusal(doc) is { } measured) throw new NotSupportedException(measured);
         string[] wanted = [.. doc.Blocks.SelectMany(b => b.Froms).Where(f => f.Input == "notes" && !f.Disabled).Select(f => f.Block)
             .Concat(doc.Blocks.Where(b => b.Type == "curve").Select(b => b.Name))
@@ -142,6 +141,11 @@ public sealed class PulseSession : IDisposable
                 ? SegmentPlanner.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks)
                 : Ample.Audio.Streaming.StreamingInstruments.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks)))
             .Where(x => x.Why is not null).ToDictionary(x => x.Name, x => x.Why!, StringComparer.Ordinal);
+        // takes float / ample 3: a block that keeps a float take plays that take (float samples do not fit the 16-bit steps of the planner); the master reads the float take of its input
+        HashSet<string> floatBlocks = FloatBlocks(doc, heard, master);
+        foreach (string name in floatBlocks) fromTake.TryAdd(name, "keeps a float take");
+        string[] masterInputs = [.. doc.Blocks.First(b => b.Name == master).Froms.Where(f => !f.Disabled).Select(f => f.Block).Where(floatBlocks.Contains)];
+        Dictionary<string, float[][]> floatMixes = new(StringComparer.Ordinal);
         Dictionary<string, byte[]> notes = new(StringComparer.Ordinal), controls = new(StringComparer.Ordinal);
         Dictionary<string, short[][]> takes = new(StringComparer.Ordinal);
         if (wanted.Length > 0 || fromTake.Count > 0)
@@ -157,11 +161,19 @@ public sealed class PulseSession : IDisposable
                 TakeRecord take = bank.GetTake(b.TakeId!);
                 // the sound of the block as the twin names it: a click's and a silence's audio is "out" inside (StreamingInstruments.PlaysOutput)
                 string type = doc.Blocks.FirstOrDefault(x => x.Name == b.Block)?.Type ?? string.Empty;
-                if (fromTake.TryGetValue(b.Block, out string? why) && take.Data.FirstOrDefault(d => Ample.Audio.Streaming.StreamingInstruments.PlaysOutput(type, d.Role)) is { } audio)
+                TakeDataRef? sound = take.Data.FirstOrDefault(d => Ample.Audio.Streaming.StreamingInstruments.PlaysOutput(type, d.Role))
+                    ?? (floatBlocks.Contains(b.Block) ? take.Data.FirstOrDefault(d => d.Role is "mix" or "out") : null);
+                if (fromTake.TryGetValue(b.Block, out string? why) && sound is { } audio)
                 {
                     byte[] wav = ReadAll(bank, audio.DataId);
                     (Ample.Audio.Engine.StereoBuffer both, _) = Ample.Audio.Engine.ChannelAudio.Decode(wav);
                     takes[b.Block] = Ample.Audio.Engine.ChannelAudio.IsStereo(wav) ? [both.Left, both.Right] : [both.Left];
+                    if (masterInputs.Contains(b.Block) && Ample.Audio.Engine.FloatTake.Is(wav))
+                    {
+                        (float[] fl, float[] fr, bool isStereo, int _) = Ample.Audio.Engine.FloatTake.Decode(wav);
+                        floatMixes[b.Block] = isStereo ? [fl, fr] : [fl];
+                    }
+
                     log?.Invoke($"Pulse: {b.Block} plays from its take ({why})");
                 }
 
@@ -191,27 +203,27 @@ public sealed class PulseSession : IDisposable
             MeasureMissingFollows = true,
             Fingerprints = fingerprints,
             Takes = takes,
+            FloatPlays = floatBlocks,
+            FloatMixes = floatMixes,
+            FloatDisk = Path.Combine(projectRoot, ".ample", "pulse-float"),
         };
         return new PulseSession(planner, store, disk, master, options, songEnd, log);
     }
 
     /// <summary>
-    /// Why the segment modes (Exact, Dynamic, Quick) cannot play a song, or null: the planner plays 16-bit steps, while a song with <c>takes float</c> keeps a
-    /// mixer, bus, volume or synth with sections in float (<see cref="Ample.Audio.Engine.FloatTake.Makes"/>), with headroom over full scale that a later stage
-    /// may bring back down. The live tree (Jam) carries those floats; the segment modes refuse such a song instead of playing other samples than Build.
+    /// The blocks the master hears that keep a float take (takes float, ample 3): the planner plays their take, as Build wrote it, and the master reads the float
+    /// take of its input (<see cref="SegmentPlanner.FloatMixes"/>), so a float song gives the samples of Build in the segment modes too.
     /// </summary>
     /// <param name="doc">The song as the build reads it (<see cref="Ample.Language.AmpleVersions.ForBuild"/>).</param>
-    /// <returns>The reason, naming the first float block the master hears, or null.</returns>
-    public static string? FloatRefusal(AmpleDocument doc)
+    /// <param name="heard">The blocks the master hears.</param>
+    /// <param name="master">The master.</param>
+    /// <returns>The names (empty for a 16-bit song).</returns>
+    public static HashSet<string> FloatBlocks(AmpleDocument doc, HashSet<string> heard, string master)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        if (doc.Project?.FloatTakes != true) return null;
-        string? master = doc.Blocks.FirstOrDefault(b => b.Type == "master" && !b.Skipped)?.Name;
-        if (master is null) return null;
-        HashSet<string> heard = HeardFrom(doc, master);
-        BlockNode? floats = doc.Blocks.FirstOrDefault(b => !b.Skipped && heard.Contains(b.Name)
-            && Ample.Audio.Engine.FloatTake.Makes(b.Type, b.Sections.Count > 0, floatTakes: true));
-        return floats is null ? null : $"{floats.Name} keeps float (takes float), and the segment modes play 16-bit steps only";
+        Ample.Audio.Engine.FloatMode mode = Ample.Audio.Engine.TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
+        if (mode == Ample.Audio.Engine.FloatMode.None) return [];
+        return [.. doc.Blocks.Where(b => !b.Skipped && b.Name != master && heard.Contains(b.Name) && Ample.Audio.Engine.TakePrecision.MakesFloat(b, mode)).Select(b => b.Name)];
     }
 
     /// <summary>

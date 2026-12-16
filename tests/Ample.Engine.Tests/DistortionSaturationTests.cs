@@ -41,7 +41,7 @@ public sealed class DistortionSaturationTests(Xunit.Abstractions.ITestOutputHelp
 
     private static IStreamingEffect? Twin(BlockNode block, int channels = 2) =>
         StreamingEffects.Create(
-            "distortion", Reader(block), Rate, channels, channels < 2, new StreamTiming(1, Frames, Rate, Rate),
+            "distortion", Reader(block), Rate, channels, channels < 2, Ample.Testing.TwinTimings.Sixteen(1, Frames, Rate, Rate),
             sections: new EffectSections(block.Sections, EngineRig.Spec.Templates["distortion"].Sections));
 
     public static TheoryData<string, string> Models => new()

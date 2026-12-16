@@ -1,5 +1,3 @@
-using Ample.Plugins.Standard;
-
 namespace Ample.Serendipity;
 
 public static partial class SettingsCatalog

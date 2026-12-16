@@ -1,4 +1,5 @@
 import { roundEven } from './fixed-math.mjs';
+import { floatAll } from './float-all.mjs';
 import { dbToLinear, requireMath } from './sample-math.mjs';
 import { unitNumber } from './unit-values.mjs';
 import { curvePerSample } from './curve-reader.mjs';
@@ -32,7 +33,9 @@ export function processConvolutionBuffer(inputChannels, impulse, params, sampleR
       if ((i & 0xFFFF) === 0) signal?.throwIfAborted();
       const m = mixCurve ? mixCurve[i] / 100 : mix, l = levelCurve ? dbToLinear(levelCurve[i], M) : level;
       const wetIndex = i - pre, wetSample = wetIndex >= 0 ? wet[wetIndex] * l : 0;
-      result[channel][i] = clipPcm(roundEven((inputPcm(input[i]) * (1 - m)) + (wetSample * m))) / 32768;
+      // float mode (ample 3): ConvolutionImpulse.BlendD, nothing rounded or clipped
+      result[channel][i] = floatAll() ? ((inputPcm(input[i]) * (1 - m)) + (wetSample * m)) / 32768
+        : clipPcm(roundEven((inputPcm(input[i]) * (1 - m)) + (wetSample * m))) / 32768;
     }
   }
   return result;
@@ -88,7 +91,7 @@ export async function processConvolutionChannels(inputChannels, impulse, params,
       worker.onerror = (event) => reject(new Error(event.message || 'The local convolution preview failed.'));
       const channels = inputChannels.map((channel) => channel.slice()), response = impulse.slice();
       const buffers = channels.map((channel) => channel.buffer);
-      worker.postMessage({ channels: buffers, impulse: response.buffer, params, sampleRate, exact: M.exact, timing }, [...buffers, response.buffer]);
+      worker.postMessage({ channels: buffers, impulse: response.buffer, params, sampleRate, exact: M.exact, timing, floatAll: floatAll() }, [...buffers, response.buffer]);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }
@@ -107,5 +110,5 @@ function fft(real, imaginary, inverse, m) {
 function nextPowerOfTwo(number) { let size = 1; while (size < number) size *= 2; return size; }
 function value(value, fallback, unit = '') { const parsed = unitNumber(value, unit, Number.NaN); return Number.isFinite(parsed) ? parsed : fallback; }
 function clamp(number, minimum, maximum) { return Math.max(minimum, Math.min(maximum, number)); }
-function inputPcm(number) { return clamp(number * (number < 0 ? 32768 : 32767), -32768, 32767); }
+function inputPcm(number) { if (floatAll()) return number * 32768; return clamp(number * (number < 0 ? 32768 : 32767), -32768, 32767); }
 function clipPcm(number) { return clamp(number, -32768, 32767); }

@@ -64,7 +64,7 @@ public sealed class MdaLoudnessTests : IDisposable
     {
         TemplateSpec spec = EngineRig.Spec.Templates["mda-loudness"];
         string Text(string n) => map.GetValueOrDefault(n) ?? spec.Parameters.GetValueOrDefault(n) ?? string.Empty;
-        return (IStatefulEffect)(StreamingEffects.Create("mda-loudness", Text, Rate, 2, timing: new StreamTiming(1, Rate, Rate, Rate))
+        return (IStatefulEffect)(StreamingEffects.Create("mda-loudness", Text, Rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(1, Rate, Rate, Rate))
             ?? throw new InvalidOperationException("no twin"));
     }
 

@@ -3,6 +3,7 @@
 // so what you hear here is what the build makes (the engine has the final word). @ample:autotune
 
 import { roundEven } from './fixed-math.mjs';
+import { floatAll } from './float-all.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { requireMath, sampleMath } from './sample-math.mjs';
 import { mathIsExact } from './ample-steps.mjs';
@@ -431,7 +432,10 @@ export function melodyOf(notes, { firstBar = 1, samplesPerBar, beatsPerBar = 4 }
  */
 export function monoForTracking(channels) {
   if (channels.length < 2) return channels[0];
-  const pcm = (v) => Math.round(v * 32768), [left, right] = channels;
+  const [left, right] = channels;
+  // ample 3: the mean of the two sides in double, no whole-number step (the engine's ProcessFloat)
+  if (floatAll()) return Float64Array.from(left, (v, i) => (v + right[i]) / 2);
+  const pcm = (v) => Math.round(v * 32768);
   return Float32Array.from(left, (v, i) => Math.trunc((pcm(v) + pcm(right[i])) / 2) / 32768);
 }
 

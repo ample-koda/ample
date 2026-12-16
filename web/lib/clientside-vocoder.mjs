@@ -1,5 +1,6 @@
 // The vocoder in the browser: the same steps as Vocoder.Process of the engine (ExtraVocoder.cs): a voice (the modulator) and a carrier are split into the same band-pass bands, the loudness of every
 // band of the voice sets that of the carrier, noise that follows the highest band keeps s and t clear, and the level is matched to the carrier. Float math: an approximation of the engine. @ample:vocoder
+import { floatAll } from './float-all.mjs';
 import { pause } from './yield-slice.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { mathOf } from './sample-math.mjs';
@@ -147,6 +148,8 @@ export async function vocodeAudio(modulator, carrier, params, signal, timing = n
     return made;
   });
   // the soft limit above 0.95 of full scale (twin of Vocoder.SoftLimit): a sample at or below it is not touched
-  for (const ch of channels) for (let i = 0; i < ch.length; i++) ch[i] = softLimit(ch[i]);
+  // float mode (ample 3): the build's LimitedD, the limit on the 32767 scale, nothing rounded
+  if (floatAll()) for (const ch of channels) for (let i = 0; i < ch.length; i++) ch[i] = softLimit(ch[i] * 32768 / 32767) * 32767 / 32768;
+  else for (const ch of channels) for (let i = 0; i < ch.length; i++) ch[i] = softLimit(ch[i]);
   return { sampleRate: rate, channels };
 }

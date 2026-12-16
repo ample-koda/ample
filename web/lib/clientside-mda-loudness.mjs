@@ -2,6 +2,7 @@
 // the 16-bit grid of the build. A range is rendered from the first frame of the take it gets (the host blocks of 64 frames start there). @ample:mda-loudness
 import { pause } from './yield-slice.mjs';
 import { LoudnessEngine, knobsOfText, toSample } from './mda-loudness-core.mjs';
+import { floatAll } from './float-all.mjs';
 
 const CHUNK = 4096;
 
@@ -15,9 +16,14 @@ export async function loudnessAudio(audio, params, signal) {
   for (let at = 0; at < length; at += CHUNK) {
     if (at > 0) { signal?.throwIfAborted(); await pause(); }
     const n = Math.min(CHUNK, length - at);
-    for (let i = 0; i < n; i++) { a[i] = grid(left[at + i]); b[i] = grid(right[at + i]); }
+    // ample 3 (float-all): the float take as it is, no step of 16 bits in and out (twin of MdaLoudnessRenderer.ProcessFloat)
+    const fl = floatAll();
+    for (let i = 0; i < n; i++) { a[i] = fl ? left[at + i] : grid(left[at + i]); b[i] = fl ? right[at + i] : grid(right[at + i]); }
     engine.process(a, b, c, d, n, at + n === length);
-    for (let i = 0; i < n; i++) { outLeft[at + i] = toSample(c[i]) / 32768; outRight[at + i] = toSample(d[i]) / 32768; }
+    for (let i = 0; i < n; i++) {
+      outLeft[at + i] = fl ? c[i] : toSample(c[i]) / 32768;
+      outRight[at + i] = fl ? d[i] : toSample(d[i]) / 32768;
+    }
   }
 
   return { sampleRate: audio.sampleRate, channels: [outLeft, outRight] };

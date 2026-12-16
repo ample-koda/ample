@@ -5,6 +5,7 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <Compile Include="../Ample.Testing/Linked/InstalledPacks.cs" Link="Linked/InstalledPacks.cs" />
+    <Compile Include="../Ample.Testing/Linked/TwinTimings.cs" Link="Linked/TwinTimings.cs" />
     <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
     <ProjectReference Include="../../src/Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
     <ProjectReference Include="../../src/Ample.Language/Ample.Language.csproj" />

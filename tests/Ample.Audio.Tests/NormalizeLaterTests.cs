@@ -10,7 +10,7 @@ public sealed class NormalizeLaterTests
 {
     private const int Rate = 44100;
     private const int Bar = 10_000;   // samples of a bar
-    private static readonly StreamTiming Timing = new(1, Bar, Rate, Rate);
+    private static readonly StreamTiming Timing = Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate);
 
     private static int[] Constant(int frames, int value) => [.. Enumerable.Repeat(value, frames * 2)];
 

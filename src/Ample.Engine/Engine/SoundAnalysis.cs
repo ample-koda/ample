@@ -27,6 +27,14 @@ public static class SoundAnalysis
     /// <summary>The output from which a sample of a block was louder than full scale before the soft knee pressed it down (about +0.1 dB).</summary>
     internal const int SoftenedFrom = 31_500;
 
+    // the integrated loudness of a float take as it is (an analysis finding, never a sample)
+    private static double? FloatLufs(float[] left, float[] right, int rate)
+    {
+        float[][] channels = ReferenceEquals(left, right) ? new[] { left } : new[] { left, right };
+        if (left.Length < rate * 400 / 1000) return null;
+        return Loudness.IntegratedLufsOfWeighted([.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], rate, SampleMath.Legacy))], rate, SampleMath.Legacy);
+    }
+
     /// <summary>How many dB a block went over full scale before the soft knee of its output (FixedAudio.Limit) pressed it under, from the loudest
     /// sample it wrote; null when no sample shows it. The knee is linear up to 30000 and then maps an excess e to 30000 + e * 2767 / (e + 2767).</summary>
     /// <param name="samples">The samples the block wrote.</param>
@@ -90,7 +98,15 @@ public static class SoundAnalysis
             if (wav.Length < 44 || wav[0] != 'R' || wav[1] != 'I') continue;
             short[] left, right;
             int rate = BitConverter.ToInt32(wav, 24);
-            if (BitConverter.ToInt16(wav, 22) == 2)
+            float[]? floatLeft = null, floatRight = null;
+            if (FloatTake.Is(wav))
+            {
+                // a float take is measured as it is, without a step to 16 bits (a value over full scale is a clip a 16-bit export would make)
+                (floatLeft, floatRight, bool floatStereo, rate) = FloatTake.Decode(wav);
+                if (!floatStereo) floatRight = floatLeft;
+                left = right = [];
+            }
+            else if (BitConverter.ToInt16(wav, 22) == 2)
             {
                 StereoBuffer both = StereoWav.Decode(wav).Buffer;
                 left = both.Left;
@@ -103,8 +119,10 @@ public static class SoundAnalysis
             }
 
             short[] all = ReferenceEquals(left, right) ? left : [.. left, .. right];
-            double peak = AudioMeter.PeakDbfs(all), rms = AudioMeter.RmsDbfs(all);
-            int clipped = all.Count(v => v is short.MaxValue or short.MinValue);
+            float[] floatAll = floatLeft is null ? [] : ReferenceEquals(floatLeft, floatRight) ? floatLeft : [.. floatLeft, .. floatRight!];
+            double peak = floatLeft is null ? AudioMeter.PeakDbfs(all) : AudioMeter.PeakDbfs(floatAll);
+            double rms = floatLeft is null ? AudioMeter.RmsDbfs(all) : AudioMeter.RmsDbfs(floatAll);
+            int clipped = floatLeft is null ? all.Count(v => v is short.MaxValue or short.MinValue) : floatAll.Count(v => v >= 32767f / 32768f || v <= -1f);
             bool isMaster = block.Type == "master";
             if (double.IsNegativeInfinity(peak) || rms <= -60)
             {
@@ -121,7 +139,7 @@ public static class SoundAnalysis
                 double lower = Math.Max(1, Math.Ceiling(peak + 3));
                 findings.Add(new SoundFinding(isMaster ? "error" : "warning", "sound.clips", block.Name, $"clips or touches full scale (peak {AudioMeter.Format(peak)}, {clipped.ToString(CultureInfo.InvariantCulture)} clipped samples); lower it by at least {lower.ToString("F0", CultureInfo.InvariantCulture)} dB", $"volume:{(-lower).ToString("F0", CultureInfo.InvariantCulture)}"));
             }
-            else if (!isMaster && OverFullScaleDb(all) is { } over)
+            else if (!isMaster && floatLeft is null && OverFullScaleDb(all) is { } over)
             {
                 // the block's own sum was louder than 16 bits allow: the soft knee of its output (FixedAudio.Limit) pressed it under full scale,
                 // so the peak looks fine but the loud parts are bent, which sounds like crackle (Overclocked Sunrise, 2026-11-17)
@@ -135,7 +153,9 @@ public static class SoundAnalysis
 
             if (isMaster)
             {
-                double? lufs = Loudness.IntegratedLufs(ReferenceEquals(left, right) ? [left] : [left, right], rate, SampleMath.Legacy);   // legacy: an analysis finding, never a sample
+                double? lufs = floatLeft is not null
+                    ? FloatLufs(floatLeft, floatRight!, rate)
+                    : Loudness.IntegratedLufs(ReferenceEquals(left, right) ? [left] : [left, right], rate, SampleMath.Legacy);   // legacy: an analysis finding, never a sample
                 masterLevels = new MasterLevels(peak, rms, lufs);
                 if (lufs is not null && lufs > -9) findings.Add(new SoundFinding("warning", "sound.master-loud", block.Name, $"the master is very loud ({lufs.Value.ToString("F1", CultureInfo.InvariantCulture)} LUFS)", null));
                 if (lufs is not null && lufs < -30) findings.Add(new SoundFinding("warning", "sound.master-quiet", block.Name, $"the master is very quiet ({lufs.Value.ToString("F1", CultureInfo.InvariantCulture)} LUFS)", null));

@@ -309,7 +309,7 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
             BlockNode node = parsed.Blocks.Single(b => b.Name == "lead");
             int bar = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
             Ample.Audio.Streaming.ISeekableInstrument Twin(bool floats) => (Ample.Audio.Streaming.ISeekableInstrument)Ample.Audio.Streaming.StreamingInstruments.Create(
-                node, session.Spec.Templates["synth"], lead.Notes, new Ample.Audio.Streaming.StreamTiming(1, bar, rate, rate, AmpleVersion: 2, FloatTakes: floats),
+                node, session.Spec.Templates["synth"], lead.Notes, new Ample.Audio.Streaming.StreamTiming(1, bar, rate, rate, 4, 2, floats, false),
                 (int)(lead.Instrument.LengthFrames / bar), Ample.Engine.Engine.BuildEngine.RenderSeed(parsed, node), session.ProjectRoot)!;
             Assert.False(lead.Renote(Twin(floats: false)));
             Assert.True(lead.Renote(Twin(floats: true)));

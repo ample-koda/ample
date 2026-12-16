@@ -25,7 +25,7 @@ source_revision="${GITHUB_SHA:-unknown}"
 cd "$repository_root"
 dotnet restore "$solution"
 dotnet build "$solution" --no-restore -warnaserror -p:SourceRevisionId="$source_revision"
-# Serendipity (the native Studio) is not in the solution, so the build above never compiled it: build it with warnings as errors too (Experimental, so Perform and Pulse
+# Serendipity (the native Studio) is in the solution without Experimental (since 2026-12-15): build it with warnings as errors too (Experimental, so Perform and the demos
 # are compiled; EnableWindowsTargeting lets Linux build the Windows project). Serendipity only and incremental: a few seconds when nothing changed.
 if [[ -f "$repository_root/src/Ample.Serendipity/Ample.Serendipity.csproj" ]]; then
   dotnet build "$repository_root/src/Ample.Serendipity/Ample.Serendipity.csproj" -warnaserror -p:Experimental=true -p:EnableWindowsTargeting=true -p:SourceRevisionId="$source_revision"

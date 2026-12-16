@@ -20,7 +20,7 @@ public static partial class SynthEngine
     /// (<see cref="ChainPreparer"/>), so the audio thread does not allocate when a chain starts; one that is not ready in time is made there (counted in
     /// <see cref="LateVoices"/>). Limits: a live note
     /// plays the written values of the curves of the song and the controllers (it has no frame of the take).
-    /// A twin of a float take (ample 2 with takes float, <see cref="FloatTake.Makes"/>) gives the float samples of the take to <see cref="RenderFloat"/>, each
+    /// A twin of a float take (ample 2 with takes float, <see cref="FloatTake.Makes(string, bool, FloatMode)"/>) gives the float samples of the take to <see cref="RenderFloat"/>, each
     /// frame cast to float as the build writes it, and to <see cref="Render"/> the 16-bit step a 16-bit block reads from that take (<see cref="FloatTake.Round"/>).
     /// </summary>
     internal sealed class TakeStream : IRetunableInstrument, IFloatInstrument

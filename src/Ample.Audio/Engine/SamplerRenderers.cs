@@ -63,11 +63,30 @@ internal static partial class SampledInstruments
         if (!probe.Seen || r.SampleChannel != 0) return first;
         IReadOnlyList<RenderOutput> second = await render(r with { SampleChannel = 2, Probe = probe }).ConfigureAwait(false);
         RenderOutput a = first.First(o => o.Role == audioRole), b = second.First(o => o.Role == audioRole);
-        (StereoBuffer left, int rate) = ChannelAudio.Decode(a.Data);
-        (StereoBuffer right, _) = ChannelAudio.Decode(b.Data);
-        short[] rightSide = ChannelAudio.IsStereo(b.Data) ? right.Right : right.Left;
-        byte[] joined = StereoWav.Encode(new StereoBuffer(left.Left, rightSide), rate);
+        byte[] joined = JoinPasses(a.Data, b.Data);
         return [.. first.Select(o => o.Role == audioRole ? o with { Data = joined } : o)];
+    }
+
+    /// <summary>
+    /// Joins the left pass and the right pass of a stereo set: the left channel of the first, the right channel (or the only channel) of the second.
+    /// Two float takes (ample 3) are joined as floats and give a float take; 16-bit takes give the 16-bit take as before.
+    /// </summary>
+    /// <param name="leftPass">The take of the left pass.</param>
+    /// <param name="rightPass">The take of the right pass.</param>
+    /// <returns>The stereo take.</returns>
+    internal static byte[] JoinPasses(byte[] leftPass, byte[] rightPass)
+    {
+        if (FloatTake.Is(leftPass) && FloatTake.Is(rightPass))
+        {
+            (float[] fl, _, _, int floatRate) = FloatTake.Decode(leftPass);
+            (float[] fr, float[] frRight, bool rightStereo, _) = FloatTake.Decode(rightPass);
+            return FloatTake.Encode(fl, rightStereo ? frRight : fr, floatRate);
+        }
+
+        (StereoBuffer left, int rate) = ChannelAudio.Decode(leftPass);
+        (StereoBuffer right, _) = ChannelAudio.Decode(rightPass);
+        short[] rightSide = ChannelAudio.IsStereo(rightPass) ? right.Right : right.Left;
+        return StereoWav.Encode(new StereoBuffer(left.Left, rightSide), rate);
     }
 
     internal sealed class MidiControlLane(MidiPerformanceEvent[] events)
@@ -204,6 +223,12 @@ internal static partial class SampledInstruments
                     }
                 }
 
+                if (InstrumentOut.Floats(r.Block.Type, r))
+                {
+                    // ample 3: the same sums, the level auto and the end fade in double, no limiter, no clip, a float take
+                    return ValueTask.FromResult(FloatOut(r, plan, length, [buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight, referenceLeft, referenceRight], warnings));
+                }
+
                 if (plan.LevelAuto)
                 {
                     // presets differ a lot in level (an acoustic piano can be 40 dB below a bass): the loudest sample of the reference (the notes without volume,
@@ -265,6 +290,59 @@ internal static partial class SampledInstruments
             {
                 foreach (long[] a in rented) ScratchPool.Return(a);
             }
+        }
+
+        /// <summary>
+        /// The outputs of a gm block in a float song (ample 3): the sums of the notes are scaled by the level auto factor and faded at the end in double, then written
+        /// as float takes (sum / 32768); no limiter and no clip. The twin <c>RenderFloat</c> of the live gm gives the same samples.
+        /// </summary>
+        /// <param name="r">The request.</param>
+        /// <param name="plan">The plan.</param>
+        /// <param name="length">The length in samples.</param>
+        /// <param name="sums">Left, right, send left, send right, chorus left, chorus right, reference left, reference right (null when not made).</param>
+        /// <param name="warnings">The warnings.</param>
+        /// <returns>The outputs.</returns>
+        internal static IReadOnlyList<RenderOutput> FloatOut(RenderRequest r, Sf2Plan plan, int length, long[]?[] sums, List<string> warnings)
+        {
+            double factor = LevelFactor(plan, length, sums[6], sums[7]);
+            double[]? Scaled(long[]? a)
+            {
+                if (a is null) return null;
+                double[] d = new double[length];
+                for (int i = 0; i < length; i++) d[i] = a[i] * factor;
+                EndDeclick.ApplyFloat(d, length, r.SampleRate);
+                return d;
+            }
+
+            byte[] Take(long[]? left, long[]? right, bool silentIfEmpty)
+            {
+                bool Any(long[] a)
+                {
+                    for (int i = 0; i < length; i++) if (a[i] != 0) return true;
+                    return false;
+                }
+
+                if (silentIfEmpty && (left is null || (!Any(left) && !(right is not null && Any(right))))) return InstrumentOut.Silence(length, r.SampleRate, true);
+                return InstrumentOut.Float(Scaled(left)!, Scaled(right), length, r.SampleRate);
+            }
+
+            return [
+                new RenderOutput("audio", Take(sums[0], sums[1], false)),
+                new RenderOutput("send", Take(sums[2], sums[3], true)),
+                new RenderOutput("chorus", Take(sums[4], sums[5], true)),
+                new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings))),
+            ];
+        }
+
+        /// <summary>The factor the level auto of a plan puts on every sum (1 without level auto): 16423 over the peak of the reference at unity gain.</summary>
+        internal static double LevelFactor(Sf2Plan plan, int length, long[]? referenceLeft, long[]? referenceRight)
+        {
+            if (!plan.LevelAuto || referenceLeft is null) return 1.0;
+            long peak = 0;
+            for (int i = 0; i < length; i++) peak = Math.Max(peak, Math.Abs(referenceLeft[i]));
+            if (referenceRight is not null) for (int i = 0; i < length; i++) peak = Math.Max(peak, Math.Abs(referenceRight[i]));
+            long unity = plan.GainQ15 > 0 ? peak * 32768 / plan.GainQ15 : 0;
+            return unity > 0 ? 16423.0 / unity : 1.0;
         }
 
         /// <summary>The plan of a take (W19): the font, the preset's zones and the notes, read as Build reads them; the streaming twin plays the same plan.</summary>
@@ -630,6 +708,14 @@ internal static partial class SampledInstruments
     public static ValueTask<IReadOnlyList<RenderOutput>> Drums(RenderRequest r, string folder, SampleSet? given = null)
     {
         KitHits made = KitHitsOf(r, folder, given);
+        if (InstrumentOut.Floats(r.Block.Type, r))
+        {
+            // ample 3: the hits added without a clip, a float take
+            byte[] floated = InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, made.Left, made.Right, 0, r.SampleRate);
+            RenderOutput floatWarnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", floated), floatWarnings, .. made.Chokes]);
+        }
+
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
         ToneHit.AddInto(buf, made.Left);
         RenderOutput warnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
@@ -1156,7 +1242,8 @@ internal static partial class SampledInstruments
     /// note), or into a list (the streaming twin, which adds the same hits at each frame in the same order).
     /// </summary>
     /// <param name="buffer">The take, or null to keep the hits.</param>
-    internal sealed class HitSink(short[]? buffer)
+    /// <param name="sum">A float-mode sum (ample 3): the hits are added without a clip, at the 16-bit scale; the take is then null.</param>
+    internal sealed class HitSink(short[]? buffer, double[]? sum = null)
     {
         /// <summary>Gets the hits kept (only without a take).</summary>
         public List<ToneHit> Hits { get; } = [];
@@ -1165,7 +1252,8 @@ internal static partial class SampledInstruments
         /// <param name="hit">The hit.</param>
         public void Add(ToneHit hit)
         {
-            if (buffer is null) Hits.Add(hit);
+            if (sum is not null) ToneHit.AddInto(sum, hit);
+            else if (buffer is null) Hits.Add(hit);
             else ToneHit.AddInto(buffer, hit);
         }
     }
@@ -1373,6 +1461,9 @@ internal static partial class SampledInstruments
         private long filtered;
         private long pole1;
         private long pole2;
+        private double wideFiltered;
+        private double widePole1;
+        private double widePole2;
         private bool ended;
 
         protected override int Sample(int frame)
@@ -1419,12 +1510,61 @@ internal static partial class SampledInstruments
             return Bound(sample);
         }
 
+        // ample 3: the same voice with the filters, the interpolation and the envelope in double (no shift, no truncation); the phase stays the exact integer position
+        protected override double SampleWide(int frame)
+        {
+            if (ended || (v.Loop is null && phase >> 16 >= v.Source.Length - 1))
+            {
+                ended = true;
+                return 0;
+            }
+
+            Region region = v.Region;
+            int index = (int)(phase >> 16);
+            double fraction = phase & 65535;
+            double value = v.Loop is { } lp
+                ? (((double)lp.At(index) * (65536 - fraction)) + ((double)lp.At(index + 1) * fraction)) / 65536.0
+                : (((double)v.Source[index] * (65536 - fraction)) + ((double)v.Source[index + 1] * fraction)) / 65536.0;
+            if (region.FilterEnvelope is { } filterEnvelope)
+            {
+                long envGain = filterEnvelope.Gain(frame, v.Held);
+                long cutoffCents = (long)region.FilterEnvelopeDepthCents * envGain / 32768;
+                long hz = (long)v.FilterEnvelopeBaseHz * InstrumentMath.CentsToRatioQ16(cutoffCents) >> 16;
+                int frameCutoffHz = (int)Math.Clamp(hz, 1, v.Rate / 2 - 1);
+                double envAlpha = AudioEffects.Coefficient(frameCutoffHz, v.Rate) / 32768.0;
+                widePole1 += (value - widePole1) * envAlpha;
+                if (region.FilterPoles >= 2) widePole2 += (widePole1 - widePole2) * envAlpha;
+                value = region.FilterPoles >= 2 ? widePole2 : widePole1;
+            }
+
+            wideFiltered += (value - wideFiltered) * (v.Alpha / 32768.0);
+            long envelope = v.RegionEnvelope is { } re2
+                ? re2.Gain(frame, v.Held)
+                : frame < v.Held ? 32768 : (long)(Total - frame) * 32768 / v.Release;
+            double sample = wideFiltered * v.Amp * envelope / (32768.0 * 32768);
+            long lfoCents = 0;
+            if (region.LfoFreqMilliHz != 0 && frame >= region.LfoDelaySamples)
+            {
+                long lfoFrame = frame - region.LfoDelaySamples;
+                long lfoPhaseQ16 = lfoFrame * region.LfoFreqMilliHz % (1000L * v.Rate) * 65536 / (1000L * v.Rate);
+                lfoCents = (long)region.LfoDepthCents * LfoTriangleQ15(lfoPhaseQ16) / 32768;
+            }
+
+            int at = (int)(Start + frame);
+            long cents = ((long)(Pitch - region.Root) * 100) - region.Tune + v.Fine + NoteGlide.Cents(Pitch, at, v.Path) + lfoCents;
+            phase += Math.Max(1, InstrumentMath.CentsToRatioQ16(cents));
+            return sample;
+        }
+
         protected override void Restart()
         {
             phase = 0;
             filtered = 0;
             pole1 = 0;
             pole2 = 0;
+            wideFiltered = 0;
+            widePole1 = 0;
+            widePole2 = 0;
             ended = false;
         }
     }
@@ -1442,6 +1582,13 @@ internal static partial class SampledInstruments
     /// <summary>A piano (or any pitched instrument) from a sample folder: every note that arrives plays at its place and length, from the nearest recorded note moved to the right pitch.</summary>
     public static ValueTask<IReadOnlyList<RenderOutput>> Keys(RenderRequest r, string folder)
     {
+        if (InstrumentOut.Floats(r.Block.Type, r))
+        {
+            double[] sum = new double[r.BarCount * r.SamplesPerBar];
+            KeysInto(r, folder, new HitSink(null, sum));
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+        }
+
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
         KeysInto(r, folder, new HitSink(buf));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
@@ -1537,6 +1684,13 @@ internal static partial class SampledInstruments
     /// <summary>A bass from a sample folder: the root of each bar (an octave under the lowest note that arrives) on every beat.</summary>
     public static ValueTask<IReadOnlyList<RenderOutput>> Bass(RenderRequest r, string folder)
     {
+        if (InstrumentOut.Floats(r.Block.Type, r))
+        {
+            double[] sum = new double[r.BarCount * r.SamplesPerBar];
+            BassInto(r, folder, new HitSink(null, sum));
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+        }
+
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
         BassInto(r, folder, new HitSink(buf));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
@@ -1642,6 +1796,13 @@ internal static partial class SampledInstruments
             }
 
             if (r.Probe is null && r.SampleChannel == 0) return Stereo(r, pass => RenderAsync(pass, cancellationToken));
+            if (InstrumentOut.Floats("guitar", r))
+            {
+                double[] sum = new double[r.BarCount * r.SamplesPerBar];
+                Into(r, folder, new HitSink(null, sum));
+                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+            }
+
             short[] buf = new short[r.BarCount * r.SamplesPerBar];
             Into(r, folder, new HitSink(buf));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate, cancellationToken))]);

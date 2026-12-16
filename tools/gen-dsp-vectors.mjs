@@ -183,6 +183,9 @@ export async function roomForAnother(free = () => freemem() / 2 ** 30, busy = ()
   while (busy() && free() < RESERVE_GB + GB_PER_WORKER) await pause(250);
 }
 
+// the vectors compare the twins on 16-bit takes (the JS ports run 16-bit here); from ample 3 a song says takes 16 for that, the float paths have their own tests
+const takes16 = (ample) => (ample >= 3 ? '  takes 16' : '');
+
 async function render(cli, type, params, signal, work, context = null, ample = CURRENT_AMPLE) {
   // '$sections' is the text of the sections of a 2.0 block, written as it stands (see ENGINE_ONLY_PARAMS in dsp-references.mjs)
   const lines = Object.entries(params).map(([k, v]) => (k === '$sections' ? v : `  ${k} ${v}`)).join(String.fromCharCode(10));
@@ -193,7 +196,7 @@ async function render(cli, type, params, signal, work, context = null, ample = C
   // an odd context (#2517): its tempo, meter and start bar in the song, and the preview rate for the build
   const head = context ? `tempo ${context.tempo}  meter ${context.meter.join('/')}` : `tempo ${CONFORMANCE_TEMPO}`;
   const at = context?.firstBar ?? 1;
-  writeFileSync(join(work, 'vec.amplet'), `composition "vec" { ample ${ample}  ${head}  master-seed 17 }\n\nimport-audio src at ${at} for 1 {\n  file recordings/in.wav\n}\n\n`
+  writeFileSync(join(work, 'vec.amplet'), `composition "vec" { ample ${ample}${takes16(ample)}  ${head}  master-seed 17 }\n\nimport-audio src at ${at} for 1 {\n  file recordings/in.wav\n}\n\n`
     + `${type} fx {\n${lines}\n  from src.audio -> ${CASE_INPUTS[type] ?? 'audio'}\n}\n\nmaster master {\n  from fx.audio -> audio\n}\n`);
   const out = join(work, 'out.wav');
   await cli(['build', 'vec.amplet', '--block', 'fx', ...(context?.preview ? ['--preview', 'all'] : []), '--out', out, '--spec', join(root, 'spec'), '--docs', join(root, 'docs')], work);
@@ -202,7 +205,7 @@ async function render(cli, type, params, signal, work, context = null, ample = C
 
 const base64 = (ch) => Buffer.from(ch.buffer, ch.byteOffset, ch.byteLength).toString('base64');
 
-const drumsSong = (body) => `composition "vec" { ample ${CURRENT_AMPLE}  tempo ${CONFORMANCE_TEMPO}  master-seed 17 }
+const drumsSong = (body) => `composition "vec" { ample ${CURRENT_AMPLE}${takes16(CURRENT_AMPLE)}  tempo ${CONFORMANCE_TEMPO}  master-seed 17 }
 
 ${body}
 master master {

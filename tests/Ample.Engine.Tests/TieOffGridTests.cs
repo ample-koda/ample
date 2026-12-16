@@ -155,7 +155,7 @@ public sealed class TieOffGridTests
         }
 
         Ample.Audio.Streaming.IStreamingInstrument twin = Ample.Audio.Streaming.StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"],
-            JsonSerializer.SerializeToUtf8Bytes(new { notes }), new Ample.Audio.Streaming.StreamTiming(1, 176400, 44100, 44100, 4, songVersion), 3, 1, "fixture")!;
+            JsonSerializer.SerializeToUtf8Bytes(new { notes }), new Ample.Audio.Streaming.StreamTiming(1, 176400, 44100, 44100, 4, songVersion, false, false), 3, 1, "fixture")!;
         int[] buffer = new int[2 * 3 * 176400];
         twin.Render(buffer, 3 * 176400, 2);
         return buffer;

@@ -2,6 +2,7 @@
 // (kick, snare, hat) with a start, a length and an amplitude; every hit is rendered once, exactly (the integer maths of the server's built-in kit), and the noise of a hit
 // comes from a position in the seeded stream, so the same hit always sounds the same. The offline render adds the hits up; the Fuse chain triggers them on the audio clock.
 import { StableRng } from './stable-rng.mjs';
+import { sumsToFloat } from './instrument-out.mjs';
 
 const clip = (value) => Math.max(-32768, Math.min(32767, value));
 
@@ -46,16 +47,17 @@ export function drumHits({ params, sampleRate, firstBar, bars, activeBars, beats
 }
 
 /** One hit as integer-valued samples (Float32Array of the 16-bit values, before any clipping). Rendering it again gives the same numbers. */
-export function renderHit(hit, noise) {
-  const out = new Float32Array(hit.length), length = hit.fullLength;
+export function renderHit(hit, noise, wide = false) {
+  // wide (ample 3, DrumHit.SampleWide): the envelope and the product keep their fractions, so the hit is held in doubles
+  const out = wide ? new Float64Array(hit.length) : new Float32Array(hit.length), length = hit.fullLength;
   let phase = 0;
   for (let index = 0; index < hit.length; index++) {
-    const envelope = Math.trunc(hit.amplitude * (length - index) / length);
+    const envelope = wide ? hit.amplitude * (length - index) / length : Math.trunc(hit.amplitude * (length - index) / length);
     if (hit.tonal) {
       phase = (phase + 60000000 - Math.trunc(index * 40000000 / length)) >>> 0;
       const x = phase >>> 16, triangle = x < 32768 ? (x * 2) - 32768 : ((65535 - x) * 2) - 32768;
-      out[index] = Math.trunc(triangle * envelope / 32768);
-    } else out[index] = Math.trunc((noise.at(hit.noiseAt + index) - 32768) * envelope / 32768);
+      out[index] = wide ? triangle * envelope / 32768 : Math.trunc(triangle * envelope / 32768);
+    } else out[index] = wide ? (noise.at(hit.noiseAt + index) - 32768) * envelope / 32768 : Math.trunc((noise.at(hit.noiseAt + index) - 32768) * envelope / 32768);
   }
   return out;
 }
@@ -68,6 +70,16 @@ export function assembleDrums(plan, seed) {
     for (let index = 0; index < samples.length; index++) output[hit.start + index] = clip(output[hit.start + index] + samples[index]);
   }
   return output;
+}
+
+/** The whole take of ample 3 as float samples: the hits added without a clip (InstrumentOut.Hits), each sample the sum divided by 32768. */
+export function assembleDrumsFloat(plan, seed) {
+  const sum = new Float64Array(plan.total), noise = noiseStream(seed);
+  for (const hit of plan.hits) {
+    const samples = renderHit(hit, noise, true);
+    for (let index = 0; index < samples.length; index++) sum[hit.start + index] += samples[index];
+  }
+  return sumsToFloat(sum);
 }
 
 /** A hit as audio for the Fuse chain: float samples in -1..1 (the same scaling as the offline render). */

@@ -113,7 +113,7 @@ public sealed class ModuleServiceTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, "modules", "playback.module"), module);
         using ModuleService service = new(rig.ProjectRoot, (Ample.Storage.Library.Library?)null);
         AmpleDocument doc = service.ParseExpanded("composition \"demo\" { ample 1  tempo 100  master-seed 7 }\nuse playback@1.0 as imported {\n}\nmaster master {\n  from imported.audio -> audio\n}\n", EngineRig.Spec);
-        Ample.Audio.Streaming.StreamTiming timing = new(1, 96000, 48000, 48000);
+        Ample.Audio.Streaming.StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, 96000, 48000, 48000);
         BlockNode gm = doc.Blocks.Single(b => b.Name == "imported/instrument-001-gm-00000-005-ch00");
 
         Ample.Audio.Streaming.ModuleMidiTwin? twin = BuildEngine.ModuleMidiFor(rig.ProjectRoot, doc, gm, null, timing, 1);

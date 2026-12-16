@@ -28,6 +28,51 @@ internal sealed class ConvolutionRenderer : ExtraEffect
         return Out(Encode(l, rr, rate, stereo));
     }
 
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, SampleMath.Of(r), ProjectFileWhere.Of(r));
+        if (impulse.Passes)
+        {
+            return Out(EncodeFloat(left, right, rate, stereo));
+        }
+
+        double[]? mixCurve = CurveReader.PerSample(Text(r, "mix"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 0, 100);
+        double[]? levelCurve = CurveReader.PerSample(Text(r, "level"), r.SamplesPerBar, rate, r.FirstBar, left.Length, -24, 12);
+        float[] l = ConvolveAndBlendFloat(left, impulse, mixCurve, levelCurve, cancellationToken);
+        float[] rr = stereo ? ConvolveAndBlendFloat(right, impulse, mixCurve, levelCurve, cancellationToken) : l;
+        return Out(EncodeFloat(l, rr, rate, stereo));
+    }
+
+    // the same convolution and blend in double at the 16-bit scale: nothing is rounded or clipped, the take is divided by 32768
+    private static float[] ConvolveAndBlendFloat(float[] input, ConvolutionImpulse impulse, double[]? mixCurve, double[]? levelCurve, CancellationToken token)
+    {
+        double[] dry = [.. input.Select(v => v * 32768.0)];
+        double[] wet = ScratchPool.Rent<double>(dry.Length, clear: true);
+        try
+        {
+            Convolve(dry, impulse, wet, token);
+            float[] y = new float[dry.Length];
+            for (int i = 0; i < y.Length; i++)
+            {
+                int w = i - impulse.Predelay;
+                bool has = w >= 0 && w < dry.Length;
+                double mix = mixCurve is null ? impulse.Mix : mixCurve[i] / 100;
+                double level = levelCurve is null ? impulse.Level : Dsp.DbToLinear(levelCurve[i], impulse.Maths);
+                y[i] = (float)(ConvolutionImpulse.BlendD(dry[i], has, has ? wet[w] : 0, mix, level) / 32768.0);
+            }
+
+            return y;
+        }
+        finally
+        {
+            ScratchPool.Return(wet);
+        }
+    }
+
     // the wet sound is scratch (as long as the input): it comes from the pool and goes back when the blend is done
     internal static short[] ConvolveAndBlend(short[] dry, ConvolutionImpulse impulse, CancellationToken token, double[]? mixCurve = null, double[]? levelCurve = null)
     {
@@ -61,7 +106,10 @@ internal sealed class ConvolutionRenderer : ExtraEffect
     }
 
     /// <summary>Overlap-add FFT convolution; the result has the length of the input (the tail is cut at the end of the block).</summary>
-    private static void Convolve(short[] x, ConvolutionImpulse impulse, double[] y, CancellationToken token)
+    private static void Convolve(short[] x, ConvolutionImpulse impulse, double[] y, CancellationToken token) =>
+        Convolve([.. x.Select(v => (double)v)], impulse, y, token);
+
+    private static void Convolve(double[] x, ConvolutionImpulse impulse, double[] y, CancellationToken token)
     {
         int block = impulse.Block, size = block * 2;
         Complex[] buffer = new Complex[size];
@@ -356,6 +404,8 @@ public sealed class ConvolutionImpulse
     /// <param name="mix">The share of the wet sound.</param>
     /// <param name="level">The gain of the wet sound.</param>
     /// <returns>The sample.</returns>
+    internal static double BlendD(double dry, bool hasWet, double wet, double mix, double level) => (dry * (1 - mix)) + ((hasWet ? wet * level : 0) * mix);
+
     internal static short Blend(int dry, bool hasWet, double wet, double mix, double level)
     {
         double wetSample = hasWet ? wet * level : 0;

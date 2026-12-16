@@ -44,7 +44,7 @@ public sealed class PulseDrumVoiceBlockTests
     {
         BlockNode node = doc.Blocks.Single(b => b.Name == "beat");
         return StreamingInstruments.Create(
-            node, EngineRig.Spec.Templates[node.Type], null, new StreamTiming(1, P.Bar, P.Rate, P.Rate), Bars, BuildEngine.SongSeed(doc, node), root,
+            node, EngineRig.Spec.Templates[node.Type], null, Ample.Testing.TwinTimings.Sixteen(1, P.Bar, P.Rate, P.Rate), Bars, BuildEngine.SongSeed(doc, node), root,
             voiceBlocks: withBlocks ? DrumKitSources.VoiceBlocks(doc.Blocks) : null);
     }
 
@@ -53,7 +53,7 @@ public sealed class PulseDrumVoiceBlockTests
     {
         BlockNode node = doc.Blocks.Single(b => b.Name == "beat");
         (int rate, int perBar) = BuildEngine.Clock(doc);
-        StreamTiming timing = new(firstBar, perBar, rate, deviceRate, doc.Project?.MeterNumerator ?? 4);
+        StreamTiming timing = new StreamTiming(firstBar, perBar, rate, deviceRate, doc.Project?.MeterNumerator ?? 4, Ample.Language.AmpleVersions.Current, false, false);
         return StreamingInstruments.Create(
             node, EngineRig.Spec.Templates[node.Type], null, timing, bars, BuildEngine.SongSeed(doc, node), root, voiceBlocks: DrumKitSources.VoiceBlocks(doc.Blocks))
             ?? throw new InvalidOperationException("no twin");

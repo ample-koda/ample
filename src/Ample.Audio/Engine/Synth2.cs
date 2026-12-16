@@ -53,7 +53,7 @@ internal sealed partial class SynthRenderer
         Setup s = Prepare(r, text, rate, length);
         (double[] left, double[] right) = SynthEngine.Render(
             s.Patch, s.Notes, length, rate, r.Seed, s.Bpm, s.BeatsPerBar, s.SongStart, s.Sidechain, s.Tables, s.Samples, s.OperatorSamples, s.FilterCurves, s.Cc);
-        if (FloatTake.Makes("synth", true, r.FloatTakes))
+        if (FloatTake.Makes("synth", true, r.FloatMode))
         {
             // ample 2: the voices stay float (no 16-bit step here); the master rounds once
             float[] fl = new float[length], fr = new float[length];

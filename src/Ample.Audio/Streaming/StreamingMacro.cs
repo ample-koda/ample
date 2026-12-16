@@ -10,7 +10,7 @@ namespace Ample.Audio.Streaming;
 /// (<see cref="MutableResampler.At"/>), then the gain and the rounding: the samples are the build's take bit for bit. The voices keep their state; a start inside the take
 /// (<see cref="SkipTo"/>) plays the voices from their start up to it (exact, and as slow as playing that part of the take).
 /// </summary>
-internal sealed class MacroStream : ISeekableInstrument
+internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
 {
     private const int Ring = 16384;
     private const int Mask = Ring - 1;
@@ -71,7 +71,8 @@ internal sealed class MacroStream : ISeekableInstrument
         int length = r.BarCount * r.SamplesPerBar;
         try
         {
-            if (Text("enabled") == "off") return new MacroStream(MacroRenderer.Knobs.Default, [], null, r.Seed, r.SampleRate, length, true, 0);
+            bool floats = FloatTake.Makes("macro", false, r.FloatMode);
+            if (Text("enabled") == "off") return new MacroStream(MacroRenderer.Knobs.Default, [], null, r.Seed, r.SampleRate, length, true, 0) { Floats = floats };
             MacroRenderer.Knobs knobs = MacroRenderer.Knobs.Of(Text);
             float[]? Curve(string name) => CurveReader.PerSample(Text(name), r.SamplesPerBar, r.SampleRate, r.FirstBar, length, 0, 100) is { } c
                 ? [.. c.Select(v => (float)(v / 100.0))]
@@ -86,7 +87,7 @@ internal sealed class MacroStream : ISeekableInstrument
             List<MacroRenderer.Note> list = [.. notes.Select(n => new MacroRenderer.Note(n.Start, n.Held, n.Pitch + (n.Fine / 100.0f), n.Velocity))];
             List<MacroRenderer.Slot>[] plan = MacroRenderer.Plan(knobs, list, r.SampleRate, moduleLength, MacroRenderer.VoicesOf(knobs, MacroRenderer.CvInputs.None));
             double gain = DeterministicMath.Exp10(Math.Clamp(Number(Text("gain"), 0), -36, 24) / 20) * 32768;
-            return new MacroStream(knobs, plan, userData, r.Seed, r.SampleRate, length, false, gain);
+            return new MacroStream(knobs, plan, userData, r.Seed, r.SampleRate, length, false, gain) { Floats = floats };
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {
@@ -114,6 +115,46 @@ internal sealed class MacroStream : ISeekableInstrument
         return double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double value) && double.IsFinite(value)
             ? value
             : fallback;
+    }
+
+    /// <summary>Gets a value indicating whether the build writes a float take (ample 3): <see cref="RenderFloat"/> then gives its floats.</summary>
+    public bool Floats { get; init; }
+
+    /// <inheritdoc/>
+    public bool GivesFloat => Floats;
+
+    /// <inheritdoc/>
+    public void RenderFloat(Span<float> interleaved, int frames, int channels)
+    {
+        int done = 0;
+        while (done < frames)
+        {
+            int n = Math.Min(Chunk, frames - done);
+            long first = Position;
+            if (!silent && first < length)
+            {
+                long last = Math.Min(first + n, length) - 1;
+                Fill(((last * MacroRenderer.ModuleRate) / rate) + MutableResampler.HalfWidth + 1);
+            }
+
+            for (int f = 0; f < n; f++, Position++)
+            {
+                float l = 0, r = 0;
+                if (!silent && Position < length)
+                {
+                    (float lf, float rf) = table is null ? (sumLeft[Position & Mask], sumRight[Position & Mask]) : (Resampled(Position, sumLeft), Resampled(Position, sumRight));
+                    l = MacroRenderer.FloatSample(lf, gain);
+                    r = MacroRenderer.FloatSample(rf, gain);
+                }
+
+                int at = (done + f) * channels;
+                if (channels > 0) interleaved[at] = l;
+                if (channels > 1) interleaved[at + 1] = r;
+                for (int c = 2; c < channels; c++) interleaved[at + c] = r;
+            }
+
+            done += n;
+        }
     }
 
     /// <inheritdoc/>
@@ -233,8 +274,8 @@ internal sealed class MacroStream : ISeekableInstrument
                 if (!silent && Position < length)
                 {
                     (float lf, float rf) = table is null ? (sumLeft[Position & Mask], sumRight[Position & Mask]) : (Resampled(Position, sumLeft), Resampled(Position, sumRight));
-                    l = FixedAudio.Clip((int)Math.Round(lf * gain, MidpointRounding.AwayFromZero));
-                    r = FixedAudio.Clip((int)Math.Round(rf * gain, MidpointRounding.AwayFromZero));
+                    l = Floats ? FloatTake.Round(MacroRenderer.FloatSample(lf, gain)) : FixedAudio.Clip((int)Math.Round(lf * gain, MidpointRounding.AwayFromZero));
+                    r = Floats ? FloatTake.Round(MacroRenderer.FloatSample(rf, gain)) : FixedAudio.Clip((int)Math.Round(rf * gain, MidpointRounding.AwayFromZero));
                 }
 
                 int at = (done + f) * channels;

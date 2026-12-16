@@ -23,7 +23,7 @@ public sealed class LiveNotesTests
     private static IStreamingInstrument Synth()
     {
         Dictionary<string, string> values = new(StringComparer.Ordinal) { ["wave"] = "saw", ["attack"] = "1", ["release"] = "20" };
-        StreamTiming timing = new(1, 96000, 48000, 48000);
+        StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, 96000, 48000, 48000);
         return StreamingInstruments.Create("synth", n => values.GetValueOrDefault(n, string.Empty), null, timing, 4)!;
     }
 
@@ -61,7 +61,7 @@ public sealed class LiveNotesTests
             block.Parameters.Add(new Parameter("program", "5", 0));
         }
 
-        return StreamingInstruments.Create(block, Spec.Templates[block.Type], null, new StreamTiming(1, 96000, 48000, 48000), 4, 5, project)!;
+        return StreamingInstruments.Create(block, Spec.Templates[block.Type], null, Ample.Testing.TwinTimings.Sixteen(1, 96000, 48000, 48000), 4, 5, project)!;
     }
 
     private static int Peak(IStreamingInstrument synth, int frames)

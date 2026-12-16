@@ -63,7 +63,7 @@ public sealed class AmpleVersionTests
         Assert.True(offer.Fix.Risky);   // it spans the song, so "Fix all" leaves it out
         Assert.Equal(7, offer.Fix.EndLine);   // to the end of the text: line 7 is the empty line after the last newline
         Assert.Contains("pattern \"kick:xx7..Xx9..ox3.. snare:....x...\"", offer.Fix.Text, StringComparison.Ordinal);
-        Assert.StartsWith($"composition \"x\" {{ {AmpleVersions.Stated}  tempo 100", offer.Fix.Text, StringComparison.Ordinal);
+        Assert.StartsWith($"composition \"x\" {{ {AmpleVersions.Stated}  takes 16  tempo 100", offer.Fix.Text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -154,7 +154,7 @@ public sealed class AmpleVersionTests
         SongMigrationPlan plan = AmpleMigration.Plan(old, Corpus.Spec);
         Assert.Equal(1, plan.From);
         Assert.Equal(AmpleVersions.Current, plan.To);
-        Assert.Equal($"composition \"x\" {{ {AmpleVersions.Stated}  tempo 100  master-seed 1 }}\n# keep me\n", plan.Text);
+        Assert.Equal($"composition \"x\" {{ {AmpleVersions.Stated}  takes 16  tempo 100  master-seed 1 }}\n# keep me\n", plan.Text);
         LineChange change = Assert.Single(plan.Changes);
         Assert.Equal(1, change.Line);
 

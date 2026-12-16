@@ -33,10 +33,17 @@ public static partial class StreamingEffects
         int c = Math.Clamp(channels, 1, 2);
         if (blockType == "stretch")
         {
-            if (!Automation.Is(T("speed"))) return new StretchApproxStream(Math.Clamp(AudioEffects.Read(T("speed"), 100), 25, 400), null, timing, sampleRate, c);
+            if (!Automation.Is(T("speed")))
+            {
+                return new StretchApproxStream(Math.Clamp(AudioEffects.Read(T("speed"), 100), 25, 400), null, timing, sampleRate, c)
+                {
+                    Floats = FloatsOf("stretch", timing),
+                };
+            }
+
             if (timing is null) return null;   // a curve needs the song's bars
             return LiveCurve.Of(T("speed"), timing, v => Math.Clamp(v, 25, 400), fades: false) is { } speeds
-                ? new StretchApproxStream(100, speeds, timing, sampleRate, c)
+                ? new StretchApproxStream(100, speeds, timing, sampleRate, c) { Floats = FloatsOf("stretch", timing) }
                 : null;
         }
 
@@ -48,7 +55,10 @@ public static partial class StreamingEffects
             if (GranularValues.Any(p => Automation.Is(T(p)))) return null;
             return new GranularApproxStream(
                 Math.Clamp(Num("grain", 120), 10, 1000), Math.Clamp(Num("density", 40), 1, 400), Math.Clamp(Num("scatter", 60), 0, 100) / 100,
-                Math.Clamp(Num("pitch", 0), 0, 12), sampleRate, c);
+                Math.Clamp(Num("pitch", 0), 0, 12), sampleRate, c)
+            {
+                Floats = FloatsOf("granular", timing),
+            };
         }
 
         if (AutotuneValues.Any(p => Automation.Is(T(p)))) return null;
@@ -64,7 +74,10 @@ public static partial class StreamingEffects
             return null;   // a key the build refuses: the build says why
         }
 
-        return new AutotuneApproxStream(scale, auto, Math.Clamp(Num("speed", 20), 0, 1000), Math.Clamp(Num("amount", 100), 0, 100) / 100, sampleRate, c);
+        return new AutotuneApproxStream(scale, auto, Math.Clamp(Num("speed", 20), 0, 1000), Math.Clamp(Num("amount", 100), 0, 100) / 100, sampleRate, c)
+        {
+            Floats = FloatsOf("autotune", timing),
+        };
     }
 
     /// <summary>
@@ -74,7 +87,7 @@ public static partial class StreamingEffects
     /// heard so far (the profiles Build uses). Build follows the whole input, keeps vibrato and slides as asked and shifts spectrally: this is close in
     /// pitch, not in samples. Allocates nothing after it is made.
     /// </summary>
-    private sealed class AutotuneApproxStream : IStreamingEffect
+    private sealed class AutotuneApproxStream : IStreamingEffect, IFloatStreamingEffect
     {
         private const int Low = 65;
         private const int High = 1000;
@@ -96,7 +109,7 @@ public static partial class StreamingEffects
         private readonly double[] low;
         private readonly double[] diff;
         private readonly double[] weight = new double[12];
-        private readonly int[][] ring;
+        private readonly double[][] ring;
         private readonly int size;
         private readonly int shiftWindow;
         private int lowAt;
@@ -128,11 +141,42 @@ public static partial class StreamingEffects
             follow = speedMs <= 0 ? 1 : 1 - EngineMath.Exp(-10.0 / speedMs);   // per 10 ms step
             shiftWindow = Math.Max(64, rate * 40 / 1000);
             size = shiftWindow + 4;
-            ring = [new int[size], new int[size]];
+            ring = [new double[size], new double[size]];
             delay = shiftWindow / 2.0;
         }
 
         public string BlockType => "autotune";
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the same approximation, no 16-bit step on the way in or out.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                double mono = 0;
+                for (int ch = 0; ch < channels; ch++) mono += interleaved[(f * channels) + ch] * 32768.0;
+                Listen(mono / channels);
+                int slot = (int)(written % size);
+                for (int ch = 0; ch < channels; ch++) ring[ch][slot] = interleaved[(f * channels) + ch] * 32768.0;
+                double d1 = delay, d2 = (delay + (shiftWindow / 2.0)) % shiftWindow;
+                double g1 = 1 - Math.Abs((2 * d1 / shiftWindow) - 1), g2 = 1 - Math.Abs((2 * d2 / shiftWindow) - 1);
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    double y = (Tap(ring[ch], d1) * g1) + (Tap(ring[ch], d2) * g2);
+                    interleaved[(f * channels) + ch] = (float)(y / 32768.0);
+                }
+
+                written++;
+                delay += 1 - EngineMath.Exp2(correction / 12);
+                if (delay < 0) delay += shiftWindow;
+                else if (delay >= shiftWindow) delay -= shiftWindow;
+            }
+        }
 
         public bool Exact => false;
 
@@ -166,7 +210,7 @@ public static partial class StreamingEffects
         {
             Array.Clear(low);
             Array.Clear(weight);
-            foreach (int[] r in ring) Array.Clear(r);
+            foreach (double[] r in ring) Array.Clear(r);
             lowAt = lowCount = summed = sinceHop = voiced = 0;
             sum = correction = target = 0;
             previous = double.NaN;
@@ -283,14 +327,14 @@ public static partial class StreamingEffects
             return center;
         }
 
-        private double Tap(int[] r, double d)
+        private double Tap(double[] r, double d)
         {
             double at = written - d;
             if (at < 0) return 0;
             long whole = (long)at;
             double frac = at - whole;
-            int a = r[(int)(whole % size)];
-            int b = whole + 1 <= written ? r[(int)((whole + 1) % size)] : a;
+            double a = r[(int)(whole % size)];
+            double b = whole + 1 <= written ? r[(int)((whole + 1) % size)] : a;
             return a + ((b - a) * frac);
         }
     }
@@ -301,7 +345,7 @@ public static partial class StreamingEffects
     /// places its grains anywhere in the whole input with the song's seed: this is the same texture, never the same samples. It reads half a grain ahead
     /// (at most 50 ms of look-ahead), so a grain can be centred on the moment it plays. Allocates nothing after it is made.
     /// </summary>
-    private sealed class GranularApproxStream : IStreamingEffect
+    private sealed class GranularApproxStream : IStreamingEffect, IFloatStreamingEffect
     {
         private const int MaxGrains = 64;
         private readonly int grain;
@@ -313,7 +357,7 @@ public static partial class StreamingEffects
         private readonly int span;
         private readonly int ahead;
         private readonly float[] hann;
-        private readonly int[][] ring;
+        private readonly double[][] ring;
         private readonly double[] from = new double[MaxGrains];
         private readonly double[] speed = new double[MaxGrains];
         private readonly int[] age = new int[MaxGrains];
@@ -334,7 +378,46 @@ public static partial class StreamingEffects
             span = (rate * 4) + (grain * 2) + 4;
             hann = new float[grain];
             for (int i = 0; i < grain; i++) hann[i] = (float)(0.5 - (0.5 * EngineMath.Cos(2 * Math.PI * i / grain)));
-            ring = [new int[span], new int[span]];
+            ring = [new double[span], new double[span]];
+        }
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the same approximation, no 16-bit step on the way in or out.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                int slot = (int)(written % span);
+                for (int ch = 0; ch < channels; ch++) ring[ch][slot] = interleaved[(f * channels) + ch] * 32768.0;
+                written++;
+                if (sinceGrain-- <= 0)
+                {
+                    sinceGrain = spacing - 1;
+                    Start();
+                }
+
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    double y = 0;
+                    for (int g = 0; g < MaxGrains; g++)
+                    {
+                        if (!on[g]) continue;
+                        y += Read(ring[ch], from[g] + (age[g] * speed[g])) * hann[age[g]];
+                    }
+
+                    interleaved[(f * channels) + ch] = (float)(y * scale / 32768.0);
+                }
+
+                for (int g = 0; g < MaxGrains; g++)
+                {
+                    if (on[g] && ++age[g] >= grain) on[g] = false;
+                }
+            }
         }
 
         public string BlockType => "granular";
@@ -377,7 +460,7 @@ public static partial class StreamingEffects
 
         public void Reset()
         {
-            foreach (int[] r in ring) Array.Clear(r);
+            foreach (double[] r in ring) Array.Clear(r);
             Array.Clear(on);
             written = 0;
             sinceGrain = 0;
@@ -409,12 +492,12 @@ public static partial class StreamingEffects
             return (state >> 11) / (double)(1UL << 53);
         }
 
-        private double Read(int[] r, double at)
+        private double Read(double[] r, double at)
         {
             if (at < 0 || at >= written - 1) return 0;
             long whole = (long)at;
             double frac = at - whole;
-            int a = r[(int)(whole % span)], b = r[(int)((whole + 1) % span)];
+            double a = r[(int)(whole % span)], b = r[(int)((whole + 1) % span)];
             return a + ((b - a) * frac);
         }
     }
@@ -424,7 +507,7 @@ public static partial class StreamingEffects
     /// the bar's end (it catches up), so it never needs the future and never drifts further than a few bars. Build reads the whole input along the speed
     /// from the block's start: this sounds at that speed, not at those places. A latency of one grain; allocates nothing after it is made.
     /// </summary>
-    private sealed class StretchApproxStream : IStreamingEffect
+    private sealed class StretchApproxStream : IStreamingEffect, IFloatStreamingEffect
     {
         private readonly int grain;
         private readonly int hop;
@@ -434,6 +517,8 @@ public static partial class StreamingEffects
         private readonly int speed;
         private readonly int[] window;
         private readonly int[] history;   // the input by song frame, modulo span
+        private readonly double[] historyF;   // ample 3: the same as doubles of the 16-bit scale (empty for 16 bits)
+        private readonly double[] sumF;
         private readonly long[] sum;   // the grains laid down, by output frame modulo the grain
         private readonly LiveCurve? curve;
         private readonly StreamTiming? timing;
@@ -455,6 +540,37 @@ public static partial class StreamingEffects
             span = (int)Math.Min(int.MaxValue / 4, (bar * 3) + (grain * 4));   // faster than 1 reads back up to three bars at 400 %
             history = new int[span * channels];
             sum = new long[grain * 2 * channels];
+            historyF = new double[span * channels];
+            sumF = new double[grain * 2 * channels];
+        }
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the same approximation, no 16-bit step on the way in or out.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame < 0) takeFrame = expected < 0 ? 0 : expected;
+            if (takeFrame != expected) Start(takeFrame);
+            for (int f = 0; f < frames; f++)
+            {
+                long t = takeFrame + f;
+                int at = (int)(t % span) * channels;
+                for (int c = 0; c < channels; c++) historyF[at + c] = interleaved[(f * channels) + c] * 32768.0;
+                long o = t - grain;
+                while (nextGrain <= o) Lay(nextGrain, true);
+                int slot = Mod(o, grain * 2) * channels;
+                for (int c = 0; c < channels; c++)
+                {
+                    interleaved[(f * channels) + c] = o < first ? 0 : (float)(sumF[slot + c] / 32768.0);
+                    sumF[slot + c] = 0;
+                }
+            }
+
+            expected = takeFrame + frames;
         }
 
         public string BlockType => "stretch";
@@ -474,7 +590,7 @@ public static partial class StreamingEffects
                 int at = (int)(t % span) * channels;
                 for (int c = 0; c < channels; c++) history[at + c] = interleaved[(f * channels) + c];
                 long o = t - grain;   // the frame heard now (one grain behind its input)
-                while (nextGrain <= o) Lay(nextGrain);
+                while (nextGrain <= o) Lay(nextGrain, false);
                 int slot = Mod(o, grain * 2) * channels;
                 for (int c = 0; c < channels; c++)
                 {
@@ -494,13 +610,14 @@ public static partial class StreamingEffects
         private void Start(long frame)
         {
             Array.Clear(sum);
+            Array.Clear(sumF);
             first = frame;
             nextGrain = frame - grain;
             expected = frame;
         }
 
         // one grain at an output frame: read where the speed of that bar puts it, never after the frame (the input is there up to a grain after it)
-        private void Lay(long outPos)
+        private void Lay(long outPos, bool floats)
         {
             nextGrain = outPos + hop;
             if (outPos + grain <= first) return;
@@ -513,7 +630,8 @@ public static partial class StreamingEffects
                 long from = p + i;
                 if (from < first || from > outPos + grain) continue;
                 int src = (int)(from % span) * channels, dst = Mod(outPos + i, grain * 2) * channels;
-                for (int c = 0; c < channels; c++) sum[dst + c] += (long)history[src + c] * window[i] >> 15;
+                if (floats) for (int c = 0; c < channels; c++) sumF[dst + c] += historyF[src + c] * window[i] / 32768.0;
+                else for (int c = 0; c < channels; c++) sum[dst + c] += (long)history[src + c] * window[i] >> 15;
             }
         }
     }

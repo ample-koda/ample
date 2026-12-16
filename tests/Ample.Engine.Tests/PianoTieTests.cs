@@ -113,7 +113,7 @@ public sealed class PianoTieTests
     private static readonly string LegacyMath = "  math " + MathReading.Legacy + "\n";
 
     private static string Song(int version, string notes, string extra = "") =>
-        $"composition \"t\" {{ ample {version}  tempo 120  master-seed 1 }}\n\nmidi-clip c {{\n  notes {notes}\n}}\n\n"
+        $"composition \"t\" {{ ample {version}{(version >= 3 ? "  takes 16" : "")}  tempo 120  master-seed 1 }}\n\nmidi-clip c {{\n  notes {notes}\n}}\n\n"
         + $"piano keys {{\n{extra}  from c.notes -> notes\n}}\n";
 
     [Fact]

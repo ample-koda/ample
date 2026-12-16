@@ -250,6 +250,12 @@ internal sealed partial class SegmentPlanner
     /// <summary>Gets the takes of the instrument blocks that have no live twin (by block name, one array per channel), or null.</summary>
     public IReadOnlyDictionary<string, short[][]>? Takes { get; init; }
 
+    /// <summary>Gets the blocks that keep a float take (takes float, ample 3): they play their take, rounded in <see cref="Takes"/>, as the 16-bit blocks after them read it.</summary>
+    public IReadOnlySet<string>? FloatPlays { get; init; }
+
+    /// <summary>Gets the float takes the master reads (by the name of its input block, one array per channel): the master limits and dithers them as Build does.</summary>
+    public IReadOnlyDictionary<string, float[][]>? FloatMixes { get; init; }
+
     // the synth's voices as Build makes them (SynthRenderer.VoicesOf: ties joined, slides and portamento made paths), each with the frames it sounds and everything it is made from
     internal List<VoiceWindow> SynthVoicesOf(BlockNode block)
     {

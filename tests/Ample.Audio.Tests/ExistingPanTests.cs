@@ -37,7 +37,7 @@ public sealed class ExistingPanTests(ITestOutputHelper output)
     [Fact]
     public void Plain_pan_and_automated_pan_are_unchanged()
     {
-        StreamTiming timing = new(1, Rate * 2, Rate, Rate);
+        StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, Rate * 2, Rate, Rate);
         string plain = Run(name => name == "pan" ? "-18" : string.Empty, false, null);
         string plainMono = Run(name => name == "pan" ? "12.5" : string.Empty, true, null);
         string automated = Run(name => name == "pan" ? "auto(1:-32, 2:32)" : string.Empty, false, timing);

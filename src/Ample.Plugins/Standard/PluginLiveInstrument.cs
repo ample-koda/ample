@@ -11,7 +11,7 @@ namespace Ample.Plugins.Standard;
 /// The live twin of a plugin instrument (Pulse and Fuse): a producer thread runs the glue a little ahead of the audio clock and fills a ring; the audio thread only
 /// copies from the ring (and plays silence, counted, when the ring has run dry). It is an audition of the plugin: the take of the block stays the truth.
 /// </summary>
-public sealed class PluginLiveInstrument : IStreamingInstrument, IDisposable
+public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
 {
     private const int Block = 512;
     private const int LeadFrames = 8192;
@@ -30,6 +30,7 @@ public sealed class PluginLiveInstrument : IStreamingInstrument, IDisposable
     private int generation;
     private int underruns;
     private volatile bool failed;
+    private bool floats;
 
     private PluginLiveInstrument(InstalledPlugin plugin, PluginSetup setup, List<(int At, bool On, int Note, int Velocity)> events, long length)
     {
@@ -51,6 +52,9 @@ public sealed class PluginLiveInstrument : IStreamingInstrument, IDisposable
 
     /// <inheritdoc/>
     public long Position => Volatile.Read(ref position);
+
+    /// <summary>Gets a value indicating whether the take of the block is a float take (ample 3): the ring floats are given as they are.</summary>
+    public bool GivesFloat => floats;
 
     /// <summary>Gets how many times the audio thread found the ring empty.</summary>
     public int Underruns => Volatile.Read(ref underruns);
@@ -103,7 +107,9 @@ public sealed class PluginLiveInstrument : IStreamingInstrument, IDisposable
         };
         try
         {
-            return Create(plugin, request);
+            PluginLiveInstrument? made = Create(plugin, request);
+            if (made is not null) made.floats = TakePrecision.Makes("plugin-instrument", false, timing.FloatMode);
+            return made;
         }
         catch (AmpleException)
         {
@@ -128,7 +134,9 @@ public sealed class PluginLiveInstrument : IStreamingInstrument, IDisposable
                 right = ring[at + 1];
             }
 
-            int l = (int)Math.Clamp(Math.Round(left * 32767), -32768, 32767), r = (int)Math.Clamp(Math.Round(right * 32767), -32768, 32767);
+            // a float take read as 16 bits is the step FloatTake.Round gives; the 16-bit take has its own x32767 rounding
+            int l = floats ? FloatTake.Round(left) : (int)Math.Clamp(Math.Round(left * 32767), -32768, 32767);
+            int r = floats ? FloatTake.Round(right) : (int)Math.Clamp(Math.Round(right * 32767), -32768, 32767);
             if (channels == 1)
             {
                 interleaved[i] = (l + r) / 2;
@@ -137,6 +145,39 @@ public sealed class PluginLiveInstrument : IStreamingInstrument, IDisposable
             {
                 interleaved[i * channels] = l;
                 interleaved[(i * channels) + 1] = r;
+                for (int c = 2; c < channels; c++) interleaved[(i * channels) + c] = 0;
+            }
+        }
+
+        if (from + frames > have && from < length) Interlocked.Increment(ref underruns);
+        Volatile.Write(ref position, Math.Min(length, from + frames));
+    }
+
+    /// <inheritdoc/>
+    public void RenderFloat(Span<float> interleaved, int frames, int channels)
+    {
+        long from = Volatile.Read(ref position);
+        long have = Volatile.Read(ref produced);
+        for (int i = 0; i < frames; i++)
+        {
+            long frame = from + i;
+            bool there = frame < have && frame >= have - RingFrames + Block;
+            float left = 0, right = 0;
+            if (there)
+            {
+                int at = (int)(frame % RingFrames) * 2;
+                left = ring[at];
+                right = ring[at + 1];
+            }
+
+            if (channels == 1)
+            {
+                interleaved[i] = (left + right) * 0.5f;
+            }
+            else
+            {
+                interleaved[i * channels] = left;
+                interleaved[(i * channels) + 1] = right;
                 for (int c = 2; c < channels; c++) interleaved[(i * channels) + c] = 0;
             }
         }

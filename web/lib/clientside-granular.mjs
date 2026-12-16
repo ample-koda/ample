@@ -2,6 +2,7 @@ import { unitNumber } from './unit-values.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { barBeats } from './meter.mjs';
 import { mathOf } from './sample-math.mjs';
+import { floatAll } from './float-all.mjs';
 
 /** timing { tempo, firstBar } places curves on grain, density and scatter (curves step 8: read at the start of each grain). */
 export function processGranularBuffer(inputChannels, rate, params, seed, signal, timing = {}) {
@@ -39,6 +40,8 @@ export function processGranularBuffer(inputChannels, rate, params, seed, signal,
       }
     }
   }
+  // float mode (ample 3): GranularRenderer.Grains in double, nothing rounded or clipped
+  if (floatAll()) return outputs.map((output) => Float32Array.from(output, (sample) => sample / 32768));
   return outputs.map((output) => Float32Array.from(output, (sample) => pcm(Math.round(sample)) / 32768));
 }
 
@@ -57,7 +60,7 @@ export async function processGranularChannels(inputChannels, rate, params, seed,
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.channels.map((channel) => new Float32Array(channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local granular preview failed.'));
       const channels = inputChannels.map((channel) => channel.slice());
-      worker.postMessage({ channels: channels.map((channel) => channel.buffer), rate, params, seed: String(seed), timing }, channels.map((channel) => channel.buffer));
+      worker.postMessage({ channels: channels.map((channel) => channel.buffer), rate, params, seed: String(seed), timing, floatAll: floatAll() }, channels.map((channel) => channel.buffer));
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }
@@ -65,4 +68,4 @@ export async function processGranularChannels(inputChannels, rate, params, seed,
 function value(value, fallback, unit = '') { const parsed = unitNumber(value, unit, Number.NaN); return Number.isFinite(parsed) ? parsed : fallback; }
 function clamp(number, minimum, maximum) { return Math.max(minimum, Math.min(maximum, number)); }
 function pcm(number) { return Math.max(-32768, Math.min(32767, number)); }
-function inputPcm(number) { return pcm(number * (number < 0 ? 32768 : 32767)); }
+function inputPcm(number) { if (floatAll()) return number * 32768; return pcm(number * (number < 0 ? 32768 : 32767)); }

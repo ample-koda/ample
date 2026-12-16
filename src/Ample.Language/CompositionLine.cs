@@ -18,7 +18,7 @@ public static partial class CompositionLine
     /// <param name="AmpleIndex">The column of the AMPLE version, or -1.</param>
     /// <param name="MeterTop">The top number of the meter as written, or null.</param>
     /// <param name="MeterBottom">The bottom number of the meter as written, or null.</param>
-    /// <param name="Takes">The take format as written (<c>takes float</c>), or null: 16-bit takes.</param>
+    /// <param name="Takes">The take format as written (<c>takes float</c>, <c>takes 16</c>, <c>takes float ample-legacy-v0.2.2</c>), or null.</param>
     /// <param name="TakesIndex">The column of the take format, or -1.</param>
     /// <param name="Strict">strict as written (<c>strict on</c>, <c>strict off</c>), or null: the project decides.</param>
     /// <param name="StrictIndex">The column of the strict value, or -1.</param>
@@ -32,7 +32,8 @@ public static partial class CompositionLine
 
     [GeneratedRegex(
         "\\G[\\s;]*(?:(?<key>ample)\\s+(?<value>\\d+)|(?<key>tempo)\\s+(?<value>\\d+(?:\\.\\d+)?)|(?<key>meter)\\s+(?<value>\\d+/\\d+)|(?<key>master-seed)\\s+(?<value>\\d+)"
-            + "|(?<key>takes|strict)\\s+(?<value>[A-Za-z0-9-]+)|(?<key>features)\\s*\\{(?<value>[^{}]*)\\})"
+            + "|(?<key>takes)\\s+(?<value>[A-Za-z0-9-]+(?:[ \\t]+ample-legacy-v[0-9][0-9.]*)?)"
+            + "|(?<key>strict)\\s+(?<value>[A-Za-z0-9-]+)|(?<key>features)\\s*\\{(?<value>[^{}]*)\\})"
             + "(?=[\\s;]|$)",
         RegexOptions.None,
         matchTimeoutMilliseconds: 2000)]

@@ -7,7 +7,8 @@ namespace Ample.Core.Tests;
 public sealed class OldChoicesRenderTests
 {
     private static string Song(int version, string fade) =>
-        $"composition \"c\" {{ ample {version}  tempo 120  master-seed 7 }}\nmidi-clip chords at 1 for 2 {{\n  chords Am F\n}}\nbass bass at 1 for 2 {{\n  from chords.notes -> notes\n}}\n"
+        $"composition \"c\" {{ ample {version}{(version >= 3 ? "  takes 16" : "")}  tempo 120  master-seed 7 }}\n"
+        + $"midi-clip chords at 1 for 2 {{\n  chords Am F\n}}\nbass bass at 1 for 2 {{\n  from chords.notes -> notes\n}}\n"
         + $"fade f {{\n{fade}  start 1\n  length 2\n  from bass.audio -> audio\n}}\nmaster master {{\n  from f.audio -> audio\n}}\n";
 
     [Fact]
@@ -25,7 +26,8 @@ public sealed class OldChoicesRenderTests
 
     // master: what the migration writes in the master (tail off: an ample 1 song ends at its last bar, #2282); bass: what it writes in the bass
     private static string CutSong(int version, string enabled, string master = "", string bass = "") =>
-        $"composition \"c\" {{ ample {version}  tempo 120  master-seed 7 }}\nmidi-clip chords at 1 for 2 {{\n  chords Am F\n}}\nbass bass at 1 for 2 {{\n{bass}  from chords.notes -> notes\n}}\n"
+        $"composition \"c\" {{ ample {version}{(version >= 3 ? "  takes 16" : "")}  tempo 120  master-seed 7 }}\n"
+        + $"midi-clip chords at 1 for 2 {{\n  chords Am F\n}}\nbass bass at 1 for 2 {{\n{bass}  from chords.notes -> notes\n}}\n"
         + $"cut c {{\n  enabled {enabled}\n  start 0.5\n  end 1.5\n  from bass.audio -> audio\n}}\n"
         + $"master master {{\n{master}  from c.audio -> audio\n}}\n";
 

@@ -13,8 +13,19 @@ public static class FloatTake
     /// Whether a block gives a float take (ample 2 only): the mixer, the bus, volume and a synth with sections. The plan of such a block names the
     /// take format, so a take made by the 16-bit path is never reused for it; every other block, and every block of an ample 1 song, is unchanged.
     /// </summary>
+    /// <param name="type">The block type.</param>
+    /// <param name="sections">Whether the block has sections.</param>
+    /// <param name="mode">The take mode of the song.</param>
+    /// <returns>True for a float take.</returns>
+    public static bool Makes(string type, bool sections, FloatMode mode) => TakePrecision.Makes(type, sections, mode);
+
+    /// <summary>The four-block answer of ample 2 (<see cref="FloatMode.Legacy"/> when true).</summary>
+    /// <param name="type">The block type.</param>
+    /// <param name="sections">Whether the block has sections.</param>
+    /// <param name="floatTakes">Whether the song asks for float takes.</param>
+    /// <returns>True for a float take.</returns>
     public static bool Makes(string type, bool sections, bool floatTakes) =>
-        floatTakes && (type is "mixer" or "bus" or "volume" || (type == "synth" && sections));
+        TakePrecision.Makes(type, sections, floatTakes ? FloatMode.Legacy : FloatMode.None);   // the four blocks; ample 3 asks TakePrecision with FloatMode.All
 
     /// <summary>The WAV format tag of IEEE float samples.</summary>
     public const short FloatFormat = 3;
@@ -124,6 +135,27 @@ public static class FloatTake
             {
                 ReadOnlySpan<byte> at = data[(((f * channels) + c) * width)..];
                 result[c][f] = isFloat ? Round(BinaryPrimitives.ReadSingleLittleEndian(at)) : BinaryPrimitives.ReadInt16LittleEndian(at);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The interleaved sample bytes of a WAV data chunk as float channels (1.0 is full scale): 16-bit PCM divided by 32768, 32-bit float as it is.</summary>
+    /// <param name="data">The sample bytes (no header).</param>
+    /// <param name="channels">The number of channels.</param>
+    /// <param name="isFloat">Whether the samples are 32-bit float.</param>
+    /// <returns>One array per channel.</returns>
+    public static float[][] Channels(ReadOnlySpan<byte> data, int channels, bool isFloat)
+    {
+        int width = isFloat ? 4 : 2, frames = data.Length / (width * channels);
+        float[][] result = [.. Enumerable.Range(0, channels).Select(_ => new float[frames])];
+        for (int f = 0; f < frames; f++)
+        {
+            for (int c = 0; c < channels; c++)
+            {
+                ReadOnlySpan<byte> at = data[(((f * channels) + c) * width)..];
+                result[c][f] = isFloat ? BinaryPrimitives.ReadSingleLittleEndian(at) : BinaryPrimitives.ReadInt16LittleEndian(at) / 32768f;
             }
         }
 

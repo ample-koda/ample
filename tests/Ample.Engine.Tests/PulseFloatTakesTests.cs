@@ -1,14 +1,16 @@
+using Ample.Audio.Engine;
 using Ample.Engine.Engine;
 using Ample.Language;
+using Ample.Storage.Takes;
 using Xunit.Abstractions;
 using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// #2142/#2118, the contract of <c>takes float</c> in segment Pulse: the planner plays 16-bit steps (a mix is limited to 16 bits, a volume reads 16-bit
-/// samples), while Build keeps a float mix over full scale and lets a later volume bring it down. The segment modes refuse such a song at the entry point;
-/// the live tree carries the floats. The fixture: two hot pianos into a bus at +12 dB, a volume at -18 dB after it, the master.
+/// #2142/#2118, the contract of <c>takes float</c> in segment Pulse: the 16-bit planner alone would limit a mix to 16 bits and read a volume as 16-bit
+/// samples, while Build keeps a float mix over full scale and lets a later volume bring it down. The segment modes play the take of a float block and the
+/// master reads the float take of its input, so they give the samples of Build. The fixture: two hot pianos into a bus at +12 dB, a volume at -18 dB after it, the master.
 /// </summary>
 public sealed class PulseFloatTakesTests(ITestOutputHelper output)
 {
@@ -22,31 +24,44 @@ public sealed class PulseFloatTakesTests(ITestOutputHelper output)
         + "volume down {\n  gain -18 dB\n  from hot.audio -> audio\n}\n"
         + "master master {\n  from down.audio -> audio\n}\n";
 
-    [Theory]
-    [InlineData(PulseMode.Exact)]
-    [InlineData(PulseMode.Dynamic)]
-    [InlineData(PulseMode.Quick)]
-    public async Task The_segment_modes_refuse_a_song_that_keeps_a_heard_block_in_float(PulseMode mode)
+    [Fact]
+    public void Float_blocks_are_the_ones_the_master_hears_and_that_keep_a_float_take()
     {
-        using EngineRig rig = await EngineRig.CreateAsync();
-        NotSupportedException refused = await Assert.ThrowsAsync<NotSupportedException>(() => PulseSession.OpenAsync(
-            rig.Engine, rig.Bank, EngineRig.Spec, EngineRig.Parse(Song(floats: true)), rig.ProjectRoot, PulseOptions.Default with { Mode = mode }, null, null,
-            CancellationToken.None));
-        output.WriteLine(refused.Message);
-        Assert.Contains("hot keeps float", refused.Message, StringComparison.Ordinal);
+        AmpleDocument doc = AmpleVersions.ForBuild(EngineRig.Parse(Song(floats: true)));
+        HashSet<string> heard = new(StringComparer.Ordinal) { "master", "down", "hot", "lead", "keys", "chords" };
+        Assert.Equal(["down", "hot"], [.. PulseSession.FloatBlocks(doc, heard, "master").Order(StringComparer.Ordinal)]);
+        Assert.Empty(PulseSession.FloatBlocks(AmpleVersions.ForBuild(EngineRig.Parse(Song(floats: false))), heard, "master"));   // ample 1, 16 bit
+        // a float bus the master does not hear is not listed
+        heard.ExceptWith(["down", "hot"]);
+        Assert.Empty(PulseSession.FloatBlocks(doc, heard, "master"));
     }
 
     [Fact]
-    public void The_refusal_names_only_a_float_block_the_master_hears()
+    public async Task The_segment_planner_with_the_float_takes_is_Build_in_the_float_song()
     {
-        Assert.Null(PulseSession.FloatRefusal(AmpleVersions.ForBuild(EngineRig.Parse(Song(floats: false)))));   // ample 1, 16-bit: the segment modes play it
-        Assert.NotNull(PulseSession.FloatRefusal(AmpleVersions.ForBuild(EngineRig.Parse(Song(floats: true)))));
-        // a float bus the master does not hear is no reason to refuse
-        string aside = Song(floats: true).Replace("from down.audio -> audio", "from keys.audio -> audio", StringComparison.Ordinal);
-        Assert.Null(PulseSession.FloatRefusal(AmpleVersions.ForBuild(EngineRig.Parse(aside))));
+        using EngineRig rig = await EngineRig.CreateAsync();
+        long end = Bars * (long)P.Bar;
+        AmpleDocument doc = AmpleVersions.ForBuild(EngineRig.Parse(Song(floats: true)));
+        BuildReport report = await rig.Engine.BuildAsync(doc);
+        Dictionary<string, byte[]> notes = new(StringComparer.Ordinal) { ["chords"] = P.NotesOf(rig, report, "chords") };
+        // what PulseSession does: the float blocks play their take, the master reads the float take of its input
+        Dictionary<string, short[][]> takes = new(StringComparer.Ordinal) { ["hot"] = P.Take(rig, report, "hot"), ["down"] = P.Take(rig, report, "down") };
+        TakeRecord downTake = rig.Bank.GetTake(report.Blocks.Single(b => b.Block == "down").TakeId!);
+        using MemoryStream copy = new();
+        using (Stream data = rig.Bank.OpenData(downTake.Data.First(d => d.Role is "audio" or "out" or "mix").DataId)) data.CopyTo(copy);
+        (float[] left, float[] right, bool _, int _) = FloatTake.Decode(copy.ToArray());
+        Planner planner = new(EngineRig.Spec, doc, notes, Bars, P.FromStart)
+        {
+            Takes = takes,
+            FloatPlays = new HashSet<string>(["hot", "down"], StringComparer.Ordinal),
+            FloatMixes = new Dictionary<string, float[][]>(StringComparer.Ordinal) { ["down"] = [left, right] },
+        };
+        int differ = P.Differ(planner.Range("master", 0, end), P.Take(rig, report, "master"), 0, end);
+        output.WriteLine($"{differ} master samples differ");
+        Assert.Equal(0, differ);
     }
 
-    // the evidence for the refusal: the 16-bit planner is Build in the control song and is not in the float song, where the bus goes over full scale
+    // the evidence for the float takes: the 16-bit planner is Build in the control song and is not in the float song, where the bus goes over full scale
     [Fact]
     public async Task The_16_bit_planner_is_Build_without_float_takes_and_differs_with_them()
     {
@@ -73,6 +88,6 @@ public sealed class PulseFloatTakesTests(ITestOutputHelper output)
         }
 
         Assert.Equal(0, differ[0]);
-        Assert.True(differ[1] > 0, "the float song came out as the 16-bit planner makes it: the refusal would not be needed");
+        Assert.True(differ[1] > 0, "the float song came out as the 16-bit planner makes it: the float takes would not be needed");
     }
 }

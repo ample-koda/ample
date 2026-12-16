@@ -597,7 +597,7 @@ public sealed class MixSource : IFuseInput
     /// <param name="inputs">The chain of each input, by its port (in1 to in16).</param>
     /// <param name="maxFrames">The largest pull.</param>
     /// <param name="workers">The pool that renders the heavy inputs ahead (W10), or null: every input is pulled here.</param>
-    /// <param name="floatTakes">The song asks for float takes (<c>takes float</c>): a mixer or bus sums in float (<see cref="FloatTake.Makes"/>).</param>
+    /// <param name="floatTakes">The song asks for float takes (<c>takes float</c>): a mixer or bus sums in float (<see cref="FloatTake.Makes(string, bool, FloatMode)"/>).</param>
     public MixSource(BlockNode mixer, IReadOnlyDictionary<string, FuseChainVoice> inputs, int maxFrames = 16384, FuseWorkers? workers = null, bool floatTakes = false)
     {
         ArgumentNullException.ThrowIfNull(mixer);

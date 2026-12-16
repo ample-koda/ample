@@ -1,3 +1,4 @@
+import { floatAll } from './float-all.mjs';
 import { stretchChannel } from './stretch-core.mjs';
 import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
@@ -16,17 +17,17 @@ export function speedCurve(value, samplesPerBar, rate, firstBar, length) {
  * A speed that changes along the output (TimeStretch.Speed with a percent per sample): grains of 50 ms, a hop of half a grain, each grain read from the input at the position
  * that the speeds at the start of the earlier grains add up to. The input and the result are 16-bit whole numbers (Int32Array), the length stays.
  */
-export async function stretchWithCurve(input, percent, rate, signal) {
+export async function stretchWithCurve(input, percent, rate, signal, wide = false) {
   if (!percent.length || percent.every((v) => v === 100)) return input;
   const grain = Math.max(64, Math.trunc(rate / 20)), hopOut = Math.trunc(grain / 2), window = new Int32Array(grain);
   for (let i = 0; i < grain; i++) window[i] = Math.trunc(32768 * Math.min(i, grain - i) * 2 / grain);
-  const y = new Int32Array(input.length);
+  const y = wide ? new Float64Array(input.length) : new Int32Array(input.length);
   let position = 0;   // Q16 samples of the input
   for (let out = 0, count = 0; out < y.length; out += hopOut, count++) {
     if (count % 256 === 0) { signal?.throwIfAborted(); await pause(); }
     const start = Math.floor(position / 65536);
     if (start >= input.length) break;
-    for (let i = 0; i < grain && out + i < y.length; i++) if (start + i < input.length) y[out + i] += (input[start + i] * window[i]) >> 15;
+    for (let i = 0; i < grain && out + i < y.length; i++) if (start + i < input.length) y[out + i] += wide ? (input[start + i] * window[i]) / 32768 : (input[start + i] * window[i]) >> 15;
     position += Math.trunc(hopOut * Math.max(25, Math.min(400, percent[Math.min(out, percent.length - 1)])) * 65536 / 100);
   }
   return y;
@@ -38,6 +39,14 @@ async function stretchCurved(inputChannels, sampleRate, params, signal, { tempo,
   const percent = speedCurve(params.speed, samplesPerBar, sampleRate, firstBar, inputChannels[0].length);
   if (!percent) throw new Error('Only a stretch speed with points is previewed here.');
   const out = [];
+  if (floatAll()) {
+    // ample 3 (TimeStretchD.Speed with a curve): doubles of the 16-bit scale, nothing rounded or clipped
+    for (const input of inputChannels) {
+      const moved = await stretchWithCurve(Float64Array.from(input, (v) => v * 32768), percent, sampleRate, signal, true);
+      out.push(Float32Array.from(moved, (v) => v / 32768));
+    }
+    return out;
+  }
   for (const input of inputChannels) {
     const pcm = new Int32Array(input.length);
     for (let i = 0; i < input.length; i++) pcm[i] = Math.round(Math.max(-1, Math.min(1, input[i])) * (input[i] < 0 ? 32768 : 32767));
@@ -49,6 +58,7 @@ async function stretchCurved(inputChannels, sampleRate, params, signal, { tempo,
 
 /** A float channel as the 16-bit values the worker reads. */
 const pcm16 = (input) => {
+  if (floatAll()) return Float32Array.from(input);   // ample 3: the float samples as they are
   const pcm = new Int16Array(input.length);
   for (let i = 0; i < input.length; i++) pcm[i] = Math.round(Math.max(-1, Math.min(1, input[i])) * (input[i] < 0 ? 32768 : 32767));
   return pcm;
@@ -76,7 +86,7 @@ export async function processStretchChannels(inputChannels, sampleRate, params, 
       worker.onerror = (event) => reject(new Error(event.message || 'The local stretch preview failed.'));
       const channels = inputChannels.map(pcm16);
       const buffers = channels.map((channel) => channel.buffer);
-      worker.postMessage({ channels: buffers, speed, sampleRate }, buffers);
+      worker.postMessage({ channels: buffers, speed, sampleRate, floatAll: floatAll() }, buffers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

@@ -1,5 +1,6 @@
 import { barBeats } from './meter.mjs';
 import { requireMath } from './sample-math.mjs';
+import { floatAll } from './float-all.mjs';
 
 const NOTES = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 
@@ -34,7 +35,8 @@ export async function renderPitchedSamples(samples, notes, mode, gainDb, sampleR
       worker.onerror = (event) => reject(new Error(event.message || 'The local sample preview failed.'));
       const transfers = samples.map((sample) => sample.channels[0].slice().buffer);
       const sent = samples.map((sample, index) => ({ pitch: sample.pitch, sourceRate: sample.sourceRate, data: transfers[index] }));
-      worker.postMessage({ samples: sent, notes, mode, gainDb, sampleRate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), joined: joined === true, exact: M.exact }, transfers);
+      worker.postMessage({ samples: sent, notes, mode, gainDb, sampleRate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), joined: joined === true, exact: M.exact,
+        floatAll: floatAll() }, transfers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

@@ -57,6 +57,7 @@ internal sealed class ModalRenderer : IBlockRenderer
             Render(knobs, [.. notes.Select(n => new Note(n.Start, n.Held, n.Pitch + (n.Fine / 100.0f), n.Velocity))], r.SampleRate, seed, l, rr,
                 inputs, cancellationToken);
             double gain = OutputGain(Text);
+            if (FloatTake.Makes(Type, false, r.FloatMode)) return ValueTask.FromResult(InstrumentFloat.Out(l, rr, gain, r.SampleRate));
             for (int i = 0; i < length; i++)
             {
                 left[i] = FixedAudio.Clip((int)Math.Round(l[i] * gain, MidpointRounding.AwayFromZero));

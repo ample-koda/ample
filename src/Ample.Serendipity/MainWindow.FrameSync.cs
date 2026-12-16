@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Windows;
-using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity;
 

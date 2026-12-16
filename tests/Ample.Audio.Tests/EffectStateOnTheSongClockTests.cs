@@ -48,7 +48,7 @@ public sealed class EffectStateOnTheSongClockTests(ITestOutputHelper output)
         { "fade", "direction=out;start=2.7;length=3.3;shape=exp", 3 },
     };
 
-    private static StreamTiming Timing(int firstBar) => new(firstBar, PerBar, Rate, Rate);
+    private static StreamTiming Timing(int firstBar) => Ample.Testing.TwinTimings.Sixteen(firstBar, PerBar, Rate, Rate);
 
     private static IStreamingEffect Make(string type, string values, int firstBar)
     {

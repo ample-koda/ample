@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Ample.Audio.Engine;
 
 namespace Ample.Serendipity.Playback;
@@ -13,19 +12,19 @@ public static class FloatBits
     /// <summary>The samples as floats (the same memory).</summary>
     /// <param name="samples">The float bit patterns.</param>
     /// <returns>The floats.</returns>
-    public static Span<float> As(Span<int> samples) => MemoryMarshal.Cast<int, float>(samples);
+    public static Span<float> As(Span<int> samples) => Ample.Audio.Streaming.FloatLane.As(samples);
 
     /// <summary>Turns float bit patterns into 16-bit steps in place, as a block that reads 16 bits reads a float take.</summary>
     /// <param name="samples">The samples.</param>
     public static void Round(Span<int> samples)
     {
-        for (int i = 0; i < samples.Length; i++) samples[i] = FloatTake.Round(BitConverter.Int32BitsToSingle(samples[i]));
+        Ample.Audio.Streaming.FloatLane.Round(samples);
     }
 
     /// <summary>Turns 16-bit samples into float bit patterns in place (sample / 32768, exact), as the build decodes a 16-bit take to floats.</summary>
     /// <param name="samples">The samples.</param>
     public static void Widen(Span<int> samples)
     {
-        for (int i = 0; i < samples.Length; i++) samples[i] = BitConverter.SingleToInt32Bits(samples[i] / 32768f);
+        Ample.Audio.Streaming.FloatLane.Widen(samples);
     }
 }

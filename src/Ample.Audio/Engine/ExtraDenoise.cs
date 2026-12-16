@@ -54,6 +54,28 @@ internal sealed class DenoiseRenderer : ExtraEffect
         return Out(Encode(l, rr, rate, stereo));
     }
 
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        DenoiseSettings s = SettingsOf(name => Text(r, name), rate);
+        float[] l = CleanFloat(left, s, cancellationToken);
+        float[] rr = stereo ? CleanFloat(right, s, cancellationToken) : l;
+        return Out(EncodeFloat(l, rr, rate, stereo));
+    }
+
+    // double at the 16-bit scale (x * 32768), no rounding and no clip, divided by 32768 on the way out; an input shorter than a frame passes unchanged
+    private static float[] CleanFloat(float[] x, DenoiseSettings s, CancellationToken token)
+    {
+        if (x.Length < N) return x;
+        double[] sums = CleanSums([.. x.Select(v => v * 32768.0)], s, token);
+        float[] y = new float[x.Length];
+        for (int i = 0; i < y.Length; i++) y[i] = (float)(sums[i] / 1.5 / 32768.0);
+        return y;
+    }
+
     /// <summary>Reads the parameters of a denoise (the build and the live twin).</summary>
     /// <param name="text">A parameter's text (the block's value, else the template default).</param>
     /// <param name="rate">The rate.</param>
@@ -81,15 +103,39 @@ internal sealed class DenoiseRenderer : ExtraEffect
     /// <param name="token">Cancels.</param>
     /// <returns>The profile, or null for an input shorter than a frame (the build passes it on unchanged).</returns>
     internal static DenoiseProfile? ProfileOf(short[] x, DenoiseSettings s, CancellationToken token) =>
-        x.Length < N ? null : Learn(x, s, keepSpectra: false, out _, token);
+        x.Length < N ? null : Learn(Doubles(x), s, keepSpectra: false, out _, token);
+
+    /// <summary><see cref="ProfileOf(short[], DenoiseSettings, CancellationToken)"/> of a float take (ample 3): learnt from the samples times 32768, nothing rounded.</summary>
+    /// <param name="x">The channel (1.0 is full scale).</param>
+    /// <param name="s">The settings.</param>
+    /// <param name="token">Cancels.</param>
+    /// <returns>The profile, or null for an input shorter than a frame.</returns>
+    internal static DenoiseProfile? ProfileOf(float[] x, DenoiseSettings s, CancellationToken token) =>
+        x.Length < N ? null : Learn([.. x.Select(v => v * 32768.0)], s, keepSpectra: false, out _, token);
+
+    private static double[] Doubles(short[] x) => [.. x.Select(v => (double)v)];
 
     private static short[] Clean(short[] x, DenoiseSettings s, CancellationToken token)
     {
-        int length = x.Length;
-        if (length < N)
+        if (x.Length < N)
         {
             return x;
         }
+
+        double[] sums = CleanSums(Doubles(x), s, token);
+        short[] y = new short[x.Length];
+        for (int i = 0; i < y.Length; i++)
+        {
+            y[i] = Sample(sums[i]);
+        }
+
+        return y;
+    }
+
+    /// <summary>The overlap-added sums of the cleaned frames (a sample is the sum / 1.5), nothing rounded: the 16-bit path rounds them, the float path (ample 3) does not.</summary>
+    private static double[] CleanSums(double[] x, DenoiseSettings s, CancellationToken token)
+    {
+        int length = x.Length;
 
         int frames = ((length + N - 1) / Hop) + 1;
         Complex[] buffer = new Complex[N];
@@ -125,13 +171,7 @@ internal sealed class DenoiseRenderer : ExtraEffect
             }
         }
 
-        short[] y = new short[length];
-        for (int i = 0; i < length; i++)
-        {
-            y[i] = Sample(output[i]);
-        }
-
-        return y;
+        return output[..length];
     }
 
     /// <summary>A cleaned sample from the sum of its frames (Hann analysis and synthesis at 75 % overlap sum to 1.5).</summary>
@@ -171,7 +211,7 @@ internal sealed class DenoiseRenderer : ExtraEffect
     // so the cleaning pass only copies it back in; "auto" picks speed when that cache would stay under AutoSpectrumCacheBytes, memory otherwise.
     // All three produce the same cleaned sound: the same deterministic FFT run on the same input either way. Without keepSpectra (the live twin) the
     // levels are kept as floats, which gives the same floor (the floor is made of floats either way).
-    private static DenoiseProfile Learn(short[] x, DenoiseSettings s, bool keepSpectra, out Complex[]? spectra, CancellationToken token)
+    private static DenoiseProfile Learn(double[] x, DenoiseSettings s, bool keepSpectra, out Complex[]? spectra, CancellationToken token)
     {
         int frames = ((x.Length + N - 1) / Hop) + 1;
         Complex[] buffer = new Complex[N];
@@ -237,7 +277,7 @@ internal sealed class DenoiseRenderer : ExtraEffect
         return window;
     }
 
-    private static void FillFrame(short[] samples, double[] window, Complex[] buffer, int frame)
+    private static void FillFrame(double[] samples, double[] window, Complex[] buffer, int frame)
     {
         int at = (frame * Hop) - N + Hop;
         for (int i = 0; i < N; i++)

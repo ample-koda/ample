@@ -12,14 +12,14 @@ namespace Ample.Audio.Streaming;
 public static partial class StreamingEffects
 {
     // the talkbox twin: null without a voice (Build refuses that block) or with a value over time; level matched only when an approximation is allowed
-    private static IStreamingEffect? TalkBoxTwin(Func<string, string> text, int sampleRate, int channels, bool keyed, bool approximate, bool off)
+    private static IStreamingEffect? TalkBoxTwin(Func<string, string> text, int sampleRate, int channels, bool keyed, bool approximate, bool off, StreamTiming? timing = null)
     {
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         if (off) return new PassStream("talkbox");
         if (!keyed || TalkBoxAutomated(T)) return null;
         bool raw = T("level") == "raw";
         if (!raw && !approximate) return null;
-        return new TalkBoxStream(TalkBox.Settings.Of(T), sampleRate, channels, Ceiling(T), raw ? 1f : null);
+        return new TalkBoxStream(TalkBox.Settings.Of(T), sampleRate, channels, Ceiling(T), raw ? 1f : null) { Floats = FloatsOf("talkbox", timing) };
     }
 
     private static bool TalkBoxAutomated(Func<string, string> t)
@@ -130,8 +130,40 @@ public static partial class StreamingEffects
             loudest <= 1e-12 || average <= 0 ? Gain : (float)Math.Min(1000.0, TalkBox.TargetRms / Math.Sqrt(average));
     }
 
-    private sealed class TalkBoxStream : IKeyedStreamingEffect, IStatefulEffect
+    private sealed class TalkBoxStream : IFloatKeyedStreamingEffect, IStatefulEffect
     {
+        /// <summary>Gets a value indicating whether the talkbox reads and gives floats (ample 3): nothing rounded or clipped on the way out.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame) => ProcessFloat(interleaved, default, frames, takeFrame);
+
+        public void ProcessFloat(Span<float> interleaved, ReadOnlySpan<float> key, int frames, long takeFrame)
+        {
+            if (takeFrame != expected) Reset();
+            expected = takeFrame + frames;
+            for (int f = 0; f < frames; f++)
+            {
+                int at = f * channels;
+                bool heard = KeyFrames < 0 || takeFrame + f < KeyFrames;
+                float left = heard && key.Length > at ? key[at] : 0, right = heard && key.Length > at + channels - 1 ? key[at + channels - 1] : left;
+                float voice = (float)((left + (double)right) / 2);
+                if (level is not null) voice = level.Step(voice);
+                else if (gain != 1f) voice *= gain;
+                if (limit is not null) voice = limit.Step(voice);
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    float carrier = interleaved[at + ch];
+                    float y = settings.Swap ? machines[ch].Step(carrier, voice) : machines[ch].Step(voice, carrier);
+                    if (machines[ch].Factor is { } factor) y *= factor;
+                    interleaved[at + ch] = y;
+                }
+            }
+        }
+
         private readonly TalkBox.Settings settings;
         private readonly int rate;
         private readonly int channels;

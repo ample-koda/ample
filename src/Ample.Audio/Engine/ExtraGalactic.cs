@@ -258,6 +258,26 @@ internal sealed class GalacticRenderer : ExtraEffect
     /// <summary>A percent parameter as the plugin's 0 to 1 value.</summary>
     private static double Unit(RenderRequest r, string name, double fallback) => Math.Clamp(NumberOf(Text(r, name), fallback), 0, 100) / 100;
 
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        // the core runs on 1.0 = full scale already: the float take goes in and out without the 16-bit grid
+        (float[] left, float[] right, int rate, _) = FloatInput(r);
+        GalacticCore core = new(rate, Unit(r, "replace", 50), Unit(r, "brightness", 50), Unit(r, "detune", 50), Unit(r, "bigness", 100), Unit(r, "mix", 100));
+        float[] l = new float[left.Length], rr = new float[left.Length];
+        for (int i = 0; i < left.Length; i++)
+        {
+            if ((i & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+            (double outL, double outR) = core.Next(left[i], right[i]);
+            l[i] = (float)outL;
+            rr[i] = (float)outR;
+        }
+
+        return Out(EncodeFloat(l, rr, rate, true));
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, _) = Input(r);

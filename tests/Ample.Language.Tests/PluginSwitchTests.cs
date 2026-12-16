@@ -19,9 +19,9 @@ public sealed class PluginSwitchTests
     }
 
     [Fact]
-    public void A_plugin_block_without_the_switch_warns_once_and_the_fix_adds_it()
+    public void A_plugin_block_without_the_switch_warns_once_in_ample_2_and_the_fix_adds_it()
     {
-        string text = Song("3", string.Empty) + "\nplugin-instrument q at 1 for 1 {\n  plugin \"clap.example.synth\"\n}\n";
+        string text = Song("2", string.Empty) + Block.Replace(" p ", " q ", StringComparison.Ordinal);
         Diagnostic warning = Assert.Single(Parse(text).Diagnostics, d => d.Code == "AMP1152");
         Assert.Equal(Severity.Warning, warning.Severity);
         Assert.NotNull(warning.Fix);
@@ -29,13 +29,14 @@ public sealed class PluginSwitchTests
     }
 
     [Fact]
-    public void Plugins_are_off_by_default_in_ample_3()
+    public void Plugins_are_on_by_default_in_ample_3_and_off_in_ample_2()
     {
-        // from ample 4 they are on by default (AmpleVersions.PluginsOnByDefaultFrom); a song of ample 4 cannot be parsed yet, so that part waits for ample 4
-        Assert.Contains(Parse(Song("3", string.Empty)).Diagnostics, d => d.Code == "AMP1152");
-        Assert.False(AmpleVersions.PluginsOn(Parse(Song("3", string.Empty))));
-        Assert.True(AmpleVersions.PluginsOn(Parse(Song("3", "  features { plugins on }"))));
-        Assert.Equal(4, AmpleVersions.PluginsOnByDefaultFrom);
+        // owner 2026-12-16: the float takes and the plugins default moved from ample 4 into ample 3
+        Assert.DoesNotContain(Parse(Song("3", string.Empty)).Diagnostics, d => d.Code == "AMP1152");
+        Assert.True(AmpleVersions.PluginsOn(Parse(Song("3", string.Empty))));
+        Assert.False(AmpleVersions.PluginsOn(Parse(Song("2", string.Empty))));
+        Assert.True(AmpleVersions.PluginsOn(Parse(Song("2", "  features { plugins on }"))));
+        Assert.Equal(3, AmpleVersions.PluginsOnByDefaultFrom);
     }
 
     [Fact]

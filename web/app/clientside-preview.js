@@ -1,5 +1,6 @@
 // Hybrid preview: evaluate mix-family blocks locally and ask the server only for upstream blocks without a local renderer.
 import { laneRole } from '../lib/clientside-lane.mjs';
+import { floatExport } from '../lib/float-export.mjs';
 import { api, getToken } from './api.js';
 import { soloInPlan } from '../lib/live-chain-model.mjs';
 import { flat, S, build, notify, stopBuild, logProject } from './store.js';
@@ -93,6 +94,8 @@ import { keepsStereo } from '../lib/voice-sampler.mjs';
 import { builtinDrumSongSupported, drumWorkingSetBytes, renderBuiltinDrumChannels } from '../lib/clientside-drums.mjs';
 import { resolveDrums } from './drum-folders.js';
 import { blockVersion, playParams, songFloatTakes, songVersion } from '../lib/drum-grid.mjs';
+import { floatAll, setFloatForBlock } from '../lib/float-all.mjs';
+import { floatModeOf } from '../lib/take-precision.mjs';
 import { mathIsExact, playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
 import { sampleMath } from '../lib/sample-math.mjs';
 
@@ -118,6 +121,15 @@ const progressListeners = new Set();
 /** Called when a block of the preview starts or finishes or a phase begins; notify() would redraw the whole page each time. */
 export const subscribePreviewProgress = (f) => { progressListeners.add(f); return () => progressListeners.delete(f); };
 export function cancelClientPreview() { controller?.abort(); if (running && S.build.running) stopBuild(); }
+
+let lastMix = null;
+
+/** The last client mix as a WAV file with the chosen export options ({ depth: 16|24|32, limiter, dither }); null when there is none. See web/lib/float-export.mjs. */
+export function exportClientMix(options = {}) {
+  if (!lastMix) return null;
+  const bytes = floatExport(lastMix.channels.map((c) => Float32Array.from(c)), lastMix.sampleRate, { depth: options.depth ?? 24, limiter: options.limiter ?? true, dither: options.dither ?? true });
+  return new Blob([bytes], { type: 'audio/wav' });
+}
 
 function encodeWav(audio) {
   const channels = audio.channels.length, frames = audio.channels[0].length, bytes = new ArrayBuffer(44 + frames * channels * 2), view = new DataView(bytes);
@@ -680,6 +692,7 @@ async function runClientPreview() {
       controller.signal.throwIfAborted();
       await prepareSteered(id);
       const node = nodes.get(id);
+      setFloatForBlock(floatModeOf(S.doc?.project), node?.params?.takes);   // ample 3: the cores of this block leave their 16-bit steps out
       if (!node || isDisabled(node)) return null;
       const key = `${id}:${output || ''}`;
       if (memo.has(key)) return memo.get(key);
@@ -1601,7 +1614,7 @@ async function runClientPreview() {
               checkPreviewCost(modal ? modalCost(job) : macroCost(job));
               const data = await (modal ? loadModalSamples : loadMacroTables)(getToken(), fetch, controller.signal);
               const seed = await effectiveSeed(node.id, controller.signal);
-              const audio = await (modal ? modalAudio : macroAudio)({ ...job, seed }, data, controller.signal);
+              const audio = await (modal ? modalAudio : macroAudio)({ ...job, seed, float: floatAll() }, data, controller.signal);
               localExactSources.add(node.id);
               memo.set(key, audio);
               return audio;
@@ -1744,6 +1757,7 @@ async function runClientPreview() {
     controller.signal.throwIfAborted();
     if (changedSince(captured, S.path, S.doc?.text, S.range)) throw new Error(CHANGED_MESSAGE);
     progress.phase = 'starting playback'; touch();
+    lastMix = result;
     const wav = encodeWav(result);
     if (planKey) lastPreview = { key: planKey, blob: wav };
     await playTransient(wav);

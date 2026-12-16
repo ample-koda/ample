@@ -20,6 +20,7 @@ internal sealed class ImportAmpletRenderer : IBlockRenderer
             throw new AmpleException("AMP5401", $"'{request.Block.Name}' has no take of the song it imports.");
         }
 
+        if (FloatTake.Makes(BlockType, false, request.FloatMode)) return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(FloatOf(request, song));
         (StereoBuffer buffer, int rate) = ChannelAudio.Decode(song);
         // a pair: the left side is the (left or mono) channel of the first output, the right side that of the second
         bool pair = request.Inputs.TryGetValue("right", out byte[]? second) && second.Length > 0;
@@ -47,6 +48,33 @@ internal sealed class ImportAmpletRenderer : IBlockRenderer
         // an older ample N: the info line of the block, also when the take comes from the cache
         if (request.Inputs.TryGetValue("note", out byte[]? note)) outputs.Add(new RenderOutput("report", note));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(outputs);
+    }
+
+    // ample 3: the take as it is (a float take stays float, a 16-bit take of an older inner song divides by 32768, exactly), cut and placed like the 16-bit path
+    private static List<RenderOutput> FloatOf(RenderRequest request, byte[] song)
+    {
+        (float[] firstLeft, float[] firstRight, bool stereo, int rate) = FloatTake.Decode(song);
+        float[] left = firstLeft, right = stereo ? firstRight : firstLeft;
+        bool pair = request.Inputs.TryGetValue("right", out byte[]? second) && second.Length > 0;
+        if (pair)
+        {
+            (float[] otherLeft, _, _, int otherRate) = FloatTake.Decode(second!);
+            if (otherRate != rate) throw new AmpleException("AMP5401", $"The two sides of '{request.Block.Name}' were built at {rate} and {otherRate} Hz.");
+            right = new float[left.Length];
+            Array.Copy(otherLeft, right, Math.Min(right.Length, otherLeft.Length));
+        }
+
+        if (rate != request.SampleRate) throw new AmpleException("AMP5401", $"The imported song was built at {rate} Hz, this build runs at {request.SampleRate} Hz.");
+        (int from, int available) = Part(request, left.Length);
+        int length = request.BarCount * request.SamplesPerBar, copied = Math.Min(length, available);
+        float[] outLeft = new float[length], outRight = new float[length];
+        Array.Copy(left, from, outLeft, 0, copied);
+        Array.Copy(right, from, outRight, 0, copied);
+        byte[] audio = FloatTake.Encode(outLeft, pair || stereo ? outRight : null, rate);
+        string? provenance = request.Inputs.TryGetValue("provenance", out byte[]? p) ? System.Text.Encoding.UTF8.GetString(p) : null;
+        List<RenderOutput> outputs = [new RenderOutput("audio", audio) { MetadataJson = provenance }];
+        if (request.Inputs.TryGetValue("note", out byte[]? note)) outputs.Add(new RenderOutput("report", note));
+        return outputs;
     }
 
     /// <summary>The first sample of the part in the song and how many samples of it there are (the whole song when there is no part).</summary>

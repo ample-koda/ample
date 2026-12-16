@@ -47,7 +47,7 @@ public sealed class SynthTwoFloatKnobDemo
 
     private static IRetunableInstrument Twin(int cutoff) =>
         (IRetunableInstrument)(StreamingInstruments.Create(Block(cutoff), EngineRig.Spec.Templates["synth"], Notes,
-            new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2, FloatTakes: true), Bars, 9, Path.GetTempPath()) ?? throw new InvalidOperationException("no twin"));
+            new StreamTiming(1, Bar, Rate, Rate, 4, 2, true, false), Bars, 9, Path.GetTempPath()) ?? throw new InvalidOperationException("no twin"));
 
     [SynthTwoAbFact]
     public async Task Write_the_A_B_of_a_cutoff_turned_while_it_plays()

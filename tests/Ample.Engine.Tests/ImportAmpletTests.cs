@@ -10,7 +10,7 @@ namespace Ample.Core.Tests;
 /// </summary>
 public sealed class ImportAmpletTests : IDisposable
 {
-    private const string Inner = "composition \"Inner\" { ample 3  tempo 96  meter 3/4  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\n"
+    private const string Inner = "composition \"Inner\" { ample 3  takes 16  tempo 96  meter 3/4  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\n"
         + "synth pad {\n  wave triangle\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nmaster output {\n  from pad.audio -> audio\n}\n";
 
     // an ample 2 song with a distortion: ample 3 shapes at four times the rate, the step keeps the ample 2 sound (oversample 1x)
@@ -31,7 +31,7 @@ public sealed class ImportAmpletTests : IDisposable
         File.WriteAllText(full, text);
     }
 
-    private static string Outer(string body, string head = "ample 3  tempo 120  master-seed 5") =>
+    private static string Outer(string body, string head = "ample 3  takes 16  tempo 120  master-seed 5") =>
         $"composition \"Outer\" {{ {head} }}\n\nimport-amplet intro at 1 for 4 {{\n{body}\n}}\n\nmaster master {{\n  from intro.audio -> audio\n}}\n";
 
     private async Task<BuildReport> Build(string text) => await rig.Engine.BuildAsync(EngineRig.Parse(text));
@@ -136,7 +136,8 @@ public sealed class ImportAmpletTests : IDisposable
     public async Task One_build_imports_at_most_thirty_two_songs()
     {
         string blocks = string.Concat(Enumerable.Range(1, 33).Select(i => $"import-amplet i{i} at 1 for 4 {{\n  file songs/inner\n}}\n\n"));
-        string song = $"composition \"Many\" {{ ample 3  tempo 120  master-seed 5 }}\n\n{blocks}mixer mix {{\n  from i1.audio -> audio1\n}}\n\nmaster master {{\n  from mix.audio -> audio\n}}\n";
+        string song = $"composition \"Many\" {{ ample 3  takes 16  tempo 120  master-seed 5 }}\n\n{blocks}"
+            + $"mixer mix {{\n  from i1.audio -> audio1\n}}\n\nmaster master {{\n  from mix.audio -> audio\n}}\n";
         Assert.StartsWith("AMP5404:", await Refused(song, new BuildOptions(Parallelism: 1)), StringComparison.Ordinal);
         // 32 build
         Assert.NotNull((await Build(song.Replace("import-amplet i33 at 1 for 4 {\n  file songs/inner\n}\n\n", string.Empty, StringComparison.Ordinal))).MasterTakeId);
@@ -269,8 +270,8 @@ public sealed class ImportAmpletTests : IDisposable
     }
 
     [Theory]
-    [InlineData("ample 3  tempo 110  master-seed 5", "this song is 110 bpm in 4/4")]
-    [InlineData("ample 3  tempo 120  meter 2/2  master-seed 5", "this song is 120 bpm in 2/2")]
+    [InlineData("ample 3  takes 16  tempo 110  master-seed 5", "this song is 110 bpm in 4/4")]
+    [InlineData("ample 3  takes 16  tempo 120  meter 2/2  master-seed 5", "this song is 120 bpm in 2/2")]
     public async Task The_tempo_line_follows_this_song_also_from_the_cache(string head, string says)
     {
         // the imported song is unchanged; this song is built at 120 in 4/4 first, then at another tempo or meter (2/2 has the bar length of 4/4)
@@ -300,7 +301,7 @@ public sealed class ImportAmpletTests : IDisposable
         Assert.Contains("plays at its own 96 bpm in 3/4", own.Message, StringComparison.Ordinal);
 
         // another tempo of this song gives another take, and the recipe of a baked block follows it
-        BlockResult at110 = (await Build(Outer("  file songs/inner\n  tempo song", "ample 3  tempo 110  master-seed 5"))).Blocks.First(b => b.Block == "intro");
+        BlockResult at110 = (await Build(Outer("  file songs/inner\n  tempo song", "ample 3  takes 16  tempo 110  master-seed 5"))).Blocks.First(b => b.Block == "intro");
         Assert.NotEqual(intro.TakeId, at110.TakeId);
         Ample.Language.BlockNode block = EngineRig.Parse(Outer("  file songs/inner\n  tempo song")).Blocks.First(b => b.Name == "intro");
         Assert.NotEqual(ImportAmplet.Recipe(rig.ProjectRoot, EngineRig.Spec, block, 120), ImportAmplet.Recipe(rig.ProjectRoot, EngineRig.Spec, block, 110));

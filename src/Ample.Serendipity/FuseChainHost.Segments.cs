@@ -74,14 +74,10 @@ public sealed partial class FuseChainHost
                 FusePlan.LongConvolution = LongConvolutionFor(options);
                 if (options.Mode != Ample.Language.PulseMode.Jam)
                 {
-                    // takes float: the segment modes play 16-bit steps only, the live tree carries the floats as Build does
+                    // takes float: the planner plays the take of a float block and the master reads its float input, so the segment modes play a float song too
                     AmpleDocument parsed = await Task.Run(() => studio.ParseForPlay(text));
                     if (mine != version || !pulse) return;
-                    if (PulseSession.FloatRefusal(parsed) is { } floats)
-                    {
-                        Log("warning", $"Pulse {options.Mode.ToString().ToLowerInvariant()}: {floats}; the live tree plays.", null);
-                    }
-                    else if (PulseSession.MeasuredRefusal(parsed) is { } measured)
+                    if (PulseSession.MeasuredRefusal(parsed) is { } measured)
                     {
                         // normalize and denoise need their whole input: the live tree plays them from their take, as Build does
                         Log("warning", $"Pulse {options.Mode.ToString().ToLowerInvariant()}: {measured}; the live tree plays.", null);

@@ -5,7 +5,6 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using Ample.Language;
-using Ample.Plugins.Standard;
 using Ample.Serendipity.Controls;
 
 namespace Ample.Serendipity.Plugins;

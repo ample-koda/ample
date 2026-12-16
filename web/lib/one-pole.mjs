@@ -19,3 +19,33 @@ export function cutoffCoefficient(hz, rate) {
   }
   return 32768 - Number((32768n << 24n) / sum);
 }
+
+/** CutoffCoefficientCenti of the build: the Q15 coefficient of a cutoff in hundredths of a hertz (whole numbers, as the build). */
+export function cutoffCoefficientCenti(centiHz, rate) {
+  const clamped = Math.max(100, Math.min(Math.trunc(centiHz), (Math.trunc(rate / 2) - 1) * 100));
+  const x = (105414357n * BigInt(clamped)) / BigInt(rate * 100);
+  let sum = 1n << 24n, term = 1n << 24n;
+  for (let k = 1n; k < 40n && term > 0n; k++) {
+    term = (term * x / k) >> 24n;
+    sum += term;
+  }
+  return 32768 - Number((32768n << 24n) / sum);
+}
+
+/** AudioEffects.PairCenti: the cutoff of each of two low-pass stages so the pair is -3 dB at centiHz. */
+export function pairCenti(centiHz, rate) {
+  const top = Math.trunc(rate / 2) - 1;
+  return centiHz % 100 === 0 ? Math.min(top, Math.trunc(centiHz / 100 * 1554 / 1000)) * 100 : Math.min(top * 100, Math.trunc(centiHz * 1554 / 1000));
+}
+
+/** AudioEffects.HighPairCenti: the same for two high-pass stages. */
+export function highPairCenti(centiHz) {
+  return centiHz % 100 === 0 ? Math.max(1, Math.trunc(centiHz / 100 * 644 / 1000)) * 100 : Math.max(100, Math.trunc(centiHz * 644 / 1000));
+}
+
+/** AudioEffects.Swung: a cutoff in hundredths of a hertz lifted by a factor (whole hertz stay whole). */
+export function swungCenti(centiHz, factor) {
+  return centiHz % 100 === 0
+    ? Math.trunc(Math.max(20, Math.min(20000, centiHz / 100 * factor))) * 100
+    : Math.trunc(Math.max(2000, Math.min(2000000, centiHz * factor)));
+}

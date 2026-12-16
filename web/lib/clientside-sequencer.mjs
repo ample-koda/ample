@@ -1,6 +1,7 @@
 import { parseLanes, parseSeq, rowsOf, sourceBar } from './seq-model.mjs';
 import { pause } from './yield-slice.mjs';
 import { gainCurvePlan } from './gain-curve.mjs';
+import { floatAll } from './float-all.mjs';
 import { hundredths } from './drum-kit-play.mjs';
 import { gainFromCentiDb, phaseIncrement } from './fixed-math.mjs';
 import { bendNotes } from './pitch-bend.mjs';
@@ -94,8 +95,10 @@ export async function renderSequenceChannels(plan, params, sampleRate, firstBar,
   // a curve on the gain: the channels play at the default gain and the curve scales every output (GainCurve.cs); a flat curve is its value
   const gainPlan = gainCurvePlan('sequencer', params, { samplesPerBar, rate: sampleRate, firstBar, length: frames });
   params = gainPlan.params;
-  const outputs = new Map([['mix', [new Int32Array(frames), new Int32Array(frames)]]]);
-  for (const lane of plan.lanes) outputs.set(`lane${lane}`, [new Int32Array(frames), new Int32Array(frames)]);
+  const float = floatAll();   // ample 3: the sums are doubles, no integer step and no clip (Sequencer.cs, floating)
+  const Sum = float ? Float64Array : Int32Array;
+  const outputs = new Map([['mix', [new Sum(frames), new Sum(frames)]]]);
+  for (const lane of plan.lanes) outputs.set(`lane${lane}`, [new Sum(frames), new Sum(frames)]);
   for (const { channel, notes, lanes } of plan.channels) {
     signal.throwIfAborted();
     if (!notes.length) continue;
@@ -122,14 +125,18 @@ export async function renderSequenceChannels(plan, params, sampleRate, firstBar,
         const end = Math.min(frames, begin + 32768);
         for (let i = begin; i < end; i++) {
           if (mono[i] === 0) continue;
-          target[0][i] += Math.floor(mono[i] * left / 32768); target[1][i] += Math.floor(mono[i] * right / 32768);
+          if (float) {
+            target[0][i] += mono[i] * left / 32768; target[1][i] += mono[i] * right / 32768;
+          } else {
+            target[0][i] += Math.floor(mono[i] * left / 32768); target[1][i] += Math.floor(mono[i] * right / 32768);
+          }
         }
         await pause();
       }
     }
   }
   const master = gainFromCentiDb(Math.max(-6000, Math.min(1200, hundredths(params.gain ?? '', 0))));
-  const encode = (sum) => Float32Array.from(sum, (v) => clip16(Math.floor(v * master / 32768)) / 32768);
+  const encode = (sum) => Float32Array.from(sum, (v) => (float ? Math.fround(v * master / 32768 / 32768) : clip16(Math.floor(v * master / 32768)) / 32768));
   const count = params.channels === 'mono' ? 1 : 2;
   const made = (channels) => (count === 1 ? [Float32Array.from(channels[0], (value, index) => (value + channels[1][index]) * 0.5)] : channels);
   return Object.fromEntries([...outputs].map(([name, channels]) => [name, { sampleRate, channels: gainPlan.apply(made(channels.map(encode))) }]));

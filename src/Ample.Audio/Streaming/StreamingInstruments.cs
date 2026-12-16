@@ -208,6 +208,9 @@ public static class StreamingInstruments
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(timing);
         if (extendedLabels.ContainsKey(block.Type)) return ExtendedTwin?.Invoke(block, template, notes, timing, bars, seed, projectRoot);
+        // ample 3: an instrument that writes a float take has no 16-bit twin (a synth 2.0 carries its own float twin): its take plays
+        // (the sample, drum, bass, piano, guitar and source twins play the floats of the take: see ToneStream and FloatFrameStream)
+        if (TakePrecision.MakesFloat(block, timing.FloatMode) && !(block.Type == "synth" && block.Sections.Count > 0) && !FloatTwinTypes.Contains(block.Type)) return null;
         if (SamplerTwoReason(block, chokeInputs) is not null) return null;
         if (GainCurveReason(block) is not null) return null;   // gm, piano, ..., midi-render: Build applies the curve after the render
         if (block.Sections.Count > 0 && block.Type == "synth") return SynthTwoOf(block, template, notes, timing, bars, seed, projectRoot, key);
@@ -257,7 +260,7 @@ public static class StreamingInstruments
         if (block.Type != "sampler")
         {
             ToneHit[] hits = [.. BuiltInRenderers.ToneHitsOf(request)!];
-            return new ToneStream(block.Type, [hits], BuiltInRenderers.ToneGain(request), length, (p, v, n) => [BuiltInRenderers.LiveToneHit(request, p, v, n)]);
+            return new ToneStream(block.Type, [hits], BuiltInRenderers.ToneGain(request), length, (p, v, n) => [BuiltInRenderers.LiveToneHit(request, p, v, n)], FloatsOf(request));
         }
 
         // the sampler 2.0 with a pan: one pass for each side, the pan gains in the voice (OneShotSamplerRenderer.PannedAsync)
@@ -266,36 +269,50 @@ public static class StreamingInstruments
         {
             ToneHit[] first = [.. OneShotSamplerRenderer.HitsOf(request with { PanSide = 1, SampleChannel = 1, Probe = probe })];
             ToneHit[] second = [.. OneShotSamplerRenderer.HitsOf(request with { PanSide = 2, SampleChannel = 2, Probe = probe })];
-            return new ToneStream("sampler", [first, second], 0, length, null);
+            return new ToneStream("sampler", [first, second], 0, length, null, FloatsOf(request));
         }
 
         // the sampler: a stereo file is played once per channel, as the renderer does (A02)
         ToneHit[] left = [.. OneShotSamplerRenderer.HitsOf(request with { SampleChannel = 1, Probe = probe }, out OneShotSamplerRenderer.LiveSample? one)];
         if (!probe.Seen)
         {
-            return new ToneStream("sampler", [left], 0, length, one is null ? null : (p, v, _) => [OneShotSamplerRenderer.LiveHit(one, p, v)]);
+            return new ToneStream("sampler", [left], 0, length, one is null ? null : (p, v, _) => [OneShotSamplerRenderer.LiveHit(one, p, v)], FloatsOf(request));
         }
 
         ToneHit[] right = [.. OneShotSamplerRenderer.HitsOf(request with { SampleChannel = 2, Probe = probe }, out OneShotSamplerRenderer.LiveSample? two)];
         Func<int, int, ulong, ToneHit[]>? both = one is null || two is null
             ? null
             : (p, v, _) => [OneShotSamplerRenderer.LiveHit(one, p, v), OneShotSamplerRenderer.LiveHit(two, p, v)];
-        return new ToneStream("sampler", [left, right], 0, length, both);
+        return new ToneStream("sampler", [left, right], 0, length, both, FloatsOf(request));
     }
 
     // a source that plays a file or makes sound itself (W23): the frame function of its take; null when Build refuses the block (its take says why)
+    // the instruments whose twin gives the floats of the take in ample 3 (IFloatInstrument); the other float types have no twin
+    private static readonly HashSet<string> FloatTwinTypes = new(StringComparer.Ordinal)
+    {
+        "drums", "bass", "piano", "guitar", "sampler", "click", "ambience", "silence", "gm", "midi", "midi-render",
+        "mda-piano", "mda-epiano", "mda-dx10", "modal", "physical",
+    };
+
     private static FrameStream? SourceOf(RenderRequest request)
     {
         try
         {
+            if (request.Block.Type == "click")
+            {
+                // ample 3: the click's float take is its exact level (ClickTake.AtExact), the same frames as the build
+                ClickTake click = new(request);
+                bool floats = FloatTake.Makes("click", false, request.FloatMode);
+                return new FrameStream("click", click, floats);
+            }
+
             IFrameSource take = request.Block.Type switch
             {
                 "silence" => SilenceBlock.TakeOf(request),
-                "click" => new ClickTake(request),
                 "ambience" => AmbienceTake.Of(request, CancellationToken.None),
                 _ => ImportAudioRenderer.TakeOf(request),
             };
-            return new FrameStream(request.Block.Type, take);
+            return new FrameStream(request.Block.Type, take, FloatsOf(request));
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {
@@ -483,7 +500,7 @@ public static class StreamingInstruments
             SynthEngine.Take take = SynthEngine.Plan(
                 s.Patch, s.Notes, length, request.SampleRate, request.Seed, s.Bpm, s.BeatsPerBar, s.SongStart, s.Sidechain, s.Tables, s.Samples, s.OperatorSamples,
                 s.FilterCurves, s.Cc) ?? new SynthEngine.Take(null, [], length);
-            return new SynthEngine.TakeStream(take, FloatTake.Makes("synth", true, timing.FloatTakes));   // takes float: the twin gives the float take
+            return new SynthEngine.TakeStream(take, FloatTake.Makes("synth", true, timing.FloatMode));   // takes float: the twin gives the float take
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {
@@ -537,7 +554,7 @@ public static class StreamingInstruments
                 SampledInstruments.KitHits hits = SampledInstruments.KitHitsOf(request, set.Folder, set);
                 ToneHit[][] channels = hits.Right is null ? [[.. hits.Left]] : [[.. hits.Left], [.. hits.Right]];
                 Func<int, int, ulong, ToneHit?> live = SampledInstruments.LiveKit(request, set.Folder, set);
-                return new ToneStream("drums", channels, 0, length, (p, v, n) => live(p, v, n) is { } hit ? [hit] : null);
+                return new ToneStream("drums", channels, 0, length, (p, v, n) => live(p, v, n) is { } hit ? [hit] : null, FloatsOf(request));
             }
 
             return SampleSet.FolderOf(request.ProjectRoot, request.AmpleRoot, block) is { } folder ? SampleSetOf(request, folder, length) : null;
@@ -564,7 +581,8 @@ public static class StreamingInstruments
             SampledInstruments.KitHits hits = SampledInstruments.KitHitsOf(request, set.Folder, set);
             ToneHit[][] channels = hits.Right is null ? [[.. hits.Left]] : [[.. hits.Left], [.. hits.Right]];
             Func<int, int, ulong, ToneHit?> live = SampledInstruments.LiveKit(request, set.Folder, set);
-            return new ToneStream("drums", channels, 0, (long)request.BarCount * request.SamplesPerBar, (p, v, n) => live(p, v, n) is { } hit ? [hit] : null);
+            long frames = (long)request.BarCount * request.SamplesPerBar;
+            return new ToneStream("drums", channels, 0, frames, (p, v, n) => live(p, v, n) is { } hit ? [hit] : null, FloatsOf(request));
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {
@@ -607,7 +625,7 @@ public static class StreamingInstruments
                 if (a is null) return null;
                 if (two is null) return [a];
                 return two(p, v, n) is { } b ? [a, b] : null;
-            });
+            }, FloatsOf(request));
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {
@@ -618,6 +636,9 @@ public static class StreamingInstruments
             return null;
         }
     }
+
+    // ample 3: whether the build writes the take of this block as a float take (the twin then gives the floats of that take)
+    private static bool FloatsOf(RenderRequest request) => InstrumentOut.Floats(request.Block.Type, request);
 
     // one pass of the sample-set player: the hits of one channel of the files (a kit also gives a right channel when a voice is panned)
     private static (List<ToneHit> Left, List<ToneHit>? Right) PassOf(RenderRequest r, string folder)
@@ -654,6 +675,7 @@ public static class StreamingInstruments
             BeatsPerBar = timing.BeatsPerBar,
             AmpleVersion = timing.AmpleVersion,
             FloatTakes = timing.FloatTakes,
+            FloatAll = timing.FloatAll,
         };
     }
 
@@ -751,7 +773,7 @@ public static class StreamingInstruments
         if (!SoundFonts.Contains(block.Type)) return string.Empty;
         try
         {
-            string path = GmFont(RequestOf(block, template, null, new StreamTiming(44100, 44100, 44100, 4, 1), 1, 0, projectRoot));
+            string path = GmFont(RequestOf(block, template, null, new StreamTiming(44100, 44100, 44100, 4, 1, Ample.Language.AmpleVersions.Current, false, false), 1, 0, projectRoot));
             return "font=" + SampleFingerprints.Describe(path, content);
         }
         catch (Ample.Core.Abstractions.AmpleException)
@@ -788,7 +810,8 @@ public static class StreamingInstruments
         try
         {
             if (BuiltInRenderers.SoundFontPlansOf(request) is not { } made) return null;
-            if (measures is null || type != "gm") return new SoundFontStream(type, made.Plans, made.Summed, made.SoftLimit, made.Stereo, length, !made.Summed);
+            bool floats = InstrumentOut.Floats(type, request);   // ample 3: the twin plays the floats of the take, its measures are its own
+            if (measures is null || type != "gm" || floats) return new SoundFontStream(type, made.Plans, made.Summed, made.SoftLimit, made.Stereo, length, !made.Summed, null, floats);
 
             // a gm take measured before (the same block, notes, timing and font): its level and end fade are taken, the dry pass is not run again
             SoundFontStream? first = null;
@@ -1165,8 +1188,23 @@ public static class StreamingInstruments
     /// A source that plays a file or makes sound itself (W23): at every frame the sample its take has there, from the very function Build writes the
     /// take with. No live notes; no allocation while it plays.
     /// </summary>
-    private sealed class FrameStream(string blockType, IFrameSource source) : ISeekableInstrument
+    private sealed class FrameStream(string blockType, IFrameSource source, bool floats = false) : ISeekableInstrument, IFloatInstrument
     {
+        // ample 3: the build writes the take of the source as floats (FrameSources.EncodeFloat), the twin gives the same floats
+        private readonly IFloatFrameSource? floating = floats ? source as IFloatFrameSource : null;
+
+        public bool GivesFloat => floating is not null;
+
+        public void RenderFloat(Span<float> interleaved, int frames, int channels)
+        {
+            if (floating is null) throw new InvalidOperationException("this twin gives no floats");
+            int last = source.Channels - 1;
+            for (int f = 0; f < frames; f++, Position++)
+            {
+                for (int c = 0; c < channels; c++) interleaved[(f * channels) + c] = floating.FloatAt(Position, Math.Min(c, last));
+            }
+        }
+
         public string BlockType { get; } = blockType;
 
         public int Channels => source.Channels;
@@ -1186,7 +1224,10 @@ public static class StreamingInstruments
             int last = source.Channels - 1;
             for (int f = 0; f < frames; f++, Position++)
             {
-                for (int c = 0; c < channels; c++) interleaved[(f * channels) + c] = source.At(Position, Math.Min(c, last));
+                for (int c = 0; c < channels; c++)
+                {
+                    interleaved[(f * channels) + c] = floating is null ? source.At(Position, Math.Min(c, last)) : FloatTake.Round(floating.FloatAt(Position, Math.Min(c, last)));
+                }
             }
         }
 
@@ -1213,7 +1254,7 @@ public static class StreamingInstruments
     /// At every frame the hits that sound are added in the renderer's order with a clip at every add (the take's saturating sum), then the block's gain.
     /// No allocation while it plays (a loop resets the hits).
     /// </summary>
-    private sealed class ToneStream : IRetunableInstrument
+    private sealed class ToneStream : IRetunableInstrument, IFloatInstrument
     {
         // a let-go live note fades out over this many frames (no click)
         private const int Fade = 480;
@@ -1243,8 +1284,12 @@ public static class StreamingInstruments
         private readonly int[] carriedCount;
         private int carriedAll;
 
-        public ToneStream(string blockType, ToneHit[][] hits, int gain, long length, Func<int, int, ulong, ToneHit[]?>? live)
+        // ample 3: the build writes the sum of the hits as a float take (InstrumentOut.Hits): no clip at the adds, the gain in double; this twin plays the take's hits only
+        private readonly bool floats;
+
+        public ToneStream(string blockType, ToneHit[][] hits, int gain, long length, Func<int, int, ulong, ToneHit[]?>? live, bool floats = false)
         {
+            this.floats = floats;
             BlockType = blockType;
             this.hits = hits;
             this.gain = gain;
@@ -1264,7 +1309,8 @@ public static class StreamingInstruments
         // new live notes, are this twin's. The instruments of hits cannot change a hit that sounds (owner decision 1: the next notes)
         public bool TakeOver(IStreamingInstrument playing)
         {
-            if (playing is not ToneStream old || old.BlockType != BlockType || old.hits.Length != hits.Length || old.LengthFrames != LengthFrames || Position != 0) return false;
+            if (floats || playing is not ToneStream old || old.floats) return false;
+            if (old.BlockType != BlockType || old.hits.Length != hits.Length || old.LengthFrames != LengthFrames || Position != 0) return false;
             for (int c = 0; c < hits.Length; c++)
             {
                 if (old.activeCount[c] + old.carriedCount[c] > carried[c].Length) return false;
@@ -1349,7 +1395,7 @@ public static class StreamingInstruments
 
         // a note keeps how far it has played, so every twin gets notes of its own (on the same samples); only the sampler's notes are known to hold nothing else
         public ToneStream? Again() => hits.All(c => c.All(h => h is SamplerHit))
-            ? new(BlockType, [.. hits.Select(c => c.Select(h => (ToneHit)((SamplerHit)h).Copy()).ToArray())], gain, LengthFrames, live)
+            ? new(BlockType, [.. hits.Select(c => c.Select(h => (ToneHit)((SamplerHit)h).Copy()).ToArray())], gain, LengthFrames, live, floats)
             : null;
 
         public int Channels => hits.Length;
@@ -1358,9 +1404,46 @@ public static class StreamingInstruments
 
         public long Position { get; private set; }
 
+        /// <inheritdoc/>
+        public bool GivesFloat => floats;
+
+        /// <summary>Writes the next frames as the floats of the build's take: the hits added without a clip, then the gain (<see cref="InstrumentOut.Gained"/>).</summary>
+        /// <param name="interleaved">The samples.</param>
+        /// <param name="frames">How many frames.</param>
+        /// <param name="channels">The channels of the buffer.</param>
+        public void RenderFloat(Span<float> interleaved, int frames, int channels)
+        {
+            if (!floats) throw new InvalidOperationException("this twin gives no floats");
+            for (int f = 0; f < frames; f++, Position++)
+            {
+                float first = 0;
+                for (int c = 0; c < hits.Length; c++)
+                {
+                    float sample = InstrumentOut.Gained(TakeWide(c, Position), gain);
+                    if (c == 0) first = sample;
+                    if (c < channels) interleaved[(f * channels) + c] = sample;
+                }
+
+                for (int ch = hits.Length; ch < channels; ch++) interleaved[(f * channels) + ch] = first;   // a mono take on every channel
+            }
+        }
+
+        // the 16-bit step a 16-bit reader gets from the float take (FloatTake.Round), a few hundred frames at a time
+        private void RenderRounded(Span<int> interleaved, int frames, int channels)
+        {
+            Span<float> piece = stackalloc float[256 * Math.Max(1, channels)];
+            for (int done = 0; done < frames;)
+            {
+                int n = Math.Min(256, frames - done);
+                RenderFloat(piece[..(n * channels)], n, channels);
+                for (int i = 0; i < n * channels; i++) interleaved[(done * channels) + i] = FloatTake.Round(piece[i]);
+                done += n;
+            }
+        }
+
         public bool NoteOn(int pitch, int velocity)
         {
-            if (live is null) return false;
+            if (live is null || floats) return false;
             ulong count = (ulong)Interlocked.Increment(ref asked);
             int note = Math.Clamp(pitch, 0, 127);
             if (live(note, Math.Clamp(velocity, 1, 127), count) is not { Length: > 0 } made) return false;   // made here, not on the audio thread
@@ -1374,6 +1457,12 @@ public static class StreamingInstruments
 
         public void Render(Span<int> interleaved, int frames, int channels)
         {
+            if (floats)
+            {
+                RenderRounded(interleaved, frames, channels);
+                return;
+            }
+
             TakeLive();
             bend.Begin(frames, 48000);   // the smoothing only needs the rate roughly
             if (BlockMix && !bend.Active && carriedAll == 0 && Array.TrueForAll(played, p => p is null))
@@ -1485,8 +1574,46 @@ public static class StreamingInstruments
             activeCount[c] = kept;
         }
 
+        // the take's sum at a frame on one channel without the clip of the 16-bit take (ample 3)
+        private double TakeWide(int c, long at)
+        {
+            Activate(c, at);
+            ToneHit[] all = hits[c];
+            int[] on = active[c];
+            double sum = 0;
+            int kept = 0;
+            for (int i = 0; i < activeCount[c]; i++)
+            {
+                ToneHit v = all[on[i]];
+                sum += v.StepWide();
+                if (v.Steps < v.Total) on[kept++] = on[i];
+            }
+
+            activeCount[c] = kept;
+            return sum;
+        }
+
         // the take's sum at a frame on one channel: the hits that start now join the ones that sound, kept in the renderer's order
         private int Take(int c, long at)
+        {
+            Activate(c, at);
+            ToneHit[] all = hits[c];
+            int[] on = active[c];
+            int sample = 0;
+            int kept = 0;
+            for (int i = 0; i < activeCount[c]; i++)
+            {
+                ToneHit v = all[on[i]];
+                sample = FixedAudio.Clip(sample + v.Step());
+                if (v.Steps < v.Total) on[kept++] = on[i];   // a hit that is done leaves; the others keep their order
+            }
+
+            activeCount[c] = kept;
+            return sample;
+        }
+
+        // the hits that start now join the ones that sound
+        private void Activate(int c, long at)
         {
             ToneHit[] all = hits[c];
             int[] order = byStart[c], on = active[c];
@@ -1506,18 +1633,6 @@ public static class StreamingInstruments
 
                 on[place] = k;
             }
-
-            int sample = 0;
-            int kept = 0;
-            for (int i = 0; i < activeCount[c]; i++)
-            {
-                ToneHit v = all[on[i]];
-                sample = FixedAudio.Clip(sample + v.Step());
-                if (v.Steps < v.Total) on[kept++] = on[i];   // a hit that is done leaves; the others keep their order
-            }
-
-            activeCount[c] = kept;
-            return sample;
         }
 
         // after a frame: a let-go note fades, a note that is done leaves its place

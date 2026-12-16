@@ -2,6 +2,7 @@
 // (each voice added to what is there, kept inside -1..1). The build preview worker and the live AudioWorklet (piano-worklet.mjs) both run it. Pure: no Web Audio.
 // M: the block's maths (sample-math.mjs, #2515), required (#2707); a message to the worker or the worklet names it by its boolean exact.
 import { requireMath } from './sample-math.mjs';
+import { floatAll } from './float-all.mjs';
 
 /** One note: pitch (MIDI), length in samples (the note sounds exactly that long, with a straight fade out). */
 export class PianoVoice {
@@ -15,7 +16,8 @@ export class PianoVoice {
     const { rate, length, frequency } = this;
     for (let n = from; n < to && this.i < length; n++, this.i++) {
       const i = this.i, phase = ((i * frequency / rate) % 1 + 1) % 1, triangle = phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4, saw = phase * 2 - 1;
-      out[n] = Math.max(-1, Math.min(1, out[n] + ((triangle + saw) * 0.1375 * (length - i) / length)));
+      const sum = out[n] + ((triangle + saw) * 0.1375 * (length - i) / length);
+      out[n] = floatAll() ? sum : Math.max(-1, Math.min(1, sum));   // ample 3: no clip
     }
   }
 }

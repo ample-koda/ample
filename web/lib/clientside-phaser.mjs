@@ -1,4 +1,5 @@
 import { pause } from './yield-slice.mjs';
+import { floatAll } from './float-all.mjs';
 import { serverDb } from './server-int.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
@@ -10,7 +11,7 @@ export async function phaserAudio(audio, params, signal, tempo = 120, firstBar =
   if (params.enabled === 'off') return audio;
   const stages = Math.max(2, Math.min(8, Math.trunc(number(params.stages, 4))));
   const period = Math.max(2, Math.trunc(Math.max(100, Math.min(10000, number(params.period, 2500))) * audio.sampleRate / 1000));
-  const mix = Math.max(0, Math.min(100, number(params.mix, 50))) / 100;
+  const mix = Math.max(0, Math.min(100, number(params.mix, 50))) / 100, mixHundredths = Math.round(Math.max(0, Math.min(100, number(params.mix, 50))) * 100);
   // a curve on the period (ms): the sweep adds up 1 / period per sample from the start of the render
   const samplesPerBar = Math.floor(audio.sampleRate * (barBeats() * 60) / (Number(tempo) || 120));
   const periodCurve = curvePerSample(params.period, samplesPerBar, audio.sampleRate, firstBar, audio.channels[0]?.length ?? 0, 100, 10000);
@@ -39,7 +40,8 @@ export async function phaserAudio(audio, params, signal, tempo = 120, firstBar =
           previousOutput[stage] = filtered;
           value = filtered;
         }
-        output[i] = input[i] * (1 - mix) + value * mix;
+        // float mode (ample 3): the build's order, input * (10000 - mix) / 10000 + value * mix / 10000 with the mix in hundredths of a percent
+        output[i] = floatAll() ? input[i] * (10000 - mixHundredths) / 10000 + value * mixHundredths / 10000 : input[i] * (1 - mix) + value * mix;
       }
       await pause();
     }

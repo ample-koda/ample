@@ -21,7 +21,7 @@ public sealed class PulseNectarTwinTests
         BlockNode block = Parser.Parse(song, EngineRig.Spec).Blocks.Single(b => b.Name == "e");
         string Reader(string name) => block.Parameters.LastOrDefault(p => p.Name == name)?.Value ?? EngineRig.Spec.Templates["reverb"].Parameters.GetValueOrDefault(name) ?? string.Empty;
         return StreamingEffects.Create("reverb", Reader, rate, 2,
-            timing: new StreamTiming(firstBar, Frames, rate, rate),
+            timing: Ample.Testing.TwinTimings.Sixteen(firstBar, Frames, rate, rate),
             sections: new EffectSections(block.Sections, EngineRig.Spec.Templates["reverb"].Sections))
             ?? throw new InvalidOperationException("no twin");
     }

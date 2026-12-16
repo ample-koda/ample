@@ -303,6 +303,14 @@ export function toInt16(channel, gain) {
 
 const RING = 16384, MASK = RING - 1, CHUNK = 256, FILL = 2048;
 
+/** The 16-bit step a reader of 16-bit takes gets from a float sample: the nearest, halves away from zero, within the range (FloatTake.Round). */
+function nearestStep(x) {
+  const v = x * 32768;
+  let t = Math.trunc(v);
+  if (Math.abs(v - t) >= 0.5) t += Math.sign(v);
+  return Math.max(-32768, Math.min(32767, t));
+}
+
 /**
  * The block as a stream (the twin of MacroStream.cs): the voices of renderModule played as far as the output needs, summed in the build's order (voice 0 first),
  * taken to the take's rate by the build's resampler, then the gain and the 16-bit rounding. render(frames) returns the next frames of the take as 16-bit grid
@@ -321,6 +329,8 @@ export class MacroStage {
     this.voiceRight = this.plan.map(() => new Float32Array(RING));
     this.sumLeft = new Float32Array(RING); this.sumRight = new Float32Array(RING);
     this.outLeft = new Int16Array(CHUNK); this.outRight = new Int16Array(CHUNK);
+    this.float = false;   // ample 3: floatLeft and floatRight hold the take's floats, outLeft and outRight their nearest 16-bit steps
+    this.floatLeft = new Float32Array(CHUNK); this.floatRight = new Float32Array(CHUNK);
     this.reset();
   }
 
@@ -382,6 +392,7 @@ export class MacroStage {
     const t = this.table, rate = this.rate, length = this.moduleLength, sl = this.sumLeft, sr = this.sumRight, gain = this.gain, taps = 2 * HALF_WIDTH;
     for (let f = 0; f < n; f++, this.position++) {
       let l = 0, r = 0;
+      this.floatLeft[f] = 0; this.floatRight[f] = 0;
       if (this.position < this.length) {
         const p = this.position;
         let lf = 0, rf = 0;
@@ -400,6 +411,12 @@ export class MacroStage {
           lf = Math.fround(lf); rf = Math.fround(rf);
         }
         const xl = lf * gain, xr = rf * gain;
+        if (this.float) {
+          const fl = Math.fround(xl / 32768), fr = Math.fround(xr / 32768);   // MacroRenderer.FloatSample: no clip, no rounding
+          this.floatLeft[f] = fl; this.floatRight[f] = fr;
+          this.outLeft[f] = nearestStep(fl); this.outRight[f] = nearestStep(fr);
+          continue;
+        }
         l = Math.trunc(xl); r = Math.trunc(xr);
         if (Math.abs(xl - l) >= 0.5) l += Math.sign(xl);
         if (Math.abs(xr - r) >= 0.5) r += Math.sign(xr);

@@ -9,6 +9,16 @@ internal sealed class ReverseRenderer : ExtraEffect
 
     public override string Determinism => "exact";
 
+    protected override bool HasFloatPath => true;
+
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        float[] l = [.. Enumerable.Reverse(left)];
+        float[] rr = stereo ? [.. Enumerable.Reverse(right)] : l;
+        return Out(EncodeFloat(l, rr, rate, stereo));
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);

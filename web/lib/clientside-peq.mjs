@@ -1,4 +1,5 @@
 import { pause } from './yield-slice.mjs';
+import { floatAll } from './float-all.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { peqWithSections } from './clientside-peq-two.mjs';
 import { cos, pow, sin } from './engine-math.mjs';   // EngineMath of the build (ExtraPeq.cs) in every song version (no math word)
@@ -59,7 +60,7 @@ async function peqCurved(audio, params, signal, timing) {
   const at = (curve, i, value) => (curve ? curve[Math.min(i, curve.length - 1)] : value);
   const channels = [];
   for (const source of audio.channels) {
-    const y = Float32Array.from(source);
+    const y = (floatAll() ? Float64Array : Float32Array).from(source);   // float mode: double state as PeqRenderer.RunD
     for (const band of bands) {
       let x1 = 0, x2 = 0, y1 = 0, y2 = 0, b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
       for (let start = 0; start < y.length; start += 65536) {
@@ -77,7 +78,7 @@ async function peqCurved(audio, params, signal, timing) {
         await pause();
       }
     }
-    channels.push(y);
+    channels.push(floatAll() ? Float32Array.from(y) : y);
   }
   return { sampleRate: rate, channels };
 }
@@ -95,7 +96,7 @@ export async function peqAudio(audio, params, signal, timing = null, options = {
   if (!bands.length) return audio;
   const channels = [];
   for (const source of audio.channels) {
-    const y = Float32Array.from(source);
+    const y = (floatAll() ? Float64Array : Float32Array).from(source);   // float mode: double state as PeqRenderer.RunD
     for (const [b0, b1, b2, a1, a2] of bands) {
       let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
       for (let start = 0; start < y.length; start += 65536) {
@@ -108,7 +109,7 @@ export async function peqAudio(audio, params, signal, timing = null, options = {
         await pause();
       }
     }
-    channels.push(y);
+    channels.push(floatAll() ? Float32Array.from(y) : y);
   }
   return { sampleRate: rate, channels };
 }

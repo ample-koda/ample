@@ -617,10 +617,21 @@ internal sealed class DelayLlamaRenderer : IBlockRenderer
         DelayLlama.Report report = new();
         (double[] left, double[] right) = DelayLlama.Render(DelayLlama.NotesOf(notes, r), settings, r.SampleRate, length, r.Seed, vowelCurve, voiceCurve, mouthCurve, bend, curves,
             report, cancellationToken);
+        bool stereo = settings.Unison > 1 || settings.Echo > 0 || curves.Stereo;
+        RenderOutput audio;
+        if (FloatTake.Makes("delay-llama", false, r.FloatMode))
+        {
+            // ample 3: the same scale (1.0 is 32767 of 32768), no rounding to 16 bits; the limit of the block is its own sound
+            float[] fl = [.. left.Select(v => (float)(v * 32767.0 / 32768.0))];
+            float[] fr = [.. right.Select(v => (float)(v * 32767.0 / 32768.0))];
+            audio = new("audio", FloatTake.Encode(fl, stereo ? fr : null, r.SampleRate));
+            string? floatWarning = KneeWarning(r, report);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(floatWarning is null ? [audio] : [audio, new RenderOutput("warnings", Encoding.UTF8.GetBytes(floatWarning))]);
+        }
+
         short[] l = [.. left.Select(v => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue))];
         short[] rr = [.. right.Select(v => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue))];
-        bool stereo = settings.Unison > 1 || settings.Echo > 0 || curves.Stereo;
-        RenderOutput audio = new("audio", stereo ? StereoWav.Encode(new StereoBuffer(l, rr), r.SampleRate) : Wav.Encode(l, r.SampleRate, cancellationToken));
+        audio = new("audio", stereo ? StereoWav.Encode(new StereoBuffer(l, rr), r.SampleRate) : Wav.Encode(l, r.SampleRate, cancellationToken));
         string? warning = KneeWarning(r, report);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(warning is null ? [audio] : [audio, new RenderOutput("warnings", Encoding.UTF8.GetBytes(warning))]);
     }

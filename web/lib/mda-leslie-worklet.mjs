@@ -1,16 +1,19 @@
 // The AudioWorklet of the live mda Leslie: the same engine as the build (mda-leslie-core.mjs), 128 frames at a time; a knob that turns keeps the rotors
 // where they are (set). Always stereo out; a mono input feeds both sides, as the build's mono take does. @ample:mda-leslie
+import { setFloatAll } from './float-all.mjs';
 import { LeslieEngine, knobsOfText } from './mda-leslie-core.mjs';
 import { gridClippedFloat, toSampleBlock } from './sample-grid.mjs';
 
 class LeslieProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
+    this.float = options?.processorOptions?.floatAll === true;   // ample 3: the cores leave their 16-bit steps out
     const params = options.processorOptions?.params || {};
     this.off = params.enabled === 'off';
     this.engine = new LeslieEngine(sampleRate, knobsOfText(params));
     this.a = new Float32Array(128); this.b = new Float32Array(128);
     this.port.onmessage = ({ data }) => {
+      if (data.floatAll !== undefined) this.float = data.floatAll === true;
       const p = data.params || {};
       this.off = p.enabled === 'off';
       this.engine.set(knobsOfText(p));
@@ -18,6 +21,7 @@ class LeslieProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
+    setFloatAll(this.float);
     const out = outputs[0], input = inputs[0];
     const n = out[0].length;
     const l = input[0], r = input[1] ?? input[0];

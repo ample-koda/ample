@@ -8,17 +8,22 @@ namespace Ample.Audio.Streaming;
 /// <param name="SongRate">The rate the build renders at.</param>
 /// <param name="DeviceRate">The rate the take is played at (frames handed to the twin count at this rate).</param>
 /// <param name="BeatsPerBar">The beats of a bar (a note value of a synced delay is a part of a whole note of four beats).</param>
-/// <param name="AmpleVersion">The AMPLE version of the song (an ample 1 song keeps the readings of 0.1.32; issue 1837).</param>
+/// <param name="AmpleVersion">The AMPLE version of the song (an ample 1 song keeps the readings of 0.1.32; issue 1837). Required, no default: a twin reads its block as its song does.</param>
 /// <param name="FloatTakes">The song asks for float takes (<c>takes float</c>): the live chain carries floats where the build keeps a float take.</param>
+/// <param name="FloatAll">Every block with a float path keeps float takes (ample 3 without takes 16).</param>
 public sealed record StreamTiming(
     int FirstBar,
     int SamplesPerBar,
     int SongRate,
     int DeviceRate,
-    double BeatsPerBar = 4,
-    int AmpleVersion = Ample.Language.AmpleVersions.Current,
-    bool FloatTakes = false)
+    double BeatsPerBar,
+    int AmpleVersion,
+    bool FloatTakes,
+    bool FloatAll)
 {
+    /// <summary>Gets the take mode of the song (<see cref="TakePrecision.ModeOf"/>).</summary>
+    public FloatMode FloatMode => TakePrecision.ModeOf(FloatTakes, FloatAll);
+
     /// <summary>The song sample of a frame of the take.</summary>
     /// <param name="takeFrame">The frame of the take at the device rate.</param>
     /// <returns>The sample from the start of the song, at the song's rate.</returns>

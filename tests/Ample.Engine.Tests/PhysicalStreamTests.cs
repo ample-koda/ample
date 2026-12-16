@@ -39,7 +39,7 @@ public sealed class PhysicalStreamTests
     private static IStreamingInstrument Twin(Built built)
     {
         BlockNode node = built.Doc.Blocks.Single(b => b.Name == "inst");
-        StreamTiming timing = new(1, P.Bar, P.Rate, P.Rate, AmpleVersion: AmpleVersions.Of(built.Doc));   // the version of the song, as FuseChain passes it
+        StreamTiming timing = new StreamTiming(1, P.Bar, P.Rate, P.Rate, 4, AmpleVersions.Of(built.Doc), false, false);   // the version of the song, as FuseChain passes it
         return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], built.Notes, timing, Bars,
             BuildEngine.SongSeed(built.Doc, node), string.Empty) ?? throw new InvalidOperationException("no twin");
     }

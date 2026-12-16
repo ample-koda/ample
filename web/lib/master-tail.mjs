@@ -4,6 +4,7 @@
 // as the build reads its take. spec-tests/master-tail/cases.json is run by this file's node test and by MasterTailTwinTests.cs.
 import { playedParams } from './ample-steps.mjs';
 import { barBeats } from './meter.mjs';
+import { floatAll } from './float-all.mjs';
 
 /** The longest tail, in seconds (MasterTail.CapSeconds). */
 export const TAIL_CAP_SECONDS = 30;
@@ -71,7 +72,8 @@ const sixteen = (value) => Math.max(-32768, Math.min(32767, Math.round(value * 3
 
 /** Cuts float audio ({ sampleRate, channels }) where its tail ends; songEnd is the first frame after the last bar (MasterTail.Cut). */
 export function cutTail(audio, songEnd) {
-  const ints = audio.channels.map((channel) => Int16Array.from(channel, sixteen));
+  // ample 3: the samples are read as they are (MasterTail.EndFloat), x 32768 with no rounding; else as 16-bit values
+  const ints = audio.channels.map((channel) => (floatAll() ? Float64Array.from(channel, (v) => v * 32768) : Int16Array.from(channel, sixteen)));
   const end = tailEnd(ints, songEnd, audio.sampleRate);
   if (end >= audio.channels[0].length) return audio;
   return { sampleRate: audio.sampleRate, channels: audio.channels.map((channel) => channel.slice(0, end)) };

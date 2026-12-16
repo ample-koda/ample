@@ -72,7 +72,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     }
 
     // the song's stated version, as Build hands it to the renderer
-    private static StreamTiming TimingOf(Built built) => new(1, P.Bar, P.Rate, P.Rate, AmpleVersion: AmpleVersions.Of(built.Doc.Project));
+    private static StreamTiming TimingOf(Built built) => new(1, P.Bar, P.Rate, P.Rate, 4, AmpleVersions.Of(built.Doc.Project), FloatTakes: false, FloatAll: false);
 
     // frames [from, to) in buffers of an odd size; a mono take is written on both channels
     private static short[][] Play(IStreamingInstrument twin, long from, long to, int buffer = 777)

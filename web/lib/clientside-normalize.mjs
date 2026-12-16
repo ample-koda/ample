@@ -2,6 +2,7 @@ import { roundEven } from './fixed-math.mjs';
 import { pause } from './yield-slice.mjs';
 import { LoudnessMeter } from './lufs-core.mjs';
 import { limiterAudio } from './clientside-limiter.mjs';
+import { floatAll, step16 } from './float-all.mjs';
 import { mathOf, dbToLinear } from './sample-math.mjs';
 const number = (value, fallback) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(/dBFS|LUFS|dB/gi, '').trim());
@@ -55,12 +56,13 @@ function loudnessOf(audio, m) {
  */
 async function normalizeLimited(audio, params, gainDb, signal) {
   const target = number(params.loudness, -18), maxGain = number(params.max_gain, 48), settings = { ceiling: '-0.1', release: '100', lookahead: '5' }, m = mathOf(params);
-  const ints = audio.channels.map((channel) => Float64Array.from(channel, (v) => Math.round(v * 32768)));
+  const ints = audio.channels.map((channel) => Float64Array.from(channel, (v) => step16(v * 32768)));
   let out = audio;
   for (let round = 0; round < 5; round++) {
-    const g = dbToLinear(gainDb, m), scaled = { sampleRate: audio.sampleRate, channels: ints.map((channel) => Float64Array.from(channel, (v) => roundEven(v * g) / 32768)) };
+    const g = dbToLinear(gainDb, m), scaled = { sampleRate: audio.sampleRate, channels: ints.map((channel) => Float64Array.from(channel, (v) => (floatAll() ? v * g : roundEven(v * g)) / 32768)) };
     const limited = await limiterAudio(scaled, settings, signal, null, 120, 1, {}, true);
-    out = { sampleRate: audio.sampleRate, channels: limited.channels.map((channel) => Float32Array.from(channel, (v) => Math.max(-32768, Math.min(32767, Math.floor(v * 32768))) / 32768)) };
+    const keep = (v) => (floatAll() ? v : Math.max(-32768, Math.min(32767, Math.floor(v * 32768))) / 32768);
+    out = { sampleRate: audio.sampleRate, channels: limited.channels.map((channel) => Float32Array.from(channel, keep)) };
     const now = loudnessOf(out, m), missing = now === null ? 0 : target - now;
     if (round === 4 || Math.abs(missing) < 0.05 || (missing > 0 && gainDb >= maxGain)) break;
     gainDb = Math.max(-60, Math.min(maxGain, gainDb + missing));

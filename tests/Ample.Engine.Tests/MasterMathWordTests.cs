@@ -72,7 +72,7 @@ public sealed class MasterMathWordTests : IDisposable
     public void The_step_from_ample_2_writes_no_math_line_in_a_master_block()
     {
         SongMigrationPlan plan = AmpleMigration.Plan(Song(2, string.Empty), EngineRig.Spec);
-        Assert.Equal(3, plan.To);
+        Assert.Equal(AmpleVersions.Current, plan.To);
         string master = plan.Text[plan.Text.IndexOf("master out", StringComparison.Ordinal)..];
         Assert.DoesNotContain("math", master, StringComparison.Ordinal);
         Assert.Contains("math ample-legacy-v0.2.2", plan.Text[..plan.Text.IndexOf("master out", StringComparison.Ordinal)], StringComparison.Ordinal);   // the synth keeps its word

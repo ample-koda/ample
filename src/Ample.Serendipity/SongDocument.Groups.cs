@@ -226,6 +226,10 @@ public sealed partial class SongDocument
     /// <param name="link">The link as the board shows it.</param>
     internal void RemoveShownLink(GraphLink link) => Disconnect(link);
 
+    /// <summary>Makes a link as a drag between two ports does (for a test).</summary>
+    /// <param name="link">The link.</param>
+    internal void AddShownLink(GraphLink link) => Connect(link);
+
     /// <summary>Removes a group; its blocks stay where they are.</summary>
     /// <param name="id">The group.</param>
     public void Ungroup(string id)

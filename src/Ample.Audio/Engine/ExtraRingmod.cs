@@ -49,6 +49,26 @@ internal sealed class RingmodRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
+        (double[] l, double[] rr) = Carrier(r, [.. left.Select(v => (double)v)], [.. right.Select(v => (double)v)], rate, stereo, cancellationToken);
+        short[] whole = [.. l.Select(v => FixedAudio.Clip((long)Math.Round(v)))];
+        short[] wholeRight = [.. rr.Select(v => FixedAudio.Clip((long)Math.Round(v)))];
+        return Out(Encode(whole, wholeRight, rate, stereo));
+    }
+
+    /// <inheritdoc/>
+    protected override bool HasFloatPath => true;
+
+    /// <summary>The float path (ample 3): the same carrier and gains in double at the 16-bit scale (x * 32768), no rounding and no clip.</summary>
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] fl, float[] fr, int rate, bool stereo) = FloatInput(r);
+        (double[] l, double[] rr) = Carrier(r, [.. fl.Select(v => v * 32768.0)], [.. fr.Select(v => v * 32768.0)], rate, stereo, cancellationToken);
+        return Out(EncodeFloat([.. l.Select(v => (float)(v / 32768.0))], [.. rr.Select(v => (float)(v / 32768.0))], rate, stereo));
+    }
+
+    /// <summary>The ring mod on doubles at the 16-bit scale: the carrier, its wobble and the gain of each sample; the caller rounds (16 bit) or divides (float).</summary>
+    private static (double[] Left, double[] Right) Carrier(RenderRequest r, double[] left, double[] right, int rate, bool stereo, CancellationToken cancellationToken)
+    {
         int n = left.Length;
         string frequencyText = Setting(r, "frequency");
         IReadOnlyList<(long Sample, int Value)>? curvePoints = Automation.Is(frequencyText) ? Automation.ParseSamples(frequencyText, r.SamplesPerBar, rate, 100) : null;
@@ -135,20 +155,20 @@ internal sealed class RingmodRenderer : ExtraEffect
             }
         }
 
-        short[] l = new short[n];
-        short[] rr = new short[n];
+        double[] l = new double[n];
+        double[] rr = new double[n];
         for (int i = 0; i < n; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             double hz = HzAt(origin + i);
             double tone = square ? (phase < 0.5 ? 1 : -1) : EngineMath.Sin(2 * Math.PI * phase);
             double gain = Voice.RingMod.Gain(tone, mixCurve is null ? mix : mixCurve[i] / 100);   // the one ring mod rule, shared with the oscillators of the voice engine
-            l[i] = FixedAudio.Clip((long)Math.Round(left[i] * gain));
-            rr[i] = FixedAudio.Clip((long)Math.Round(right[i] * gain));
+            l[i] = left[i] * gain;
+            rr[i] = right[i] * gain;
             phase += Math.Max(0, hz) / rate;
             phase -= Math.Floor(phase);
         }
 
-        return Out(Encode(l, rr, rate, stereo));
+        return (l, rr);
     }
 }

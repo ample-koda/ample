@@ -62,6 +62,15 @@ internal sealed partial class PeqRenderer : ExtraEffect
     {
         double[] y = new double[x.Length];
         for (int i = 0; i < x.Length; i++) y[i] = x[i];
+        return Dsp.ToShort(RunD(y, bands));
+    }
+
+    /// <summary>The bands over one channel in double at the 16-bit scale, in place: nothing rounded or clipped (ample 3).</summary>
+    /// <param name="y">The samples (changed in place).</param>
+    /// <param name="bands">The coefficients of the active bands, in order.</param>
+    /// <returns>The same array.</returns>
+    internal static double[] RunD(double[] y, IReadOnlyList<(double B0, double B1, double B2, double A1, double A2)> bands)
+    {
         foreach ((double b0, double b1, double b2, double a1, double a2) in bands)
         {
             double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -73,7 +82,7 @@ internal sealed partial class PeqRenderer : ExtraEffect
             }
         }
 
-        return Dsp.ToShort(y);
+        return y;
     }
 
     /// <summary>How many samples share one set of coefficients when a frequency or a gain follows a curve (curves step 5).</summary>
@@ -90,6 +99,16 @@ internal sealed partial class PeqRenderer : ExtraEffect
     {
         double[] y = new double[x.Length];
         for (int i = 0; i < x.Length; i++) y[i] = x[i];
+        return Dsp.ToShort(RunCurvedD(y, bands, rate));
+    }
+
+    /// <summary>The curved bands in double at the 16-bit scale, in place: nothing rounded or clipped (ample 3).</summary>
+    /// <param name="y">The samples (changed in place).</param>
+    /// <param name="bands">The bands.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <returns>The same array.</returns>
+    internal static double[] RunCurvedD(double[] y, IReadOnlyList<CurvedBand> bands, int rate)
+    {
         foreach (CurvedBand band in bands)
         {
             double x1 = 0, x2 = 0, y1 = 0, y2 = 0, b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
@@ -109,7 +128,58 @@ internal sealed partial class PeqRenderer : ExtraEffect
             }
         }
 
-        return Dsp.ToShort(y);
+        return y;
+    }
+
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        if (r.Block.Sections.Count > 0)
+        {
+            return ProcessTwoD(r, [.. left.Select(v => v * 32768.0)], [.. right.Select(v => v * 32768.0)], rate, stereo, true, cancellationToken);
+        }
+
+        List<CurvedBand> curved = [];
+        bool anyCurve = false;
+        for (int n = 1; n <= Bands; n++)
+        {
+            if (Text(r, $"band{n}_enabled") == "off") continue;
+            double[]? hz = CurveReader.PerSample(Text(r, $"band{n}_hz"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 20, 20000);
+            double[]? gainCurve = CurveReader.PerSample(Text(r, $"band{n}_gain"), r.SamplesPerBar, rate, r.FirstBar, left.Length, -24, 24);
+            double[]? qCurve = CurveReader.PerSample(Text(r, $"band{n}_q"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 0.1, 18);
+            anyCurve |= hz is not null || gainCurve is not null || qCurve is not null;
+            string bandType = Text(r, $"band{n}_type");
+            double fixedGain = Math.Clamp(Num(r, $"band{n}_gain", 0), -24, 24);
+            if (bandType is not ("notch" or "lowcut" or "highcut") && gainCurve is null && fixedGain == 0) continue;
+            curved.Add(new CurvedBand(bandType, Math.Clamp(Num(r, $"band{n}_q", 1), 0.1, 18), hz, Math.Clamp(Num(r, $"band{n}_hz", 1000), 20, 20000), gainCurve, fixedGain, qCurve));
+        }
+
+        static double[] Scaled(float[] x) => [.. x.Select(v => v * 32768.0)];
+        static float[] Back(double[] x) => [.. x.Select(v => (float)(v / 32768.0))];
+        if (anyCurve)
+        {
+            double[] cl = RunCurvedD(Scaled(left), curved, rate);
+            double[] cr = stereo ? RunCurvedD(Scaled(right), curved, rate) : cl;
+            return Out(EncodeFloat(Back(cl), Back(cr), rate, stereo));
+        }
+
+        List<(double, double, double, double, double)> active = [];
+        for (int n = 1; n <= Bands; n++)
+        {
+            if (Text(r, $"band{n}_enabled") == "off") continue;
+            string type = Text(r, $"band{n}_type");
+            double gain = Math.Clamp(Num(r, $"band{n}_gain", 0), -24, 24);
+            if (type is not ("notch" or "lowcut" or "highcut") && gain == 0) continue;
+            active.Add(Coefficients(type, Math.Clamp(Num(r, $"band{n}_hz", 1000), 20, 20000), gain, Math.Clamp(Num(r, $"band{n}_q", 1), 0.1, 18), rate));
+        }
+
+        if (active.Count == 0) return Out(EncodeFloat(left, right, rate, stereo));
+        double[] l = RunD(Scaled(left), active);
+        double[] rr = stereo ? RunD(Scaled(right), active) : l;
+        return Out(EncodeFloat(Back(l), Back(rr), rate, stereo));
     }
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)

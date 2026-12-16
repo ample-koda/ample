@@ -170,7 +170,26 @@ internal sealed class ChopRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
-        double[] l = [.. left.Select(v => (double)v)], rr = [.. right.Select(v => (double)v)];
+        (double[] a, double[] b) = Cut(r, [.. left.Select(v => (double)v)], [.. right.Select(v => (double)v)], rate, stereo);
+        short[] ca = [.. a.Select(v => (short)Math.Clamp(Math.Round(v), short.MinValue, short.MaxValue))];
+        short[] cb = stereo ? [.. b.Select(v => (short)Math.Clamp(Math.Round(v), short.MinValue, short.MaxValue))] : ca;
+        return Out(Encode(ca, cb, rate, stereo));
+    }
+
+    /// <inheritdoc/>
+    protected override bool HasFloatPath => true;
+
+    /// <summary>The float path (ample 3): the same slices and pattern at the 16-bit scale (x * 32768); no rounding, no clip, divided by 32768 at the end.</summary>
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (float[] fl, float[] fr, int rate, bool stereo) = FloatInput(r);
+        (double[] a, double[] b) = Cut(r, [.. fl.Select(v => v * 32768.0)], [.. fr.Select(v => v * 32768.0)], rate, stereo);
+        return Out(EncodeFloat([.. a.Select(v => (float)(v / 32768.0))], [.. b.Select(v => (float)(v / 32768.0))], rate, stereo));
+    }
+
+    /// <summary>The chop of both channels in double (the slices of the mono sum of a stereo sound); the caller rounds or divides.</summary>
+    private static (double[] A, double[] B) Cut(RenderRequest r, double[] l, double[] rr, int rate, bool stereo)
+    {
         double[] mono = stereo ? [.. l.Select((v, i) => (v + rr[i]) / 2)] : l;
         string startsText = Text(r, "slices");
         IReadOnlyList<int> starts = string.IsNullOrWhiteSpace(startsText) || startsText.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase)
@@ -180,7 +199,6 @@ internal sealed class ChopRenderer : ExtraEffect
         Chop.Settings settings = new(Step: Num(r, "step", 1), Gate: Num(r, "gate", 90) / 100, Fit: Num(r, "fit", 0) / 100, Repeat: (int)Math.Round(Num(r, "repeat", 1)));
         double beat = r.SamplesPerBar / r.BeatsPerBar;
         double[] a = Chop.Process(l, starts, pattern, rate, beat, settings), b = stereo ? Chop.Process(rr, starts, pattern, rate, beat, settings) : a;
-        short[] ca = [.. a.Select(v => (short)Math.Clamp(Math.Round(v), short.MinValue, short.MaxValue))], cb = stereo ? [.. b.Select(v => (short)Math.Clamp(Math.Round(v), short.MinValue, short.MaxValue))] : ca;
-        return Out(Encode(ca, cb, rate, stereo));
+        return (a, b);
     }
 }

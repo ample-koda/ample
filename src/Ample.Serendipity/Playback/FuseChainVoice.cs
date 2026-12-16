@@ -89,6 +89,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
     private readonly int[] ints;
     private readonly int[] outInts;
     private readonly int[] keyInts;
+    private readonly float[] keyFloats;   // the key of a keyed float block: its 16-bit steps over 32768
     private readonly int[] fadeInts;   // P1c: the old twin's sound while a twin that was made again fades in
     private readonly int fadeFrames;   // 10 ms
     private readonly bool inputFloat;   // ample 2: the input gives float bit patterns (a float take, a float sum, a chain that ends in a float block)
@@ -140,14 +141,25 @@ public sealed partial class FuseChainVoice : IAudioVoice
         ints = new int[maxFrames * channels];
         outInts = new int[maxFrames * channels];
         keyInts = keys is { Count: > 0 } ? new int[maxFrames * channels] : [];
+        keyFloats = keys is { Count: > 0 } ? new float[maxFrames * channels] : [];
         fadeInts = new int[maxFrames * channels];
         fadeFrames = Math.Max(64, input.SampleRate / 100);
         inputFloat = input.GiveFloat();
         meterInts = inputFloat || stages.Any(s => s.Effect is IFloatStreamingEffect f && f.TakesFloat(true)) ? new int[maxFrames * channels] : [];
         this.stages = WithKeyDelays([.. stages.Select(s => keys?.GetValueOrDefault(s.Block) is { } k
-            ? new Stage(s.Block, s.Effect, s.Meter, k, null, FuseBranch.For(k, workers))
+            ? MakeKeyed(s, k, workers)
             : new Stage(s.Block, s.Effect, s.Meter, null, null, null))], channels);
     }
+
+    private static Stage MakeKeyed((string Block, IStreamingEffect Effect, BlockMeter Meter) s, FuseChainVoice k, FuseWorkers? workers)
+    {
+        bool keyFloat = KeyGivesFloat(s.Effect, k);   // before the ring fills
+        return new Stage(s.Block, s.Effect, s.Meter, k, null, FuseBranch.For(k, workers)) { KeyFloat = keyFloat };
+    }
+
+    // ample 3: a keyed float block hears its key as floats: the key chain is asked for floats before its ring fills (a ring carries what its chain gives)
+    private static bool KeyGivesFloat(IStreamingEffect effect, FuseChainVoice key) =>
+        effect is IFloatKeyedStreamingEffect floating && floating.TakesFloat(true) && key.GiveFloat();
 
     // W33: a keyed stage hears its main sound behind the take by the look-ahead of the stages before it, so its key gets a delay line of that length (made
     // here, off the audio thread; a line that is long enough is kept with what it holds)
@@ -581,7 +593,23 @@ public sealed partial class FuseChainVoice : IAudioVoice
                 {
                     // a block that reads floats in the build (a volume of ample 2, a master of a float mix): a 16-bit run becomes the floats the build decodes
                     if (!isFloat) FloatBits.Widen(s);
-                    floating.ProcessFloat(FloatBits.As(s), got, takeFrame >= 0 ? Own(takeFrame - ahead) : -1);
+                    if (stage.Key is { } keyVoice && floating is IFloatKeyedStreamingEffect keyedFloat)
+                    {
+                        // the key plays the same frames beside it (16-bit steps from its chain), as the floats the build reads
+                        Span<int> key = keyInts.AsSpan(0, got * channels);
+                        int keyGot = stage.KeyAhead is { } ring ? ring.Read(key, got) : keyVoice.Pull(key, got);
+                        key[(Math.Max(0, keyGot) * channels)..].Clear();
+                        stage.KeyDelay?.Process(key, got, (int)ahead);
+                        Span<float> keys = keyFloats.AsSpan(0, got * channels);
+                        if (stage.KeyFloat) FloatBits.As(key).CopyTo(keys);
+                        else for (int k = 0; k < keys.Length; k++) keys[k] = key[k] / 32768f;
+                        keyedFloat.ProcessFloat(FloatBits.As(s), keys, got, Math.Max(0, Own(takeFrame - ahead)));
+                    }
+                    else
+                    {
+                        floating.ProcessFloat(FloatBits.As(s), got, takeFrame >= 0 ? Own(takeFrame - ahead) : -1);
+                    }
+
                     isFloat = floating.GivesFloat;
                     if (!isFloat) FloatBits.Round(s);   // a master gives 16-bit steps: exact
                 }
@@ -815,6 +843,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
             int heard = stage.KeyAhead is { } ring ? ring.Read(key, got) : keyVoice.Pull(key, got);
             key[(Math.Max(0, heard) * channels)..].Clear();
             stage.KeyDelay?.Process(key, got, (int)ahead);   // W33: the key at the take frame of the sound that reaches this stage
+            if (stage.KeyFloat) FloatBits.Round(key);   // a block that reads 16 bits reads the key as its nearest steps
             keyed.Process(s, key, got, Math.Max(0, Own(takeFrame - ahead)));
         }
         else if (stage.FadeLeft > 0 && stage.Old is { } old)
@@ -935,6 +964,9 @@ public sealed partial class FuseChainVoice : IAudioVoice
 
     private sealed record Stage(string Block, IStreamingEffect Effect, BlockMeter Meter, FuseChainVoice? Key, FrameDelay? KeyDelay, FuseBranch? KeyAhead)
     {
+        /// <summary>Gets a value indicating whether the key's samples are float bit patterns (<see cref="FloatBits"/>) rather than 16-bit steps.</summary>
+        public bool KeyFloat { get; init; }
+
         public IStreamingEffect Effect { get; set; } = Effect;
 
         public Knob Turn { get; init; } = new();

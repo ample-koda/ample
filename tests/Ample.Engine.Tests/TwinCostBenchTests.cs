@@ -283,7 +283,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
                     foreach (int buffer in Buffers)
                     {
                         Func<IStreamingInstrument?> make = () => StreamingInstruments.Create(
-                            block, EngineRig.Spec.Templates[type], notes, new StreamTiming(1, bar, rate, rate), 6, 1, rig.ProjectRoot);
+                            block, EngineRig.Spec.Templates[type], notes, Ample.Testing.TwinTimings.Sixteen(1, bar, rate, rate), 6, 1, rig.ProjectRoot);
                         Stopwatch building = Stopwatch.StartNew();
                         IStreamingInstrument? twin = make();
                         if (twin is null)
@@ -317,7 +317,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
                 {
                     byte[] notes = Notes(held, false);
                     Func<IStreamingInstrument?> make = () => StreamingInstruments.Create(
-                        block, EngineRig.Spec.Templates["physical"], notes, new StreamTiming(1, bar, rate, rate), 6, 1, rig.ProjectRoot);
+                        block, EngineRig.Spec.Templates["physical"], notes, Ample.Testing.TwinTimings.Sixteen(1, bar, rate, rate), 6, 1, rig.ProjectRoot);
                     Stopwatch building = Stopwatch.StartNew();
                     Assert.NotNull(make());
                     double buildMs = building.Elapsed.TotalMilliseconds;
@@ -382,7 +382,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
                 foreach (int rate in Rates)
                 {
                     Func<IStreamingInstrument?> make = () => StreamingInstruments.Create(
-                        block, EngineRig.Spec.Templates["macro"], notes, new StreamTiming(1, rate * 2, rate, rate), 6, 1, rig.ProjectRoot);
+                        block, EngineRig.Spec.Templates["macro"], notes, Ample.Testing.TwinTimings.Sixteen(1, rate * 2, rate, rate), 6, 1, rig.ProjectRoot);
                     (double[] per, double p99, double bytes, bool loud) = MeasureInstrument(make, rate, 480);
                     Assert.True(loud, $"{engine} {voices}: silent");
                     Row("instrument", "macro-twin:" + engine, $"{rate} Hz, buffer 480, {voices} held", per, p99, bytes, "exact");
@@ -408,7 +408,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
                     foreach (int buffer in Buffers)
                     {
                         Func<IStreamingInstrument?> make = () => StreamingInstruments.Create(
-                            block, EngineRig.Spec.Templates[type], notes, new StreamTiming(1, bar, rate, rate), 6, 1, rig.ProjectRoot);
+                            block, EngineRig.Spec.Templates[type], notes, Ample.Testing.TwinTimings.Sixteen(1, bar, rate, rate), 6, 1, rig.ProjectRoot);
                         Assert.NotNull(make());
                         (double[] per, double p99, double bytes, bool loud) = MeasureInstrument(make, rate, buffer);
                         Assert.True(loud, $"{type} {label}: silent");
@@ -437,7 +437,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
             foreach (int buffer in Buffers)
             {
                 Func<IStreamingInstrument?> make = () => StreamingInstruments.Create(
-                    block, EngineRig.Spec.Templates["gm"], notes, new StreamTiming(1, Bar, Rate, Rate), 6, 1, rig.ProjectRoot);
+                    block, EngineRig.Spec.Templates["gm"], notes, Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate), 6, 1, rig.ProjectRoot);
                 Stopwatch building = Stopwatch.StartNew();
                 if (make() is null)
                 {
@@ -465,7 +465,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         {
             byte[] notes = Notes(voices, false);
             Func<IStreamingInstrument?> make = () => StreamingInstruments.Create(
-                block, EngineRig.Spec.Templates["mda-piano"], notes, new StreamTiming(1, rate * 2, rate, rate), 6, 1, rig.ProjectRoot);
+                block, EngineRig.Spec.Templates["mda-piano"], notes, Ample.Testing.TwinTimings.Sixteen(1, rate * 2, rate, rate), 6, 1, rig.ProjectRoot);
             (double[] per, double p99, double bytes, bool loud) = MeasureInstrument(make, rate, buffer, 3, 4);
             Assert.True(loud, $"mda-piano {voices}: silent");
             Row("instrument", "mda-piano", $"{rate} Hz, buffer {buffer}, {voices} held", per, p99, bytes, "MdaPianoStream");
@@ -581,7 +581,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
                 BlockNode block = EngineRig.Parse(Header + $"modal inst at 1 for 6 {{\n  model {model}\n  voices {voices}\n}}\n").Blocks.Single(b => b.Name == "inst");
                 byte[] notes = Notes(voices, false);
                 Func<IStreamingInstrument?> make = () => StreamingInstruments.Create(
-                    block, EngineRig.Spec.Templates["modal"], notes, new StreamTiming(1, rate * 2, rate, rate), 6, 1, rig.ProjectRoot);
+                    block, EngineRig.Spec.Templates["modal"], notes, Ample.Testing.TwinTimings.Sixteen(1, rate * 2, rate, rate), 6, 1, rig.ProjectRoot);
                 (double[] per, double p99, double bytes, bool loud) = MeasureInstrument(make, rate, buffer, 3, 4);
                 Assert.True(loud, $"modal {model} {voices}: silent");
                 Row("modal-twin", model, $"{rate} Hz, buffer {buffer}, {voices} held", per, p99, bytes, "ModalStream");
@@ -694,7 +694,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         {
             foreach (int buffer in Buffers)
             {
-                IStreamingEffect Make() => StreamingEffects.Create("chorus", Flat, rate, 2, timing: new StreamTiming(1, rate * 2, rate, rate), sections: sections)!;
+                IStreamingEffect Make() => StreamingEffects.Create("chorus", Flat, rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(1, rate * 2, rate, rate), sections: sections)!;
                 (double[] per, double p99, double bytes) = Measure(Make, Signal(rate, rate * Seconds), rate, buffer);
                 Row("effect", "chorus stereo-ensemble", $"{rate} Hz, buffer {buffer}", per, p99, bytes, Make().Exact ? "exact" : "approximate");
             }
@@ -759,7 +759,7 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
             {
                 foreach (int buffer in Buffers)
                 {
-                    IStreamingEffect Make() => StreamingEffects.Create("reverb", Flat, rate, 2, timing: new StreamTiming(1, rate * 2, rate, rate), sections: sections)!;
+                    IStreamingEffect Make() => StreamingEffects.Create("reverb", Flat, rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(1, rate * 2, rate, rate), sections: sections)!;
                     (double[] per, double p99, double bytes) = Measure(Make, Signal(rate, rate * Seconds), rate, buffer);
                     Row("rooms", name, $"{rate} Hz, buffer {buffer}", per, p99, bytes, Make().Exact ? "exact" : "approximate");
                 }

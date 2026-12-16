@@ -2,6 +2,7 @@ import { roundEven } from './fixed-math.mjs';
 import { secondsOf } from './loop-place.mjs';
 import { sampleMath } from './sample-math.mjs';
 import { mathIsExact } from './ample-steps.mjs';
+import { floatAll } from './float-all.mjs';
 export function ambienceWorkingSetBytes(inputFrames, outputFrames, channels, offset) {
   return (inputFrames * channels * 4) + (Math.max(0, offset) + outputFrames) * channels * 8 + (outputFrames * channels * 4);
 }
@@ -49,7 +50,9 @@ export function processAmbienceBuffer(inputChannels, params, seedValue, sampleRa
   for (let frame = 0; frame < frames - visibleOffset; frame++) {
     if ((frame & 0x3FFF) === 0) signal?.throwIfAborted();
     for (let channel = 0; channel < channels; channel++) {
-      const sample = clamp(roundEven(accumulators[channel][outputStart + frame]), -32768, 32767);
+      const sum = accumulators[channel][outputStart + frame];
+      if (floatAll()) { outputs[channel][visibleOffset + frame] = Math.fround(sum / 32768); continue; }   // ample 3: no rounding, no clip (AmbienceTake.FloatAt)
+      const sample = clamp(roundEven(sum), -32768, 32767);
       outputs[channel][visibleOffset + frame] = sample / 32768;
     }
   }
@@ -68,7 +71,7 @@ export async function processAmbienceChannels(inputChannels, params, seed, sampl
       worker.onerror = (event) => reject(new Error(event.message || 'The local ambience preview failed.'));
       const channels = inputChannels.map((channel) => channel.slice());
       const transfers = channels.map((channel) => channel.buffer);
-      worker.postMessage({ channels: transfers, params, seed: String(seed), sampleRate, outputFrames, offset }, transfers);
+      worker.postMessage({ channels: transfers, params, seed: String(seed), sampleRate, outputFrames, offset, floatAll: floatAll() }, transfers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

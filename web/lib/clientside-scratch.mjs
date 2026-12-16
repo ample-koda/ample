@@ -1,5 +1,6 @@
 import { unitNumber } from './unit-values.mjs';
 import { curvePerSample } from './curve-reader.mjs';
+import { floatAll } from './float-all.mjs';
 const DEFAULT_PATTERN = 'x.x.b...x.x.r...';
 
 export function scratchWorkingSetBytes(frames, channels) {
@@ -13,8 +14,9 @@ export function processScratchBuffer(inputChannels, params, sampleRate, samplesP
   const frames0 = inputChannels[0]?.length ?? 0;
   const mixCurve = curvePerSample(params.mix, samplesPerBar, sampleRate, firstBar, frames0, 0, 100), depthCurve = curvePerSample(params.depth, samplesPerBar, sampleRate, firstBar, frames0, 10, 600);
   return inputChannels.map((input) => {
-    const frames = input.length, source = new Int32Array(frames), output = new Float32Array(frames);
-    for (let i = 0; i < frames; i++) { if ((i & 0xFFFF) === 0) signal?.throwIfAborted(); source[i] = inputPcm(input[i]); output[i] = source[i] / 32768; }
+    const float = floatAll();   // ample 3 (ExtraEffects Scratch.ApplyFloat): the take as it is, no 16-bit step, no integer step, no clip
+    const frames = input.length, source = float ? Float64Array.from(input) : new Int32Array(frames), output = new Float32Array(frames);
+    for (let i = 0; i < frames; i++) { if ((i & 0xFFFF) === 0) signal?.throwIfAborted(); if (float) { output[i] = input[i]; continue; } source[i] = inputPcm(input[i]); output[i] = source[i] / 32768; }
     const edge = Math.max(1, Math.floor(sampleRate / 500));
     for (let barOffset = 0; barOffset * samplesPerBar < frames; barOffset++) {
       const songBar = firstBar + barOffset;
@@ -34,11 +36,11 @@ export function processScratchBuffer(inputChannels, params, sampleRate, samplesP
           const open = move !== '-' && (move !== 'c' || Math.abs(i - half) > length / 8), amount = move === 'r' ? Math.floor(256 * (length - i) / Math.max(1, length)) : 256;
           const readPosition = start * 256 + position, whole = Math.floor(readPosition / 256), fraction = readPosition - whole * 256;
           const a = whole < frames ? source[whole] : 0, b = whole + 1 < frames ? source[whole + 1] : 0;
-          const scratched = open ? Math.floor(Math.floor((a * (256 - fraction) + b * fraction) / 256) * amount / 256) : 0;
+          const scratched = !open ? 0 : float ? ((a * (256 - fraction) + b * fraction) / 256) * amount / 256 : Math.floor(Math.floor((a * (256 - fraction) + b * fraction) / 256) * amount / 256);
           const ramp = Math.min(256, Math.floor(Math.min(rampIn ? i : edge, rampOut ? length - 1 - i : edge) * 256 / edge));
-          const wet = Math.floor((scratched * ramp + source[start + i] * (256 - ramp)) / 256);
+          const wet = float ? (scratched * ramp + source[start + i] * (256 - ramp)) / 256 : Math.floor((scratched * ramp + source[start + i] * (256 - ramp)) / 256);
           const mixNow = mixCurve ? Math.round(mixCurve[start + i] * 100) / 100 : mix;
-          output[start + i] = clipPcm(Math.trunc((wet * mixNow + source[start + i] * (100 - mixNow)) / 100)) / 32768;
+          output[start + i] = float ? Math.fround((wet * mixNow + source[start + i] * (100 - mixNow)) / 100) : clipPcm(Math.trunc((wet * mixNow + source[start + i] * (100 - mixNow)) / 100)) / 32768;
         }
       }
     }
@@ -57,7 +59,7 @@ export async function processScratchChannels(inputChannels, params, sampleRate, 
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.channels.map((channel) => new Float32Array(channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local scratch preview failed.'));
       const channels = inputChannels.map((channel) => channel.slice());
-      worker.postMessage({ channels: channels.map((channel) => channel.buffer), params, sampleRate, samplesPerBar, firstBar }, channels.map((channel) => channel.buffer));
+      worker.postMessage({ channels: channels.map((channel) => channel.buffer), params, sampleRate, samplesPerBar, firstBar, floatAll: floatAll() }, channels.map((channel) => channel.buffer));
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

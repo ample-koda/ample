@@ -2207,9 +2207,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (string.Equals(next, text, StringComparison.Ordinal)) return;   // nothing changes: no step of Undo
         if (lastText is not null && (undo.Count == 0 || undo.Peek() != text)) { undo.Push(text); redo.Clear(); }
         recorder.Edit(done, text, next, Revision + 1);   // one step for Redux, after the typing before it
+        // an edit of the Studio is not typing: its check starts at once, off the UI thread, so the next edit (a knob turned again) finds the model of this text and does not parse it
+        // on the UI thread (400 blocks: 60 to 100 ms per write), and the board, the panel and the roll show the result without the pause meant for keys
+        if (!closed) checkTimer.Interval = EditCheckDelay;
         Replace(next);   // only the changed part: the caret, the foldings and the colouring of the rest stay (perf review #9)
         StatusChanged?.Invoke(done);
     }
+
+    private static readonly TimeSpan EditCheckDelay = TimeSpan.FromMilliseconds(30);
 
     private void Restore(string text, string done)
     {
@@ -2902,7 +2907,19 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private void Connect(GraphLink link)
     {
         if (RefusesGroupLink(link)) return;
+        string before = editor.Text;
         ApplyEdit((doc, text) => BlockGraph.Connected(doc, doc.Spec ?? session.Spec, text, link), $"Connected {link.From}.{link.Output} to {link.To}.{link.Input}.");
+        if (!string.Equals(before, editor.Text, StringComparison.Ordinal)) ShowLinksNow(add: link, remove: null);
+    }
+
+    // a link made or removed on the board is drawn at once: the check of the new text (a pause, then two parses) brings the real graph a moment later and replaces this one
+    private void ShowLinksNow(GraphLink? add, GraphLink? remove)
+    {
+        if (lastShown is not { } shown) return;
+        List<GraphLink> links = [.. shown.Links.Where(l => l != remove && (add is null || l.To != add.To || l.Input != add.Input))];
+        if (add is not null) links.Add(add);
+        lastShown = shown.With(shown.Nodes, links);
+        ShowGrouped();
     }
 
     private void Disconnect(GraphLink link)
@@ -2918,7 +2935,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         }
 
         if (RefusesGroupLink(link)) return;
+        string before = editor.Text;
         ApplyEdit((doc, text) => BlockGraph.Disconnected(doc, text, link), $"Removed the link to {link.To}.{link.Input}.");
+        if (!string.Equals(before, editor.Text, StringComparison.Ordinal)) ShowLinksNow(add: null, remove: link);
     }
 
     /// <summary>

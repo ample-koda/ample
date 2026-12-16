@@ -16,7 +16,7 @@ public sealed class EffectWindowTests
     private static string Song(int ample, string crop = "", int at = 5, string type = "volume", string meter = "", string places = "")
     {
         string where = places.Length > 0 ? places : $"at {at} for 2";
-        return $"composition \"fx\" {{ ample {ample}  tempo 120{meter}  master-seed 7 }}\n"
+        return $"composition \"fx\" {{ ample {ample}{(ample >= 3 ? "  takes 16" : "")}  tempo 120{meter}  master-seed 7 }}\n"
             + "midi-clip chords at 1 for 12 {\n  chords Am F C G Dm Em Bb E A D Am C\n}\n"
             + "synth lead {\n  gain -12 dB\n  from chords.notes -> notes\n}\n"
             + "mixer band {\n  inputs 1\n  from lead.audio -> audio1\n}\n"
@@ -102,7 +102,7 @@ public sealed class EffectWindowTests
     {
         string two = Song(2);
         SongMigrationPlan plan = AmpleMigration.Plan(two, EngineRig.Spec);
-        Assert.Equal(3, plan.To);
+        Assert.Equal(AmpleVersions.Current, plan.To);
         Assert.Contains("crop " + EffectWindow.Legacy, plan.Text, StringComparison.Ordinal);
         Assert.Equal(1, plan.Text.Split("crop ").Length - 1);   // only the effect that would change (xi reads an instrument)
         (EngineRig a, BuildReport before, _) = await BuildAsync(two);

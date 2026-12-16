@@ -126,6 +126,28 @@ internal sealed class OrbitKickRenderer : ExtraEffect
         new(rate, Unit(text, "drop", 50), Unit(text, "shape", 50), Unit(text, "start", 50), Unit(text, "finish", 50), Unit(text, "threshold", 50), Unit(text, "mix", 100),
             math);
 
+    /// <inheritdoc />
+    protected override bool HasFloatPath => true;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
+    {
+        // the core runs on 1.0 = full scale already: the float take goes in and out without the 16-bit grid and without the clip
+        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        OrbitKickCore core = CoreOf(name => Text(r, name), rate, SampleMath.Of(r));
+        float[] l = new float[left.Length], rr = new float[left.Length];
+        for (int i = 0; i < left.Length; i++)
+        {
+            if ((i & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+            double outL = left[i], outR = right[i];
+            core.Next(ref outL, ref outR);
+            l[i] = (float)outL;
+            rr[i] = (float)outR;
+        }
+
+        return Out(EncodeFloat(l, rr, rate, stereo));
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);

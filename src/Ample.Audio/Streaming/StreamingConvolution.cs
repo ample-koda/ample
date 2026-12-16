@@ -30,7 +30,7 @@ public static partial class StreamingEffects
     /// and counts it. The blocks are handed over in four slots that are reused (gathered in, then convolved, then copied out); nothing is allocated after
     /// construction and the hand-over has no lock and no closure (the stream is its own thread-pool work item).
     /// </summary>
-    private sealed class ConvolutionStream : IStreamingEffect, IThreadPoolWorkItem, IOffThreadEffect
+    private sealed class ConvolutionStream : IStreamingEffect, IThreadPoolWorkItem, IOffThreadEffect, IFloatStreamingEffect
     {
         private const int Slots = 4;
         private const long Free = 0, Gathering = 1, Queued = 2, Running = 3, Done = 4, Cancelled = 5;
@@ -41,7 +41,9 @@ public static partial class StreamingEffects
         private readonly bool worker;
         private readonly Job[] jobs;
         private readonly int[] outRing;
+        private readonly float[] outRingF;   // ample 3: the out ring of the float twin (empty otherwise)
         private readonly int outSize;
+        private readonly bool floats;
 
         // the audio thread's own state
         private long position;   // the frames that came in since the start (the stream's own count)
@@ -65,8 +67,9 @@ public static partial class StreamingEffects
         private int scheduled;
         private long worked;   // the next job the worker looks at
 
-        public ConvolutionStream(ConvolutionImpulse impulse, int channels, bool worker)
+        public ConvolutionStream(ConvolutionImpulse impulse, int channels, bool worker, bool floats = false)
         {
+            this.floats = floats;
             this.impulse = impulse;
             this.channels = channels;
             this.worker = worker;
@@ -77,9 +80,10 @@ public static partial class StreamingEffects
             wet = [.. Enumerable.Range(0, channels).Select(_ => new double[wetSize])];
             wetFrame = new long[wetSize];
             Array.Fill(wetFrame, -1);
-            jobs = [.. Enumerable.Range(0, Slots).Select(_ => new Job(channels, block))];
+            jobs = [.. Enumerable.Range(0, Slots).Select(_ => new Job(channels, block, floats))];
             outSize = block * 4;
-            outRing = new int[outSize * channels];
+            outRing = floats ? [] : new int[outSize * channels];
+            outRingF = floats ? new float[outSize * channels] : [];
         }
 
         public string BlockType => "convolution";
@@ -92,10 +96,49 @@ public static partial class StreamingEffects
 
         public long InlineBlocks => Interlocked.Read(ref inline);
 
+        public bool GivesFloat => floats;
+
+        public bool TakesFloat(bool inputFloat) => floats;
+
+        // ample 3: the same blocks, the same worker, the samples as doubles of the 16-bit scale and the blend of the build's float path (BlendD)
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (!floats) throw new InvalidOperationException("a convolution made for 16 bits does not play floats");
+            if (takeFrame < 0) takeFrame = expected < 0 ? 0 : expected;
+            for (int f = 0; f < frames; f++, position++)
+            {
+                long t = takeFrame + f;
+                if (t != expected || (gathering is { } open && t - open.BlockStart >= block)) Close(t != expected);
+                expected = t + 1;
+                if (gathering is null) Open(t);
+                Job g = gathering!;
+                int r = (int)(t - g.BlockStart);
+                for (int ch = 0; ch < channels; ch++) g.InputF![ch][r] = interleaved[(f * channels) + ch] * 32768.0;
+                g.Last = r;
+                if (r == block - 1) Close(false);
+                long back = position - (2 * block);
+                while (consumed < submitted && jobs[consumed % Slots].FirstPosition <= back) Consume(consumed);
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    interleaved[(f * channels) + ch] = back < 0 ? 0 : outRingF[((int)(back % outSize) * channels) + ch];
+                }
+            }
+        }
+
         public void Process(Span<int> interleaved, int frames) => Process(interleaved, frames, expected < 0 ? 0 : expected);
 
         public void Process(Span<int> interleaved, int frames, long takeFrame)
         {
+            if (floats)
+            {
+                // a 16-bit reader of a float twin (the planner): the steps in, the floats through, the nearest step out
+                float[] steps = new float[frames * channels];
+                for (int i = 0; i < steps.Length; i++) steps[i] = interleaved[i] / 32768f;
+                ProcessFloat(steps, frames, takeFrame);
+                for (int i = 0; i < steps.Length; i++) interleaved[i] = FixedAudio.Clip((long)Math.Round(steps[i] * 32768.0));
+                return;
+            }
+
             for (int f = 0; f < frames; f++, position++)
             {
                 long t = takeFrame + f;
@@ -135,6 +178,7 @@ public static partial class StreamingEffects
             expected = -1;
             dropTail = false;
             Array.Clear(outRing);
+            Array.Clear(outRingF);
         }
 
         // the worker: runs the handed-over jobs in their order, one at a time
@@ -265,7 +309,8 @@ public static partial class StreamingEffects
                 for (int i = 0; i < count; i++)
                 {
                     int to = (int)((j.FirstPosition + i) % outSize) * channels;
-                    for (int ch = 0; ch < channels; ch++) outRing[to + ch] = j.Output[(i * channels) + ch];
+                    if (floats) for (int ch = 0; ch < channels; ch++) outRingF[to + ch] = j.OutputF![(i * channels) + ch];
+                    else for (int ch = 0; ch < channels; ch++) outRing[to + ch] = j.Output[(i * channels) + ch];
                 }
             }
 
@@ -288,8 +333,9 @@ public static partial class StreamingEffects
             for (int ch = 0; ch < channels; ch++)
             {
                 Array.Clear(buffer);
-                int[] x = j.Input[ch];
-                for (int i = j.First; i <= j.Last; i++) buffer[i] = x[i];
+                int[] x = floats ? [] : j.Input[ch];
+                double[] xf = floats ? j.InputF![ch] : [];
+                for (int i = j.First; i <= j.Last; i++) buffer[i] = floats ? xf[i] : x[i];
                 impulse.Convolve(buffer);
                 double[] carry = tail[ch], kept = wet[ch];
                 for (int i = 0; i < block; i++)
@@ -306,20 +352,25 @@ public static partial class StreamingEffects
                     long w = j.BlockStart + i - impulse.Predelay;
                     int slot = w >= 0 ? (int)(w % kept.Length) : 0;
                     bool has = w >= 0 && wetFrame[slot] == w;
-                    j.Output[((i - j.First) * channels) + ch] = impulse.Blend(x[i], w >= 0, has ? kept[slot] : 0);
+                    if (floats) j.OutputF![((i - j.First) * channels) + ch] = (float)(ConvolutionImpulse.BlendD(xf[i], w >= 0, has ? kept[slot] : 0, impulse.Mix, impulse.Level) / 32768.0);
+                    else j.Output[((i - j.First) * channels) + ch] = impulse.Blend(x[i], w >= 0, has ? kept[slot] : 0);
                 }
             }
 
             tailValid = j.Last == block - 1 && !j.Jump;
         }
 
-        private sealed class Job(int channels, int block)
+        private sealed class Job(int channels, int block, bool floats)
         {
             public long Ticket;   // the job's number times 8, plus its state
 
-            public int[][] Input { get; } = [.. Enumerable.Range(0, channels).Select(_ => new int[block])];
+            public int[][] Input { get; } = floats ? [] : [.. Enumerable.Range(0, channels).Select(_ => new int[block])];
 
-            public int[] Output { get; } = new int[block * channels];
+            public int[] Output { get; } = floats ? [] : new int[block * channels];
+
+            public double[][]? InputF { get; } = floats ? [.. Enumerable.Range(0, channels).Select(_ => new double[block])] : null;
+
+            public float[]? OutputF { get; } = floats ? new float[block * channels] : null;
 
             public long Seq { get; set; }
 
@@ -346,7 +397,7 @@ public static partial class StreamingEffects
     /// convolution as the build's; the sums run in another order, so a sample can round one step the other way (measured: at most 1 of 32768). A jump
     /// starts the delay line again (what rang before the jump is gone, as in the exact twin). The work is spread evenly: one FFT pair a partition.
     /// </summary>
-    private sealed class PartitionedConvolutionStream : IStreamingEffect
+    private sealed class PartitionedConvolutionStream : IStreamingEffect, IFloatStreamingEffect
     {
         private readonly ConvolutionImpulse impulse;
         private readonly int channels;
@@ -356,6 +407,9 @@ public static partial class StreamingEffects
         private readonly Complex[][][] spectra;   // per channel, the spectra of the last `parts` partitions of input
         private readonly double[][] previous;   // per channel, the partition before (the first half of overlap-save)
         private readonly int[][] input;   // per channel, the partition being gathered
+        private readonly double[][] inputF;   // ample 3: the same as doubles of the 16-bit scale (empty for 16 bits)
+        private readonly float[] outRingF;
+        private readonly bool floats;
         private readonly Complex[] work;
         private readonly Complex[] sum;
         private readonly double[][] wet;
@@ -369,8 +423,9 @@ public static partial class StreamingEffects
         private int fill;
         private int newest;
 
-        public PartitionedConvolutionStream(ConvolutionImpulse impulse, int channels, int partition)
+        public PartitionedConvolutionStream(ConvolutionImpulse impulse, int channels, int partition, bool floats = false)
         {
+            this.floats = floats;
             this.impulse = impulse;
             this.channels = channels;
             size = Math.Max(64, Dsp.NextPow2(partition));
@@ -389,7 +444,8 @@ public static partial class StreamingEffects
 
             spectra = [.. Enumerable.Range(0, channels).Select(_ => Enumerable.Range(0, parts).Select(_ => new Complex[2 * size]).ToArray())];
             previous = [.. Enumerable.Range(0, channels).Select(_ => new double[size])];
-            input = [.. Enumerable.Range(0, channels).Select(_ => new int[size])];
+            input = [.. Enumerable.Range(0, channels).Select(_ => new int[floats ? 0 : size])];
+            inputF = [.. Enumerable.Range(0, channels).Select(_ => new double[floats ? size : 0])];
             work = new Complex[2 * size];
             sum = new Complex[2 * size];
             int wetSize = size + impulse.Predelay + 1;
@@ -397,12 +453,48 @@ public static partial class StreamingEffects
             wetFrame = new long[wetSize];
             Array.Fill(wetFrame, -1);
             outSize = size * 2;
-            outRing = new int[outSize * channels];
+            outRing = floats ? [] : new int[outSize * channels];
+            outRingF = floats ? new float[outSize * channels] : [];
         }
 
         public string BlockType => "convolution";
 
         public bool Exact => false;
+
+        public bool GivesFloat => floats;
+
+        public bool TakesFloat(bool inputFloat) => floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (!floats) throw new InvalidOperationException("a convolution made for 16 bits does not play floats");
+            if (takeFrame < 0) takeFrame = expected < 0 ? 0 : expected;
+            for (int f = 0; f < frames; f++, position++)
+            {
+                long t = takeFrame + f;
+                if (t != expected)
+                {
+                    if (fill > 0) Compute();
+                    Restart();
+                }
+
+                expected = t + 1;
+                if (fill == 0)
+                {
+                    partStart = t;
+                    partPosition = position;
+                }
+
+                for (int ch = 0; ch < channels; ch++) inputF[ch][fill] = interleaved[(f * channels) + ch] * 32768.0;
+                fill++;
+                if (fill == size) Compute();
+                long back = position - size;
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    interleaved[(f * channels) + ch] = back < 0 ? 0 : outRingF[((int)(back % outSize) * channels) + ch];
+                }
+            }
+        }
 
         public int LatencyFrames => size;
 
@@ -410,6 +502,16 @@ public static partial class StreamingEffects
 
         public void Process(Span<int> interleaved, int frames, long takeFrame)
         {
+            if (floats)
+            {
+                // a 16-bit reader of a float twin (the planner): the steps in, the floats through, the nearest step out
+                float[] steps = new float[frames * channels];
+                for (int i = 0; i < steps.Length; i++) steps[i] = interleaved[i] / 32768f;
+                ProcessFloat(steps, frames, takeFrame);
+                for (int i = 0; i < steps.Length; i++) interleaved[i] = FixedAudio.Clip((long)Math.Round(steps[i] * 32768.0));
+                return;
+            }
+
             for (int f = 0; f < frames; f++, position++)
             {
                 long t = takeFrame + f;
@@ -444,6 +546,7 @@ public static partial class StreamingEffects
             fill = 0;
             Restart();
             Array.Clear(outRing);
+            Array.Clear(outRingF);
         }
 
         private void Restart()
@@ -464,11 +567,12 @@ public static partial class StreamingEffects
             for (int ch = 0; ch < channels; ch++)
             {
                 double[] before = previous[ch];
-                int[] now = input[ch];
+                int[] now = floats ? [] : input[ch];
+                double[] nowF = floats ? inputF[ch] : [];
                 for (int i = 0; i < size; i++)
                 {
                     work[i] = before[i];
-                    double v = i < fill ? now[i] : 0;
+                    double v = i < fill ? (floats ? nowF[i] : now[i]) : 0;
                     work[size + i] = v;
                     before[i] = v;
                 }
@@ -498,7 +602,9 @@ public static partial class StreamingEffects
                     long w = partStart + i - impulse.Predelay;
                     int slot = w >= 0 ? (int)(w % kept.Length) : 0;
                     bool has = w >= 0 && wetFrame[slot] == w;
-                    outRing[((int)((partPosition + i) % outSize) * channels) + ch] = impulse.Blend(now[i], w >= 0, has ? kept[slot] : 0);
+                    int to = ((int)((partPosition + i) % outSize) * channels) + ch;
+                    if (floats) outRingF[to] = (float)(ConvolutionImpulse.BlendD(nowF[i], w >= 0, has ? kept[slot] : 0, impulse.Mix, impulse.Level) / 32768.0);
+                    else outRing[to] = impulse.Blend(now[i], w >= 0, has ? kept[slot] : 0);
                 }
             }
 

@@ -94,7 +94,7 @@ public sealed class PulseStretchTests
     private static IStreamingEffect Stretch(string speed)
     {
         string Values(string name) => name switch { "speed" => speed, "enabled" => "on", _ => string.Empty };
-        return StreamingEffects.PulseApproximation("stretch", Values, Rate, 2, new StreamTiming(1, Bar, Rate, Rate))!;
+        return StreamingEffects.PulseApproximation("stretch", Values, Rate, 2, Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate))!;
     }
 
     private static int[] Run(IStreamingEffect effect, int[] input)

@@ -259,6 +259,12 @@ public sealed record ProjectInfo(string Name, double Tempo, ulong MasterSeed, in
     /// <summary>Gets the length of a bar in quarter notes: 4 for 4/4, 3 for 3/4 or 6/8, 5 for 5/4, 3.5 for 7/8.</summary>
     public double BeatsPerBar => 4.0 * MeterNumerator / MeterDenominator;
 
+    /// <summary>
+    /// Gets a value indicating whether every block with a float path keeps float takes (ample 3 without <c>takes 16</c> and without the legacy word).
+    /// <see cref="FloatTakes"/> is true then too, so the four blocks of ample 2 stay float.
+    /// </summary>
+    public bool FloatAll { get; init; }
+
     /// <summary>Gets what the song says about strict (<c>strict on</c> or <c>strict off</c>), or null when it says nothing (the project decides).</summary>
     public bool? Strict { get; init; }
 }

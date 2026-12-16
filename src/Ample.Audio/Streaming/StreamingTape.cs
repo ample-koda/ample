@@ -7,7 +7,7 @@ public static partial class StreamingEffects
     // the tape block live: the engine's ToTape9Core and TapeDustCore themselves, one frame at a time with every state kept between buffers, so the
     // output is the build's take sample for sample (the build runs the same cores over the whole take and rounds each frame the same way). The dust
     // runs also at 0 %, where it hands the sound on unchanged, so a turn of the dust knob keeps the grain's place.
-    private static IStreamingEffect? TapeTwin(Func<string, string> text, int sampleRate, int channels, bool off)
+    private static IStreamingEffect? TapeTwin(Func<string, string> text, int sampleRate, int channels, bool off, StreamTiming? timing = null)
     {
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         if (TapeRenderer.Knobs.Any(k => Automation.Is(T(k.Name))) || Automation.Is(T("dust"))) return null;
@@ -16,15 +16,34 @@ public static partial class StreamingEffects
         double Unit(string name, double fallback) => Math.Clamp(ExtraEffect.NumberOf(T(name), fallback), 0, 100) / 100;
         double[] knobs = new double[TapeRenderer.Knobs.Length];
         for (int k = 0; k < knobs.Length; k++) knobs[k] = Unit(TapeRenderer.Knobs[k].Name, TapeRenderer.Knobs[k].Default);
-        return new TapeStream(new ToTape9Core(sampleRate, knobs), new TapeDustCore(Unit("dust", 0)));
+        return new TapeStream(new ToTape9Core(sampleRate, knobs), new TapeDustCore(Unit("dust", 0))) { Floats = FloatsOf("tape", timing) };
     }
 
-    private sealed class TapeStream(ToTape9Core tape, TapeDustCore dust) : IRetunableEffect, IStatefulEffect
+    private sealed class TapeStream(ToTape9Core tape, TapeDustCore dust) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
     {
         private readonly ToTape9Core tape = tape;
         private readonly TapeDustCore dust = dust;
 
         public string BlockType => "tape";
+
+        /// <summary>Gets a value indicating whether the tape reads and gives floats (ample 3): the cores run on the floats, nothing rounded or clipped.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                (double inL, double inR) = dust.Next(interleaved[i], interleaved[i + 1]);
+                (double l, double r) = tape.Next(inL, inR);
+                interleaved[i] = (float)l;
+                interleaved[i + 1] = (float)r;
+            }
+        }
 
         public bool Exact => true;
 

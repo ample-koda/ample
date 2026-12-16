@@ -40,7 +40,7 @@ public sealed class PulseDrumVoiceSectionTests
     private static IStreamingInstrument? TwinOf(AmpleDocument doc, string root)
     {
         BlockNode node = doc.Blocks.Single(b => b.Name == "beat");
-        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], null, new StreamTiming(1, P.Bar, P.Rate, P.Rate), Bars, BuildEngine.SongSeed(doc, node), root);
+        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], null, Ample.Testing.TwinTimings.Sixteen(1, P.Bar, P.Rate, P.Rate), Bars, BuildEngine.SongSeed(doc, node), root);
     }
 
     // the twin as the live chain makes it for a song: its own bar length, meter, first bar and device rate (the song itself builds at 44.1 kHz)
@@ -48,7 +48,7 @@ public sealed class PulseDrumVoiceSectionTests
     {
         BlockNode node = doc.Blocks.Single(b => b.Name == "beat");
         (int rate, int perBar) = BuildEngine.Clock(doc);
-        StreamTiming timing = new(firstBar, perBar, rate, deviceRate, doc.Project?.MeterNumerator ?? 4);
+        StreamTiming timing = new StreamTiming(firstBar, perBar, rate, deviceRate, doc.Project?.MeterNumerator ?? 4, Ample.Language.AmpleVersions.Current, false, false);
         return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], null, timing, bars, BuildEngine.SongSeed(doc, node), root)
             ?? throw new InvalidOperationException("no twin");
     }

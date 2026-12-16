@@ -49,7 +49,7 @@ public sealed class SynthTwoTwinTests
     }
 
     private static IStreamingInstrument Twin(BlockNode block) =>
-        StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2), 2, 9, Path.GetTempPath())
+        StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, 4, 2, false, false), 2, 9, Path.GetTempPath())
         ?? throw new InvalidOperationException("no twin");
 
     private static (short[] Left, short[] Right) Play(IStreamingInstrument twin, long frames, Func<int> size)
@@ -89,7 +89,7 @@ public sealed class SynthTwoTwinTests
     }
 
     private static IFloatInstrument FloatTwin(BlockNode block) =>
-        StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2, FloatTakes: true), 2, 9,
+        StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, 4, 2, true, false), 2, 9,
             Path.GetTempPath()) as IFloatInstrument ?? throw new InvalidOperationException("no float twin");
 
     private static (float[] Left, float[] Right) PlayFloat(IFloatInstrument twin, long frames, Func<int> size)
@@ -298,7 +298,7 @@ public sealed class SynthTwoTwinTests
     public void A_live_note_sounds_until_its_release_ends_and_the_wheel_bends_it()
     {
         BlockNode block = Block("  osc 1 { wave saw }\n  amp { attack 2 ms  release 50 ms }\n");
-        IStreamingInstrument Silent() => StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], null, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2), 2, 9, Path.GetTempPath())
+        IStreamingInstrument Silent() => StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], null, new StreamTiming(1, Bar, Rate, Rate, 4, 2, false, false), 2, 9, Path.GetTempPath())
             ?? throw new InvalidOperationException("no twin");
         IStreamingInstrument twin = Silent();
         Assert.Equal(new short[2000], Play(twin, 2000, () => 256).Left);
@@ -321,7 +321,7 @@ public sealed class SynthTwoTwinTests
     public void A_synth_2_with_the_follow_source_plays_its_take_without_the_key()
     {
         BlockNode block = Block(Follow);
-        Assert.Null(StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2), 2, 9, Path.GetTempPath()));
+        Assert.Null(StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, 4, 2, false, false), 2, 9, Path.GetTempPath()));
     }
 
     private const string Follow = "  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 600 Hz }\n  mod 1 { from follow  to amp.level  amount 60 % }\n"
@@ -356,7 +356,7 @@ public sealed class SynthTwoTwinTests
     {
         // the key is the neutral value of the new twin input for a patch that does not listen to it: the same samples as no key
         BlockNode block = Block(Patch);
-        StreamTiming timing = new(1, Bar, Rate, Rate, AmpleVersion: 2, FloatTakes: floats);
+        StreamTiming timing = new StreamTiming(1, Bar, Rate, Rate, 4, 2, floats, false);
         IStreamingInstrument plain = StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, timing, 2, 9, Path.GetTempPath())!;
         IStreamingInstrument keyed = StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, timing, 2, 9, Path.GetTempPath(), key: KeySound())!;
         (short[] l, short[] r) = Play(plain, plain.LengthFrames, () => 1000);
@@ -384,7 +384,7 @@ public sealed class SynthTwoTwinTests
         };
         (float[] left, float[] right, _, _) = FloatTake.Decode((await new SynthRenderer().RenderAsync(request, CancellationToken.None)).Single().Data);
         IFloatInstrument twin = StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], notes,
-            new StreamTiming(3, bar, rate, rate, BeatsPerBar: 3, AmpleVersion: 2, FloatTakes: true), 2, 9, Path.GetTempPath()) as IFloatInstrument
+            new StreamTiming(3, bar, rate, rate, 3, 2, true, false), 2, 9, Path.GetTempPath()) as IFloatInstrument
             ?? throw new InvalidOperationException("no float twin");
         Assert.Equal(left.Length, twin.LengthFrames);
         (float[] l, float[] r) = PlayFloat(twin, left.Length, () => 997);
@@ -410,7 +410,7 @@ public sealed class SynthTwoTwinTests
         byte[] wav = (await new SynthRenderer().RenderAsync(request, CancellationToken.None)).Single().Data;
         (float[] left, float[] right, _, _) = FloatTake.Decode(wav);
         IStreamingInstrument twin = StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes,
-            new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2, FloatTakes: floats), 2, 9, Path.GetTempPath(), key: key) ?? throw new InvalidOperationException("no twin");
+            new StreamTiming(1, Bar, Rate, Rate, 4, 2, floats, false), 2, 9, Path.GetTempPath(), key: key) ?? throw new InvalidOperationException("no twin");
         if (floats)
         {
             (float[] l, float[] r) = PlayFloat((IFloatInstrument)twin, left.Length, () => 700);
@@ -455,7 +455,7 @@ public sealed class SynthTwoTwinTests
         ulong seed = Ample.Engine.Engine.BuildEngine.RenderSeed(doc, lead);
         Assert.Equal(0UL, seed);
         IStreamingInstrument twin = StreamingInstruments.Create(lead, EngineRig.Spec.Templates["synth"], Data("melody"),
-            new StreamTiming(1, spb, rate, rate, 4, 2, floats), Ample.Engine.Engine.BuildEngine.EffectiveBars(lead, doc, r.ProjectRoot, EngineRig.Spec), seed,
+            new StreamTiming(1, spb, rate, rate, 4, 2, floats, false), Ample.Engine.Engine.BuildEngine.EffectiveBars(lead, doc, r.ProjectRoot, EngineRig.Spec), seed,
             r.ProjectRoot) ?? throw new InvalidOperationException("no twin");
         if (floats)
         {

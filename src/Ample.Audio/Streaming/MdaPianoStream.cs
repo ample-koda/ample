@@ -9,7 +9,7 @@ namespace Ample.Audio.Streaming;
 /// bit for bit. A knob takes over the sounding voices (<see cref="TakeOver"/>): they keep what their note-on gave them, the next notes and releases take the new
 /// values, as when a knob of the original turns. Live notes are struck at the next frame.
 /// </summary>
-internal sealed class MdaPianoStream : IRetunableInstrument
+internal sealed class MdaPianoStream : IRetunableInstrument, IFloatInstrument
 {
     private readonly MdaPianoRenderer.Knobs knobs;
     private readonly (long Start, long Held, int Pitch, int Velocity)[] notes;
@@ -17,11 +17,13 @@ internal sealed class MdaPianoStream : IRetunableInstrument
     private readonly long length;
     private readonly bool silent;
     private readonly double gain;
+    private readonly bool floats;   // ample 3: the build writes the take as floats (InstrumentFloat), x * gain / 32768 with no clip
     private readonly ConcurrentQueue<(int Pitch, int Velocity)> live = new();
     private MdaPianoEngine engine;
 
-    private MdaPianoStream(MdaPianoRenderer.Knobs knobs, (long, long, int, int)[] notes, int rate, long length, bool silent, double gain)
+    private MdaPianoStream(MdaPianoRenderer.Knobs knobs, (long, long, int, int)[] notes, int rate, long length, bool silent, double gain, bool floats)
     {
+        this.floats = floats;
         this.knobs = knobs;
         this.notes = notes;
         this.rate = rate;
@@ -42,7 +44,7 @@ internal sealed class MdaPianoStream : IRetunableInstrument
         (List<SynthRenderer.SynthNote> voices, _) = SynthRenderer.VoicesOf(
             r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBarDecimal, r.SampleRate, TieJoin.FramesOf(r));
         (long, long, int, int)[] notes = [.. voices.Select(n => (n.Start, (long)n.Held, n.Pitch, n.Velocity))];
-        return new MdaPianoStream(knobs, notes, r.SampleRate, length, Text("enabled") == "off", MdaPianoRenderer.OutputGain(Text));
+        return new MdaPianoStream(knobs, notes, r.SampleRate, length, Text("enabled") == "off", MdaPianoRenderer.OutputGain(Text), InstrumentOut.Floats(r.Block.Type, r));
     }
 
     /// <inheritdoc/>
@@ -107,7 +109,7 @@ internal sealed class MdaPianoStream : IRetunableInstrument
     /// <inheritdoc/>
     public bool TakeOver(IStreamingInstrument playing)
     {
-        if (playing is not MdaPianoStream old || old == this || old.rate != rate || old.length != length || old.silent != silent) return false;
+        if (playing is not MdaPianoStream old || old == this || old.rate != rate || old.length != length || old.silent != silent || old.floats != floats) return false;
         engine = old.engine;
         engine.Retune(knobs);
         Position = old.Position;
@@ -115,8 +117,51 @@ internal sealed class MdaPianoStream : IRetunableInstrument
     }
 
     /// <inheritdoc/>
+    public bool GivesFloat => floats;
+
+    /// <inheritdoc/>
+    public void RenderFloat(Span<float> interleaved, int frames, int channels)
+    {
+        if (!floats) throw new InvalidOperationException("this twin gives no floats");
+        while (live.TryDequeue(out (int Pitch, int Velocity) note)) engine.Live(note.Pitch, note.Velocity);
+        for (int f = 0; f < frames; f++, Position++)
+        {
+            int at = f * channels;
+            if (silent || Position >= length)
+            {
+                for (int c = 0; c < channels; c++) interleaved[at + c] = 0;
+                continue;
+            }
+
+            (float left, float right) = engine.Next();
+            interleaved[at] = InstrumentFloat.Sample(left, gain);
+            float r = InstrumentFloat.Sample(right, gain);
+            for (int c = 1; c < channels; c++) interleaved[at + c] = c == 1 ? r : interleaved[at];
+        }
+    }
+
+    // the 16-bit step a 16-bit reader gets from the float take (FloatTake.Round), a few hundred frames at a time
+    private void RenderRounded(Span<int> interleaved, int frames, int channels)
+    {
+        Span<float> piece = stackalloc float[256 * Math.Max(1, channels)];
+        for (int done = 0; done < frames;)
+        {
+            int n = Math.Min(256, frames - done);
+            RenderFloat(piece[..(n * channels)], n, channels);
+            for (int k = 0; k < n * channels; k++) interleaved[(done * channels) + k] = FloatTake.Round(piece[k]);
+            done += n;
+        }
+    }
+
+    /// <inheritdoc/>
     public void Render(Span<int> interleaved, int frames, int channels)
     {
+        if (floats)
+        {
+            RenderRounded(interleaved, frames, channels);
+            return;
+        }
+
         while (live.TryDequeue(out (int Pitch, int Velocity) note)) engine.Live(note.Pitch, note.Velocity);
         for (int f = 0; f < frames; f++, Position++)
         {

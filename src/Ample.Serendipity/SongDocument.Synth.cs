@@ -1,5 +1,4 @@
 using System.Windows;
-using Ample.Language;
 
 namespace Ample.Serendipity;
 

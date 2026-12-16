@@ -56,6 +56,7 @@ public static partial class AmpleMigration
         }
 
         string stamped = Stamp(converted, Math.Max(from, target));
+        if (from < AmpleVersions.FloatAllFrom && target >= AmpleVersions.FloatAllFrom) stamped = KeepThreeReading(stamped, NeedsPluginsOff(doc.Features, doc.Blocks));
         if (applied.Count > 0)
         {
             ParseOptions options = components is null ? new() { RequireProjectLine = false } : new() { RequireProjectLine = false, Components = components };
@@ -111,7 +112,10 @@ public static partial class AmpleMigration
         List<(string, string)> lines = [];
         ProjectInfo? p = d.Project;
         lines.Add(("the song", $"tempo {p?.Tempo}, seed {p?.MasterSeed}, meter {p?.MeterNumerator}/{p?.MeterDenominator}"));
-        foreach (KeyValuePair<string, bool> f in d.Features.OrderBy(k => k.Key, StringComparer.Ordinal)) lines.Add(("the song", $"feature {f.Key} {f.Value}"));
+        foreach (KeyValuePair<string, bool> f in d.Features.Where(k => k.Key != "plugins").OrderBy(k => k.Key, StringComparer.Ordinal)) lines.Add(("the song", $"feature {f.Key} {f.Value}"));
+        // the plugins switch changes what is heard only when the song has plugin blocks (the same rule as NeedsPluginsOff)
+        string plugins = HasPluginBlocks(d.Blocks) ? $"plugins {AmpleVersions.PluginsOn(d)}, " : string.Empty;
+        lines.Add(("the song", $"{plugins}takes float {p?.FloatTakes} all {p?.FloatAll}"));
         foreach (KeyValuePair<string, string> s in d.Settings.OrderBy(k => k.Key, StringComparer.Ordinal)) lines.Add(("the song", $"setting {s.Key} {s.Value.Trim()}"));
         foreach (UseNode u in d.Uses)
         {
@@ -308,6 +312,7 @@ public static partial class AmpleMigration
             SongFacts facts = SongFacts.Of(project, blocks, read?.Helpers ?? []) with { SetShift = setShift, QuietFolders = quietFolders };
             migrated = Write(text, blocks, from, [.. AmpleVersions.Steps.Where(s => s.From >= from).OrderBy(s => s.From)], facts, spec);
             migrated = Stamp(spec is null ? migrated : RenameReserved(migrated, spec, from));
+            if (from < AmpleVersions.FloatAllFrom) migrated = KeepThreeReading(migrated, NeedsPluginsOff(read?.Features ?? new Dictionary<string, bool>(), blocks));
         }
         catch (InvalidOperationException)
         {
@@ -370,6 +375,42 @@ public static partial class AmpleMigration
         string indent = sample[..(sample.Length - sample.TrimStart().Length)];
         return first > 0 ? indent : indent + "  ";
     }
+
+    /// <summary>
+    /// The step 2 to 3 on the composition line: a song that says nothing about takes gets <c>takes 16</c>, one that says <c>takes float</c> gets the legacy word
+    /// (<see cref="AmpleVersions.LegacyFloat"/>), and a song with plugin blocks that writes nothing about plugins gets <c>plugins off</c> in its features, so
+    /// the song plays as it did; a song without plugin blocks gets nothing about plugins.
+    /// </summary>
+    /// <param name="text">The text with the new version stamped.</param>
+    /// <param name="addPluginsOff">Whether to write <c>plugins off</c> (<see cref="NeedsPluginsOff"/>).</param>
+    /// <returns>The text; unchanged when the composition line cannot be read.</returns>
+    internal static string KeepThreeReading(string text, bool addPluginsOff)
+    {
+        string[] lines = text.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string trimmed = lines[i].Trim();
+            if (trimmed.Length == 0 || trimmed[0] == '#') continue;
+            if (CompositionLine.Read(trimmed) is not { } parts) return text;
+            string? takes = parts.Takes is null ? "16" : parts.Takes == "float" ? "float " + AmpleVersions.LegacyFloat : parts.Takes;
+            string? features = parts.Features;
+            if (addPluginsOff) features = string.IsNullOrWhiteSpace(features) ? "plugins off" : features.Trim() + " plugins off";
+            string indent = lines[i][..(lines[i].Length - lines[i].TrimStart().Length)];
+            lines[i] = indent + CompositionLine.Format(parts with { Takes = takes, Features = features });
+            break;
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>Whether the step 2 to 3 writes <c>plugins off</c>: the song has a plugin block and says nothing about plugins (ample 2 had them off).</summary>
+    /// <param name="features">The features the song writes.</param>
+    /// <param name="blocks">The blocks of the song.</param>
+    /// <returns>True when <c>plugins off</c> is to be written.</returns>
+    internal static bool NeedsPluginsOff(IReadOnlyDictionary<string, bool> features, IEnumerable<BlockNode> blocks) =>
+        !features.ContainsKey("plugins") && HasPluginBlocks(blocks);
+
+    private static bool HasPluginBlocks(IEnumerable<BlockNode> blocks) => blocks.Any(b => b.Type is PluginSchema.BlockType or PluginSchema.EffectType);
 
     /// <summary>Writes the current version into the composition line (adds it, or replaces an older number); text without such a line is returned as it is.</summary>
     public static string Stamp(string text) => Stamp(text, AmpleVersions.Current);
@@ -472,7 +513,8 @@ public static partial class AmpleMigration
         return changes;
     }
 
-    [GeneratedRegex("^(?:project|composition)\\s+\"(?:[^\"\\\\]|\\\\.)*\"\\s*(?<brace>\\{)\\s*(?:ample\\s+(?<ample>\\d+)\\s+)?tempo\\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    [GeneratedRegex("^(?:project|composition)\\s+\"(?:[^\"\\\\]|\\\\.)*\"\\s*(?<brace>\\{)(?=[^}#]*\\btempo\\b)(?:[^}#]*?(?<=[{\\s])ample\\s+(?<ample>\\d+)\\b)?",
+        RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex SongLine();
 
     [GeneratedRegex("^(?<head>\\s*\\S+\\s+(?:\"(?:[^\"\\\\]|\\\\.)*\"|\\S+))\\s+(?<class>stable|pinned|live)(?:@(?<version>[^\\s{]+))?(?=\\s|\\{|$)", RegexOptions.None, matchTimeoutMilliseconds: 2000)]

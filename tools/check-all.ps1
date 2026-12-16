@@ -20,7 +20,7 @@ try {
   dotnet build $solution --no-restore -warnaserror -p:SourceRevisionId=$sourceRevision
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # Serendipity is not in the solution, so the build above never compiled it: build it with warnings as errors too (Experimental, so Perform and Pulse are compiled)
+  # Serendipity is in the solution without Experimental (since 2026-12-15): build it with warnings as errors too (Experimental, so Perform and the demos are compiled)
   $serendipityProject = Join-Path $repositoryRoot 'src/Ample.Serendipity/Ample.Serendipity.csproj'
   if (Test-Path -LiteralPath $serendipityProject) {
     dotnet build $serendipityProject -warnaserror -p:Experimental=true -p:EnableWindowsTargeting=true -p:SourceRevisionId=$sourceRevision
@@ -35,7 +35,7 @@ try {
   }
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # Serendipity (the native Windows Studio) is not in the solution: its tests build it here, so a change it compiles can never go unchecked
+  # The Studio tests are not in the solution: they build the Studio here (Experimental), so a change it compiles can never go unchecked
   if ($IsWindows -ne $false) {
     dotnet test (Join-Path $repositoryRoot 'tests/Ample.Serendipity.Tests') --filter 'FullyQualifiedName!~Twenty_minutes'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

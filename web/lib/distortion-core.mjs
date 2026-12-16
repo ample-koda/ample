@@ -5,8 +5,21 @@
 // ample 3 (oversample 4x): the shaping runs at four times the rate between two 97-tap low passes (DistortionOversampler.cs, the same taps), and the output and
 // the dry sound are OVERSAMPLE_LATENCY frames late; the offline render feeds that many zeros after the end and drops as many at the start.
 import { cutoffAlpha } from './one-pole.mjs';
+import { floatAll } from './float-all.mjs';
 // EngineMath of the build in every song version (the distortion has no math word), through the register in the worklet's paths (#2744)
 import { REGISTER, exp10Core } from './engine-math.mjs';
+import { gainFromCentiDb } from './fixed-math.mjs';
+
+/** The drive gain of hundredths of a dB: in float mode the C# gain (DistortionD.GainOf: the Q15 of each 12 dB stage / 32768), else exp10Core. */
+function driveGain(centi, dbExact = centi / 100) {
+  let gain = 1;
+  if (floatAll()) {
+    for (let left = centi; left > 0; left -= 1200) gain *= gainFromCentiDb(Math.min(left, 1200)) / 32768;
+    return gain;
+  }
+  for (let left = dbExact; left > 0; left -= 12) { REGISTER[0] = Math.min(left, 12) / 20; exp10Core(); gain *= REGISTER[0]; }
+  return gain;
+}
 
 /** The oversample word of the shaping of AMPLE 0.2.2 (four points on a line, no filters): ample 1 and 2 songs (DistortionVersions.LegacyOversample). */
 export const LEGACY_OVERSAMPLE = 'ample-legacy-v0.2.2';
@@ -50,7 +63,11 @@ const read = (value, fallback, min, max) => {
 };
 
 /** The shaped value of one driven sample: hard clip or the soft curve x / (1 + |x|). */
-export const shape = (x, hard) => (hard ? clamp(x, -1, 1) : x / (1 + Math.abs(x)));
+export const shape = (x, hard) => {
+  // ample 3 (Effects.DistortionD): the ceiling is 32767 of 32768 and the knee 32768, as the build works at the 16-bit scale
+  if (floatAll()) return hard ? clamp(x, -32767 / 32768, 32767 / 32768) : x * (32767 / 32768) / (1 + Math.abs(x));
+  return hard ? clamp(x, -1, 1) : x / (1 + Math.abs(x));
+};
 
 export class DistortionCore {
   constructor(sampleRate, channels = 2) {
@@ -65,9 +82,7 @@ export class DistortionCore {
   /** Reads the parameters of a block of blockVersion (the oversample of a block without the line follows it); a switch between 4x and legacy starts fresh. */
   configure(params, blockVersion) {
     const drive = read(params.drive, 12, 0, 36);
-    let gain = 1;
-    for (let left = drive; left > 0; left -= 12) { REGISTER[0] = Math.min(left, 12) / 20; exp10Core(); gain *= REGISTER[0]; }
-    this.gain = gain; this.hard = params.mode === 'hard';
+    this.gain = driveGain(floatAll() ? Math.round(drive * 100) : drive * 100, drive); this.hard = params.mode === 'hard';
     this.alpha = cutoffAlpha(read(params.tone, 8000, 500, 16000), this.rate);
     REGISTER[0] = read(params.level, 0, -24, 12) / 20; exp10Core(); this.level = REGISTER[0];
     this.mix = read(params.mix, 100, 0, 100) / 100;
@@ -90,7 +105,7 @@ export class DistortionCore {
       for (let i = from; i < to; i++) {
         if (curves?.drive) {
           const centi = clamp(Math.round(curves.drive[i] * 100), 0, 3600);
-          if (centi !== lastDrive) { lastDrive = centi; gain = 1; for (let left = centi / 100; left > 0; left -= 12) { REGISTER[0] = Math.min(left, 12) / 20; exp10Core(); gain *= REGISTER[0]; } }
+          if (centi !== lastDrive) { lastDrive = centi; gain = driveGain(centi); }
         }
         if (curves?.level) { REGISTER[0] = clamp(Math.round(curves.level[i] * 100), -2400, 1200) / 100 / 20; exp10Core(); level = REGISTER[0]; }
         if (curves?.mix) mix = curves.mix[i] / 100;
@@ -127,7 +142,7 @@ export class DistortionCore {
     for (let i = from; i < to; i++, n++) {
       if (curves?.drive) {
         const centi = clamp(Math.round(at(curves.drive, n - OVERSAMPLE_LATENCY / 2) * 100), 0, 3600);
-        if (centi !== lastDrive) { lastDrive = centi; gain = 1; for (let left = centi / 100; left > 0; left -= 12) { REGISTER[0] = Math.min(left, 12) / 20; exp10Core(); gain *= REGISTER[0]; } }
+        if (centi !== lastDrive) { lastDrive = centi; gain = driveGain(centi); }
       }
       inputs[inputAt] = x[i]; inputs[inputAt + UP_LENGTH] = x[i];
       const newest = inputAt + UP_LENGTH, dry = inputs[newest - OVERSAMPLE_LATENCY];

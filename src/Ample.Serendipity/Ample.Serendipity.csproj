@@ -5,6 +5,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>Ample.Serendipity</AssemblyName>
     <RootNamespace>Ample.Serendipity</RootNamespace>
     <!-- The program carries the version of AMPLE ($(Version) of Directory.Build.props, the one the installer carries); it has no version line of its own. -->
@@ -22,7 +23,7 @@
     <!-- UI-LAG: the background builds of Pulse allocate about 500 MB/s of big arrays. Workstation GC paused the window for 2 s in 35 s (gen0 collections 717); the server GC with a few heaps
          has a far larger budget for the young generation: 128 collections and 0.5 s of pause in the same run (plan/agent-findings/sl-2026-11-27.md). RetainVM is off and
          ConserveMemory is 5 because the shared PC has little memory: working set 3.7 GB against 4.7 GB with RetainVM, at the same pause (417 ms against 403 ms). -->
-    <!-- Experimental: the unfinished features (Perform, Pulse) are built only with -p:Experimental=true; the first public release leaves them out (plan/native-studio-experimental.md). -->
+    <!-- Experimental: the unfinished features (Perform, the scripted demos) are built only with -p:Experimental=true; the first public release leaves them out (plan/native-studio-experimental.md). -->
     <Experimental Condition="'$(Experimental)' == ''">false</Experimental>
     <ServerGarbageCollection>true</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>

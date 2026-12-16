@@ -317,8 +317,23 @@ internal static class ImportAmplet
         }
 
         // a pair builds its two outputs one after the other (the second mostly from the cache: they share their sources)
-        string takeId = await Build(source, role).ConfigureAwait(false);
-        (string TakeId, string Role)? rightTake = right is { } r ? (await Build(r.Block, r.Role).ConfigureAwait(false), r.Role) : null;
+        // ample 3 outside (not takes 16): an inner master of a float song gives the float mix it read, before the 16-bit step of FloatMaster; the inner song builds as it
+        // builds alone, with its own version, and only what it wrote as a float take stays float
+        bool outerFloat = song is not null && TakePrecision.MakesFloat(block, TakePrecision.ModeOf(song.FloatTakes, song.FloatAll));
+        (string TakeId, string Role) Floated(BlockNode output, string built, string port)
+        {
+            if (!outerFloat || doc.Project?.FloatTakes != true || output.Type != "master") return (built, port);
+            string? mix = bank.GetPlan(bank.GetTake(built).PlanId).Plan.Inputs.FirstOrDefault(i => i.Kind == "take")?.Id;
+            if (mix is null) return (built, port);
+            TakeDataRef? data = bank.GetTake(mix).Data.FirstOrDefault(d => d.Role is "audio" or "mix" or "out") ?? (bank.GetTake(mix).Data.Count > 0 ? bank.GetTake(mix).Data[0] : null);
+            if (data is null) return (built, port);
+            byte[] head = new byte[44];
+            using (Stream s = bank.OpenData(data.DataId)) s.ReadExactly(head);
+            return FloatTake.Is(head) ? (mix, data.Role) : (built, port);
+        }
+
+        (string takeId, role) = Floated(source, await Build(source, role).ConfigureAwait(false), role);
+        (string TakeId, string Role)? rightTake = right is { } r ? Floated(r.Block, await Build(r.Block, r.Role).ConfigureAwait(false), r.Role) : null;
         int stated = AmpleVersions.Of(doc);
         string[] steps = [.. AmpleVersions.Steps.Where(s => s.From >= stated).Select(s => s.Title)];
         // the block types of this song that a step reads differently: the song still sounds as it did (each step writes the old word)

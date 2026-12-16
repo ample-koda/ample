@@ -144,7 +144,7 @@ public sealed class PulseSamplerChokeTests
     {
         BlockNode node = made.Doc.Blocks.Single(b => b.Name == "lead");
         (int rate, int perBar) = BuildEngine.Clock(made.Doc);
-        StreamTiming timing = new(firstBar, perBar, rate, deviceRate, made.Doc.Project?.MeterNumerator ?? 4);
+        StreamTiming timing = new StreamTiming(firstBar, perBar, rate, deviceRate, made.Doc.Project?.MeterNumerator ?? 4, Ample.Language.AmpleVersions.Current, false, false);
         Dictionary<string, byte[]>? cuts = withCuts && StreamingInstruments.ChokeFeeds(node, made.Doc.Blocks).Count > 0
             ? StreamingInstruments.ChokeFeeds(node, made.Doc.Blocks).ToDictionary(f => f.Input, f => made.Notes[f.Block], StringComparer.Ordinal)
             : null;

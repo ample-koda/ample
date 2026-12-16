@@ -36,8 +36,14 @@ public sealed record RenderRequest(BlockNode Block, TemplateSpec Template, int S
     /// <summary>Gets the AMPLE version the song is written for (<c>ample N</c>): a renderer whose reading changed plays the old one for an older song (owner, 2026-12-07).</summary>
     public int AmpleVersion { get; init; } = Ample.Language.AmpleVersions.Current;
 
-    /// <summary>Gets a value indicating whether the song asks for float takes (<c>takes float</c>, <see cref="FloatTake.Makes"/>).</summary>
+    /// <summary>Gets a value indicating whether the song asks for float takes (<c>takes float</c>, <see cref="FloatTake.Makes(string, bool, FloatMode)"/>).</summary>
     public bool FloatTakes { get; init; }
+
+    /// <summary>Gets a value indicating whether every block with a float path keeps float takes (ample 3 without <c>takes 16</c>).</summary>
+    public bool FloatAll { get; init; }
+
+    /// <summary>Gets the take mode of the song (<see cref="TakePrecision.ModeOf"/>).</summary>
+    public FloatMode FloatMode => TakePrecision.BlockMode(TakePrecision.ModeOf(FloatTakes, FloatAll), Block.Parameters.FirstOrDefault(p => p.Name == "takes")?.Value);
 
     /// <summary>Gets the length of a bar in samples before it is rounded to whole samples (<see cref="SamplesPerBar"/>), or 0 when the caller does not give it.</summary>
     public double ExactSamplesPerBar { get; init; }
@@ -282,6 +288,10 @@ public static partial class BuiltInRenderers
     }
 
     /// <summary>Applies the <c>gain</c> parameter (dB) to the sound of a built-in instrument that has no sample set; 0 dB (or no parameter) leaves the samples as they are.</summary>
+    /// <summary>The audio of the built-in hits in a float song (ample 3): the hits added without a clip, the gain in double, a float take.</summary>
+    private static ValueTask<IReadOnlyList<RenderOutput>> FloatAudio(RenderRequest r, IReadOnlyList<ToneHit> hits, int gain) =>
+        ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, hits, null, gain, r.SampleRate))]);
+
     private static short[] WithGain(RenderRequest r, short[] buf)
     {
         int gain = ToneGain(r);
@@ -592,7 +602,7 @@ public static partial class BuiltInRenderers
             try { audio = await RenderMidiAudio(r, audioNotes, ppq, "pack:musescore-general", 0, file, tracks, cancellationToken, ties).ConfigureAwait(false); }
             catch (AmpleException ex) when (ex.DiagnosticCode == "AMP5311" && ex.Message.Contains("pack is not installed", StringComparison.Ordinal))
             {
-                audio = [new RenderOutput("audio", Wav.Encode(new short[checked(r.BarCount * r.SamplesPerBar)], r.SampleRate, cancellationToken))];
+                audio = [new RenderOutput("audio", InstrumentOut.Silence(checked(r.BarCount * r.SamplesPerBar), r.SampleRate, InstrumentOut.Floats(r.Block.Type, r), cancellationToken))];
                 warnings.Add("MIDI audio is silent because the GM SoundFont pack is not installed; run tools/fetch-gm-soundfont.mjs --download.");
             }
             warnings.AddRange(audio.Where(o => o.Role == "warnings").SelectMany(o => Encoding.UTF8.GetString(o.Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
@@ -735,6 +745,9 @@ public static partial class BuiltInRenderers
             string limiter = LimiterOf(request);
             long[] mixed = new long[checked(request.BarCount * request.SamplesPerBar)];
             long[]? mixedRight = null;   // made at the first stereo part: until then the sum is the same on both sides
+            bool floating = InstrumentOut.Floats(request.Block.Type, request);   // ample 3: the parts are summed in double, no limiter, a float take
+            double[] floatMixed = floating ? new double[mixed.Length] : [];
+            double[]? floatRight = null;
             bool monoAsked = AsksMono(request.Block);
             SampledInstruments.Gm renderer = new();
             List<string> warnings = [];
@@ -744,6 +757,31 @@ public static partial class BuiltInRenderers
                 IReadOnlyList<RenderOutput> outputs = await renderer.RenderAsync(gmRequest, cancellationToken).ConfigureAwait(false);
                 byte[] part = outputs.Single(o => o.Role == "audio").Data;
                 warnings.AddRange(outputs.Where(o => o.Role == "warnings").SelectMany(o => Encoding.UTF8.GetString(o.Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
+                if (floating)
+                {
+                    (float[] partLeft, float[] partRight, bool partStereo, _) = FloatTake.Decode(part);   // a 16-bit part is read as samples / 32768
+                    if (!monoAsked && partStereo)
+                    {
+                        floatRight ??= [.. floatMixed];
+                        for (int i = 0; i < floatMixed.Length; i++) { floatMixed[i] += partLeft[i] * 32768.0; floatRight[i] += partRight[i] * 32768.0; }
+                        continue;
+                    }
+
+                    if (!monoAsked || !partStereo)
+                    {
+                        for (int i = 0; i < floatMixed.Length; i++) floatMixed[i] += partLeft[i] * 32768.0;
+                    }
+                    else
+                    {
+                        // a stereo part in a mono midi block: its mono mix
+                        for (int i = 0; i < floatMixed.Length; i++) floatMixed[i] += (((double)partLeft[i] + partRight[i]) * 0.5) * 32768.0;
+                    }
+
+                    if (floatRight is not null) for (int i = 0; i < floatMixed.Length; i++) floatRight[i] += partLeft[i] * 32768.0;
+                    continue;
+                }
+
+                if (FloatTake.Is(part)) part = FloatTake.AsPcm16(part);   // a float part in a 16-bit midi block is read as 16 bits
                 if (!monoAsked && ChannelAudio.IsStereo(part))
                 {
                     // a part with a place in the stereo field (controller 10, pan generators, a note's pan) keeps it: the sum is stereo from here on
@@ -757,6 +795,12 @@ public static partial class BuiltInRenderers
                 for (int i = 0; i < mixed.Length; i++) mixed[i] += samples[i];
                 if (mixedRight is not null) for (int i = 0; i < mixed.Length; i++) mixedRight[i] += samples[i];
             }
+            if (floating)
+            {
+                return [new RenderOutput("audio", InstrumentOut.Float(floatMixed, floatRight, floatMixed.Length, request.SampleRate)),
+                    new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings.Distinct(StringComparer.Ordinal))))];
+            }
+
             short[] Limited(long[] sum) => [.. sum.Select(sample => FixedAudio.Limit(sample, limiter == "soft"))];
             byte[] wav = mixedRight is null
                 ? Wav.Encode(Limited(mixed), request.SampleRate)
@@ -851,7 +895,7 @@ public static partial class BuiltInRenderers
             try { audio = await Midi.RenderMidiAudio(r, notes, ppq, soundFont, gain, file, tracks, cancellationToken, ties).ConfigureAwait(false); }
             catch (AmpleException ex) when (ex.DiagnosticCode == "AMP5311" && ex.Message.Contains("pack is not installed", StringComparison.Ordinal))
             {
-                audio = [new RenderOutput("audio", Wav.Encode(new short[checked(r.BarCount * r.SamplesPerBar)], r.SampleRate, cancellationToken))];
+                audio = [new RenderOutput("audio", InstrumentOut.Silence(checked(r.BarCount * r.SamplesPerBar), r.SampleRate, InstrumentOut.Floats(r.Block.Type, r), cancellationToken))];
                 warnings.Add("MIDI audio is silent because the GM SoundFont pack is not installed.");
             }
             warnings.AddRange(audio.Where(o => o.Role == "warnings").SelectMany(o => Encoding.UTF8.GetString(o.Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
@@ -938,7 +982,7 @@ public static partial class BuiltInRenderers
                 // a kit that cannot be found plays silence, with the warning of AMP1129 (the checks of the editors and the CLI say the same); never the built-in sound
                 RenderOutput warning = new("warnings", Encoding.UTF8.GetBytes($"AMP1129: the kit '{missing}' is not found; the block plays silence."));
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(
-                    [new RenderOutput("audio", Wav.Encode(Buffer(r), r.SampleRate, cancellationToken)), warning, .. ChokeTimes.Outputs(r, [])]);
+                    [new RenderOutput("audio", SilentDrums(r, cancellationToken)), warning, .. ChokeTimes.Outputs(r, [])]);
             }
 
             if (DrumKitSources.IsSynth(DrumKitSources.KitOf(r.Block)))
@@ -976,10 +1020,16 @@ public static partial class BuiltInRenderers
                 throw new AmpleException("AMP5351", $"{r.Block.Name}: the kit {DrumKits.Legacy} has no choke groups; choose another kit or remove the choke sections of the voices.");
             }
 
+            if (InstrumentOut.Floats("drums", r)) return FloatAudio(r, HitsOf(r), 0);
             short[] buf = Buffer(r);
             ToneHit.AddInto(buf, HitsOf(r));
             return Audio(r, "audio", buf);
         }
+
+        private static byte[] SilentDrums(RenderRequest r, CancellationToken cancellationToken) =>
+            InstrumentOut.Floats("drums", r)
+                ? InstrumentOut.Silence(r.BarCount * r.SamplesPerBar, r.SampleRate, true, cancellationToken)
+                : Wav.Encode(Buffer(r), r.SampleRate, cancellationToken);
 
         /// <summary>
         /// The hits of the built-in drums in the order the take adds them: the hits of beat-A and beat-B bar by bar, then the hits of the voice grids (after the
@@ -1261,6 +1311,7 @@ public static partial class BuiltInRenderers
                 return SampledInstruments.Stereo(r, pass => SampledInstruments.Bass(pass, folder));
             }
 
+            if (InstrumentOut.Floats(BlockType, r)) return FloatAudio(r, HitsOf(r), ToneGain(r));
             short[] buf = Buffer(r);
             ToneHit.AddInto(buf, HitsOf(r));
             return Audio(r, "audio", WithGain(r, buf));
@@ -1316,6 +1367,7 @@ public static partial class BuiltInRenderers
                 return SampledInstruments.Stereo(r, pass => SampledInstruments.Keys(pass, folder));
             }
 
+            if (InstrumentOut.Floats(BlockType, r)) return FloatAudio(r, HitsOf(r), ToneGain(r));
             short[] buf = Buffer(r);
             ToneHit.AddInto(buf, HitsOf(r));
             return Audio(r, "audio", WithGain(r, buf));
@@ -1498,7 +1550,7 @@ public static partial class BuiltInRenderers
                 int[]? busCurve = blockType == "bus" && !muted ? VolumeRenderer.GainsOf(busText, r, mixLength) : null;
                 // the fader of the whole mix (Fader, the rule of the volume block): a knob 0..100 % times the bus gain; fixed, it is folded in, moving, it is read per sample
                 bool faded = Faded(r, mixLength, muted, ref busGain, ref busCurve);
-                if (FloatTake.Makes(blockType, false, r.FloatTakes))
+                if (FloatTake.Makes(blockType, false, r.FloatMode))
                 {
                     // ample 2: the sum stays float (no 16-bit step, no soft knee); the master rounds once
                     bool monoMix = r.Block.Parameters.FirstOrDefault(p => p.Name == "channels")?.Value.Trim().Trim('"') == "mono";
@@ -1592,16 +1644,21 @@ public static partial class BuiltInRenderers
 
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
+            bool floating = InstrumentOut.Floats("master", r);   // ample 3: the limiter in float, the master take stays float (no rounding, no dither)
             if (!r.Inputs.TryGetValue("mix", out byte[]? data))
             {
-                return Audio(r, "master", Buffer(r));
+                return floating
+                    ? ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("master", InstrumentOut.Silence(r.BarCount * r.SamplesPerBar, r.SampleRate, true, cancellationToken))])
+                    : Audio(r, "master", Buffer(r));
             }
 
             // the limiter parameter is the ceiling: peaks above it are pulled down (look-ahead, no clipping); quieter music passes untouched
             string text = r.Block.Parameters.FirstOrDefault(p => p.Name == "limiter")?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : r.Template.Parameters.GetValueOrDefault("limiter") ?? "-1 dB";
             int ceiling = Math.Clamp(Decibels.Hundredths(text, -100), -1200, 0);
             // a float mix (ample 2) is limited in float and rounded to 16 bits here, once, with TPDF dither; the master is seed-free, so the noise is the same in every song
-            byte[] limited = FloatTake.Is(data)
+            byte[] limited = floating
+                ? FloatMaster.RenderFloat(data, ceiling)
+                : FloatTake.Is(data)
                 ? FloatMaster.Render(data, ceiling, r.Seed, (long)(r.FirstBar - 1) * r.SamplesPerBar)
                 : AudioEffects.LimitAudio(data, ceiling);
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("master", Slice(r, limited))]);
@@ -1615,6 +1672,14 @@ public static partial class BuiltInRenderers
             if (!hasFrom && !hasTo) return audio;
             from = hasFrom ? Math.Max(from, 1) : r.FirstBar;
             to = hasTo ? to : r.FirstBar + r.BarCount - 1;
+            if (FloatTake.Is(audio))
+            {
+                (float[] fl, float[] fr, bool floatStereo, int floatRate) = FloatTake.Decode(audio);
+                long fromFrame = Math.Clamp((long)(from - r.FirstBar) * r.SamplesPerBar, 0, fl.Length), toFrame = Math.Clamp((long)(to - r.FirstBar + 1) * r.SamplesPerBar, fromFrame, fl.Length);
+                if (fromFrame == 0 && toFrame == fl.Length) return audio;
+                return FloatTake.Encode(fl[(int)fromFrame..(int)toFrame], floatStereo ? fr[(int)fromFrame..(int)toFrame] : null, floatRate);
+            }
+
             (StereoBuffer both, int rate) = ChannelAudio.Decode(audio);
             long start = Math.Clamp((long)(from - r.FirstBar) * r.SamplesPerBar, 0, both.Length), end = Math.Clamp((long)(to - r.FirstBar + 1) * r.SamplesPerBar, start, both.Length);
             if (start == 0 && end == both.Length) return audio;

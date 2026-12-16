@@ -5,6 +5,7 @@ import { exp, exp10, log } from './engine-math.mjs';   // EngineMath of the buil
 import { serverDb } from './server-int.mjs';
 import { compressorCurve } from './clientside-compressor-two.mjs';
 import { roundHalfEven } from './effect-sections.mjs';
+import { floatAll, step16 } from './float-all.mjs';
 import { NECTAR, nectarGains } from './clientside-compressor-nectar.mjs';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -52,8 +53,8 @@ export function keyLevels(keyAudio, keyFilter, length) {
   for (const channel of keyAudio.channels) {
     let state = 0;
     for (let i = 0; i < length && i < channel.length; i++) {
-      let v = Math.round(channel[i] * 32768);
-      if (a > 0) { state += Math.floor(a * (v - state) / 32768); v -= state; }
+      let v = step16(channel[i] * 32768);
+      if (a > 0) { state += floatAll() ? a * (v - state) / 32768 : Math.floor(a * (v - state) / 32768); v -= state; }
       level[i] = Math.max(level[i], Math.abs(v));
     }
   }
@@ -86,7 +87,7 @@ export async function compressorLawAudio(audio, params, keyAudio, signal, limits
   if (nectar) {
     // the law of kit 38 (nectarGains); the knee is 5.5 dB unless the block writes one
     signal?.throwIfAborted();
-    const whole = (x) => Math.round(x * 32768);
+    const whole = (x) => step16(x * 32768);
     const key = keyAudio ? keyLevels(keyAudio, params.keyFilter, length) : null;
     const detect = key
       ? [(i) => key[i]]
@@ -97,7 +98,7 @@ export async function compressorLawAudio(audio, params, keyAudio, signal, limits
     for (let i = 0; i < length; i++) {
       if ((i & 0xffff) === 0) { signal?.throwIfAborted(); await pause(); }
       const m = makeupAt(i);
-      for (let c = 0; c < channels.length; c++) output[c][i] = roundHalfEven(whole(channels[c][i]) * gains[i] * m) / 32768;
+      for (let c = 0; c < channels.length; c++) output[c][i] = (floatAll() ? whole(channels[c][i]) * gains[i] * m : roundHalfEven(whole(channels[c][i]) * gains[i] * m)) / 32768;
     }
     return { sampleRate: rate, channels: output };
   }
@@ -130,7 +131,7 @@ export async function compressorLawAudio(audio, params, keyAudio, signal, limits
       }
     }
     const m = makeupAt(i);
-    for (let c = 0; c < channels.length; c++) output[c][i] = roundHalfEven(channels[c][i] * 32768 * gain * m) / 32768;
+    for (let c = 0; c < channels.length; c++) output[c][i] = (floatAll() ? channels[c][i] * 32768 * gain * m : roundHalfEven(channels[c][i] * 32768 * gain * m)) / 32768;
   }
   return { sampleRate: rate, channels: output };
 }

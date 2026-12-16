@@ -428,7 +428,7 @@ public sealed record FusePlan(
     public static StreamTiming TimingOf(AmpleDocument doc, int deviceRate)
     {
         (int rate, int samplesPerBar) = Ample.Engine.Engine.BuildEngine.Clock(doc);
-        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), doc.Project?.FloatTakes == true);
+        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
     }
 
     /// <summary>The parameter reader of a block in a plan, with the dragged value when it is this block's.</summary>

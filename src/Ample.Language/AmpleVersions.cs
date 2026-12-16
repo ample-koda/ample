@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Ample.Language;
 
 /// <summary>
-/// The version of the language and of the built-in blocks ("AMPLE 3"): a whole number that only goes up when a change could alter how an existing song sounds or reads.
+/// The version of the language and of the built-in blocks ("AMPLE 4"): a whole number that only goes up when a change could alter how an existing song sounds or reads.
 /// A file states the one it was written for (<c>ample N</c> in the composition line); a song that says nothing is read as <see cref="Unstated"/>.
 /// A song is never upgraded behind its author's back: an older song is carried to the current version in memory, block by block, by its <see cref="UpgradeStep"/>s
 /// (<see cref="ForBuild"/>, used by everything that plays or builds), and its text only changes when its author migrates it (<see cref="AmpleMigration"/>, the same steps).
@@ -28,6 +28,15 @@ public static class AmpleVersions
     /// The first version whose songs get only a note (AMP1150), and only where a block reads differently now; an older song gets the warning AMP1133.
     /// </summary>
     public const int NotesOnlyFrom = 2;
+
+    /// <summary>
+    /// The first version whose takes are float everywhere (ample 3): every block that has a float path (<c>TakePrecision</c>) keeps its samples as 32-bit float between
+    /// blocks, unless the song says <c>takes 16</c>; <c>takes float ample-legacy-v0.2.2</c> keeps the four blocks of ample 2 (mixer, bus, volume, synth with sections).
+    /// </summary>
+    public const int FloatAllFrom = 3;
+
+    /// <summary>The word after takes float that keeps the float takes of ample 2 (four blocks) in an ample 3 song; the last release that had them is v0.2.2.</summary>
+    public const string LegacyFloat = "ample-legacy-v0.2.2";
 
     /// <summary>The oldest version this AMPLE still reads.</summary>
     public const int Oldest = 1;
@@ -175,6 +184,14 @@ public static class AmpleVersions
             + "writes math " + MathReading.Legacy + " into every block of those types that says nothing (#2515)",
             MathReading.Types,
             MathReading.KeepLegacy),
+
+        // ---- ample 2 -> 3, takes: the song line carries the change, the blocks keep their text; the migration writes takes 16 or takes float ample-legacy-v0.2.2 ----
+        new UpgradeStep(
+            2,
+            "Takes are 32-bit float between every block that has a float path in ample 3 (takes float is the default); ample 2 kept 16-bit takes, or float in four "
+            + "blocks with takes float: the step writes takes 16 into a song that says nothing, and takes float " + LegacyFloat + " into a song that says takes float",
+            new HashSet<string>(StringComparer.Ordinal),
+            b => b),
     ];
 
     // spec/templates drums.json, guitar.json: steps defaulted to 16 whatever the meter in ample 1; ample 2 uses four per beat (12 in 3/4, as the docs say)
@@ -305,8 +322,11 @@ public static class AmpleVersions
             ? b
             : WithParameters(b, [.. b.Parameters, new Parameter("kit", DrumKitCatalog.Legacy, b.Line)]);
 
-    /// <summary>The first version where plugins are on unless the song says otherwise (owner, 2026-12-15: off by default in ample 3).</summary>
-    public const int PluginsOnByDefaultFrom = 4;
+    /// <summary>
+    /// The first version where plugins are on unless the song says otherwise (owner, 2026-12-15: off by default before the float takes; 2026-12-16 the float
+    /// takes moved into ample 3).
+    /// </summary>
+    public const int PluginsOnByDefaultFrom = 3;
 
     /// <summary>Whether a song has plugins switched on: <c>features { plugins on|off }</c>, else by its version.</summary>
     /// <param name="doc">The song.</param>

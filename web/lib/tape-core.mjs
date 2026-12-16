@@ -3,6 +3,7 @@
 // engine-math.mjs as the engine takes them from EngineMath, so the doubles are the build's. @ample:tape
 import { REGISTER, logCore, pow, sinCosCore, tan } from './engine-math.mjs';
 import { GridScratch, gridClipped } from './sample-grid.mjs';
+import { floatAll } from './float-all.mjs';
 
 const PHI = 1.618033988749894848204586, TWO_PI = Math.PI * 2, UINT32_MAX = 4294967295;
 const f32 = Math.fround;
@@ -347,17 +348,19 @@ function spread() {
 
 // Math.Round of .NET (half to even) on the 16-bit grid, clipped as FixedAudio.Clip; and a float sample put on the grid of a 16-bit take
 export function to16(value) {
+  if (floatAll()) return value;   // float-all: no 16-bit step
   const scaled = value * 32768, floor = Math.floor(scaled), diff = scaled - floor;
   const rounded = diff < 0.5 ? floor : diff > 0.5 ? floor + 1 : (floor % 2 === 0 ? floor : floor + 1);
   return Math.max(-32768, Math.min(32767, rounded)) / 32768;
 }
 // to16 in place (frame[c] in and out): the live path returns no number (#2744)
 function toGrid(frame, c) {
+  if (floatAll()) return;
   const scaled = frame[c] * 32768, floor = Math.floor(scaled), diff = scaled - floor;
   const rounded = diff < 0.5 ? floor : diff > 0.5 ? floor + 1 : (floor % 2 === 0 ? floor : floor + 1);
   frame[c] = Math.max(-32768, Math.min(32767, rounded)) / 32768;
 }
-export const grid16 = (value) => Math.max(-32768, Math.min(32767, Math.round(value * 32768))) / 32768;
+export const grid16 = (value) => floatAll() ? value : Math.max(-32768, Math.min(32767, Math.round(value * 32768))) / 32768;
 
 /** The tape of a block, dust in front (TapeStream of the engine: the dust runs also at 0, where it hands the sound on as it is). */
 export class TapeStage {

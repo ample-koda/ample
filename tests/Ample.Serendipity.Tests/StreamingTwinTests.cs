@@ -903,7 +903,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         Assert.NotEqual(await Build(legacy), await Build(plain));
 
         // the live chain (Fuse) and Pulse's segment twins read through the same rule with the song's version
-        StreamTiming timing = new(1, 88200, 44100, 44100, 4, AmpleVersion: 2);
+        StreamTiming timing = new StreamTiming(1, 88200, 44100, 44100, 4, 2, false, false);
         int[] Live(BlockNode b, out int latency)
         {
             IStreamingEffect twin = StreamingEffects.Create("distortion", FuseParameters.Of(b, session!.Spec, songVersion: 2), 44100, 2, false, timing)!;
@@ -1213,7 +1213,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
     public void A_drum_kit_the_twin_cannot_make_plays_from_its_take(string line)
     {
         string SongOf(string body) => "composition \"t\" { ample 1  tempo 120 }\n\ndrums beat at 1 for 2 {\n" + body + "  pattern \"kick:x...\"\n}\n";
-        StreamTiming timing = new(1, 88200, 44100, 44100);
+        StreamTiming timing = Ample.Testing.TwinTimings.Sixteen(1, 88200, 44100, 44100);
         BlockNode block = session!.Parse(SongOf("  " + line + "\n")).Blocks.Single(b => b.Name == "beat");
         Assert.Null(StreamingInstruments.Create(block, session.Spec.Templates["drums"], null, timing, 2, 5, Path.GetTempPath()));
         BlockNode circuit = session.Parse(SongOf(string.Empty)).Blocks.Single(b => b.Name == "beat");
