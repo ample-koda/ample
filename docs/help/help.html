@@ -22034,7 +22034,7 @@ The answer says how many parts, notes and bars there are, the <strong>tempo</str
 <h2 id="concept-release--how-to-make-a-release">How to make a release</h2>
 <ol>
 <li><code>pwsh ample/tools/check-all.ps1 -Full</code> (or <code>bash ample/tools/check-all.sh --full</code>) is green on both systems. Full mode fails rather than silently omitting the VS Code grammar or browser-parity suites.</li>
-<li>Raise <code>&lt;Version&gt;</code> in <code>ample/Directory.Build.props</code> and <code>ample/editors/vscode/package.json</code>; write the notes in CHANGELOG.</li>
+<li>Raise <code>&lt;Version&gt;</code> in <code>ample/Directory.Build.props</code> and <code>ample/editors/vscode/package.json</code>; write the notes in <a href="" class="repo-ref" title="Not part of this help; see the repository file CHANGELOG.md">CHANGELOG</a>.</li>
 <li>Re-run the audits of <a href="#concept-security-review">Security review</a>.</li>
 <li>Tag <code>ample-v&lt;version&gt;</code>; the release workflow builds the artefacts on Windows, runs <code>tools/smoke-package.ps1</code>, and attaches the files and <code>SHA256SUMS.txt</code> to a <strong>draft</strong> release. Sign them with <code>pwsh ample/tools/package.ps1 -Sign</code> on the machine that has the signing key (<code>ample keys generate</code> once; the passphrase comes from <code>AMPLE_VAULT_PASSPHRASE</code>), and check with <code>ample verify --file &lt;artefact&gt;</code>.</li>
 <li>The owner reads the draft, then publishes it.</li>
