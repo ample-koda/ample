@@ -110,3 +110,6 @@ jobs:
           if ($bytes.Contains('PerformanceWindow')) { throw 'Serendipity still holds Perform.' }
           $info = (Get-Item (Join-Path $out 'Ample.Serendipity.exe')).VersionInfo
           "product $($info.ProductName) $($info.ProductVersion), file $($info.FileVersion)"
+      - name: Build the Studio UI tests (build only, they need a desktop and run in ui-tests.yml)
+        shell: pwsh
+        run: dotnet build tests/Ample.Serendipity.UiTests/Ample.Serendipity.UiTests.csproj -warnaserror --nologo

@@ -239,7 +239,7 @@ jobs:
           mkdir -p packs
           gh release download audio-packs-2 --repo ample-koda/ample --pattern '*.zip' --dir packs
           cp audio-packs/packs-index.json packs/packs-index.json
-          sh tools/build-sample-packs-deb.sh --zips packs --out debs --version 2.0
+          sh tools/build-sample-packs-deb.sh --zips packs --out debs --version 2.1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: debs

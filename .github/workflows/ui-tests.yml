@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   serendipity:
-    # Serendipity, the native Windows Studio (WPF): it is not in Ample.sln and only builds on Windows. (The release-variant build guard is the job serendipity-build in ci.yml.) The tests that start the real window are not run here.
+    # Serendipity, the native Windows Studio (WPF): it is in Ample.sln (without Experimental), its tests are not; they run only on Windows. (The release-variant build guard is the job serendipity-build in ci.yml.) The tests that start the real window are not run here.
     if: github.repository == 'ample-koda/ample' || github.event_name == 'workflow_dispatch'
     name: Serendipity (Windows)
     runs-on: windows-latest
