@@ -109,13 +109,13 @@ P['/'] = () => `
 <code>ample migrate &lt;file&gt; --write</code> (or the quick fix "Migrate to ample 3 (sound stays)") converts an older song and writes the
 legacy words that keep its sound, such as <code>math ample-legacy-v0.2.2</code>. A file without <code>ample N</code> is <code>AMP1118</code>.</td></tr>
 <tr><td><a href="#/learn/ample/language/float-takes"><code>takes float</code></a></td>
-<td>New in 0.3.0: takes of mixers, buses, volumes and synths with sections are stored as floats in ample 3.
+<td>New in 0.3.0: in ample 3 the takes of every block with a float path are stored as floats.
 <code>takes 16</code> keeps 16-bit takes. An ample 2 song keeps its bytes.</td></tr>
 <tr><td><a href="#/learn/ample/language/plugins"><code>plugin-instrument</code></a>,
 <a href="#/learn/ample/language/plugins"><code>plugin-effect</code></a></td>
 <td>New in 0.3.0:
 runs a CLAP, VST3 or legacy 2.x plugin from a song. The song names the plugin and its version; the file runs only after you approved it. The
-plugin state is saved in the song.</td></tr>
+plugin state is saved in the project.</td></tr>
 <tr><td><a href="#/learn/ample/language/pulse-settings"><code>pulse.cache</code></a></td>
 <td>New in 0.3.0: a project setting (MiB, 256 to 1048576, default 4096) that limits the disk space of each
 Pulse segment cache.</td></tr>
@@ -148,7 +148,8 @@ physical models of the Synthesis ToolKit, Plaits (24 engines) and Elements of Mu
 tape colour and flutter, a dark space reverb, and a rotating speaker.</td></tr>
 <tr><td><a href="#/learn/music/expert/miauw-the-singing-cat"><code>miauw</code></a>,
 <a href="#/learn/music/expert/delay-llama"><code>delay-llama</code></a></td>
-<td>Since 0.1.31: a cat that sings your notes, and a singing voice made from formants.</td></tr></table>
+<td><code>miauw</code> since 0.1.31: a cat that sings your notes.
+<code>delay-llama</code> since 0.1.0: a singing voice made from formants.</td></tr></table>
 <div class="foot"><span>AMPLE docs</span><span>Language version: 1.0 (provisional)</span></div>`;
 
 P['/guide/first-song'] = () => `

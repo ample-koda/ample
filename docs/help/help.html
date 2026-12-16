@@ -684,7 +684,7 @@ keeps warnings as warnings, also in a project whose settings say <code>&quot;str
 <p><code>composition &quot;waltz&quot; { ample 3  tempo 96  meter 3/4  master-seed 7 }</code>: the optional <code>meter</code> may stand anywhere in the braces (the settings come in any order; <code>ample fmt</code> writes ample, takes, tempo, meter, master-seed). Without it a song is in 4/4. The top number is the beats of a bar (1 to 16), the bottom number the note that gets a beat (2, 4, 8 or 16); anything else is AMP1120 and the song stays in 4/4.</p>
 <p>What follows from it, for the whole song: a bar lasts <code>4 x top / bottom</code> quarter-note beats (3/4 and 6/8: three, 5/4: five, 7/8: three and a half); <code>at 3 for 2</code> still counts bars; the beat of a note (<code>bar:beat:length:pitch:velocity</code>) runs from 0 up to the beats of the bar; <code>1bar</code> in the note language is one such bar; the grid of a <code>drums</code> pattern and of a sequencer row is sixteenth notes, so a bar has 12 steps in 3/4 (a pattern of 16 characters is cut after 12 in a 3/4 song, write 12); <code>chords Am.F</code> shares a bar between two chords; a note value such as <code>1/16</code> stays a fraction of a whole note (four beats) in every meter; the tempo is quarter notes per minute in every meter, so 6/8 at 120 is a bar of three quarter notes (1.5 seconds).</p>
 <p>The studio follows the meter: the piano roll (the bar lines, the snap to a bar, the metronome accent), the step grid of the drum and strum editors (12 steps in 3/4), the lengths shown in seconds, and the local preview in the browser all use the beats of the bar. One meter for the whole song: a change of meter inside a song, and a meter per clip, are not built; MIDI import and export use the meter of the file: the module is cut at the bar lines of its first time signature, the converter records it as <code>meter=N/D</code> and warns that the song using the module must say the same meter, and the export reads it back so the notes return on the same ticks. A file that changes meter inside gets one meter and a warning.</p>
-<p><strong>Takes in ample 3.</strong> Nothing written is float takes for every block that has a float path (<code>TakePrecision</code>; today mixer, bus, volume, synth with sections). <code>takes 16</code> keeps 16-bit takes in any version. <code>takes float ample-legacy-v0.2.2</code> keeps the four blocks of ample 2 in an ample 3 song (AMP1155 for any other word). Migration 3 to 4 writes <code>takes 16</code> or the legacy word, and <code>plugins off</code> where the song writes no plugins, so the song sounds as before.</p>
+<p><strong>Takes in ample 3.</strong> Nothing written is float takes for every block that has a float path (<code>TakePrecision</code>: nearly every sound block; note, curve and text blocks and the model blocks stay 16-bit). <code>takes 16</code> keeps 16-bit takes in any version. <code>takes float ample-legacy-v0.2.2</code> keeps the four blocks of ample 2 in an ample 3 song (AMP1155 for any other word). Migration 3 to 4 writes <code>takes 16</code> or the legacy word, and <code>plugins off</code> where the song writes no plugins, so the song sounds as before.</p>
 </section>
 <section class="page" id="language-04-types-and-ports" data-title="04 Types and ports">
 <h1>04 Types and ports</h1>
@@ -5351,7 +5351,7 @@ duplicate or conflicting tie identities are rejected. Expanded <code>tie-id</cod
 <div class="code"><span class="badge ok">example: compiles</span><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code class="language-amplet"><span class="tk-c"># ACE-Step generation stays on the configured server; effects after the existing take can preview locally.</span>
 <span class="tk-k">composition</span> <span class="tk-s">&quot;ACE music hybrid preview&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">tempo</span> <span class="tk-n">96</span>  <span class="tk-k">master-seed</span> <span class="tk-n">20261017</span> <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}</span>
 
 <span class="tk-t">lyrics</span> words <span class="tk-p">{</span>
   lang en
@@ -5436,7 +5436,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 <div class="code"><span class="badge ok">example: compiles</span><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code class="language-amplet"><span class="tk-c"># ACE voice synthesis stays on the configured server; this demo makes the vocal-only and local post-effect path explicit.</span>
 <span class="tk-k">composition</span> <span class="tk-s">&quot;AI voice hybrid preview&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">tempo</span> <span class="tk-n">96</span>  <span class="tk-k">master-seed</span> <span class="tk-n">20261017</span> <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}</span>
 
 <span class="tk-t">lyrics</span> words <span class="tk-p">{</span>
   lang en
@@ -5864,7 +5864,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 <div class="code"><span class="badge ok">example: compiles</span><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code class="language-amplet"><span class="tk-c"># Schema/routing example only: the bundled ACE-Step plugin does not currently declare a choir renderer.</span>
 <span class="tk-k">composition</span> <span class="tk-s">&quot;Choir preview boundary&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">tempo</span> <span class="tk-n">96</span>  <span class="tk-k">master-seed</span> <span class="tk-n">20261017</span> <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}</span>
 
 <span class="tk-t">lyrics</span> words <span class="tk-p">{</span>
   lang en
@@ -11155,13 +11155,13 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.1</span></p>
 <p>Under strict (strict on in the composition line, or &quot;strict&quot;: true in the project settings) every check directive that switches a warning off says why, after --.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1014</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  strict <span class="tk-k">on</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
+<div class="code"><span class="badge bad">example: AMP1014</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">strict</span> <span class="tk-k">on</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 <span class="tk-k">lint</span> <span class="tk-p">{</span> L001 <span class="tk-k">off</span> <span class="tk-p">}</span>
 <span class="tk-t">volume</span> v <span class="tk-p">{</span>
   gain <span class="tk-n">54</span> dB   <span class="tk-c">#ample-check: disable-line AMP2021</span>
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  strict <span class="tk-k">on</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">strict</span> <span class="tk-k">on</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 <span class="tk-k">lint</span> <span class="tk-p">{</span> L001 <span class="tk-k">off</span> <span class="tk-p">}</span>
 <span class="tk-t">volume</span> v <span class="tk-p">{</span>
   gain <span class="tk-n">54</span> dB   <span class="tk-c">#ample-check: disable-line AMP2021 -- cut on purpose</span>
@@ -11264,9 +11264,9 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
 <p>The settings line holds plugin settings of this song as pairs of plugin.name and a value, for example settings { acestep.synthModel sft }. Text with spaces goes in quotes.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1112</span><pre><code class="language-amplet">settings <span class="tk-p">{</span> synthModel sft <span class="tk-p">}</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP1112</span><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> synthModel sft <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">settings <span class="tk-p">{</span> acestep.synthModel sft <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.synthModel sft <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1113"><h2><code>AMP1113</code> View kept in comment lines</h2>
 <p><span class="badge warn">info</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
@@ -11274,7 +11274,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP1113</span><pre><code class="language-amplet"><span class="tk-c"># view pin kick</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   pin kick
 <span class="tk-p">}</span></code></pre></div>
 </article>
@@ -11298,11 +11298,11 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
 <p>The view block keeps what the editors remember of the song besides its sound: group &lt;id&gt; { title, member, x, y, label lines }, size &lt;block&gt; &lt;scale&gt;, pin &lt;block&gt;, section &quot;&lt;name&gt;&quot; at &lt;bar&gt; for &lt;bars&gt;, line &lt;block&gt; &quot;&lt;name&gt;&quot; and order &lt;block&gt; .... The song does not depend on it.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1114</span><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><span class="badge bad">example: AMP1114</span><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   colour red
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   pin kick
 <span class="tk-p">}</span></code></pre></div>
 </article>
@@ -11648,7 +11648,7 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
 <p>The song chooses a model that does not work with a value one of its blocks states. For a turbo model of the ACE-Step plugin that is a CFG guidance other than 1; the build refuses it. The editors mark the line and offer a quick fix that writes the value the model uses. Choose a Base or SFT model to use guidance above 1.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP2014</span><pre><code class="language-amplet">settings <span class="tk-p">{</span> acestep.backend server  acestep.synthModelFile acestep-v15-turbo-Q5_K_M.gguf <span class="tk-p">}</span>  ...  guidance <span class="tk-n">7</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP2014</span><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.backend server  acestep.synthModelFile acestep-v15-turbo-Q5_K_M.gguf <span class="tk-p">}</span>  ...  guidance <span class="tk-n">7</span></code></pre></div>
 <h3>Right</h3>
 <div class="code"><pre><code class="language-amplet">guidance <span class="tk-n">1</span></code></pre></div>
 </article>
@@ -11656,7 +11656,7 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <p><span class="badge warn">warning</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
 <p>The song uses a plugin that wants every song to state some settings itself (for the ACE-Step plugin: acestep.backend, how the sound is made). The editors offer a quick fix that writes the project default into the settings line. Without it the block fails to build with AMP5370.</p>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP2012"><h2><code>AMP2012</code> Invalid structured MIDI notes</h2>
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
@@ -12126,9 +12126,9 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
 <p>Settings that name a program, a folder or a server reach out of the project: a song may not set them. Set them in the plugin settings of the project; each machine approves them once.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP5372</span><pre><code class="language-amplet">settings <span class="tk-p">{</span> acestep.aceBinFolder C:/somewhere <span class="tk-p">}</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP5372</span><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.aceBinFolder C:/somewhere <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">settings <span class="tk-p">{</span> acestep.backend cli <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.backend cli <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP5373"><h2><code>AMP5373</code> The plugin settings of the project need your approval</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -12418,7 +12418,7 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
 <p>A plugin marked a setting as required and this song has no value for it. Plugin settings belong to the song; the project-level settings are only the defaults for new songs. Use the quick fix to copy the project default into the song (the settings line), or set it in the plugin settings of this song.</p>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">settings <span class="tk-p">{</span> acestep.endpoint <span class="tk-s">&quot;http://127.0.0.1:8085&quot;</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> acestep.endpoint <span class="tk-s">&quot;http://127.0.0.1:8085&quot;</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP5100"><h2><code>AMP5100</code> Joined audio exceeds ten minutes</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -12534,7 +12534,7 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP5494</span><pre><code class="language-amplet"><span class="tk-k">ample</span> build song.amplet --set colour=red</code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet"><span class="tk-k">ample</span> build song.amplet --set strict=true</code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">ample</span> build song.amplet --set <span class="tk-k">strict</span>=true</code></pre></div>
 </article>
 <article class="card" id="AMP5495"><h2><code>AMP5495</code> Project folder not empty</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -13183,9 +13183,9 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <p><span class="badge warn">warning</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
 <p>A song may lower a limit or raise it up to the cap of the server, never above it; the cap is used.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP2071</span><pre><code class="language-amplet">settings <span class="tk-p">{</span> limits.fuel <span class="tk-n">999999999999</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP2071</span><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> limits.fuel <span class="tk-n">999999999999</span> <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">settings <span class="tk-p">{</span> limits.fuel <span class="tk-n">5000000</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> limits.fuel <span class="tk-n">5000000</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP2072"><h2><code>AMP2072</code> Baked value changed by hand</h2>
 <p><span class="badge warn">warning</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -13217,7 +13217,7 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP5711</span><pre><code class="language-amplet">a huge loop</code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">a smaller loop<span class="tk-p">,</span> or settings <span class="tk-p">{</span> limits.fuel N <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet">a smaller loop<span class="tk-p">,</span> or <span class="tk-k">settings</span> <span class="tk-p">{</span> limits.fuel N <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP5712"><h2><code>AMP5712</code> Stack depth</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -13306,7 +13306,7 @@ notes ... f(<span class="tk-n">1</span>)</code></pre></div>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP5713</span><pre><code class="language-amplet">repeating a long clip thousands of times</code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">a shorter result<span class="tk-p">,</span> or settings <span class="tk-p">{</span> limits.memory <span class="tk-n">256</span> <span class="tk-p">}</span> (never above the cap of the server)</code></pre></div>
+<div class="code"><pre><code class="language-amplet">a shorter result<span class="tk-p">,</span> or <span class="tk-k">settings</span> <span class="tk-p">{</span> limits.memory <span class="tk-n">256</span> <span class="tk-p">}</span> (never above the cap of the server)</code></pre></div>
 </article>
 <article class="card" id="AMP5720"><h2><code>AMP5720</code> A recipe input does not come from a render output</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -13400,10 +13400,10 @@ notes ... f(<span class="tk-n">1</span>)</code></pre></div>
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
 <p>A capabilities.&lt;name&gt; setting names a capability that does not exist, has a value other than on or off, switches on a capability that the server or the project forbids, or switches on a capability that was turned off earlier (an explicit off is permanent and the capability stays off).</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP2076</span><pre><code class="language-amplet">settings <span class="tk-p">{</span> capabilities.environment <span class="tk-k">off</span> <span class="tk-p">}</span>
-settings <span class="tk-p">{</span> capabilities.environment <span class="tk-k">on</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP2076</span><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> capabilities.environment <span class="tk-k">off</span> <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> capabilities.environment <span class="tk-k">on</span> <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">settings <span class="tk-p">{</span> capabilities.environment <span class="tk-k">off</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> capabilities.environment <span class="tk-k">off</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP2077"><h2><code>AMP2077</code> Capability denied</h2>
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
@@ -13411,7 +13411,7 @@ settings <span class="tk-p">{</span> capabilities.environment <span class="tk-k"
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP2077</span><pre><code class="language-amplet">environment(<span class="tk-s">&quot;AMPLE_KEY&quot;</span>)   (capability environment is <span class="tk-k">off</span> by default)</code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">settings <span class="tk-p">{</span> capabilities.environment <span class="tk-k">on</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">settings</span> <span class="tk-p">{</span> capabilities.environment <span class="tk-k">on</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP2078"><h2><code>AMP2078</code> Helper name</h2>
 <p><span class="badge warn">warning</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
@@ -14137,11 +14137,11 @@ helper f() <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP6030</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span>  <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> logging.level loud <span class="tk-p">}</span></code></pre></div>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> logging.level loud <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
 <div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span>  <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> logging.level debug <span class="tk-p">}</span></code></pre></div>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> logging.level debug <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP6032"><h2><code>AMP6032</code> A logging or assertion option on something that is not a component instance</h2>
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
@@ -14226,7 +14226,7 @@ helper f() <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP6004</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> diagnostics.assertions <span class="tk-k">on</span> <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> diagnostics.assertions <span class="tk-k">on</span> <span class="tk-p">}</span>
 
 helper f(Int n) <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
   assert n &gt; <span class="tk-n">0</span><span class="tk-p">,</span> <span class="tk-s">&quot;n must be positive&quot;</span>
@@ -14235,7 +14235,7 @@ helper f(Int n) <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
 <h3>Right</h3>
 <div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> diagnostics.assertions <span class="tk-k">on</span> <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> diagnostics.assertions <span class="tk-k">on</span> <span class="tk-p">}</span>
 
 helper f(Int n) <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
   assert n &gt; <span class="tk-n">0</span><span class="tk-p">,</span> <span class="tk-s">&quot;n must be positive&quot;</span>
@@ -14248,7 +14248,7 @@ helper f(Int n) <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP6018</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> diagnostics.assertions <span class="tk-k">on</span> <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> diagnostics.assertions <span class="tk-k">on</span> <span class="tk-p">}</span>
 
 helper f() <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
   var i = <span class="tk-n">0</span>
@@ -14259,7 +14259,7 @@ helper f() <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
 <h3>Right</h3>
 <div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
-settings <span class="tk-p">{</span> diagnostics.assertions <span class="tk-k">on</span> <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> diagnostics.assertions <span class="tk-k">on</span> <span class="tk-p">}</span>
 
 helper f() <span class="tk-p">-&gt;</span> Int <span class="tk-p">{</span>
   var i = <span class="tk-n">0</span>
@@ -15020,7 +15020,7 @@ component koda.notes.twice version <span class="tk-n">1.0</span>.0 <span class="
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
 <div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;p&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
-settings <span class="tk-p">{</span> audio.latencyCompensation <span class="tk-k">on</span> <span class="tk-p">}</span>
+<span class="tk-k">settings</span> <span class="tk-p">{</span> audio.latencyCompensation <span class="tk-k">on</span> <span class="tk-p">}</span>
 
 <span class="tk-t">midi-clip</span> a <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">1</span> <span class="tk-p">{</span>
   notes <span class="tk-n">1</span>:<span class="tk-n">0</span>:<span class="tk-n">1</span>:<span class="tk-n">60</span>:<span class="tk-n">100</span>
@@ -15050,11 +15050,11 @@ settings <span class="tk-p">{</span> audio.latencyCompensation <span class="tk-k
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.1</span></p>
 <p>A section of the view block starts at bar 1 or later, lasts at least one bar and ends by bar 256 (the same limit as a part of a block).</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1121</span><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><span class="badge bad">example: AMP1121</span><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   section <span class="tk-s">&quot;Drop&quot;</span> <span class="tk-k">at</span> <span class="tk-n">0</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   section <span class="tk-s">&quot;Drop&quot;</span> <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
 <span class="tk-p">}</span></code></pre></div>
 </article>
@@ -15062,12 +15062,12 @@ settings <span class="tk-p">{</span> audio.latencyCompensation <span class="tk-k
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.1</span></p>
 <p>Two sections of the view block cover the same bar. Sections lie one after the other.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1122</span><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><span class="badge bad">example: AMP1122</span><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   section <span class="tk-s">&quot;A&quot;</span> <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
   section <span class="tk-s">&quot;B&quot;</span> <span class="tk-k">at</span> <span class="tk-n">5</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   section <span class="tk-s">&quot;A&quot;</span> <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
   section <span class="tk-s">&quot;B&quot;</span> <span class="tk-k">at</span> <span class="tk-n">9</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
 <span class="tk-p">}</span></code></pre></div>
@@ -15076,12 +15076,12 @@ settings <span class="tk-p">{</span> audio.latencyCompensation <span class="tk-k
 <p><span class="badge warn">warning</span> <span class="badge">static</span> <span class="badge">since 1.1</span></p>
 <p>Two sections of the view block have the same name. It does no harm, but they are hard to tell apart.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1123</span><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><span class="badge bad">example: AMP1123</span><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   section <span class="tk-s">&quot;A&quot;</span> <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
   section <span class="tk-s">&quot;A&quot;</span> <span class="tk-k">at</span> <span class="tk-n">9</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">view <span class="tk-p">{</span>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">view</span> <span class="tk-p">{</span>
   section <span class="tk-s">&quot;A&quot;</span> <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
   section <span class="tk-s">&quot;B&quot;</span> <span class="tk-k">at</span> <span class="tk-n">9</span> <span class="tk-k">for</span> <span class="tk-n">8</span>
 <span class="tk-p">}</span></code></pre></div>
@@ -15127,44 +15127,44 @@ osc <span class="tk-n">2</span> <span class="tk-p">{</span> wave sine <span clas
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 2.0</span></p>
 <p>The composition line knows two take formats: takes float and takes 16. Without it every take is 16-bit before ample 3 and float in ample 3.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1142</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  takes <span class="tk-n">24</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP1142</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">takes</span> <span class="tk-n">24</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  takes <span class="tk-n">16</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">takes</span> <span class="tk-n">16</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1143"><h2><code>AMP1143</code> takes float needs ample 2</h2>
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 2.0</span></p>
 <p>Float takes (a mixer, bus, volume and a synth with sections keep float, the master rounds once with dither) come with ample 2. An ample 1 song keeps 16-bit takes.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1143</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  takes float  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP1143</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">1</span>  <span class="tk-k">takes</span> float  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  takes float  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">takes</span> float  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1155"><h2><code>AMP1155</code> An unknown legacy float word</h2>
-<p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 4.0</span></p>
+<p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 3.0</span></p>
 <p>takes float may be followed by ample-legacy-v0.2.2: float takes in the four blocks of ample 2 (mixer, bus, volume, synth with sections) in an ample 3 song. No other word is known.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1155</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  takes float ample-legacy-v9  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP1155</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">takes</span> float ample-legacy-v9  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  takes float ample-legacy-v0.2.2  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;song&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">takes</span> float ample-legacy-v0.2.2  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">7</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1151"><h2><code>AMP1151</code> takes on a block needs ample 3</h2>
-<p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 4.0</span></p>
+<p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 3.0</span></p>
 <p>A block can keep its own take format with takes 16 or takes float from ample 3 on.</p>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP1151</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;s&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
 <span class="tk-t">eq</span> e <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">1</span> <span class="tk-p">{</span>
-  takes <span class="tk-n">16</span>
+  <span class="tk-k">takes</span> <span class="tk-n">16</span>
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
 <div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;s&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
 <span class="tk-t">eq</span> e <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">1</span> <span class="tk-p">{</span>
-  takes <span class="tk-n">16</span>
+  <span class="tk-k">takes</span> <span class="tk-n">16</span>
 <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1153"><h2><code>AMP1153</code> A block rounds a float take to 16 bit</h2>
-<p><span class="badge warn">info</span> <span class="badge">static</span> <span class="badge">since 4.0</span></p>
+<p><span class="badge warn">info</span> <span class="badge">static</span> <span class="badge">since 3.0</span></p>
 <p>A block of a float song reads a float take and has no float path, so the chain rounds to 16 bit there. Write takes 16 on the block to keep it on purpose.</p>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP1153</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;s&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
@@ -15182,24 +15182,24 @@ osc <span class="tk-n">2</span> <span class="tk-p">{</span> wave sine <span clas
 <span class="tk-p">}</span>
 
 <span class="tk-t">chorus</span> c <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">1</span> <span class="tk-p">{</span>
-  takes <span class="tk-n">16</span>
+  <span class="tk-k">takes</span> <span class="tk-n">16</span>
   audio &lt;- m.audio
 <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1154"><h2><code>AMP1154</code> An unknown take format of a block</h2>
-<p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 4.0</span></p>
+<p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 3.0</span></p>
 <p>The takes of a block is 16 or float.</p>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP1154</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;s&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
 <span class="tk-t">eq</span> e <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">1</span> <span class="tk-p">{</span>
-  takes <span class="tk-n">24</span>
+  <span class="tk-k">takes</span> <span class="tk-n">24</span>
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
 <div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;s&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
 <span class="tk-t">eq</span> e <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">1</span> <span class="tk-p">{</span>
-  takes <span class="tk-n">16</span>
+  <span class="tk-k">takes</span> <span class="tk-n">16</span>
 <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1147"><h2><code>AMP1147</code> A note on its own line needs ample 2</h2>
@@ -15226,9 +15226,9 @@ osc <span class="tk-n">2</span> <span class="tk-p">{</span> wave sine <span clas
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.1</span></p>
 <p>strict in the composition line is on (every warning counts as an error) or off (warnings stay warnings, also in a project that says strict). Left out, the project decides.</p>
 <h3>Wrong</h3>
-<div class="code"><span class="badge bad">example: AMP1144</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  strict yes  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><span class="badge bad">example: AMP1144</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">strict</span> yes  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  strict <span class="tk-k">on</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">strict</span> <span class="tk-k">on</span>  <span class="tk-k">tempo</span> <span class="tk-n">120</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1145"><h2><code>AMP1145</code> Two | in a row in a drum pattern</h2>
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 2.0</span></p>
@@ -15379,7 +15379,7 @@ osc <span class="tk-n">2</span> <span class="tk-p">{</span> wave sine <span clas
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP1126</span><pre><code class="language-amplet">osc <span class="tk-n">9</span> <span class="tk-p">{</span> wave saw <span class="tk-p">}</span>   (the ninth oscillator with the default of <span class="tk-n">8</span>)</code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet">limits <span class="tk-p">{</span> oscillators <span class="tk-n">9</span> <span class="tk-p">}</span> in the <span class="tk-k">project</span> settings<span class="tk-p">,</span> or one oscillator fewer</code></pre></div>
+<div class="code"><pre><code class="language-amplet">limits <span class="tk-p">{</span> oscillators <span class="tk-n">9</span> <span class="tk-p">}</span> in the <span class="tk-k">project</span> <span class="tk-k">settings</span><span class="tk-p">,</span> or one oscillator fewer</code></pre></div>
 </article>
 <article class="card" id="AMP1127"><h2><code>AMP1127</code> Default drum kit</h2>
 <p><span class="badge warn">info</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>

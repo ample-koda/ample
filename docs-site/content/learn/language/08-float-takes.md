@@ -9,7 +9,7 @@ A take is the sound a block has built. Until ample 2, every take was 16 bit: a v
 
 ## In ample 3
 
-A song of `ample 3` with no `takes` line has float takes for every block that has a float path: mixer, bus, volume and a synth with sections, and more blocks as they get a float path. The mixer and the bus add in float, without the soft knee of the 16-bit version. The master rounds the float mix to 16 bits once, with dither.
+A song of `ample 3` with no `takes` line has float takes for every block that has a float path: most blocks that make or change sound. Blocks that only carry notes, curves or text, and blocks that get 16-bit files from a model (`ace-music`, `ai-voice`, `voice-clone`, `choir`), stay 16 bit. The mixer and the bus add in float, without the soft knee of the 16-bit version. The master limits in float and keeps a float take. The 16-bit step, with dither, happens in the 16-bit export and in the player.
 
 {{amplet+ A song with float takes}}
 composition "Float takes" { ample 3  takes float  tempo 100  master-seed 20261017 }
@@ -49,6 +49,6 @@ A song of ample 1 or ample 2 keeps its bytes. Any other word after `takes float`
 
 ## Export
 
-A song with float takes can be exported as 24-bit or 32-bit float WAV. The export reads the float mix before the 16-bit step. The export window offers the limiter and the dither. An imported amplet brings in its float master as it was built.
+A song with float takes can be exported as 24-bit or 32-bit float WAV. The export reads the float mix before the 16-bit step. The export window offers the limiter and the dither. The limiter can be switched off only with 32-bit float.
 
 {{ample Related | /learn/ample/language/ample-3-and-migration=Ample 3 and migration, /learn/ample/language/pulse-settings=Pulse settings}}

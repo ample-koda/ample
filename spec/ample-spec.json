@@ -8,7 +8,7 @@
     "chords.json": "d6857b91542c54f6f84a1cd813ee23ccce3fd57d17c7d34f7635f8969498fd05",
     "classes.json": "5645631a0869b57ee08e3922fa21e9e434122b3f751e5ea222722f6f96babb59",
     "demo/demo.amplet": "cdda3dad955e387e1a342fb6de040c13625a2a233d1709050f6b8f5eb7633777",
-    "diagnostics.json": "eab50cb04dec836545fd5c8c05f5c2ac69c5612322c53a3d047b2bf1bb555bd6",
+    "diagnostics.json": "464c8fd91cd4882c3aa4a9ef46314800598582792cb65eeb55dd4d1080d6fcf6",
     "drum-kits.json": "8537379646cce7eb7c3bce3d08accb8faadb11f696d32fce22bcde506b79cf7a",
     "failure-classes.json": "7846842bdc8e0bb9f0bb44b51e0b45c278b9f1e62f31590d15bf581634fa31f5",
     "grammar.ebnf": "0729323adb655e9dd69117db09302b0a402ee82c6e0fa9e5c8c55ebf64d6f029",
@@ -133,7 +133,7 @@
     "templates/voice-clone.json": "34a64c8e59ad971618e400f8e6ee0651977bda6fd9035f3e53ca64bf94bca987",
     "templates/volume.json": "a05fc123e76fdf7387b5f2989c874e70cc04338a5dc474117c200424047eace5",
     "templates/width.json": "804ef9767e7b9d4ca90640c1e631b861826b040e71d5d36d26f4613fe42c0174",
-    "tokens.json": "42243c57153572b281b59a000a1ff7ba45ed309798f4d08a59cef82094a279eb",
+    "tokens.json": "9371ca45692eefd1eb49e077ce08d9393fb19ba799cc09accef40d80b6af1f3a",
     "types.json": "6d3ba6caa57b78df4045cbe5ea563b008bcc6dd690d975d268c8444cdb5b8352",
     "version.json": "0cb287fd9d9cf418a8b90307122bf95259bbdec79d556de6688b6484d3ef6065"
   }
