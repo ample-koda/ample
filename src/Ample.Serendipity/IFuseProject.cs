@@ -102,11 +102,6 @@ public interface IFuseProject
     Task<(byte[]? Data, int Bars, string Message)> BuildBlockDataAsync(
         string songPath, string text, string block, string output, CancellationToken cancellationToken = default);
 
-    /// <summary>Whether the data of a sound a build gave is still there (a clean-up or a move can remove it).</summary>
-    /// <param name="source">The block and its take data.</param>
-    /// <returns>False when opening it would fail because the data is gone.</returns>
-    bool HasSound(WaveSource source) => true;
-
     /// <summary>Opens the sound a build gave as a seekable WAV stream; the caller disposes it.</summary>
     /// <param name="source">The block and its take data.</param>
     /// <param name="cancellationToken">Stops the read.</param>

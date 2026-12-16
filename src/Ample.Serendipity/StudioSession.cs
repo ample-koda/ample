@@ -1072,13 +1072,6 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         }
     }
 
-    /// <inheritdoc/>
-    public bool HasSound(WaveSource source)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        return Takebank.Open(Fs, Clock, ProjectRoot).DataExists(source.DataId);
-    }
-
     /// <summary>Opens the sound of one block (its take) as a seekable WAV stream, to play it on its own; the caller disposes it.</summary>
     /// <param name="source">The block and its take data.</param>
     /// <param name="cancellationToken">Stops the read.</param>
