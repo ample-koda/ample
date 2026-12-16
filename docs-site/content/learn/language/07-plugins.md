@@ -9,6 +9,8 @@ A plugin is a program made by someone else that makes or changes sound: a synthe
 
 Plugins run in the native Studio. The web version, a server and the command line do not run them: they play the stored take of the block, and say so when there is none.
 
+{{shot studio-native-dark | The native Studio | The Studio (Serendipity) with a song as a graph of blocks, in the dark theme.}}
+
 ## Use a plugin in a song
 
 {{amplet A plugin instrument and a plugin effect}}

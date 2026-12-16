@@ -9,6 +9,8 @@ With Build and play, AMPLE makes the sound first and then plays it. Pulse starts
 
 Pulse is experimental. A standard release of the Studio has no Pulse button. It has been tried on Windows only. To use it, switch on Fuse in the header, then Pulse, and play the song. The song needs a master block.
 
+{{shot studio-native-neon | The Pulse button in the Studio | The header of the Studio (neon theme): Build, Fuse and Pulse next to the transport.}}
+
 ## The modes
 
 | You want to | Mode | What you give up |
