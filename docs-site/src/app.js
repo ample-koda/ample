@@ -29,10 +29,12 @@ P['/philosophy/reproducible'] = () => `<div class="crumbs">Philosophy</div><h1>R
 <p class="lead">Build a song twice and you get the same sound. That is the starting point, not a feature you switch on.</p>
 <h2 id="w">What it takes</h2>
 <table><tr><th>Part</th><th>How AMPLE does it</th></tr>
-<tr><td>Chance</td><td>AMPLE has its own random numbers, the same on every machine, with a master seed in the song. Every block gets its own seed, derived from its name.</td></tr>
+<tr><td>Chance</td>
+<td>AMPLE has its own random numbers, the same on every machine, with a master seed in the song. Every block gets its own seed, derived from its name.</td></tr>
 <tr><td>Tools</td><td>Every tool that makes sound is recorded with its version, so a take says what made it.</td></tr>
 <tr><td>Files</td><td>The recordings a song uses are recorded by what is in them, not by their name.</td></tr>
-<tr><td>Changes</td><td>When a different result is wanted, you say so: <code>allow nondeterministic</code> or <code>refresh</code>, and the report shows it.</td></tr></table>
+<tr><td>Changes</td>
+<td>When a different result is wanted, you say so: <code>allow nondeterministic</code> or <code>refresh</code>, and the report shows it.</td></tr></table>
 <div class="note"><b>Why not just save the audio?</b> Audio is big, and it is the result. The text and its seeds are the recipe. With the recipe you can change one thing and keep the rest.</div>
 ${pn(['','Why AMPLE exists'], ['/plan-first','The plan comes first'])}`;
 P['/philosophy/plan-first'] = () => `<div class="crumbs">Philosophy</div><h1>The plan comes first</h1>
@@ -103,58 +105,50 @@ P['/'] = () => `
 </div>
 <h2>New in AMPLE</h2>
 <table><tr><th>Word</th><th>What it does</th></tr>
-<tr><td><a href="#/learn/music/expert/miauw-the-singing-cat"><code>miauw</code>, <code>meow</code></a></td><td>New in 0.1.31: a cat that sings
-your notes. Four cats (Molly, Milo, Luna, Bruno), a mouth that goes "m-i-a-ou", a scoop in the pitch and a late vibrato.
-<code>meow</code> is another name for the same block.</td></tr>
-<tr><td><a href="#/learn/music/expert/delay-llama"><code>delay-llama</code></a></td><td>A singing voice made from formants: vowel, mouth,
-voice size, glide, a choir of llamas (<code>unison</code>) and the classic stereo echo.</td></tr>
-<tr><td><a href="#/blocks/eq"><code>gain -1.5 dB</code>, <code>pan 12.5</code></a></td><td>Decimals in levels, times,
-ratios, frequencies and tuning count now. A parameter that only takes whole numbers says so (<code>AMP2100</code>).</td></tr>
-<tr><td><a href="#/blocks/compressor"><code>compressor@1.0</code></a></td><td><code>compressor</code>, <code>gate</code>,
-<code>de-esser</code>, <code>eq</code>, <code>filter</code> and <code>reverb</code> 1.1 have more precise maths; pin <code>@1.0</code> to keep the old
-sound.</td></tr>
-<tr><td><a href="#/blocks/midi"><code>channels mono</code></a></td><td><code>midi</code> and <code>midi-render</code> keep the stereo of their
-parts; <code>channels mono</code> gives the old sum.</td></tr>
-<tr><td><a href="#/learn/ample/language/composition-line"><code>composition "x" { tempo 120  ample 2 … }</code></a></td><td>The settings of the
-composition line may come in any order.</td></tr>
-<tr><td><code>ample dap</code></td><td>Debug the build of a song with breakpoints and conditions; the Build Log says why a block was rendered
-again.</td></tr>
-<tr><td><a href="#/learn/ample/language/text-records-conditions"><code>"Bar " + 4</code>, <code>String(…)</code>,
-<code>sprintf(…)</code></a></td><td>Makes text
-from values: <code>+</code> joins a text with a number, <code>String</code> turns one value into text, <code>sprintf("Bar %03d", 4)</code> formats
-it.</td></tr>
-<tr><td><a href="#/learn/ample/language/text-records-conditions"><code>{steps: 3, label: "x"}</code></a></td><td>A record: a small value with named
-fields, read
-with a dot (<code>r.steps</code>).</td></tr>
-<tr><td><a href="#/learn/ample/language/messages-and-errors"><code>log</code> <code>debug</code> <code>trace</code> <code>warn</code></a></td><td>A
-helper says what it is doing without changing the music.
-How much is shown is <code>logging.level</code> in <code>settings { }</code>; the Song log tab shows it.</td></tr>
-<tr><td><a href="#/learn/ample/language/messages-and-errors"><code>fail</code>, <code>require</code></a></td><td>Stops on purpose: <code>fail
-"…"</code> for a state that must never happen, <code>require
-voices &gt; 0</code> to check what a helper is given.</td></tr>
-<tr><td><a href="#/learn/ample/language/messages-and-errors"><code>throw</code>, <code>try { } catch (e) { } finally { }</code></a></td><td>Raises
-and handles an error. <code>error UnknownPreset extends
-Error { String preset }</code> declares your own kind, with typed fields.</td></tr>
-<tr><td><a href="#/learn/ample/language/messages-and-errors"><code>assert</code></a></td><td>Checks your own code. Off by default; <code>settings {
-diagnostics.assertions on }</code> switches it
-on.</td></tr>
-<tr><td><a href="#/learn/ample/language/text-records-conditions"><code>!</code> <code>&amp;&amp;</code> <code>||</code> <code>c ? a :
-b</code></a></td><td>Conditions on any value: 0, an empty text or list and no notes count as false. Only the branch that is taken is worked
-out.</td></tr>
-<tr><td><a href="#/learn/ample/components/if-else"><code>if … { } else if … { } else { }</code></a></td><td>Picks a branch from a condition; the
-parentheses around it are optional.</td></tr>
-<tr><td><a href="#/learn/ample/components/properties-and-ports"><code>private property</code></a></td><td>A value of a component that only its own
-process reads: not in the property panel, not set by an instance.</td></tr>
-<tr><td><a href="#/learn/ample/components/what-is-a-component"><code>ample.voice.clean</code>, <code>ample.voice.trim</code></a></td><td>Components
-that come with AMPLE (Voice clean, Quick trim): every song knows them, without an import line.</td></tr>
-<tr><td><a href="#/blocks/mixer"><code>mutes</code>, <code>solos</code></a></td><td>One on or off per input of a mixer or bus. A muted input keeps
-its gain; with any solo on, only the soloed inputs are heard.</td></tr>
-<tr><td><a href="#/blocks/delay"><code>sync 1/4</code></a></td><td>The time of a delay as a note value, locked to the tempo.</td></tr>
-<tr><td><a href="#/blocks/midi-clip"><code>cc "74=auto(1:20, 4:100)"</code></a></td><td>Any MIDI controller in a midi-clip, a value or a curve; the
-gm block plays it.</td></tr>
-<tr><td><a href="#/blocks/trim"><code>trim</code></a></td><td>Cuts the silence around the sound of a recording; fades by a share of the
-sound.</td></tr>
-<tr><td><a href="#/blocks/silence"><code>silence()</code></a></td><td>Blank audio for a branch that has no sound.</td></tr></table>
+<tr><td><a href="#/learn/ample/language/versions"><code>ample 3</code></a></td><td>New in 0.3.0: the language version of new songs.
+<code>ample migrate &lt;file&gt; --write</code> (or the quick fix "Migrate to ample 3 (sound stays)") converts an older song and writes the
+legacy words that keep its sound, such as <code>math ample-legacy-v0.2.2</code>. A file without <code>ample N</code> is <code>AMP1118</code>.</td></tr>
+<tr><td><code>takes float</code></td>
+<td>New in 0.3.0: takes of mixers, buses, volumes and synths with sections are stored as floats in ample 3.
+<code>takes 16</code> keeps 16-bit takes. An ample 2 song keeps its bytes.</td></tr>
+<tr><td><a href="#/blocks/plugin-instrument"><code>plugin-instrument</code></a>,
+<a href="#/blocks/plugin-effect"><code>plugin-effect</code></a></td>
+<td>New in 0.3.0:
+runs a CLAP, VST3 or legacy 2.x plugin from a song. The song names the plugin and its version; the file runs only after you approved it. The
+plugin state is saved in the song.</td></tr>
+<tr><td><code>pulse.cache</code></td>
+<td>New in 0.3.0: a project setting (MiB, 256 to 1048576, default 4096) that limits the disk space of each
+Pulse segment cache.</td></tr>
+<tr><td><code>tail 1bar</code></td><td>New in 0.3.0: a block option for a block that runs on past its last note on purpose.
+<code>AMP2049</code> counts it and <code>for auto</code> adds it; the sound does not change.</td></tr>
+<tr><td><a href="#/learn/ample/expert/marbles"><code>marbles</code></a></td>
+<td>New in 0.3.0: a MIDI effect after Marbles of Mutable Instruments:
+random notes and rhythms that stay musical, with a deja-vu loop, spread, bias and scales.</td></tr>
+<tr><td><a href="#/learn/ample/expert/mda-subsynth"><code>mda-subsynth</code></a></td><td>New in 0.3.0: a sub-octave under kick and bass
+(<code>type distort|divide|invert|oscillator</code>, <code>level</code>, <code>tune</code>).</td></tr>
+<tr><td><code>pack:free/tr-808/kit</code></td><td>New in 0.3.0: the free <code>tr-808</code> sound pack, a drum kit and a tuned bass
+(<code>pack:free/tr-808/bass</code>). Install it with <code>ample packs install tr-808</code>.</td></tr>
+<tr><td><a href="#/learn/ample/language/versions"><code>ample 2</code></a></td>
+<td>New in 0.2.0: stricter reading of a number, unit or choice word a block does not take
+(<code>AMP2104</code>, <code>AMP2113</code>, <code>AMP2114</code>). Sections inside blocks no longer need an experimental switch.</td></tr>
+<tr><td><a href="#/learn/ample/expert/mda-epiano"><code>mda-epiano</code></a>,
+<a href="#/learn/ample/expert/mda-dx10"><code>mda-dx10</code></a>,
+<a href="#/learn/ample/expert/mda-piano"><code>mda-piano</code></a></td>
+<td>New in 0.2.0:
+an electric piano, a two-operator FM synthesizer and a small acoustic piano, all without sample sets.</td></tr>
+<tr><td><a href="#/learn/ample/expert/physical"><code>physical</code></a>,
+<a href="#/learn/ample/expert/macro"><code>macro</code></a>,
+<a href="#/learn/ample/expert/modal"><code>modal</code></a></td>
+<td>New in 0.2.0:
+physical models of the Synthesis ToolKit, Plaits (24 engines) and Elements of Mutable Instruments.</td></tr>
+<tr><td><a href="#/learn/ample/expert/tape"><code>tape</code></a>,
+<a href="#/learn/ample/expert/galactic"><code>galactic</code></a>,
+<a href="#/learn/ample/expert/mda-leslie"><code>mda-leslie</code></a></td>
+<td>New in 0.2.0:
+tape colour and flutter, a dark space reverb, and a rotating speaker.</td></tr>
+<tr><td><a href="#/learn/music/expert/miauw-the-singing-cat"><code>miauw</code></a>,
+<a href="#/learn/music/expert/delay-llama"><code>delay-llama</code></a></td>
+<td>Since 0.1.31: a cat that sings your notes, and a singing voice made from formants.</td></tr></table>
 <div class="foot"><span>AMPLE docs</span><span>Language version: 1.0 (provisional)</span></div>`;
 
 P['/guide/first-song'] = () => `
