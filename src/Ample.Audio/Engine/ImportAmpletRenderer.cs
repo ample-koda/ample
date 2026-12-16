@@ -24,22 +24,24 @@ internal sealed class ImportAmpletRenderer : IBlockRenderer
         (StereoBuffer buffer, int rate) = ChannelAudio.Decode(song);
         // a pair: the left side is the (left or mono) channel of the first output, the right side that of the second
         bool pair = request.Inputs.TryGetValue("right", out byte[]? second) && second.Length > 0;
+        short[]? sideRight = null;
         if (pair)
         {
             (StereoBuffer other, int otherRate) = ChannelAudio.Decode(second!);
             if (otherRate != rate) throw new AmpleException("AMP5401", $"The two sides of '{request.Block.Name}' were built at {rate} and {otherRate} Hz.");
-            short[] r = new short[buffer.Length];
-            Array.Copy(other.Left, r, Math.Min(r.Length, other.Length));
-            buffer = new StereoBuffer(buffer.Left, r);
+            // the two sides are two chosen outputs: each keeps its own length (the shorter one is zero-padded on its own)
+            sideRight = other.Left;
         }
 
         if (rate != request.SampleRate) throw new AmpleException("AMP5401", $"The imported song was built at {rate} Hz, this build runs at {request.SampleRate} Hz.");
         // a part (bars a..b or a section) starts at its first bar of the song and stops at its end: no tail after the cut
-        (int from, int available) = Part(request, buffer.Length);
-        int length = request.BarCount * request.SamplesPerBar, copied = Math.Min(length, available);
+        short[] sourceRight = sideRight ?? buffer.Right;
+        (int from, int available) = Part(request, buffer.Left.Length);
+        (int fromRight, int availableRight) = Part(request, sourceRight.Length);
+        int length = request.BarCount * request.SamplesPerBar;
         short[] left = new short[length], right = new short[length];
-        Array.Copy(buffer.Left, from, left, 0, copied);
-        Array.Copy(buffer.Right, from, right, 0, copied);
+        Array.Copy(buffer.Left, from, left, 0, Math.Min(length, available));
+        Array.Copy(sourceRight, fromRight, right, 0, Math.Min(length, availableRight));
         // a mono song stays mono (the same samples, half the take)
         byte[] audio = pair || ChannelAudio.IsStereo(song) ? StereoWav.Encode(new StereoBuffer(left, right), rate) : Wav.Encode(left, rate, cancellationToken);
         // the provenance of the imported song (file, text hash, ample N, steps, seed, tempo, output, inner take) stays with the take
@@ -60,16 +62,16 @@ internal sealed class ImportAmpletRenderer : IBlockRenderer
         {
             (float[] otherLeft, _, _, int otherRate) = FloatTake.Decode(second!);
             if (otherRate != rate) throw new AmpleException("AMP5401", $"The two sides of '{request.Block.Name}' were built at {rate} and {otherRate} Hz.");
-            right = new float[left.Length];
-            Array.Copy(otherLeft, right, Math.Min(right.Length, otherLeft.Length));
+            right = otherLeft;   // each side keeps its own length
         }
 
         if (rate != request.SampleRate) throw new AmpleException("AMP5401", $"The imported song was built at {rate} Hz, this build runs at {request.SampleRate} Hz.");
         (int from, int available) = Part(request, left.Length);
-        int length = request.BarCount * request.SamplesPerBar, copied = Math.Min(length, available);
+        (int fromRight, int availableRight) = Part(request, right.Length);
+        int length = request.BarCount * request.SamplesPerBar;
         float[] outLeft = new float[length], outRight = new float[length];
-        Array.Copy(left, from, outLeft, 0, copied);
-        Array.Copy(right, from, outRight, 0, copied);
+        Array.Copy(left, from, outLeft, 0, Math.Min(length, available));
+        Array.Copy(right, fromRight, outRight, 0, Math.Min(length, availableRight));
         byte[] audio = FloatTake.Encode(outLeft, pair || stereo ? outRight : null, rate);
         string? provenance = request.Inputs.TryGetValue("provenance", out byte[]? p) ? System.Text.Encoding.UTF8.GetString(p) : null;
         List<RenderOutput> outputs = [new RenderOutput("audio", audio) { MetadataJson = provenance }];

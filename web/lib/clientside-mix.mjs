@@ -114,8 +114,39 @@ export async function mixAudioBuffers(inputs, options, signal) {
   return { sampleRate, channels };
 }
 
+/**
+ * ample 3 (twin of SendBus.RenderFloat): plain float sums, no limiter. A level is read in hundredths of a decibel (default -12 dB), kept to -60..+12 dB, and
+ * -60 dB or lower sends nothing. The sums run in 32-bit floats as the build's do.
+ */
+async function floatSendBuffers(inputs, options, signal) {
+  const levels = String(options.levels ?? '').trim().split(/[\s,]+/).filter(Boolean);
+  const length = Math.max(...inputs.map((item) => item.audio.channels[0].length));
+  const sampleRate = inputs[0].audio.sampleRate;
+  const stereo = inputs.some((item) => item.audio.channels.length > 1);
+  const make = () => Array.from({ length: stereo ? 2 : 1 }, () => new Float32Array(length));
+  const through = make(), send = make();
+  for (const { audio, index } of inputs) {
+    const centi = Math.max(-6000, Math.min(1200, hundredths(levels[index] ?? '', -1200)));
+    const level = centi <= -6000 ? 0 : Math.fround(gainFromCentiDb(centi) / 32768);
+    for (let c = 0; c < through.length; c++) {
+      const source = audio.channels[c] ?? audio.channels[0];
+      for (let start = 0; start < source.length; start += 65536) {
+        signal?.throwIfAborted();
+        const end = Math.min(source.length, start + 65536);
+        for (let i = start; i < end; i++) {
+          through[c][i] = Math.fround(through[c][i] + source[i]);
+          send[c][i] = Math.fround(send[c][i] + Math.fround(source[i] * level));
+        }
+        await pause();
+      }
+    }
+  }
+  return { through: { sampleRate, channels: through }, send: { sampleRate, channels: send } };
+}
+
 /** Builds both send outputs; through stays dry and send applies the per-lane levels. */
 export async function sendAudioBuffers(inputs, options, signal) {
+  if (options.floatTakes === true) return floatSendBuffers(inputs, options, signal);
   const through = await mixAudioBuffers(inputs, { channels: options.channels }, signal);
   const levels = String(options.levels ?? '-12 -12 -12 -12').trim().split(/[\s,]+/).filter(Boolean);
   const sendInputs = inputs.map(({ audio, index }) => ({ audio: {

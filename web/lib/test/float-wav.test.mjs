@@ -24,3 +24,12 @@ test('a 24-bit file keeps the 24-bit steps and a 16-bit file is read at its own 
 });
 
 test('a file that is not a WAV gives null', () => assert.equal(readWavFloat(new Uint8Array(64)), null));
+
+test('a truncated extensible header gives null and does not throw', () => {
+  const bytes = new Uint8Array(44);
+  const view = new DataView(bytes.buffer);
+  bytes.set([...'RIFF'].map((c) => c.charCodeAt(0)), 0); bytes.set([...'WAVE'].map((c) => c.charCodeAt(0)), 8); bytes.set([...'fmt '].map((c) => c.charCodeAt(0)), 12);
+  view.setInt32(16, 40, true);   // the chunk claims 40 bytes, the file holds 24 of them
+  view.setUint16(20, 0xfffe, true); view.setUint16(22, 2, true); view.setInt32(24, 48000, true); view.setUint16(34, 32, true);
+  assert.equal(readWavFloat(bytes), null);
+});

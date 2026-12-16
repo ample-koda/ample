@@ -150,16 +150,17 @@ public sealed class PluginProcess : IDisposable
     /// <returns>Interleaved stereo audio.</returns>
     public async Task<float[]> ProcessAsync(int frames, JsonArray events, float[]? input, float[]? key, CancellationToken cancellationToken)
     {
-        JsonObject message = new() { ["type"] = "process", ["frames"] = frames, ["events"] = events };
+        int extra = Math.Min(Math.Max(0, Buses.Count(b => b.Direction == "out") - 1), MaxAux);
+        // the plugin sends exactly this many extra output frames, so both sides stay in step whatever the plugin has
+        JsonObject message = new() { ["type"] = "process", ["frames"] = frames, ["events"] = events, ["aux"] = extra };
         if (input is not null) message["input"] = true;
         if (key is not null) message["key"] = true;
         await session.SendAsync(message, cancellationToken).ConfigureAwait(false);
         if (input is not null) await session.SendAudioAsync(input, frames, cancellationToken).ConfigureAwait(false);
         if (key is not null) await session.SendAudioAsync(key, frames, cancellationToken).ConfigureAwait(false);
         float[] main = await session.AudioAsync(frames, cancellationToken).ConfigureAwait(false);
-        int extra = Math.Max(0, Buses.Count(b => b.Direction == "out") - 1);
         List<float[]> aux = [];
-        for (int i = 0; i < Math.Min(extra, MaxAux); i++) aux.Add(await session.AudioAsync(frames, cancellationToken).ConfigureAwait(false));
+        for (int i = 0; i < extra; i++) aux.Add(await session.AudioAsync(frames, cancellationToken).ConfigureAwait(false));
         LastAux = aux;
         return main;
     }

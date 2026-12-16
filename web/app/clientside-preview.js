@@ -93,9 +93,9 @@ import { ambienceWorkingSetBytes, processAmbienceChannels } from '../lib/clients
 import { keepsStereo } from '../lib/voice-sampler.mjs';
 import { builtinDrumSongSupported, drumWorkingSetBytes, renderBuiltinDrumChannels } from '../lib/clientside-drums.mjs';
 import { resolveDrums } from './drum-folders.js';
-import { blockVersion, playParams, songFloatTakes, songVersion } from '../lib/drum-grid.mjs';
-import { floatAll, setFloatForBlock } from '../lib/float-all.mjs';
-import { floatModeOf } from '../lib/take-precision.mjs';
+import { blockVersion, playParams, songVersion } from '../lib/drum-grid.mjs';
+import { floatAll, keepFloatMode, setFloatForBlock } from '../lib/float-all.mjs';
+import { blockMode, floatModeOf, makesFloat } from '../lib/take-precision.mjs';
 import { mathIsExact, playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
 import { sampleMath } from '../lib/sample-math.mjs';
 
@@ -576,11 +576,20 @@ async function runClientPreview() {
       bent.set(key, { from: result, audio });
       return audio;
     };
+    /** The block's own mode (takes 16 / takes float over the song's): 'none', 'legacy' or 'all'. */
+    const modeOfBlock = (node) => blockMode(floatModeOf(S.doc?.project), node?.params?.takes);
     const resolve = async (id, output) => {
       const node = nodes.get(id);
       const fresh = !!node && !isDisabled(node) && !memo.has(`${id}:${output || ''}`) && !progress.done.has(id);
       if (fresh) { progress.active.push(id); touch(); }
-      try { const taken = withBend(id, output, await resolveNode(id, output)); globalThis.__previewTap?.(id, output, taken); return taken; }   // __previewTap: measuring hook (tools/live-capture/preview-blocks.mjs)
+      // a block sets its own float mode: the caller's is put back when this one is done (also on a memo hit), so its own DSP runs with its own mode
+      try {
+        return await keepFloatMode(async () => {
+          const taken = withBend(id, output, await resolveNode(id, output));
+          globalThis.__previewTap?.(id, output, taken);   // __previewTap: measuring hook (tools/live-capture/preview-blocks.mjs)
+          return taken;
+        });
+      }
       finally { if (fresh) { progress.active.splice(progress.active.lastIndexOf(id), 1); progress.done.add(id); touch(); } }
     };
     const rangeFirst = () => S.range?.firstBar || 1, rangeBars = () => S.range?.bars || totalBars;
@@ -832,7 +841,7 @@ async function runClientPreview() {
           memo.set(key, audio);
           return audio;
         }
-        const result = volumeAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, songFloatTakes(S.doc?.project));
+        const result = volumeAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, modeOfBlock(node) !== 'none');
         memo.set(key, result);
         return result;
       }
@@ -1726,7 +1735,7 @@ async function runClientPreview() {
       if (inputs.length > 1) await sameRate(inputs);
       let result;
       if (node.tpl === 'send') {
-        const pair = await sendAudioBuffers(inputs, node.params, controller.signal);
+        const pair = await sendAudioBuffers(inputs, { ...node.params, floatTakes: makesFloat('send', false, modeOfBlock(node)) }, controller.signal);
         result = { through: pair.through, send: pair.send };
       } else if (node.tpl === 'mixer' || node.tpl === 'bus') {
         const muted = node.tpl === 'bus' && (node.params.mute === 'on' || soloBus && node.params.solo !== 'on');
@@ -1734,13 +1743,13 @@ async function runClientPreview() {
         const timing = { samplesPerBar: Math.floor(barBeats() * 60 * mixRate * 1000 / tempoMilli), firstBar: S.range?.firstBar || 1 };   // a curve on the bus gain
         const frames = tailMaster ? (totalBars + tailBars(mixRate, timing.samplesPerBar)) * timing.samplesPerBar : 0;   // the song and the tail bars
         result = { mix: await mixAudioBuffers(inputs, { ...node.params, mute: muted, busGain: node.tpl === 'bus' ? node.params.gain : '0', timing, frames,
-          floatTakes: songFloatTakes(S.doc?.project) }, controller.signal) };   // takes float: the float mix of the build
+          floatTakes: modeOfBlock(node) !== 'none' }, controller.signal) };   // takes float: the float mix of the build
       } else {
         const source = inputs.find((item) => item.index === 0)?.audio;
         if (!source) throw new Error(`Master “${id}” has no enabled mix input.`);
         const tempo = Number(S.doc?.project?.tempo) || 120;
         // takes float: the float limiter and one dithered rounding, keyed by the frame of the song (the first bar of the range)
-        const params = { ...(S.range ? { ...node.params, slice_from: '', slice_to: '' } : node.params), floatTakes: songFloatTakes(S.doc?.project),
+        const params = { ...(S.range ? { ...node.params, slice_from: '', slice_to: '' } : node.params), floatTakes: modeOfBlock(node) !== 'none',
           firstBar: S.range?.firstBar || 1, tailEnd: tailMaster?.id === id ? totalBars * barFrames(source.sampleRate, tempo) : undefined };
         result = { master: await masterAudioBuffer(source, params, tempo, controller.signal) };
       }

@@ -16,28 +16,33 @@ internal static class FloatWavReader
     internal static (float[] Left, float[]? Right, int Rate, int Bits)? Read(byte[] wav)
     {
         if (wav.Length < 44 || Encoding.ASCII.GetString(wav, 0, 4) != "RIFF" || Encoding.ASCII.GetString(wav, 8, 4) != "WAVE") return null;
-        int at = 12, format = 0, channels = 0, rate = 0, bits = 0, dataAt = -1, dataLength = 0;
+        long at = 12;
+        int format = 0, channels = 0, rate = 0, bits = 0, dataAt = -1, dataLength = 0;
         while (at + 8 <= wav.Length)
         {
-            string id = Encoding.ASCII.GetString(wav, at, 4);
-            int size = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(at + 4));
+            string id = Encoding.ASCII.GetString(wav, (int)at, 4);
+            int size = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan((int)at + 4));
             if (size < 0) return null;
             if (id == "fmt " && at + 8 + 16 <= wav.Length)
             {
-                format = BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan(at + 8));
-                channels = BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan(at + 10));
-                rate = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(at + 12));
-                bits = BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan(at + 22));
-                if (format == 0xFFFE && size >= 26) format = BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan(at + 8 + 24));   // the sub-format of the extensible header
+                format = BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan((int)at + 8));
+                channels = BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan((int)at + 10));
+                rate = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan((int)at + 12));
+                bits = BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan((int)at + 22));
+                // the sub-format of the extensible header, only when the chunk holds it
+                if (format == 0xFFFE && size >= 26 && at + 8 + 26 <= wav.Length)
+                {
+                    format = BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan((int)at + 8 + 24));
+                }
             }
             else if (id == "data")
             {
-                dataAt = at + 8;
+                dataAt = (int)at + 8;
                 dataLength = (int)Math.Min(size, wav.Length - dataAt);
                 break;
             }
 
-            at += 8 + size + (size & 1);
+            at += 8L + size + (size & 1);
         }
 
         bool isFloat = format == 3 && bits == 32, isPcm = format == 1 && bits is 16 or 24 or 32;

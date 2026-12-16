@@ -63,10 +63,20 @@ done
 if [ -n "$(find "$ROOT" -type l -print -quit)" ]; then die "a zip holds a symbolic link; refusing to package it."; fi
 find "$ROOT/usr" -type d -exec chmod 755 {} +
 find "$ROOT/usr" -type f -exec chmod 644 {} +
+# the licence of each pack comes from its "licenseKind" in the catalog (cc0, credit = CC BY, free = free to use, no licence text): never one kind for a whole tier
+KINDS="$(awk '
+  /"id":/          { gsub(/[",]/, "", $2); id = $2 }
+  /"licenseKind":/ { gsub(/[",]/, "", $2); kind = $2 }
+  /"asset":/       { print id, kind }
+' "$INDEX")"
 {
-  printf 'Sample packs for AMPLE. Each pack folder holds its own LICENSE.txt and SOURCE.md; the packs under licensed/ also hold ATTRIBUTION.md with the credit line.\n'
-  printf 'free/ is CC0 (public domain); licensed/ asks for a credit (CC BY).\n\n'
-  printf '%s\n' "$LIST" | while read -r id tier asset sha; do printf '%s/%s\n' "$tier" "$id"; done
+  printf 'Sample packs for AMPLE. Each pack folder holds its own LICENSE.txt and SOURCE.md; the packs with a credit line also hold ATTRIBUTION.md.\n'
+  printf 'The licence of each pack is the kind named behind it: cc0 = CC0 (public domain); credit = CC BY (credit the author); free = the author offers it free, with no licence text (read that pack'"'"'s LICENSE.txt and check the terms yourself).\n\n'
+  printf '%s\n' "$LIST" | while read -r id tier asset sha; do
+    kind="$(printf '%s\n' "$KINDS" | awk -v id="$id" '$1 == id { print $2 }')"
+    case "$kind" in cc0|credit|free) ;; *) die "pack $id has no known licenseKind in the catalog ('$kind')" ;; esac
+    printf '%s/%s: %s\n' "$tier" "$id" "$kind"
+  done
 } > "$ROOT/usr/share/doc/ample-sample-packs/copyright"
 SIZE="$(deb_installed_size "$ROOT/usr")"
 cat > "$ROOT/DEBIAN/control" <<EOF
@@ -80,7 +90,8 @@ Priority: optional
 Homepage: https://ample-koda.dev
 Description: Sample packs for AMPLE (drums, basses, guitars, pianos)
  Machine-wide copies of the sample packs that AMPLE's sampled instruments
- play (CC0, and CC BY with the credit line in each pack). Each zip was
+ play (CC0, CC BY with the credit line, or free to use; each pack holds its
+ licence text). Each zip was
  checked against the SHA-256 of the catalog when this package was built.
  The same packs can be fetched for one person: ample packs install all
 EOF

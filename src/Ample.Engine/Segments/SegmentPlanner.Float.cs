@@ -15,10 +15,13 @@ internal sealed partial class SegmentPlanner
     private readonly ConcurrentDictionary<(string Block, bool Keyed), bool> floatCapable = new();
 
     /// <summary>Gets the float tier of the segment cache (memory, and a folder when <see cref="FloatDisk"/> is set).</summary>
-    internal FloatSegmentStore FloatStore => floatStore ??= new FloatSegmentStore(FloatDisk);
+    internal FloatSegmentStore FloatStore => floatStore ??= new FloatSegmentStore(FloatDisk, maxDiskBytes: FloatDiskBytes);
 
     /// <summary>Gets the folder of the float segments, or null for memory only.</summary>
     public string? FloatDisk { get; init; }
+
+    /// <summary>Gets the most bytes the folder of <see cref="FloatDisk"/> may take (the project's <c>pulse.cache</c>).</summary>
+    public long FloatDiskBytes { get; init; } = 4L << 30;
 
     private FloatSegmentStore? floatStore;
 
@@ -32,10 +35,17 @@ internal sealed partial class SegmentPlanner
 
     private bool FloatSong => TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true) == FloatMode.All;
 
+    // the block's own mode (its takes 16 or takes float replaces the song's for that block only): float means All, as Build decides it
+    private bool BlockFloat(BlockNode block) => BlockModeOf(block) == FloatMode.All;
+
+    private FloatMode BlockModeOf(BlockNode block) => TakePrecision.BlockMode(
+        TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true),
+        block.Parameters.FirstOrDefault(p => p.Name == "takes")?.Value);
+
     // whether the block runs as floats here: a float song, no instrument; a mixer, bus, crossfade, vocoder and reverse always; an effect or a convolution whose twin takes floats
     private bool UsesFloat(PlanContext ctx, BlockNode block, bool keyed)
     {
-        if (!FloatSong || StreamingInstruments.Types.Contains(block.Type)) return false;
+        if (!BlockFloat(block) || StreamingInstruments.Types.Contains(block.Type)) return false;
         if (block.Type is "mixer" or "bus" or "crossfade" or "vocoder" or "reverse") return true;
         return floatCapable.GetOrAdd((block.Name, keyed), _ =>
         {
@@ -56,7 +66,21 @@ internal sealed partial class SegmentPlanner
     {
         BlockNode block = Block(name);
         if (FloatMixes is not null && FloatMixes.TryGetValue(name, out float[][]? take)) return SliceFloat(take, a, b);   // a float take as Build wrote it
-        if (a < 0 || b > Length(name) || b <= a || !UsesFloat(ctx, block, KeyOf(block) is not null)) return WidenSteps(Range(ctx, name, a, b));
+        if (b <= a || !UsesFloat(ctx, block, KeyOf(block) is not null)) return WidenSteps(Range(ctx, name, a, b));
+        if (a < 0 || b > Length(name))
+        {
+            // outside the take is silence: the valid inside as floats (never through 16-bit steps), zeros before and after
+            float[][] padded = [new float[b - a], new float[b - a]];
+            long from = Math.Max(0, a), to = Math.Min(b, Length(name));
+            if (from < to)
+            {
+                float[][] inside = FloatRange(ctx, name, from, to);
+                for (int c = 0; c < 2; c++) Array.Copy(inside[c], 0, padded[c], from - a, to - from);
+            }
+
+            return padded;
+        }
+
         if (ctx.Adaptive is { } run) return AdaptiveFloat(ctx, run, name, a, b);   // Adaptive Live: never through the store
         return FloatCached(ctx, name, a, b);
     }

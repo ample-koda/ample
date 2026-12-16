@@ -56,4 +56,35 @@ public sealed class FloatWavReaderTests
 
     [Fact]
     public void Something_that_is_not_a_wav_gives_null() => Assert.Null(FloatWavReader.Read(new byte[100]));
+
+    private static byte[] Riff(int chunks)
+    {
+        byte[] bytes = new byte[chunks];
+        System.Text.Encoding.ASCII.GetBytes("RIFF").CopyTo(bytes, 0);
+        BitConverter.GetBytes(chunks - 8).CopyTo(bytes, 4);
+        System.Text.Encoding.ASCII.GetBytes("WAVE").CopyTo(bytes, 8);
+        return bytes;
+    }
+
+    [Fact]
+    public void A_truncated_extensible_header_gives_null_and_does_not_throw()
+    {
+        byte[] wav = Riff(44);   // 12 + 8 + 24: the fmt chunk says 40 bytes, the file ends before the sub-format
+        System.Text.Encoding.ASCII.GetBytes("fmt ").CopyTo(wav, 12);
+        BitConverter.GetBytes(40).CopyTo(wav, 16);
+        BitConverter.GetBytes((ushort)0xFFFE).CopyTo(wav, 20);
+        BitConverter.GetBytes((short)1).CopyTo(wav, 22);
+        BitConverter.GetBytes(44100).CopyTo(wav, 24);
+        BitConverter.GetBytes((short)32).CopyTo(wav, 34);
+        Assert.Null(FloatWavReader.Read(wav));
+    }
+
+    [Fact]
+    public void A_chunk_size_of_int_max_does_not_overflow_the_next_offset()
+    {
+        byte[] wav = Riff(48);
+        System.Text.Encoding.ASCII.GetBytes("junk").CopyTo(wav, 12);
+        BitConverter.GetBytes(int.MaxValue).CopyTo(wav, 16);
+        Assert.Null(FloatWavReader.Read(wav));
+    }
 }

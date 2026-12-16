@@ -1,4 +1,4 @@
-composition "Old song import-audio a2" { ample 3  tempo 120  master-seed 2515 }
+composition "Old song import-audio a2" { ample 3  takes 16  tempo 120  master-seed 2515 }
 
 # exact-songs (#2519): import-audio-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (4). Frozen: never edit; a new reading gets a new file.
 

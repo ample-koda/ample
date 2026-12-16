@@ -314,6 +314,56 @@ public sealed class ImportAmpletTests : IDisposable
         Assert.Contains("the first AMP1003 on line 1", await Refused(Outer("  file songs/inner\n  tempo song")), StringComparison.Ordinal);
     }
 
+    private static string LoudFloat(string master) =>
+        "composition \"Loud\" { ample 3  tempo 96  meter 3/4  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\n"
+        + "synth pad {\n  wave saw\n  gain 0 dB\n  from phrase.notes -> notes\n}\n\nmaster output {\n" + master + "  from pad.audio -> audio\n}\n";
+
+    private async Task<(float[] Alone, float[] Played)> FloatImport(string master)
+    {
+        Write("songs/loud", LoudFloat(master));
+        BuildReport alone = await Build(LoudFloat(master));
+        BuildReport outer = await Build(Outer("  file songs/loud", "ample 3  tempo 120  master-seed 5"));
+        byte[] aloneData = Data(alone.MasterTakeId!), playedData = Data(outer.Blocks.First(b => b.Block == "intro").TakeId!);
+        Assert.True(Ample.Audio.Engine.FloatTake.Is(aloneData));
+        Assert.True(Ample.Audio.Engine.FloatTake.Is(playedData));
+        return (Ample.Audio.Engine.FloatTake.Decode(aloneData).Left, Ample.Audio.Engine.FloatTake.Decode(playedData).Left);
+    }
+
+    [Fact]
+    public async Task In_float_the_imported_master_keeps_its_limiter_and_its_slice_as_the_song_builds_alone()
+    {
+        (float[] alone, float[] played) = await FloatImport("  limiter -12 dB\n  slice_from 2\n  slice_to 3\n");
+        Assert.Equal(alone, played[..alone.Length]);
+        Assert.All(played[alone.Length..], v => Assert.Equal(0f, v));
+        // the ceiling is -12 dB (0.251); the same song with the ceiling at 0 dB is louder, so the source really goes over it
+        Assert.InRange(alone.Max(Math.Abs), 0.1f, 0.2535f);
+
+        // only the limiter changes (the ceiling is clamped at -12 dB, so 0 dB is the louder song): the imported sound follows it
+        (float[] louder, float[] louderPlayed) = await FloatImport("  limiter 0 dB\n  slice_from 2\n  slice_to 3\n");
+        Assert.Equal(louder, louderPlayed[..louder.Length]);
+        Assert.True(louder.Max(Math.Abs) > 0.3f);
+        Assert.NotEqual(played, louderPlayed);
+
+        (float[] shorter, float[] shorterPlayed) = await FloatImport("  limiter -12 dB\n  slice_from 2\n  slice_to 2\n");
+        Assert.Equal(shorter, shorterPlayed[..shorter.Length]);
+        Assert.True(shorter.Length < alone.Length);
+        Assert.NotEqual(played, shorterPlayed);
+    }
+
+    [Fact]
+    public async Task An_ample_2_float_song_is_imported_as_its_16_bit_master_take()
+    {
+        string text = "composition \"Old\" { ample 2  takes float  tempo 96  meter 3/4  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\n"
+            + "synth pad {\n  wave saw\n  gain 0 dB\n  from phrase.notes -> notes\n}\n\nmaster output {\n  limiter -12 dB\n  from pad.audio -> audio\n}\n";
+        Write("songs/old", text);
+        byte[] alone = Data((await Build(text)).MasterTakeId!);
+        Assert.False(Ample.Audio.Engine.FloatTake.Is(alone));
+        byte[] played = Data((await Build(Outer("  file songs/old", "ample 3  tempo 120  master-seed 5"))).Blocks.First(b => b.Block == "intro").TakeId!);
+        float[] imported = Ample.Audio.Engine.FloatTake.Decode(played).Left;
+        float[] master = [.. Samples(alone).Select(v => v / 32768f)];
+        Assert.Equal(master, imported[..master.Length]);
+    }
+
     private static short[] Samples(byte[] wav, int channel = 0)
     {
         int at = 12;

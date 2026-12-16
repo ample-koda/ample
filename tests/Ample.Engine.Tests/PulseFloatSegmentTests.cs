@@ -222,4 +222,67 @@ public sealed class PulseFloatSegmentTests
         for (int c = 0; c < 2; c++) Assert.Equal(steps[c], remade![c].Select(v => FloatTake.Round(v)));   // the 16-bit segment stays what its readers get
         Assert.True(MaxDifference(remade!, FloatTakeOf(rig, report, "master"), Bar * 2) < 1e-3);
     }
+
+    private static string HotSong(string echoTakes, string head = "ample 3") =>
+        $"composition \"plan\" {{ {head}  tempo 120  master-seed 7 }}\n"
+        + $"midi-clip chords at 1 for {Bars} {{\n  chords Am F C G\n}}\n"
+        + $"bass synth at 1 for {Bars} {{\n  from chords.notes -> notes\n}}\n"
+        + $"delay echo {{\n  {echoTakes}\n  time 250 ms\n  feedback 35 %\n  from synth.audio -> audio\n}}\n"
+        + "reverb room {\n  from echo.audio -> audio\n}\n"
+        + "master master {\n  from room.audio -> audio\n}\n";
+
+    private static async Task<(Planner Planner, float[][] Build)> PlannerAndBuildOf(string song, string block)
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        AmpleDocument doc = EngineRig.Parse(song);
+        BuildReport report = await rig.Engine.BuildAsync(doc);
+        Dictionary<string, byte[]> notes = new(StringComparer.Ordinal) { ["chords"] = PulseSegmentPlannerTests.NotesOf(rig, report, "chords") };
+        return (new Planner(EngineRig.Spec, doc, notes, Bars, PulseSegmentPlannerTests.FromStart), FloatTakeOf(rig, report, block));
+    }
+
+    [Fact]
+    public async Task A_float_range_that_reaches_outside_the_take_keeps_its_floats_and_pads_with_zeros()
+    {
+        (Planner planner, _) = await PlannerAndBuildOf(MixerSong().Replace("gains -3 -6 -9", "gains 12 12 12", StringComparison.Ordinal), "mix");
+        long n = planner.Length("mix");
+        float[][] inside = planner.RangeFloat("mix", 0, n);
+        float[][] wide = planner.RangeFloat("mix", -1, n + 1);
+        Assert.Contains(inside[0].Concat(inside[1]), v => Math.Abs(v) > 1f);   // above full scale
+        Assert.True(OffSteps(inside));   // and below one 16-bit step
+        for (int c = 0; c < 2; c++)
+        {
+            Assert.Equal(n + 2, wide[c].Length);
+            Assert.Equal(0, BitConverter.SingleToInt32Bits(wide[c][0]));
+            Assert.Equal(0, BitConverter.SingleToInt32Bits(wide[c][n + 1]));
+            Assert.Equal(inside[c].Select(BitConverter.SingleToInt32Bits), wide[c].Skip(1).Take((int)n).Select(BitConverter.SingleToInt32Bits));
+        }
+    }
+
+    [Fact]
+    public async Task A_takes_16_block_in_a_float_song_is_16_bit_in_the_planner_as_in_Build()
+    {
+        (Planner planner, float[][] build) = await PlannerAndBuildOf(HotSong("takes 16"), "echo");
+        float[][] got = planner.RangeFloat("echo", Bar * 2, Bar * 3);
+        Assert.False(OffSteps(got));   // on 16-bit steps like Build's take
+        Assert.True(MaxDifference(got, build, Bar * 2) < 1e-4);
+        Assert.True(OffSteps(planner.RangeFloat("room", Bar * 2, Bar * 3)));   // the float block after it stays float
+    }
+
+    [Fact]
+    public async Task A_takes_float_block_in_a_16_bit_song_is_float_in_the_planner_as_in_Build()
+    {
+        (Planner planner, float[][] build) = await PlannerAndBuildOf(HotSong("takes float", "ample 1"), "echo");
+        Assert.True(OffSteps(build));
+        float[][] got = planner.RangeFloat("echo", Bar * 2, Bar * 3);
+        Assert.True(OffSteps(got));
+        Assert.True(MaxDifference(got, build, Bar * 2) < 1e-4);
+    }
+
+    [Fact]
+    public void Pulse_lists_a_takes_float_block_of_a_16_bit_song_as_a_float_block()
+    {
+        AmpleDocument doc = AmpleVersions.ForBuild(EngineRig.Parse(HotSong("takes float", "ample 1")));
+        HashSet<string> heard = new(StringComparer.Ordinal) { "master", "room", "echo", "synth", "chords" };
+        Assert.Contains("echo", PulseSession.FloatBlocks(doc, heard, "master"));
+    }
 }

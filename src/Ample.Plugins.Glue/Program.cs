@@ -197,12 +197,10 @@ internal static class Program
         float[] output = new float[frames * 2];
         backend.Process(frames, events, input, key, output);
         wire!.SendAudio(output, frames);
-        foreach (float[] extra in backend.Aux) wire.SendAudio(extra, frames);
-        if (dirty)
-        {
-            dirty = false;
-            wire.Send(new JsonObject { ["type"] = "stateDirty" });
-        }
+        // exactly the number of extra frames the host asked for (zeros for a bus the plugin does not have)
+        int aux = (int)Math.Clamp(Num(message, "aux", 0), 0, 8);
+        for (int i = 0; i < aux; i++) wire.SendAudio(i < backend.Aux.Length ? backend.Aux[i] : new float[frames * 2], frames);
+        if (!windowOpen) dirty = false;   // a notice is only sent to a session that has a window (see Next), never between audio frames
     }
 
     private static byte[] NextAudio()
@@ -219,6 +217,12 @@ internal static class Program
             if (queue!.TryTake(out (byte, byte[])? frame, windowOpen ? 15 : 200)) return frame;
             if (windowOpen)
             {
+                if (dirty)
+                {
+                    dirty = false;
+                    wire!.Send(new JsonObject { ["type"] = "stateDirty" });
+                }
+
                 Pump();
                 backend?.Idle();
                 TellSize();

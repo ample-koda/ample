@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -485,26 +486,28 @@ internal sealed class SequencerRenderer : IBlockRenderer
         // the controllers and bends go along in the text too (the renderer reads only the notes of it), so a channel whose events changed is not taken from the cache
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(new { notes, events = performance.Select(e => new[] { e.Sample, (int)e.Kind, e.Data1, e.Data2 }) });
         // the General MIDI render is exact: the same notes, soundfont, program, bank and timing always give the same audio, so a channel that did not change is not rendered again
-        string? key = buf.Wide is null ? GmChannelCache.KeyFor(r, channel, json, windowBars, buf.Length, drum) : null;   // the cache holds 16-bit audio
-        if (key is not null && GmChannelCache.TryGet(key, out short[]? cachedAudio, out bool cachedStereo))
+        // the cache holds the whole gm take (both sides), so the right pass of a stereo sequencer (SampledInstruments.Stereo) reads the take the left
+        // pass made instead of rendering the channel again; a wide channel (ample 3) is kept as its float take
+        string? key = GmChannelCache.KeyFor(r, channel, json, windowBars, buf.Length, drum, wide: buf.Wide is not null);
+        GmChannelCache.Asked();
+        if (key is null || !GmChannelCache.TryGet(key, out byte[]? gmAudio))
         {
-            if (cachedStereo && r.Probe is { } cachedProbe) cachedProbe.Seen = true;
-            Place(buf.Narrow!, cachedAudio!, mix);
-            return;
+            // a 16-bit channel renders its gm part as a 16-bit take, whatever the song's take mode; a wide channel (ample 3) takes the float gm take
+            RenderRequest sixteen = buf.Wide is null ? r with { FloatTakes = false, FloatAll = false } : r;
+            RenderRequest request = sixteen with
+            {
+                Block = block,
+                ActiveBars = windowBars,
+                Inputs = new Dictionary<string, byte[]> { ["notes"] = json },
+                PerformanceEvents = performance.Count > 0 ? [.. performance.OrderBy(e => e.Sample)] : null,
+            };
+            IReadOnlyList<RenderOutput> outputs = new SampledInstruments.Gm().RenderAsync(request, cancellationToken).AsTask().GetAwaiter().GetResult();
+            gmAudio = outputs.First(o => o.Role == "audio").Data;
+            GmChannelCache.Counted();
+            if (key is not null) GmChannelCache.Put(key, gmAudio);
         }
 
-        // a 16-bit channel renders its gm part as a 16-bit take, whatever the song's take mode; a wide channel (ample 3) takes the float gm take
-        RenderRequest sixteen = buf.Wide is null ? r with { FloatTakes = false, FloatAll = false } : r;
-        RenderRequest request = sixteen with
-        {
-            Block = block,
-            ActiveBars = windowBars,
-            Inputs = new Dictionary<string, byte[]> { ["notes"] = json },
-            PerformanceEvents = performance.Count > 0 ? [.. performance.OrderBy(e => e.Sample)] : null,
-        };
-        IReadOnlyList<RenderOutput> outputs = new SampledInstruments.Gm().RenderAsync(request, cancellationToken).AsTask().GetAwaiter().GetResult();
-        byte[] gmAudio = outputs.First(o => o.Role == "audio").Data;
-        if (ChannelAudio.IsStereo(gmAudio) && r.Probe is { } gmProbe) gmProbe.Seen = true;
+        if (ChannelAudio.IsStereo(gmAudio!) && r.Probe is { } gmProbe) gmProbe.Seen = true;
         if (buf.Wide is not null)
         {
             (float[] gl, float[] gr, bool gs, _) = FloatTake.Decode(gmAudio);
@@ -516,7 +519,6 @@ internal sealed class SequencerRenderer : IBlockRenderer
 
         short[] audio = SampleSet.ReadWav(gmAudio, r.SampleRate, r.SampleChannel);
         Place(buf.Narrow!, audio, mix);
-        if (key is not null) GmChannelCache.Put(key, audio, ChannelAudio.IsStereo(gmAudio));
     }
 
     /// <summary>The audio of one General MIDI render goes into the channel's buffer: the first one is copied, the drum hits that follow are added to what is there.</summary>
@@ -603,12 +605,12 @@ internal static class GmChannelCache
 {
     private const long BudgetBytes = 384L * 1024 * 1024;
     private static readonly object Gate = new();
-    private static readonly Dictionary<string, (short[] Audio, bool Stereo, LinkedListNode<string> Order)> Entries = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (byte[] Take, LinkedListNode<string> Order)> Entries = new(StringComparer.Ordinal);
     private static readonly LinkedList<string> Recent = new();
     private static long bytes;
 
     /// <summary>Everything that decides the audio of the channel, or null when the soundfont cannot be found (the renderer then reports it).</summary>
-    public static string? KeyFor(RenderRequest r, SeqChannel channel, byte[] notesJson, HashSet<int> windowBars, int length, bool drum)
+    public static string? KeyFor(RenderRequest r, SeqChannel channel, byte[] notesJson, HashSet<int> windowBars, int length, bool drum, bool wide)
     {
         string file = channel.Get("file", SoundFontAsset.GeneralMidi);
         string path = SoundFontAsset.Resolve(r.ProjectRoot, r.AmpleRoot, file);
@@ -617,7 +619,10 @@ internal static class GmChannelCache
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Put(string text) { hash.AppendData(Encoding.UTF8.GetBytes(text)); hash.AppendData([0]); }
         SampledInstruments.Gm renderer = new();
-        Put(drum ? "gm-channel/1/drum" : "gm-channel/1");
+        Put(drum ? "gm-channel/2/drum" : "gm-channel/2");   // 2: the whole take, both sides (not one side per pass)
+        Put(wide ? "float" : "16-bit");
+        Put(r.AmpleVersion.ToString(CultureInfo.InvariantCulture));
+        Put(wide && r.FloatAll ? "float-all" : string.Empty);
         Put(renderer.Id + "@" + renderer.Version);
         Put(FileHashCache.Sha256Hex(path));
         Put(channel.Get("program", "0"));
@@ -626,7 +631,6 @@ internal static class GmChannelCache
         Put(r.SamplesPerBar.ToString(CultureInfo.InvariantCulture));
         Put(r.FirstBar.ToString(CultureInfo.InvariantCulture));
         Put(r.BarCount.ToString(CultureInfo.InvariantCulture));
-        Put(r.SampleChannel.ToString(CultureInfo.InvariantCulture));
         Put(length.ToString(CultureInfo.InvariantCulture));
         Put(string.Join(',', windowBars.Order()));
         Put(r.MidiTempoMap is { Count: > 0 } tempos ? string.Join(';', tempos.Select(t => t.Tick.ToString(CultureInfo.InvariantCulture) + ':' + t.MicrosecondsPerQuarter.ToString(CultureInfo.InvariantCulture))) : string.Empty);
@@ -635,7 +639,26 @@ internal static class GmChannelCache
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    public static bool TryGet(string key, out short[]? audio, out bool stereo)
+    /// <summary>Gets or sets a counter of the gm renders in this flow (tests: how many times a channel was rendered); null counts nothing.</summary>
+    internal static AsyncLocal<StrongBox<int>?> Renders { get; } = new();
+
+    /// <summary>Gets or sets a counter of the times a gm channel was played in this flow (rendered or found again); null counts nothing.</summary>
+    internal static AsyncLocal<StrongBox<int>?> Asks { get; } = new();
+
+    /// <summary>Counts one gm channel that was played, in the counter of this flow, if there is one.</summary>
+    internal static void Asked()
+    {
+        if (Asks.Value is { } box) Interlocked.Increment(ref box.Value);
+    }
+
+    /// <summary>Counts one gm render in the counter of this flow, if there is one.</summary>
+    internal static void Counted()
+    {
+        if (Renders.Value is { } box) Interlocked.Increment(ref box.Value);
+    }
+
+    /// <summary>Gets the gm take of a channel; the caller only reads it.</summary>
+    public static bool TryGet(string key, out byte[]? take)
     {
         lock (Gate)
         {
@@ -643,30 +666,30 @@ internal static class GmChannelCache
             {
                 Recent.Remove(entry.Order);
                 Recent.AddFirst(entry.Order);
-                (audio, stereo) = (entry.Audio, entry.Stereo);
+                take = entry.Take;
                 return true;
             }
         }
 
-        (audio, stereo) = (null, false);
+        take = null;
         return false;
     }
 
-    public static void Put(string key, short[] audio, bool stereo)
+    public static void Put(string key, byte[] take)
     {
-        long size = (long)audio.Length * sizeof(short);
+        long size = take.Length;
         if (size > BudgetBytes / 2) return;   // one channel that big would push everything else out
         lock (Gate)
         {
             if (Entries.ContainsKey(key)) return;
             while (bytes + size > BudgetBytes && Recent.Last is { } oldest)
             {
-                bytes -= (long)Entries[oldest.Value].Audio.Length * sizeof(short);
+                bytes -= Entries[oldest.Value].Take.Length;
                 Entries.Remove(oldest.Value);
                 Recent.RemoveLast();
             }
 
-            Entries[key] = ((short[])audio.Clone(), stereo, Recent.AddFirst(key));
+            Entries[key] = ((byte[])take.Clone(), Recent.AddFirst(key));
             bytes += size;
         }
     }

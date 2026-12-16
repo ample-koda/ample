@@ -79,4 +79,4 @@ to name a product that is derived from this project.
 ## Contributing
 
 Welcome: bug reports, test runs on your machine, listening, testing the algorithms, the Android test and code.
-See CONTRIBUTING.md.
+See [CONTRIBUTING.md](CONTRIBUTING.md).

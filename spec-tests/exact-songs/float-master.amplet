@@ -1,0 +1,34 @@
+composition "Float master" { ample 3  tempo 96  master-seed 2849 }
+
+# float-exact: written for ample 3 without takes 16, so the takes are float. Pinned on linux-x64 (see README). Frozen: never edit; a new reading gets a new file.
+
+midi-clip phrase at 1 for 1 {
+  bars 1
+  notes 1:0:1:60:100 1:2:1:67:100
+}
+
+synth source at 1 for 1 {
+  math exact
+  wave triangle
+  gain -18 dB
+  from phrase.notes -> notes
+}
+
+normalize loud {
+  math exact
+  mode loudness
+  loudness -16 LUFS
+  max_gain 30 dB
+  from source.audio -> audio
+}
+
+reverb room {
+  size 95
+  mix 40
+  from loud.audio -> audio
+}
+
+master master {
+  tail on
+  from room.audio -> audio
+}

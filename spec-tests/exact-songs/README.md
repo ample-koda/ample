@@ -6,7 +6,11 @@ Songs of the current language version whose blocks say `math exact`: one per blo
 - `node tools/exact-songs.mjs --record` renders every song and writes the manifest. The hashes change only when the exact maths changes on purpose: record again and say why in the commit. A change that was not meant for exact songs is a bug, never a re-record.
 - `EXACT_SONGS_REPORT=<file>` makes the check write one `song<TAB>sha256` line per song, so two machines can compare their lists.
 
-Each song is a frozen copy of an old song (the `-a2` one, else the `-a1` one): moved to the current version by `ample migrate`, which writes `math ample-legacy-v0.2.2` into every block that takes the math word, and then every math word set to `exact`. The first comment line names its source. Never edit a song: a new reading gets a new file.
+Every song of a block family says `takes 16` in its composition line: from ample 3 the takes are float by default, and these songs keep the 16-bit PCM they were pinned with (the vector songs of `tools/gen-dsp-vectors.mjs` do the same). Their rows never change because of the float takes.
+
+The `float-*` songs are the other kind: ample 3 without `takes 16`, so they build in float. `float-synth` (a synth alone), `float-effects` (synth, chorus, delay, reverb in a chain), `float-mixer` (two synths into a mixer and a compressor) and `float-master` (loudness normalize, reverb, the master with its tail). They hold no block family of the old songs. Their rows were recorded on linux-x64. The tool does not compare platforms. A test run on win-x64 (2026-12-16, done by hand, not by the tool) gave the same hashes for the float renders on Linux and Windows; other platforms have not been shown.
+
+Each song of a block family is a frozen copy of an old song (the `-a2` one, else the `-a1` one): moved to the current version by `ample migrate`, which writes `math ample-legacy-v0.2.2` into every block that takes the math word, and then every math word set to `exact`. The first comment line names its source. Never edit a song: a new reading gets a new file.
 
 The songs read the sound files of the old songs (`files/hits.wav`, `files/tone-48k.wav`): the tool copies `spec-tests/old-songs/files` next to every song, so this folder holds no copy. `gm-exact` reads `pack:musescore-general` and `drums-level-exact` the CC0 pack `pack:free/big-rusty-drums/kit`: the machine needs these packs installed (`ample packs install`).
 

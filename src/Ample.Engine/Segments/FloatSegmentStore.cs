@@ -15,12 +15,22 @@ internal sealed class FloatSegmentStore
     private readonly ConcurrentDictionary<(string Key, long Start, long End), float[][]> held = new();
     private readonly string? directory;
     private readonly long maxBytes;
+    private readonly long maxDiskBytes;
+    private readonly object gate = new();
     private long bytes;
+    private long diskBytes = -1;   // -1: the folder is not measured yet
 
-    public FloatSegmentStore(string? directory, long maxBytes = 1L << 30)
+    public FloatSegmentStore(string? directory, long maxBytes = 1L << 30, long maxDiskBytes = 4L << 30)
     {
         this.directory = directory;
         this.maxBytes = maxBytes;
+        this.maxDiskBytes = maxDiskBytes;
+    }
+
+    /// <summary>Gets the bytes the memory budget counts (always the sum of the held segments).</summary>
+    internal long HeldBytes
+    {
+        get { lock (gate) return bytes; }
     }
 
     /// <summary>Gets how many segments were read back from the folder.</summary>
@@ -46,6 +56,7 @@ internal sealed class FloatSegmentStore
         if (directory is not null && FloatSegmentFile.TryRead(PathOf(key, start, end), start, end, out float[][] loaded))
         {
             DiskHits++;
+            Touch(PathOf(key, start, end));
             Hold(key, start, end, loaded);
             samples = loaded;
             return true;
@@ -66,21 +77,72 @@ internal sealed class FloatSegmentStore
         if (directory is null) return;
         try
         {
-            Directory.CreateDirectory(directory);
-            FloatSegmentFile.Write(PathOf(key, start, end), start, end, samples);
+            long size = 28 + (4L * (end - start) * samples.Length) + 32;
+            if (size > maxDiskBytes) return;
+            lock (gate)
+            {
+                Directory.CreateDirectory(directory);
+                string path = PathOf(key, start, end);
+                diskBytes = diskBytes < 0 ? Measure() : diskBytes;
+                long old = File.Exists(path) ? new FileInfo(path).Length : 0;
+                FloatSegmentFile.Write(path, start, end, samples);
+                diskBytes += size - old;
+                if (diskBytes > maxDiskBytes) Trim(path);
+            }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // the audio is served from memory; a full disk is no error here
         }
     }
 
+    // the folder is over its limit: the least recently used files go first (a file is touched when it is read), as the 16-bit segment disk does; the one just written stays
+    private void Trim(string keep)
+    {
+        FileInfo[] files = [.. new DirectoryInfo(directory!).EnumerateFiles("*.amfs").OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.Name, StringComparer.Ordinal)];
+        long total = files.Sum(f => f.Length);
+        foreach (FileInfo f in files)
+        {
+            if (total <= maxDiskBytes) break;
+            if (f.FullName == keep) continue;
+            try
+            {
+                f.Delete();
+                total -= f.Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // in use: the next put tries again
+            }
+        }
+
+        diskBytes = total;
+    }
+
+    private long Measure() => Directory.Exists(directory) ? new DirectoryInfo(directory).EnumerateFiles("*.amfs").Sum(f => f.Length) : 0;
+
+    private static void Touch(string path)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // only the order of eviction
+        }
+    }
+
     private void Hold(string key, long start, long end, float[][] samples)
     {
-        if (!held.TryAdd((key, start, end), samples)) return;
-        if (Interlocked.Add(ref bytes, 4L * (end - start) * samples.Length) <= maxBytes) return;
-        held.Clear();   // over the budget: start again (the folder still has them)
-        Interlocked.Exchange(ref bytes, 0);
+        lock (gate)
+        {
+            if (!held.TryAdd((key, start, end), samples)) return;
+            bytes += 4L * (end - start) * samples.Length;
+            if (bytes <= maxBytes) return;
+            held.Clear();   // over the budget: start again (the folder still has them); under the lock, so no segment is added between the clear and the reset
+            bytes = 0;
+        }
     }
 
     private string PathOf(string key, long start, long end)

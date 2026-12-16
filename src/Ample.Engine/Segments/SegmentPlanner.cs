@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
@@ -793,8 +794,18 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     private long TakeFrames(BlockNode block) => (long)BuildEngine.EffectiveBars(block, doc, ProjectRoot, spec) * Bar;
 
     // the song's stated version, as Build hands it to a renderer (BuildEngine: AmpleVersions.Of(doc.Project)); a twin reads its defaults by it (the llama's limit)
-    internal StreamTiming Timing(int firstBar, int bars) =>
-        new(firstBar, Bar, Rate, Rate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), FloatTakes: doc.Project?.FloatTakes == true, FloatAll: doc.Project?.FloatAll == true);
+    // a block's own takes word replaces the song's take mode for its twin (as Build's renderer sees it)
+    internal StreamTiming Timing(int firstBar, int bars, BlockNode? block = null)
+    {
+        bool takes = doc.Project?.FloatTakes == true, all = doc.Project?.FloatAll == true;
+        if (block is not null && block.Parameters.Any(p => p.Name == "takes"))
+        {
+            FloatMode mode = BlockModeOf(block);
+            (takes, all) = (mode != FloatMode.None, mode == FloatMode.All);
+        }
+
+        return new(firstBar, Bar, Rate, Rate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), FloatTakes: takes, FloatAll: all);
+    }
 
     // the instrument from its first frame to at least `to` (an instrument has no checkpoint yet: it plays from its start, once)
     private short[][] Play(PlanContext ctx, BlockNode block, long to)

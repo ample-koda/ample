@@ -1,4 +1,4 @@
-composition "Delay preview" { ample 3  tempo 96  master-seed 17 }
+composition "Delay preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 # exact-songs (#2519): delay-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
 

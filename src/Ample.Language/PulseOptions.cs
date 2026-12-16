@@ -18,12 +18,21 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
 
     private const int MostThreads = 256;
     private const int MostBufferMs = 10_000;
+    private const int LeastCacheMb = 256;
+    private const int MostCacheMb = 1 << 20;   // 1 TiB
+    private const int DefaultCacheMb = 4096;   // 4 GiB
 
     /// <summary>Gets <c>pulse.buffer</c>, or null when nothing is said.</summary>
     public int? Buffer { get; init; }
 
     /// <summary>Gets how many milliseconds of sound must be ready before it goes on after a start, a jump or a gap.</summary>
     public int BufferMilliseconds => Buffer ?? 1500;
+
+    /// <summary>Gets the project's <c>cache</c> in MiB, or null: 4 GiB.</summary>
+    public int? Cache { get; init; }
+
+    /// <summary>Gets the most disk bytes each of the two segment disks of Pulse (16-bit and float) may take (<c>cache</c>, 4 GiB when nothing valid is said).</summary>
+    public long CacheBytes => (long)(Cache ?? DefaultCacheMb) << 20;
 
     /// <summary>Gets whether blocks are rendered on several cores (<c>pulse.parallel</c>); null: nothing is said.</summary>
     public bool? Parallel { get; init; }
@@ -77,6 +86,10 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
         ], ["exact", "dynamic", "quick"]),
         new("threads", "Threads Pulse renders on.", "the physical cores", [], []) { ProjectOnly = true },
         new("threads-max", "The most threads a song may ask for.", "the logical processors", [], []) { ProjectOnly = true },
+        new("cache", "The most disk space in MiB that each of the two segment caches of Pulse (16-bit and float) may take, 256 to 1048576.", "4096 (4 GiB)", [], [])
+        {
+            ProjectOnly = true,
+        },
         new("keep", "Work out the exact sound after playing and keep it for next time.", "off",
         [
             new("on", "Work it out after Stop and keep it."),
@@ -110,11 +123,15 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
         "buffer" => Milliseconds(value) is not null ? null : $"pulse.buffer is a number of milliseconds from 0 to {MostBufferMs}.",
         "parallel" => value is "on" or "off" || Count(value) is not null ? null : $"pulse.parallel is on, off or a number of threads from 1 to {MostThreads}.",
         "threads" or "threads-max" => Count(value) is not null ? null : $"pulse.{key} is a number of threads from 1 to {MostThreads}.",
+        "cache" => Megabytes(value) is not null ? null : $"pulse.cache is a number of MiB from {LeastCacheMb} to {MostCacheMb}.",
         "reverb" => value is "direct" or "delayed" ? null : "pulse.reverb is direct or delayed.",
-        _ => "The settings of pulse are pulse.mode, pulse.lead, pulse.tail, pulse.keep, pulse.buffer, pulse.parallel and pulse.reverb.",
+        _ => "The settings of pulse are pulse.mode, pulse.lead, pulse.tail, pulse.keep, pulse.buffer, pulse.parallel and pulse.reverb "
+            + "(and, in a project only, pulse.threads, pulse.threads-max and pulse.cache).",
     };
 
     private static int? Milliseconds(string text) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n <= MostBufferMs ? n : null;
+
+    private static int? Megabytes(string text) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= LeastCacheMb && n <= MostCacheMb ? n : null;
 
     private static int? Count(string text) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= 1 && n <= MostThreads ? n : null;
 
@@ -149,6 +166,7 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
             Buffer = Said("buffer") is { } buffer ? Milliseconds(buffer) : null,
             Goal = OfProject("threads"),
             Most = OfProject("threads-max"),
+            Cache = project is not null && project.TryGetValue("cache", out string? cache) ? Megabytes(cache) : null,
         };
 
         int? OfProject(string key) => project is not null && project.TryGetValue(key, out string? given) ? Count(given) : null;

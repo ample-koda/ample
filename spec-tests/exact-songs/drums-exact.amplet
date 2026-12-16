@@ -1,4 +1,4 @@
-composition "Built-in drum preview" { ample 3  tempo 104  master-seed 20261017 }
+composition "Built-in drum preview" { ample 3  takes 16  tempo 104  master-seed 20261017 }
 
 # exact-songs (#2519): drums-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
 

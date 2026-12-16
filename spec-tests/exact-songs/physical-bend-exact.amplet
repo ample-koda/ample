@@ -1,4 +1,4 @@
-composition "Old song physical-bend a2" { ample 3  tempo 96  master-seed 2788 }
+composition "Old song physical-bend a2" { ample 3  takes 16  tempo 96  master-seed 2788 }
 
 # exact-songs (#2788): physical-bend-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact. Frozen: never edit; a new reading gets a new file.
 

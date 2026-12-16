@@ -191,7 +191,7 @@ public sealed class PulseSession : IDisposable
         long? songEnd = TailMaster(doc) == master ? (long)bars * bar : null;
         if (songEnd is not null) bars += Ample.Audio.Engine.MasterTail.Bars(SegmentPlanner.Rate, bar);
         CheckpointDisk disk = new(Path.Combine(projectRoot, ".ample", "pulse-state"), 8L << 30);
-        TakebankSegmentDisk? kept = options.Keep ? new TakebankSegmentDisk(bank, SegmentPlanner.Rate, 4L << 30) : null;
+        TakebankSegmentDisk? kept = options.Keep ? new TakebankSegmentDisk(bank, SegmentPlanner.Rate, options.CacheBytes) : null;
         SegmentStore store = new(2L << 30, bar, maxSegmentBars: 1, disk: kept);
         SegmentPlanner planner = new(spec, doc, notes, bars, long.MaxValue / 4, PlannerStart.Checkpoint, new PlannerCheckpoints(), store, new StateLedger())
         {
@@ -205,7 +205,8 @@ public sealed class PulseSession : IDisposable
             Takes = takes,
             FloatPlays = floatBlocks,
             FloatMixes = floatMixes,
-            FloatDisk = Path.Combine(projectRoot, ".ample", "pulse-float"),
+            FloatDiskBytes = options.CacheBytes,
+            FloatDisk = options.Keep ? Path.Combine(projectRoot, ".ample", "pulse-float") : null,   // the folder only where the 16-bit disk is used, with its limit
         };
         return new PulseSession(planner, store, disk, master, options, songEnd, log);
     }
@@ -222,7 +223,6 @@ public sealed class PulseSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(doc);
         Ample.Audio.Engine.FloatMode mode = Ample.Audio.Engine.TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
-        if (mode == Ample.Audio.Engine.FloatMode.None) return [];
         return [.. doc.Blocks.Where(b => !b.Skipped && b.Name != master && heard.Contains(b.Name) && Ample.Audio.Engine.TakePrecision.MakesFloat(b, mode)).Select(b => b.Name)];
     }
 

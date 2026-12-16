@@ -13,6 +13,9 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
 {
     private const int MaxJson = 1 << 20;
 
+    // a state answer carries the state (up to PluginState.MaxBytes) as base64 inside JSON; no other JSON frame may be bigger than MaxJson
+    private const int MaxStateJson = (((PluginState.MaxBytes + 2) / 3) * 4) + 4096;
+
     /// <summary>Sends a message.</summary>
     public async Task SendAsync(JsonObject message, CancellationToken cancellationToken)
     {
@@ -50,7 +53,7 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
         byte[] head = new byte[5];
         if (await fromPlugin.ReadAtLeastAsync(head, 5, false, cancellationToken).ConfigureAwait(false) < 5) return null;
         uint length = BinaryPrimitives.ReadUInt32LittleEndian(head);
-        if (length > MaxJson) throw Broken("it sent a frame that is too big");
+        if (length > MaxStateJson) throw Broken("it sent a frame that is too big");
         byte[] payload = new byte[length];
         if (await fromPlugin.ReadAtLeastAsync(payload, (int)length, false, cancellationToken).ConfigureAwait(false) < length) return null;
         return (head[4], head[4] == 1 ? Parse(payload) : null);
@@ -59,7 +62,7 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
     /// <summary>Reads a JSON answer of a type.</summary>
     public async Task<JsonObject> ExpectAsync(string type, CancellationToken cancellationToken)
     {
-        (byte kind, byte[] payload) = await ReadAsync(MaxJson, cancellationToken).ConfigureAwait(false);
+        (byte kind, byte[] payload) = await ReadAsync(type == "state" ? MaxStateJson : MaxJson, cancellationToken).ConfigureAwait(false);
         JsonObject answer = kind == 1 ? Parse(payload) : throw Broken("it sent audio where an answer was expected");
         string? got = answer["type"] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
         if (got == "error") throw Broken("it says: " + Said(answer));
@@ -70,6 +73,12 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
     public async Task<float[]> AudioAsync(int frames, CancellationToken cancellationToken)
     {
         (byte kind, byte[] payload) = await ReadAsync(Math.Max(MaxJson, frames * 8), cancellationToken).ConfigureAwait(false);
+        // a notice the plugin sends without being asked (a plugin can flag its state as changed at any time) is not an answer: skip it
+        while (kind == 1 && Parse(payload) is { } notice && Text(notice) == "stateDirty")
+        {
+            (kind, payload) = await ReadAsync(Math.Max(MaxJson, frames * 8), cancellationToken).ConfigureAwait(false);
+        }
+
         if (kind == 1) throw Broken("it says: " + Said(Parse(payload)));
         if (kind != 2 || payload.Length != frames * 8) throw Broken("it sent audio of the wrong size");
         float[] audio = new float[frames * 2];
@@ -81,6 +90,8 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
 
         return audio;
     }
+
+    private static string Text(JsonObject message) => message["type"] is JsonValue v && v.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
 
     private static string Said(JsonObject answer)
     {

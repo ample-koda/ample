@@ -62,6 +62,8 @@ A song goes before its project, one setting at a time. A project that says `dyna
 | `pulse.parallel` | `on`, `off`, a number of threads | on in `exact`, off in `dynamic` and `quick` | `exact`, `dynamic`, `quick` |
 
 The project says how many threads `on` means (`threads`, empty: the physical cores) and the most a song may ask for (`threads-max`, empty: the logical processors). A song that asks for more gets the maximum, with a warning in the log.
+
+The project also says how much disk space each of the two Pulse segment caches (16-bit and float, under `.ample`) may take: `cache`, in MiB, 256 to 1048576, default 4096 (4 GiB). Only a project says it, not a song. The caches are only written with `pulse.keep on`.
 | `pulse.keep` | `on`, `off` | `off` | `exact`, `dynamic`, `quick` |
 
 ### Long reverbs: pulse.reverb

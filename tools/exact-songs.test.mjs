@@ -12,6 +12,9 @@ const hash = (c) => c.repeat(64);
 const row = (song, pcm = hash('a')) => ({ song, pcm_sha256: pcm });
 const current = Number(/public const int Current = (\d+);/.exec(readFileSync(new URL('../src/Ample.Language/AmpleVersions.cs', import.meta.url), 'utf8'))[1]);
 
+/** A float song (`float-<topic>.amplet`): ample 3 without `takes 16`; it belongs to no block family of the old songs. */
+const isFloat = (song) => song.startsWith('float-');
+
 /** The blocks of a song: the type of each header at column 0 and the lines up to its closing brace. */
 const blocks = (text) => [...text.matchAll(/^([a-z][\w-]*) [\w-]+[^\n]*\{\n([\s\S]*?)^\}/gm)].map((m) => ({ type: m[1], body: m[2] }));
 
@@ -23,10 +26,19 @@ test('every song has its row, and the manifest has one row per song with no plat
 
 test('there is one exact song for each block family of the old songs, named after it', () => {
   const families = [...new Set(songs(OLD_CORPUS).map(familyOf))].sort();
-  assert.deepEqual(songs(CORPUS), families.map((f) => `${f}-exact.amplet`).sort());
+  assert.deepEqual(songs(CORPUS).filter((s) => !isFloat(s)), families.map((f) => `${f}-exact.amplet`).sort());
   assert.equal(familyOf('drums-a1-m78.amplet'), 'drums');
   assert.equal(familyOf('import-audio-48k-a2.amplet'), 'import-audio-48k');
   assert.equal(familyOf('autotune-psola-a1.amplet'), 'autotune-psola');
+});
+
+test('the old-family songs state takes 16 (the pinned 16-bit PCM), the float-* songs do not (float takes of ample 3)', () => {
+  for (const song of songs(CORPUS)) {
+    const header = readFileSync(join(CORPUS, song), 'utf8').split('\n')[0];
+    assert.equal(/\btakes 16\b/.test(header), !isFloat(song), `${song}: takes 16 in the header does not match its kind`);
+    assert.doesNotMatch(header, /\btakes float\b/, song);
+  }
+  assert.ok(songs(CORPUS).filter(isFloat).length >= 3);
 });
 
 test('every exact song reads the current version, and every block that takes the math word says exact', () => {

@@ -12,7 +12,10 @@ export function readWavFloat(bytes) {
     if (size < 0) return null;
     if (id === 'fmt ' && at + 24 <= bytes.length) {
       format = view.getUint16(at + 8, true); channels = view.getUint16(at + 10, true); rate = view.getInt32(at + 12, true); bits = view.getUint16(at + 22, true);
-      if (format === 0xfffe && size >= 26) format = view.getUint16(at + 32, true);
+      if (format === 0xfffe) {
+        if (size < 26 || at + 8 + size > bytes.length) return null;   // the subtype lies at +32: the declared chunk must hold it
+        format = view.getUint16(at + 32, true);
+      }
     } else if (id === 'data') {
       dataAt = at + 8; dataLength = Math.min(size, bytes.length - dataAt);
       break;

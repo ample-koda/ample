@@ -1,4 +1,4 @@
-composition "MIDI clip preview" { ample 3  tempo 110  master-seed 20261017 }
+composition "MIDI clip preview" { ample 3  takes 16  tempo 110  master-seed 20261017 }
 
 # exact-songs (#2519): midi-clip-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
 

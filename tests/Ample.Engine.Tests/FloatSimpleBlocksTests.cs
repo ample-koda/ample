@@ -508,6 +508,64 @@ public sealed class FloatImportAmpletTests
         byte[] three = await RenderAsync(FloatMode.None, Wav.Encode(samples, Rate));
         Assert.Equal(Wav.Encode(samples, Rate), three);
     }
+    private static async Task<IReadOnlyList<RenderOutput>> RenderPairAsync(FloatMode mode, byte[] left, byte[] right, int bars, string? part = null)
+    {
+        BlockNode block = new() { Type = "import-amplet", Name = "i" };
+        Dictionary<string, byte[]> inputs = new() { ["song"] = left, ["right"] = right };
+        if (part is not null) inputs["part"] = System.Text.Encoding.UTF8.GetBytes(part);
+        RenderRequest request = new(block, EngineRig.Spec.Templates["import-amplet"], Rate, Frames, 1, bars,
+            new HashSet<int> { 1 }, inputs, 0, Path.GetTempPath())
+        {
+            AmpleVersion = mode == FloatMode.All ? 4 : 3,
+            FloatTakes = mode != FloatMode.None,
+            FloatAll = mode == FloatMode.All,
+        };
+        return await BuiltInRenderers.All.Single(r => r.BlockType == "import-amplet").RenderAsync(request, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(300, 900)]
+    [InlineData(900, 300)]
+    public async Task A_float_pair_keeps_the_length_of_each_side(int leftFrames, int rightFrames)
+    {
+        float[] l = [.. Enumerable.Range(0, leftFrames).Select(i => 0.5f + (i * 1e-4f))], r = [.. Enumerable.Range(0, rightFrames).Select(i => -0.25f - (i * 1e-4f))];
+        byte[] audio = (await RenderPairAsync(FloatMode.All, FloatTake.Encode(l, null, Rate), FloatTake.Encode(r, null, Rate), 2)).First(o => o.Role == "audio").Data;
+        (float[] left, float[] right, _, _) = FloatTake.Decode(audio);
+        Assert.Equal(2 * Frames, left.Length);
+        Assert.Equal(l, left[..leftFrames]);
+        Assert.Equal(r, right[..rightFrames]);
+        Assert.All(left[leftFrames..], v => Assert.Equal(0f, v));
+        Assert.All(right[rightFrames..], v => Assert.Equal(0f, v));
+    }
+
+    [Fact]
+    public async Task A_float_pair_part_cuts_each_side_at_its_own_end()
+    {
+        // the part fields: first bar, end bar (exclusive), tempo times 1000, meter; here bar 2 of a song at 120 bpm in 4/4
+        string part = "2 3 120000 4 4";
+        long bar = FixedAudio.SamplesPerBar(Rate, 120000, 4, 4);
+        float[] longL = [.. Enumerable.Range(0, (int)bar + 700).Select(i => 0.5f + (i * 1e-5f))], longR = [.. Enumerable.Range(0, (int)bar + 900).Select(i => -0.25f - (i * 1e-5f))];
+        byte[] audio = (await RenderPairAsync(FloatMode.All, FloatTake.Encode(longL, null, Rate), FloatTake.Encode(longR, null, Rate), 2, part)).First(o => o.Role == "audio").Data;
+        (float[] left, float[] right, _, _) = FloatTake.Decode(audio);
+        Assert.Equal(longL[(int)bar..], left[..700]);
+        Assert.Equal(longR[(int)bar..], right[..900]);
+        Assert.All(left[700..], v => Assert.Equal(0f, v));
+        Assert.All(right[900..], v => Assert.Equal(0f, v));
+    }
+
+    [Theory]
+    [InlineData(300, 900)]
+    [InlineData(900, 300)]
+    public async Task A_16_bit_pair_keeps_the_length_of_each_side(int leftFrames, int rightFrames)
+    {
+        short[] l = [.. Enumerable.Range(0, leftFrames).Select(i => (short)(1000 + i))], r = [.. Enumerable.Range(0, rightFrames).Select(i => (short)(-2000 - i))];
+        byte[] audio = (await RenderPairAsync(FloatMode.None, Wav.Encode(l, Rate), Wav.Encode(r, Rate), 2)).First(o => o.Role == "audio").Data;
+        (StereoBuffer both, _) = ChannelAudio.Decode(audio);
+        Assert.Equal(l, both.Left[..leftFrames]);
+        Assert.Equal(r, both.Right[..rightFrames]);
+        Assert.All(both.Left[leftFrames..], v => Assert.Equal(0, v));
+        Assert.All(both.Right[rightFrames..], v => Assert.Equal(0, v));
+    }
 }
 
 /// <summary>Real float in the distortion 1.x (plan/float-ample4): the oversampled shaping in double, nothing rounded or clipped.</summary>
