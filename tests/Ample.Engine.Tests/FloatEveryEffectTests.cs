@@ -36,11 +36,42 @@ public sealed class FloatEveryEffectTests
         return inputs;
     }
 
-    private static BlockNode ExampleBlock(string type)
+    /// <summary>
+    /// A project folder that holds <c>probe.wav</c>, a noise burst made by a fixed formula (as ParameterSweepTests): convolution reads its impulse response from
+    /// this file, so the tests need no sound pack (a pack impulse response such as "room" is not on a fresh checkout).
+    /// </summary>
+    internal static readonly Lazy<string> ProjectFolder = new(() =>
+    {
+        // one folder per test process: two runs at once (two worktrees, two CI groups on one runner) never write the same probe.wav
+        string root = Path.Combine(Path.GetTempPath(), "ample-float-every-effect-" + Environment.ProcessId + "-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        uint state = 12345;
+        short[] burst = new short[Rate / 4];
+        for (int i = 0; i < burst.Length; i++)
+        {
+            state = (state * 1664525) + 1013904223;
+            burst[i] = (short)(((int)(state >> 17) - 16384) >> (i * 8 / burst.Length));
+        }
+
+        File.WriteAllBytes(Path.Combine(root, "probe.wav"), Wav.Encode(burst, Rate));
+        return root;
+    });
+
+    internal static BlockNode ExampleBlock(string type)
     {
         string path = Path.Combine(Ample.Testing.RepoRoot.Folder, "spec", "templates", type + ".json");
         using JsonDocument json = JsonDocument.Parse(File.ReadAllText(path));
         string example = json.RootElement.GetProperty("example").GetString() ?? throw new InvalidOperationException(type + " has no example");
+        // the example names a pack impulse response; the test brings its own file instead
+        if (type == "convolution")
+        {
+            example = example.Replace("  ir room\n", "  file \"probe.wav\"\n", StringComparison.Ordinal);
+            // a changed example in convolution.json must not fall back to the pack without a word
+            if (!example.Contains("file \"probe.wav\"", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("the convolution example no longer names \"ir room\": update the swap to probe.wav");
+            }
+        }
         AmpleDocument doc = Parser.Parse(example, EngineRig.Spec);
         return doc.Blocks.First(b => b.Type == type);
     }
@@ -50,7 +81,7 @@ public sealed class FloatEveryEffectTests
         TemplateSpec spec = EngineRig.Spec.Templates[type];
         byte[] main = FloatTake.Encode(Input(220.3, 0), Input(220.3, 1), Rate), key = FloatTake.Encode(Input(331.7, 2), Input(331.7, 3), Rate);
         Dictionary<string, byte[]> inputs = Inputs(spec, main, key);
-        RenderRequest request = new(ExampleBlock(type), spec, Rate, Frames, 1, 1, new HashSet<int> { 1 }, inputs, 0, Path.GetTempPath())
+        RenderRequest request = new(ExampleBlock(type), spec, Rate, Frames, 1, 1, new HashSet<int> { 1 }, inputs, 0, ProjectFolder.Value)
         {
             AmpleVersion = mode == FloatMode.All ? 4 : 3,
             FloatTakes = mode != FloatMode.None,
@@ -100,23 +131,15 @@ public sealed class FloatEveryTwinTests
     private static float[] Input(double hz, double phase) =>
         [.. Enumerable.Range(0, Frames).Select(i => (float)((0.25 * Math.Sin((2 * Math.PI * hz * i / Rate) + phase)) + 3e-6))]; // sample-math-ok: test input
 
-    private static BlockNode ExampleBlock(string type)
-    {
-        string path = Path.Combine(Ample.Testing.RepoRoot.Folder, "spec", "templates", type + ".json");
-        using System.Text.Json.JsonDocument json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
-        string example = json.RootElement.GetProperty("example").GetString() ?? throw new InvalidOperationException(type + " has no example");
-        return Parser.Parse(example, EngineRig.Spec).Blocks.First(b => b.Type == type);
-    }
-
     [Theory]
     [MemberData(nameof(TwinTypes))]
     public async Task The_twin_of_an_ample_3_effect_gives_the_floats_of_its_take(string type)
     {
         TemplateSpec spec = EngineRig.Spec.Templates[type];
-        BlockNode block = ExampleBlock(type);
+        BlockNode block = FloatEveryEffectTests.ExampleBlock(type);
         float[] left = Input(220.3, 0), right = Input(220.3, 1);
         Dictionary<string, byte[]> inputs = FloatEveryEffectTests.Inputs(spec, FloatTake.Encode(left, right, Rate), FloatTake.Encode(left, right, Rate));
-        RenderRequest request = new(block, spec, Rate, Frames, 1, 1, new HashSet<int> { 1 }, inputs, 0, Path.GetTempPath())
+        RenderRequest request = new(block, spec, Rate, Frames, 1, 1, new HashSet<int> { 1 }, inputs, 0, FloatEveryEffectTests.ProjectFolder.Value)
         {
             AmpleVersion = 3,
             FloatTakes = true,
