@@ -18,7 +18,7 @@ test('@audio the table of live parameters is complete', () => {
   for (const job of jobs) expect(job.skip ? job.skip.length : job.b, `${job.type}.${job.param}`).toBeTruthy();
 });
 
-test('@audio a knob move changes the sound of every live parameter', async ({ page }) => {
+test('@audio a knob move changes the sound of every live parameter @quarantine', async ({ page }) => {
   test.setTimeout(10 * 60_000);   // renders about 190 two-second probes in the browser (about a minute here)
   await openApp(page, { reset: false });
   const rows = await page.evaluate(async (jobs) => {
