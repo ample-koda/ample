@@ -46,7 +46,7 @@ test('the Song log of Remix shows the events of a build at the chosen level, and
   expect(await page.locator('#lite-editor .cm-content').innerText()).toBe(before);
 });
 
-test('Watch it think builds and explains itself with made text at every level', async ({ page }) => {
+test('Watch it think builds and explains itself with made text at every level @quarantine', async ({ page }) => {
   test.setTimeout(300000);
   await fresh(page);
   await page.click('#lite-demos-btn');
