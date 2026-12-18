@@ -73,13 +73,41 @@ internal sealed unsafe class ClapBackend : IBackend
         public double Value;
     }
 
+    // clap_event_midi: the header, the port and three bytes
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EventMidi
+    {
+        public uint Size, Time;
+        public ushort Space, Type;
+        public uint Flags;
+        public ushort Port;
+        public byte Data0, Data1, Data2;
+    }
+
+    // clap_event_transport: the header, the flags, the positions in fixed point (2^31 per beat and per second), the tempo and the time signature
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EventTransport
+    {
+        public uint Size, Time;
+        public ushort Space, Type;
+        public uint Flags;
+        public uint TransportFlags;
+        public long SongPosBeats, SongPosSeconds;
+        public double Tempo, TempoInc;
+        public long LoopStartBeats, LoopEndBeats, LoopStartSeconds, LoopEndSeconds, BarStart;
+        public int BarNumber;
+        public ushort SignatureNumerator, SignatureDenominator;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowRef
     {
         public nint Api, Handle;
     }
 
-    private const ushort EventNoteOn = 0, EventNoteOff = 1, EventParamValue = 5;
+    private const ushort EventNoteOn = 0, EventNoteOff = 1, EventParamValue = 5, EventTransportType = 9, EventMidiType = 10;
+    private const uint TransportHasTempo = 1, TransportHasBeats = 2, TransportHasSeconds = 4, TransportHasSignature = 8, TransportPlaying = 16;
+    private const double Fixed = 2147483648.0;   // CLAP_BEATTIME_FACTOR and CLAP_SECTIME_FACTOR: 1 << 31
     private const int EventBytes = 64;
 
     // one plugin per glue process: the callbacks the plugin makes find their way back through these
@@ -106,6 +134,9 @@ internal sealed unsafe class ClapBackend : IBackend
     private bool started, guiOpen, activated;
     private nint hostWindow;   // the frame the glue makes for a plugin whose window cannot float
     private long steady;
+    private double rate = 44100;
+    private Transport transport;
+    private bool hasTransport;
     private Action? closedCallback;
     private Action<string, double, string>? editedCallback;
 
@@ -205,9 +236,16 @@ internal sealed unsafe class ClapBackend : IBackend
         return found;
     }
 
+    public void SetTransport(Transport value)
+    {
+        transport = value;
+        hasTransport = true;
+    }
+
     public void Setup(int sampleRate, int maxFrames, double tempo)
     {
         this.maxFrames = maxFrames;
+        rate = sampleRate;
         if (((delegate* unmanaged[Cdecl]<nint, double, uint, uint, byte>)P(4))(plugin, sampleRate, 1, (uint)maxFrames) == 0)
         {
             throw new InvalidOperationException("The plugin did not activate.");
@@ -237,6 +275,14 @@ internal sealed unsafe class ClapBackend : IBackend
     }
 
     public void SetParam(string key, double value) => pending.Add((key, value));
+
+    // clap_plugin.reset (slot 8 of the table, after stop_processing at 7): only while the plugin is processing; the parameters stay
+    public bool Reset()
+    {
+        if (!started || P(8) == 0) return false;
+        ((delegate* unmanaged[Cdecl]<nint, void>)P(8))(plugin);
+        return true;
+    }
 
     public byte[]? GetState()
     {
@@ -271,8 +317,12 @@ internal sealed unsafe class ClapBackend : IBackend
         {
             if (eventCount >= 4000) break;
             if (e.Type == "param") AddParam((uint)e.At, e.Param, e.Value);
-            else AddNote((uint)e.At, e.Type == "on", e.Note, e.Velocity / 127.0);
+            else if (e.Type is "on" or "off") AddNote((uint)e.At, e.Type == "on", e.Note, e.Velocity / 127.0);
+            else if (e.Midi() is { } midi) AddMidi((uint)e.At, midi);
         }
+
+        EventTransport clapTransport = default;
+        if (hasTransport) clapTransport = MakeTransport(transport, rate);
 
         for (int port = 0; port < inCount; port++)
         {
@@ -290,7 +340,8 @@ internal sealed unsafe class ClapBackend : IBackend
             OutputEvents outEvents = new() { Ctx = 0, TryPush = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&TryPush };
             ClapProcess data = new()
             {
-                SteadyTime = steady, Frames = (uint)frames, AudioIn = inBuffers, AudioOut = outBuffers, InCount = (uint)inCount, OutCount = (uint)outCount,
+                SteadyTime = steady, Frames = (uint)frames, Transport = hasTransport ? (nint)(&clapTransport) : 0,
+                AudioIn = inBuffers, AudioOut = outBuffers, InCount = (uint)inCount, OutCount = (uint)outCount,
                 InEvents = (nint)(&inEvents), OutEvents = (nint)(&outEvents),
             };
             steady += frames;
@@ -560,6 +611,34 @@ internal sealed unsafe class ClapBackend : IBackend
     private nint P(int index) => ((nint*)plugin)[index];
 
     private nint Extension(string id) => ((delegate* unmanaged[Cdecl]<nint, nint, nint>)P(10))(plugin, Alloc(id));
+
+    private static void AddMidi(uint at, (byte Status, byte Data1, byte Data2) midi)
+    {
+        fixed (byte* b = eventBuffer)
+        {
+            *(EventMidi*)(b + (eventCount * EventBytes)) = new EventMidi
+            {
+                Size = (uint)sizeof(EventMidi), Time = at, Space = 0, Type = EventMidiType, Port = 0, Data0 = midi.Status, Data1 = midi.Data1, Data2 = midi.Data2,
+            };
+        }
+
+        eventCount++;
+    }
+
+    // what the host says of the transport for this block; the positions are fixed point numbers with 31 bits after the point
+    private static EventTransport MakeTransport(Transport t, double rate)
+    {
+        double barBeats = t.Num * 4.0 / Math.Max(1, t.Den);
+        double barNumber = barBeats > 0 ? Math.Floor(t.Beats / barBeats) : 0;
+        return new EventTransport
+        {
+            Size = (uint)sizeof(EventTransport), Time = 0, Space = 0, Type = EventTransportType,
+            TransportFlags = TransportHasTempo | TransportHasBeats | TransportHasSeconds | TransportHasSignature | (t.Playing ? TransportPlaying : 0),
+            SongPosBeats = (long)Math.Round(t.Beats * Fixed), SongPosSeconds = (long)Math.Round(t.Frame / Math.Max(1.0, rate) * Fixed),
+            Tempo = t.Tempo, BarStart = (long)Math.Round(barNumber * barBeats * Fixed), BarNumber = (int)barNumber,
+            SignatureNumerator = (ushort)Math.Clamp(t.Num, 1, ushort.MaxValue), SignatureDenominator = (ushort)Math.Clamp(t.Den, 1, ushort.MaxValue),
+        };
+    }
 
     private static void AddNote(uint at, bool on, int note, double velocity)
     {

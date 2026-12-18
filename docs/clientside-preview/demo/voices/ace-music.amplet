@@ -1,5 +1,5 @@
 # ACE-Step generation stays on the configured server; effects after the existing take can preview locally.
-composition "ACE music hybrid preview" { ample 1  tempo 96  master-seed 20261017 }
+composition "ACE music hybrid preview" { ample 3  takes 16  tempo 96  master-seed 20261017 }
 
 settings { acestep.backend server }
 
@@ -10,11 +10,12 @@ lyrics words {
 }
 
 mood-scene scene {
-  direction Warm, restrained singer-songwriter pop; felt piano, muted bass, soft strings, intimate vocal, steady 96 BPM.
+  direction "Warm, restrained singer-songwriter pop; felt piano, muted bass, soft strings, intimate vocal, steady 96 BPM."
 }
 
 ace-music song at 1 for 8 {
-  music_direction A complete warm pop ballad with gentle piano, muted bass, brushed percussion and soft strings; keep the lead intimate, maintain a steady pulse, and avoid abrupt arrangement changes.
+  math ample-legacy-v0.2.2
+  music_direction "A complete warm pop ballad with gentle piano, muted bass, brushed percussion and soft strings; keep the lead intimate, maintain a steady pulse, and avoid abrupt arrangement changes."
   steps 50
   guidance 7
   shift 1
@@ -37,5 +38,6 @@ chorus local_width {
 }
 
 master output {
+  tail off
   from local_width.audio -> audio
 }

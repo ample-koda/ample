@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a sparkling sixteenth arpeggio out. */
 #[DisplayName("Neon arp")]
 #[Category("Synthwave")]
@@ -30,7 +30,7 @@ component koda.synthwave.neonArp version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="square", attack="2 ms", decay="140 ms", sustain="15", release="90 ms")
+      |> synth(wave="square", attack="2 ms", decay="140 ms", sustain="15", release="90 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> delay(time=0.75beat, feedback=38%, mix=24%)
       |> gain(level)

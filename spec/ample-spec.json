@@ -7,11 +7,11 @@
     ".gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
     "chords.json": "d6857b91542c54f6f84a1cd813ee23ccce3fd57d17c7d34f7635f8969498fd05",
     "classes.json": "5645631a0869b57ee08e3922fa21e9e434122b3f751e5ea222722f6f96babb59",
-    "demo/demo.amplet": "cdda3dad955e387e1a342fb6de040c13625a2a233d1709050f6b8f5eb7633777",
-    "diagnostics.json": "464c8fd91cd4882c3aa4a9ef46314800598582792cb65eeb55dd4d1080d6fcf6",
+    "demo/demo.amplet": "e8755605fdd94a54f449d1bc1aad6a2447126c670a771153c9e6f11e8b249e52",
+    "diagnostics.json": "31afb1d95fe30781a1446a2f30128535a1481bcbd2fc6bda78c5efe57160b402",
     "drum-kits.json": "8537379646cce7eb7c3bce3d08accb8faadb11f696d32fce22bcde506b79cf7a",
     "failure-classes.json": "7846842bdc8e0bb9f0bb44b51e0b45c278b9f1e62f31590d15bf581634fa31f5",
-    "grammar.ebnf": "0729323adb655e9dd69117db09302b0a402ee82c6e0fa9e5c8c55ebf64d6f029",
+    "grammar.ebnf": "6355231d817a8da24b7d19e5af4ef22a5664066830cebb083f62f4ddc1ce9c25",
     "instance-registry.schema.json": "43314b8ce2eb2c2d22b2b639436353ca5b410562f979ef84428b187495a1386a",
     "lint-rules.json": "7e249fe11ea13431b10fbe8f2f0d852bbfec2c9e4a8068edfd32802a7e28f4fe",
     "lite-diagnostics.json": "28eba34c29cd145a0e9f5f62f6a4125bee893f6a19410fb7f8e4abef3ccce931",
@@ -133,7 +133,7 @@
     "templates/voice-clone.json": "34a64c8e59ad971618e400f8e6ee0651977bda6fd9035f3e53ca64bf94bca987",
     "templates/volume.json": "a05fc123e76fdf7387b5f2989c874e70cc04338a5dc474117c200424047eace5",
     "templates/width.json": "804ef9767e7b9d4ca90640c1e631b861826b040e71d5d36d26f4613fe42c0174",
-    "tokens.json": "9371ca45692eefd1eb49e077ce08d9393fb19ba799cc09accef40d80b6af1f3a",
+    "tokens.json": "e4d9b88f13ea1198e94a26dae2535e75080ff0bb1c740b4ca8e65e4ed23ca82c",
     "types.json": "6d3ba6caa57b78df4045cbe5ea563b008bcc6dd690d975d268c8444cdb5b8352",
     "version.json": "0cb287fd9d9cf418a8b90307122bf95259bbdec79d556de6688b6484d3ef6065"
   }

@@ -41,13 +41,17 @@ public sealed class BusyGate
     /// <summary>Gets how far the newest running work is (0 to 1), or null when it does not know (the busy screen then shows a bar that only moves).</summary>
     public double? Progress => running.Count > 0 ? running[^1].Progress : null;
 
+    /// <summary>Gets whether the newest running work shows its progress in a window of its own.</summary>
+    public bool InOwnWindow => running.Count > 0 && running[^1].OwnWindow;
+
     /// <summary>As <see cref="Begin"/>, and the work can say how far it is (<see cref="BusyWork.Report"/>).</summary>
     /// <param name="message">What the person is waiting for (one short line).</param>
     /// <param name="cancel">What to call when the person presses Cancel, or null.</param>
     /// <returns>The work; dispose it when it ended.</returns>
-    public BusyWork BeginWork(string message, Action? cancel = null)
+    /// <param name="ownWindow">True when the work shows its progress in a window of its own (the busy screen then stays hidden).</param>
+    public BusyWork BeginWork(string message, Action? cancel = null, bool ownWindow = false)
     {
-        BusyWork scope = new(this, message ?? string.Empty, cancel);
+        BusyWork scope = new(this, message ?? string.Empty, cancel) { OwnWindow = ownWindow };
         running.Add(scope);
         Changed?.Invoke();
         return scope;
@@ -71,6 +75,9 @@ public sealed class BusyGate
     {
         /// <summary>Gets the message.</summary>
         public string Message { get; } = message;
+
+        /// <summary>Gets whether the work shows its progress in a window of its own.</summary>
+        public bool OwnWindow { get; init; }
 
         /// <summary>Gets what Cancel does, or null.</summary>
         public Action? CancelAction { get; } = cancel;

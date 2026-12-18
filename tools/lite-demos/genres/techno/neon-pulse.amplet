@@ -1,4 +1,4 @@
-composition "neon pulse" { ample 1  tempo 126  master-seed 20261029 }
+composition "neon pulse" { ample 3  takes 16  tempo 126  master-seed 20261029 }
 
 # NEON PULSE: a modern techno track, 64 bars at 126 BPM in F minor (about 2 minutes), made of custom components.
 #
@@ -170,11 +170,13 @@ koda.techno.pump pump {
 
 # ------------------------------------------------------------------ the drums, group by group (the sample kit has kick, snare, hat, open, tom)
 drums kickIntro at 1 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x...x...x...x...
 }
 
 drums kickDrop2 at 41 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x...x...x...x...
 }
@@ -188,21 +190,25 @@ mixer kicks {
 
 
 drums clapBuild at 9 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:....x.......x...
 }
 
 drums clapDrop2 at 41 for 16 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:....x.......x...
 }
 
 drums rollBuild at 16 for 1 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:xxxxxxxxxxxxxxxx
 }
 
 drums rollBreak at 40 for 1 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:xxxxxxxxxxxxxxxx
 }
@@ -218,21 +224,25 @@ mixer claps {
 
 
 drums hatsA at 5 for 28 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:x.xxx.xxx.xxx.xx
 }
 
 drums hatsB at 37 for 28 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:x.xxx.xxx.xxx.xx
 }
 
 drums openA at 13 for 20 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern open:..x...x...x...x.
 }
 
 drums openB at 41 for 16 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern open:..x...x...x...x.
 }
@@ -248,16 +258,19 @@ mixer hats {
 
 
 drums tomsFill1 at 32 for 1 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern tom:......x.x.x.xxxx
 }
 
 drums tomsGroove at 49 for 8 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern tom:..x...x..x..x...
 }
 
 drums tomsFill2 at 56 for 1 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern tom:......x.x.x.xxxx
 }
@@ -296,6 +309,7 @@ koda.techno.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> mix
 }
 layout bassRiffA 20 20

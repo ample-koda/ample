@@ -25,6 +25,9 @@ public sealed class PluginProcess : IDisposable
     /// <summary>Gets the frames of tail the plugin says it has (0: it does not say).</summary>
     public int Tail { get; }
 
+    /// <summary>Gets whether the glue opens the plugin's window in this same process (<c>sharedEditor</c> in its hello answer); false: the window needs a process of its own.</summary>
+    public bool SharedEditor { get; private init; }
+
     /// <summary>Gets the buses of the plugin.</summary>
     public IReadOnlyList<(string Name, string Direction, int Channels)> Buses { get; }
 
@@ -68,7 +71,9 @@ public sealed class PluginProcess : IDisposable
             StandardSession session = new(process.StandardInput.BaseStream, process.StandardOutput.BaseStream, patience);
             await session.SendAsync(new JsonObject { ["type"] = "hello", ["standard"] = new JsonArray(StandardPlugins.Standard, "0.2"), ["host"] = "AMPLE" }, cancellationToken)
                 .ConfigureAwait(false);
-            await session.ExpectAsync("hello", cancellationToken).ConfigureAwait(false);
+            JsonObject greeting = await session.ExpectAsync("hello", cancellationToken).ConfigureAwait(false);
+            // a glue that can open the plugin's own window in the process that renders says so; no answer means the window needs a process of its own
+            bool shared = greeting["sharedEditor"] is JsonValue sharedValue && sharedValue.TryGetValue(out bool yes) && yes;
             JsonObject values = [];
             foreach ((string key, double value) in setup.Values) values[key] = value;
             JsonObject message = new()
@@ -93,7 +98,7 @@ public sealed class PluginProcess : IDisposable
                 }
             }
 
-            return new PluginProcess(process, session, Math.Clamp(latency, 0, setup.SampleRate), Math.Clamp(tail, 0, setup.SampleRate * 60), buses);
+            return new PluginProcess(process, session, Math.Clamp(latency, 0, setup.SampleRate), Math.Clamp(tail, 0, setup.SampleRate * 60), buses) { SharedEditor = shared };
         }
         catch (AmpleException failed) when (failed.DiagnosticCode == "AMP5270")
         {
@@ -165,6 +170,38 @@ public sealed class PluginProcess : IDisposable
         return main;
     }
 
+    /// <summary>Tells the plugin to forget what rings (a seek, a stop). A glue that does not know the message ignores it.</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>A task.</returns>
+    public Task ResetAsync(CancellationToken cancellationToken) => session.SendAsync(new JsonObject { ["type"] = "reset" }, cancellationToken);
+
+    /// <summary>Raised for what the plugin says between its answers (an edit of its window, its size, its close), once each, in order. Not on the audio thread.</summary>
+    public event Action<JsonObject>? Notice
+    {
+        add => session.Notice += value;
+        remove => session.Notice -= value;
+    }
+
+    /// <summary>Asks the glue to open the plugin's own window in this process (only when <see cref="SharedEditor"/>).</summary>
+    /// <param name="title">The title.</param>
+    /// <param name="owner">The owner window, or the parent of an embedded window.</param>
+    /// <param name="embedded">Whether the window is a child of the owner.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>False when the glue does not do windows here.</returns>
+    public async Task<bool> OpenEditorAsync(string title, long owner, bool embedded, CancellationToken cancellationToken)
+    {
+        if (!SharedEditor) return false;
+        await session.StartListeningAsync(cancellationToken).ConfigureAwait(false);   // before the window opens: its first notices are read
+        await session.SendAsync(new JsonObject { ["type"] = "gui.open", ["title"] = title, ["owner"] = owner, ["embed"] = embedded ? 1 : 0 }, cancellationToken)
+            .ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Closes the window of this process.</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>A task.</returns>
+    public Task CloseEditorAsync(CancellationToken cancellationToken) => session.SendAsync(new JsonObject { ["type"] = "gui.close" }, cancellationToken);
+
     /// <summary>The most extra output buses that are rendered (out2 to out5).</summary>
     public const int MaxAux = 4;
 
@@ -178,7 +215,18 @@ public sealed class PluginProcess : IDisposable
     {
         await session.SendAsync(new JsonObject { ["type"] = "state.get" }, cancellationToken).ConfigureAwait(false);
         JsonObject answer = await session.ExpectAsync("state", cancellationToken).ConfigureAwait(false);
-        return answer["data"] is JsonValue v && v.TryGetValue(out string? text) && !string.IsNullOrEmpty(text) ? Convert.FromBase64String(text) : null;
+        return PluginState.DecodeFromPlugin(answer["data"] is JsonValue v && v.TryGetValue(out string? text) ? text : null);
+    }
+
+    /// <summary>Loads a state into the running plugin. A glue that does not know the message ignores it (and the answer is still true: there is no reply to wait for).</summary>
+    /// <param name="state">The state.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>True when it was sent.</returns>
+    public async Task<bool> SetStateAsync(byte[] state, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        await session.SendAsync(new JsonObject { ["type"] = "state.set", ["data"] = Convert.ToBase64String(state) }, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>Ends the plugin politely, then for good.</summary>
@@ -195,6 +243,7 @@ public sealed class PluginProcess : IDisposable
 
         Kill(process);
         process.Dispose();
+        session.Dispose();
     }
 
     // a plugin gets what a program needs to start, and nothing that may hold a secret

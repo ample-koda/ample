@@ -24,6 +24,34 @@ public sealed class PulseHooksTests
     }
 
     [Fact]
+    public void A_branch_whose_swap_reads_past_the_heard_line_comes_in_on_the_next_bar_line_after_it()
+    {
+        // Forever Electric (2026-12-17): the rings read more than half a second ahead, so the line half a second after what is heard lay before the
+        // frame the swap played; every try was refused and the lead was thrown away without a word
+        PulseProject pulse = PulseProject.ForClips(new NoProject(), 44100, 44100 * 10, nextLine: () => 1000);
+        pulse.BranchLine = frame => FuseChainHost.PulseLine(frame, heardLine: 1000, barFrames: 1000, fromStart: false, rate: 44100);
+        SwapInput swap = new(Constant(1));
+        int[] got = new int[4000 * 2];
+        Assert.Equal(1200, swap.Pull(got, 1200));   // the swap played past the heard line
+        pulse.HandOver("lead", swap, Constant(2));
+        for (int at = 1200; at < 4000; at += 100) Assert.Equal(100, swap.Pull(got.AsSpan(at * 2, 200), 100));
+        Assert.Equal(1, got[1999 * 2]);
+        Assert.Equal(2, got[2000 * 2]);   // the first bar line after frame 1200
+        Assert.Null(pulse.LastError);
+    }
+
+    [Theory]
+    [InlineData(44544, 44100, false, 88200)]   // the line a half second ahead lies behind the swap: the next bar after it
+    [InlineData(44544, 0, false, 88200)]   // no grid yet (0): the next bar after the swap
+    [InlineData(1000, 132300, false, 132300)]   // never before the line a half second ahead of what is heard
+    [InlineData(1000, 132300, true, 3205)]   // the first bar of a play from the start: at once
+    [InlineData(88200, 0, false, 132300)]   // a swap on a line: the next one, not the one it plays
+    public void The_line_of_a_branch_lies_after_the_frame_its_swap_plays(long frame, long heardLine, bool fromStart, long line)
+    {
+        Assert.Equal(line, FuseChainHost.PulseLine(frame, heardLine, barFrames: 44100, fromStart, rate: 44100));
+    }
+
+    [Fact]
     public void H1_a_project_for_clips_gives_every_branch_its_own_line()
     {
         // a Performance set does not make the swaps inside a clip's branch: the project's BranchLine stands in for their LineAfter
@@ -38,11 +66,57 @@ public sealed class PulseHooksTests
     }
 
     [Fact]
+    public void A_late_part_comes_in_on_the_bar_line_or_a_moment_after_the_frame_it_plays()
+    {
+        const int Rate = 44100, Bar = 88200;
+        Assert.Equal(FuseChainHost.PulseLine(100_000, 0, Bar, false, Rate), FuseChainHost.ComeInLine(PulseComeIn.Bar, 100_000, 0, Bar, false, Rate));
+        Assert.Equal(176_400, FuseChainHost.ComeInLine(PulseComeIn.Bar, 100_000, 0, Bar, false, Rate));
+        Assert.Equal(100_000 + (Rate / 20), FuseChainHost.ComeInLine(PulseComeIn.Direct, 100_000, 200_000, Bar, false, Rate));   // no bar line, no heard line
+        Assert.Equal(100_000 + (Rate / 20), FuseChainHost.ComeInLine(PulseComeIn.Fade, 100_000, 200_000, Bar, false, Rate));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_part_that_comes_in_with_a_fade_rises_from_silence_over_its_frames(bool floats)
+    {
+        int full = floats ? BitConverter.SingleToInt32Bits(0.5f) : 10_000;
+        SwapInput swap = new(floats ? new(new FloatLevel(0f), []) : Constant(0));
+        Assert.Equal(floats, swap.GiveFloat());   // the swap asks every branch for floats only when the first gives them
+        FuseChainVoice next = floats ? new(new FloatLevel(0.5f), []) : Constant(full);
+        if (floats) Assert.True(next.GiveFloat());
+        Assert.True(swap.ComeIn(next, 100, 50));
+        int[] got = new int[300 * 2];
+        for (int at = 0; at < 300;) at += swap.Pull(got.AsSpan(at * 2, Math.Min(30, 300 - at) * 2), Math.Min(30, 300 - at));   // it stops on the frame of the swap
+        double Value(int frame) => floats ? BitConverter.Int32BitsToSingle(got[frame * 2]) : got[frame * 2];
+        double top = floats ? 0.5 : full;
+        Assert.Equal(0, Value(99));
+        Assert.Equal(0, Value(100));   // the first frame of the fade is silent
+        Assert.Equal(top * 25 / 50, Value(125), 6);   // halfway
+        Assert.Equal(Value(125), floats ? BitConverter.Int32BitsToSingle(got[(125 * 2) + 1]) : got[(125 * 2) + 1], 6);   // both channels
+        Assert.Equal(top, Value(150));   // full from the end of the fade on
+        Assert.Equal(top, Value(299));
+        for (int f = 101; f < 150; f++) Assert.True(Value(f) > Value(f - 1), $"frame {f} rises");
+    }
+
+    [Fact]
+    public void A_part_that_comes_in_without_a_fade_is_full_at_once()
+    {
+        SwapInput swap = new(Constant(0));
+        Assert.True(swap.ComeIn(Constant(10_000), 100, 0));
+        int[] got = new int[200 * 2];
+        Assert.Equal(100, swap.Pull(got, 100));
+        Assert.Equal(100, swap.Pull(got.AsSpan(200), 100));
+        Assert.Equal(0, got[99 * 2]);
+        Assert.Equal(10_000, got[100 * 2]);
+    }
+
+    [Fact]
     public void H7_a_start_that_is_taken_back_never_comes_in()
     {
         SwapInput swap = new(Constant(1));
         FuseChainVoice next = Constant(2);
-        Assert.True(swap.ComeIn(next, 500));
+        Assert.True(swap.ComeIn(next, 500, 0));
         Assert.True(swap.Waiting);
         Assert.Same(next, swap.TakeBack());
         Assert.False(swap.Waiting);
@@ -59,19 +133,19 @@ public sealed class PulseHooksTests
         // the lap was set again (a Pulse remake) while it sought. The frame was not pulled yet, but the swap took its own lap back: nothing waited,
         // the old lap ran out and the lane stayed silent.
         SwapInput swap = new(Constant(1));
-        Assert.True(swap.ComeIn(Constant(2), 1000));
+        Assert.True(swap.ComeIn(Constant(2), 1000, 0));
         int[] got = new int[1400 * 2];
         Assert.Equal(900, swap.Pull(got, 900));
         FuseChainVoice again = new(new Level(3, () => Assert.Equal(100, swap.Pull(got.AsSpan(900 * 2), 100))), []);
-        Assert.True(swap.ComeIn(again, 1000));
+        Assert.True(swap.ComeIn(again, 1000, 0));
         Assert.Equal(1000, swap.Frame);
         Assert.Equal(200, swap.Pull(got.AsSpan(1000 * 2), 200));
         Assert.Equal(1, got[999 * 2]);
         Assert.Equal(3, got[1000 * 2]);   // the lap set again comes in on its frame
 
         // a branch for the frame the audio thread stands on comes in from that very frame; one for a frame that went by does not
-        Assert.True(swap.ComeIn(Constant(4), 1200));
-        Assert.False(swap.ComeIn(Constant(5), 1199));
+        Assert.True(swap.ComeIn(Constant(4), 1200, 0));
+        Assert.False(swap.ComeIn(Constant(5), 1199, 0));
         Assert.Equal(200, swap.Pull(got.AsSpan(1200 * 2), 200));
         Assert.Equal(4, got[1200 * 2]);
     }
@@ -208,6 +282,40 @@ public sealed class PulseHooksTests
 
     // a branch that gives one value in both channels
     private static FuseChainVoice Constant(int value) => new(new Level(value), []);
+
+    // a constant level as float bit patterns (ample 2)
+    private sealed class FloatLevel(float value) : IFuseInput
+    {
+        public int Channels => 2;
+
+        public TakeStream? FirstTake => null;
+
+        public int SampleRate => 44100;
+
+        public int Contiguous() => 4096;
+
+        public long NextFrame() => 0;
+
+        public bool GiveFloat() => true;
+
+        public int Pull(Span<int> into, int frames)
+        {
+            into[..(frames * 2)].Fill(BitConverter.SingleToInt32Bits(value));
+            return frames;
+        }
+
+        public void ReadyNow()
+        {
+        }
+
+        public void RetireAll()
+        {
+        }
+
+        public void SeekTo(long to)
+        {
+        }
+    }
 
     private static string RepoRoot()
     {

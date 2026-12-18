@@ -33,10 +33,11 @@ public static class FuseInstruments
     /// </remarks>
     /// <param name="measures">The measures of the SoundFont twins of the project (a gm take is measured once), or null.</param>
     /// <param name="key">The take of the block on its key input (a synth 2.0 that follows it), or null.</param>
+    /// <param name="output">The output of the block the chain reads (a sequencer's lane), or null for its main sound.</param>
     /// <param name="chokeInputs">The notes that cut a sampler 2.0 (by input name, see <see cref="ChokeFeedsOf"/>), or null when it has none: a sampler that is cut and gets none has no twin.</param>
     public static IStreamingInstrument? Create(
         SpecData spec, string projectRoot, AmpleDocument doc, BlockNode block, byte[]? notes, int rate, TwinMeasures? measures = null, byte[]? key = null,
-        IReadOnlyDictionary<string, byte[]>? chokeInputs = null)
+        IReadOnlyDictionary<string, byte[]>? chokeInputs = null, string? output = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(doc);
@@ -48,7 +49,8 @@ public static class FuseInstruments
         StreamTiming timing = FusePlan.TimingOf(doc, rate);
         ModuleMidiTwin? midi = BuildEngine.ModuleMidiFor(projectRoot, doc, block, null, timing, length);
         IStreamingInstrument? twin = StreamingInstruments.Create(
-            block, template, notes, timing, length, seed, projectRoot, midi, measures, key, DrumKitSources.VoiceBlocks(doc.Blocks), chokeInputs);   // the song's drum-voice blocks make a synth: kit
+            // the song's drum-voice blocks make a synth: kit
+            block, template, notes, timing, length, seed, projectRoot, midi, measures, key, DrumKitSources.VoiceBlocks(doc.Blocks), chokeInputs, output);
         return twin is null ? null : ChannelFold.Wrap(twin, ChannelMode.Of(block, doc));   // Z83: the module MIDI and the channel mode of the block, as Build does
     }
 }

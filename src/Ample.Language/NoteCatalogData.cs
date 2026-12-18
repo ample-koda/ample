@@ -2646,4 +2646,7 @@ internal static class NoteCatalogData
   ]
 }
 """"";
+
+    /** The words of the code language (spec/tokens.json codeKeywords) as JSON: the colouring of the editors reads them. */
+    internal const string CodeKeywordsJson = """{"definition":["helper","dynamic","type","let","var","error","import","reexport"],"control":["if","else","for","in","while","repeat","return","emit","max","stop","try","catch","finally"],"statement":["throw","fail","require","assert","log","debug","trace","warn"],"component":["component","embedded","module","id","version","current","requires","input","output","optional","fallback","property","private","process","ui","deprecated","migrate","seal"],"operator":["is","or","as","bake","override","editable","extends"],"literal":["true","false"]}""";
 }

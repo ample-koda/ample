@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a sixteenth-note rolling bass out. */
 #[DisplayName("Rolling bass")]
 #[Category("Trance")]
@@ -30,7 +30,7 @@ component koda.trance.tranceBass version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="2 ms", decay="100 ms", sustain="60", release="50 ms")
+      |> synth(wave="saw", attack="2 ms", decay="100 ms", sustain="60", release="50 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> gain(level)
   }

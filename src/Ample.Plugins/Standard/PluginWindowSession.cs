@@ -21,6 +21,13 @@ public sealed class PluginWindowSession : IDisposable
         Plugin = plugin;
     }
 
+    private PluginLiveSession? live;
+    private sealed record BlockRef(string Root, string Block);
+
+    private BlockRef? followed;
+
+    private PluginLiveSession? Lookup() => Volatile.Read(ref followed) is { } at ? PluginLiveSessions.FindFor(at.Root, at.Block) : null;
+
     /// <summary>Raised when a parameter was moved in the window: the plugin's key, the value in its unit, and begin or end of the gesture. Not on the UI thread.</summary>
     public event Action<string, double, string>? Edited;
 
@@ -57,6 +64,21 @@ public sealed class PluginWindowSession : IDisposable
         PluginAside.Start(() => session.ListenAsync(session.stop.Token), "window of " + plugin.Id);
         return session;
     }
+
+    /// <summary>
+    /// Makes every edit of this window also go to the running plugin of the block (the one that plays it), as a queued change in front of its next events. Called by the
+    /// code that opens the window, with <see cref="PluginLiveSessions.FindFor"/>; null ends it.
+    /// </summary>
+    /// <param name="session">The session that plays the block, or null.</param>
+    internal void Follow(PluginLiveSession? session) => Volatile.Write(ref live, session);
+
+    /// <summary>
+    /// Follows the block of a project: each edit looks the session up again (in the one place that knows how), because the block may start playing after the window
+    /// opened and stop before it closes.
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="block">The block.</param>
+    internal void FollowBlock(string projectRoot, string block) => Volatile.Write(ref followed, new BlockRef(projectRoot, block));
 
     /// <summary>Asks the plugin for its state (what the window made).</summary>
     /// <param name="cancellationToken">Cancels it.</param>
@@ -101,7 +123,11 @@ public sealed class PluginWindowSession : IDisposable
                 switch (type)
                 {
                     case "edited":
-                        Edited?.Invoke(Text(message, "id"), message["value"] is JsonValue v && v.TryGetValue(out double d) ? d : 0, Text(message, "gesture"));
+                        string edited = Text(message, "id");
+                        double moved = message["value"] is JsonValue v && v.TryGetValue(out double d) ? d : 0;
+                        string gesture = Text(message, "gesture");
+                        (Volatile.Read(ref live) ?? Lookup())?.WindowEdited(edited, moved, gesture);
+                        Edited?.Invoke(edited, moved, gesture);
                         break;
                     case "stateDirty":
                         StateChanged?.Invoke();
@@ -114,7 +140,7 @@ public sealed class PluginWindowSession : IDisposable
                             stateWait = null;
                         }
 
-                        wait?.TrySetResult(Text(message, "data") is { Length: > 0 } data ? Convert.FromBase64String(data) : null);
+                        wait?.TrySetResult(PluginState.DecodeFromPlugin(Text(message, "data")));
                         break;
                     case "gui.size":
                         Size = ((int)Number(message, "width"), (int)Number(message, "height"));

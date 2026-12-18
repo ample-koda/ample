@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace Ample.Language;
 
@@ -50,6 +51,7 @@ public static class NoteFlow
     /// <param name="observationOptions">Resolves the options of a block's observation session.</param>
     /// <param name="observationHelperSites">The source of expanded component helpers.</param>
     /// <param name="version">The AMPLE version of the song: a clip is read as the build reads it (AmpleVersions.UpgradeBlock).</param>
+    /// <param name="cache">What earlier analyses of this document made, or null to work every pipeline out (never used when a stage is asked to stop).</param>
     /// <returns>The entries by block name.</returns>
 #pragma warning disable CA1068 // the cancellation token stays where the callers put it
     public static IReadOnlyDictionary<string, FlowEntry> Analyze(
@@ -59,10 +61,36 @@ public static class NoteFlow
         LangLimits? limits = null, Func<DateTime>? clock = null, CapabilityPolicy? capabilities = null,
         Func<string, string?>? environment = null, Func<BlockNode, bool>? isComponent = null, double beatsPerBar = 4.0,
         ObservationSink? observations = null, Func<BlockNode, ObservationConfig>? observationOptions = null,
-        IReadOnlyDictionary<string, SourceSite>? observationHelperSites = null, int version = AmpleVersions.Current)
+        IReadOnlyDictionary<string, SourceSite>? observationHelperSites = null, int version = AmpleVersions.Current, NoteFlowCache? cache = null)
 #pragma warning restore CA1068
     {
         using IDisposable meterScope = NotePipeline.UseMeter((decimal)beatsPerBar);
+        // a stage asked to stop, a cancel and a debugger that wants to stop at every statement of helper code all need the evaluation to really run
+        if (stopBlock is not null || stopAt is not null || cancellation.IsCancellationRequested || NotePipeline.AmbientDebug.Value is not null) cache = null;
+        cache?.BeginRun();
+        try
+        {
+            return AnalyzeBlocks(
+                blocks, tempo, limit, readFile, stopBlock, stopAt, midiSource, masterSeed, cancellation, helpers, limits, clock, capabilities, environment, isComponent,
+                beatsPerBar, observations, observationOptions, observationHelperSites, version, cache);
+        }
+        finally
+        {
+            cache?.EndRun();
+        }
+    }
+
+#pragma warning disable CA1068 // the cancellation token stays where the callers put it
+    private static Dictionary<string, FlowEntry> AnalyzeBlocks(
+        IReadOnlyList<BlockNode> blocks, string tempo, int limit, Func<string, string?>? readFile,
+        string? stopBlock, string? stopAt, Func<BlockNode, PipeValue?>? midiSource,
+        ulong masterSeed, CancellationToken cancellation, NotePipeline.HelperTable? helpers,
+        LangLimits? limits, Func<DateTime>? clock, CapabilityPolicy? capabilities,
+        Func<string, string?>? environment, Func<BlockNode, bool>? isComponent, double beatsPerBar,
+        ObservationSink? observations, Func<BlockNode, ObservationConfig>? observationOptions,
+        IReadOnlyDictionary<string, SourceSite>? observationHelperSites, int version, NoteFlowCache? cache)
+#pragma warning restore CA1068
+    {
         Dictionary<string, FlowEntry> done = new(StringComparer.Ordinal);
         HashSet<string> active = new(StringComparer.Ordinal);
         NotePipeline.AssertionBudget assertions = new();
@@ -149,20 +177,24 @@ public static class NoteFlow
                 try
                 {
                     Dictionary<string, string> streams = block.Parameters.Where(p => p.Name.StartsWith("random-stream:", StringComparison.Ordinal)).ToDictionary(p => p.Name["random-stream:".Length..], p => p.Value, StringComparer.Ordinal);
+                    List<NoteFlowCache.Touch> touched = [];
+                    List<(string Path, string Hash)> filesRead = [];
+                    bool peeked = false;
+                    ObservationConfig? observing = observationOptions?.Invoke(block);
                     NotePipeline.Context context = new()
                     {
                         Tempo = tempo,
                         AmpleVersion = AmpleVersions.OfBlock(block, version),   // strum and humanize read ties from ample 2 on
                         BeatsPerBar = (decimal)beatsPerBar,   // Evaluate opens a meter scope of its own: without this it is 4/4, and repeat and concat counted 4 beats a bar in a 3/4 or 6/8 song
                         Limit = limit,
-                        Source = Source,
-                        PeekSource = PeekSource,
+                        Source = cache is null ? Source : name => { NotePipeline.SourceInfo got = Source(name); touched.Add(new NoteFlowCache.Touch(name, NoteFlowCache.Describe(got))); return got; },
+                        PeekSource = cache is null ? PeekSource : name => { peeked = true; return PeekSource(name); },
                         Observations = observations,
-                        ObservationOptions = observationOptions?.Invoke(block),
+                        ObservationOptions = observing,
                         ObservationRoot = block.Name,
                         Assertions = assertions,
                         ObservationHelperSites = observationHelperSites,
-                        ReadFile = readFile,
+                        ReadFile = cache is null || readFile is null ? readFile : path => { string? text = readFile(path); filesRead.Add((path, NoteFlowCache.FileHash(text))); return text; },
                         Cancellation = cancellation,
                         StopAt = block.Name == stopBlock ? stopAt : null,
                         MasterSeed = masterSeed,
@@ -173,9 +205,32 @@ public static class NoteFlow
                         Capabilities = capabilities,
                         Environment = environment,
                     };
-                    System.Numerics.BigInteger estimate = NotePipeline.Estimate(value, context);
-                    PipeResult result = NotePipeline.Evaluate(value, context);
-                    entry = new FlowEntry(block, notes, true, result, [.. context.StageIssues]) { Stopped = context.StoppedValue, StoppedInputHash = context.StoppedInputHash, Estimate = estimate };
+                    string slot = block.Name + "|" + (midiSource is null ? "e" : "m") + (readFile is null ? "n" : "f");
+                    string key = cache is null ? string.Empty : KeyOf(value, context, observing, helpers, capabilities, block.Name);
+                    if (cache?.Find(slot, key) is { } cached && StillSame(cached))
+                    {
+                        cache.CountReused();
+                        entry = new FlowEntry(block, notes, true, cached.Result, cached.StageIssues) { Estimate = cached.Estimate };
+                    }
+                    else
+                    {
+                        cache?.CountComputed();
+                        long touchesBefore = observations?.Touches ?? 0;
+                        long assertionsBefore = assertions.Remaining;   // not Available: that stays at the statement cap until the session budget is nearly gone
+                        System.Numerics.BigInteger estimate = NotePipeline.Estimate(value, context);
+                        PipeResult result = NotePipeline.Evaluate(value, context);
+                        entry = new FlowEntry(block, notes, true, result, [.. context.StageIssues])
+                        {
+                            Stopped = context.StoppedValue,
+                            StoppedInputHash = context.StoppedInputHash,
+                            Estimate = estimate,
+                        };
+                        // kept only when nothing but the key and the things it read decided it: no clock, environment or machine randomness, no observation or assertion
+                        // statement, no error (an error can be a time cap or a cancel), no stage asked to stop
+                        bool keep = cache is not null && !peeked && !result.Dynamic && !result.Tainted && result.Errors.Count == 0 && !cancellation.IsCancellationRequested
+                            && context.StoppedValue is null && (observations?.Touches ?? 0) == touchesBefore && assertions.Remaining == assertionsBefore;
+                        if (keep) cache!.Store(slot, new NoteFlowCache.Entry(key, result, entry.StageIssues, estimate, touched, filesRead));
+                    }
                 }
                 finally
                 {
@@ -186,6 +241,39 @@ public static class NoteFlow
             entry = Looped(block, entry);
             done[block.Name] = entry;
             return entry;
+        }
+
+        // what the notes of another block and the files an earlier evaluation read give now: the same, or the evaluation is made again
+        bool StillSame(NoteFlowCache.Entry cached)
+        {
+            foreach (NoteFlowCache.Touch touch in cached.Touches)
+            {
+                if (NoteFlowCache.Describe(Source(touch.Name)) != touch.Seen) return false;
+            }
+
+            foreach ((string path, string hash) in cached.Files)
+            {
+                if (readFile is null || NoteFlowCache.FileHash(readFile(path)) != hash) return false;
+            }
+
+            return true;
+        }
+
+        // everything outside the text of the expression that an evaluation reads: the song and the clip, the helpers, the limits and the policies
+        string KeyOf(string value, NotePipeline.Context context, ObservationConfig? observing, NotePipeline.HelperTable? table, CapabilityPolicy? policy, string name)
+        {
+            StringBuilder key = new();
+            key.Append("note-flow/1\n").Append(name).Append('\n').Append(context.Tempo).Append('|').Append(context.BeatsPerBar.ToString(CultureInfo.InvariantCulture)).Append('|')
+                .Append(context.Limit.ToString(CultureInfo.InvariantCulture)).Append('|').Append(context.AmpleVersion.ToString(CultureInfo.InvariantCulture)).Append('|')
+                .Append(context.MasterSeed.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            if (context.Streams is not null)
+            {
+                foreach (KeyValuePair<string, string> stream in context.Streams.OrderBy(s => s.Key, StringComparer.Ordinal)) key.Append(stream.Key).Append('=').Append(stream.Value).Append('\u0001');
+            }
+
+            key.Append('\n').Append(table?.Signature).Append('\n').Append(context.Limits).Append('\n').Append(policy?.Signature).Append('\n').Append(observing?.Signature)
+                .Append('\n').Append(observations is null ? "no-sink" : "sink").Append('\n').Append(clock is null ? "c" : "C").Append(environment is null ? "e" : "E").Append('\n').Append(value);
+            return key.ToString();
         }
 
         foreach (BlockNode block in blocks.Where(b => !b.Skipped && b.Type == "midi-clip" && b.Parameters.Any(p => p.Name == "notes"))) Resolve(block);

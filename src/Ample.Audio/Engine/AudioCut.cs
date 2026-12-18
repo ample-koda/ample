@@ -259,9 +259,9 @@ internal sealed class JoinRenderer : IBlockRenderer
         }
 
         // the gap is seconds plus beats (a beat is a quarter of a bar); it never goes below zero
-        long gap = Math.Max(0, (long)Math.Round((Number(Value("seconds")) * rate) + (Number(Value("beats")) * request.SamplesPerBar / request.BeatsPerBar)));
+        long gap = JoinTiming.Gap(Value, rate, request.SamplesPerBar, request.BeatsPerBar);
         long total = parts.Sum(p => (long)p.Buffer.Length) + (gap * (parts.Count - 1));
-        if (total > 600L * rate) throw new AmpleException("AMP5100", "The joined sound would be longer than ten minutes.");
+        if (total > (long)JoinTiming.MaxSeconds * rate) throw new AmpleException("AMP5100", "The joined sound would be longer than ten minutes.");
         short[] left = new short[total], right = new short[total];
         long at = 0;
         foreach ((StereoBuffer buffer, int _) in parts)
@@ -288,9 +288,9 @@ internal sealed class JoinRenderer : IBlockRenderer
         }
 
         int rate = parts[0].Rate;
-        long gap = Math.Max(0, (long)Math.Round((Number(value("seconds")) * rate) + (Number(value("beats")) * request.SamplesPerBar / request.BeatsPerBar)));
+        long gap = JoinTiming.Gap(value, rate, request.SamplesPerBar, request.BeatsPerBar);
         long total = parts.Sum(p => (long)p.Left.Length) + (gap * (parts.Count - 1));
-        if (total > 600L * rate) throw new AmpleException("AMP5100", "The joined sound would be longer than ten minutes.");
+        if (total > (long)JoinTiming.MaxSeconds * rate) throw new AmpleException("AMP5100", "The joined sound would be longer than ten minutes.");
         float[] left = new float[total], right = new float[total];
         long at = 0;
         foreach ((float[] pl, float[] pr, int _) in parts)
@@ -303,6 +303,44 @@ internal sealed class JoinRenderer : IBlockRenderer
 
         byte[] output = FloatTake.Encode(left, right, rate);
         return [new RenderOutput("audio", output), new RenderOutput("out", output)];
+    }
+}
+
+/// <summary>Where the join block puts its parts: the one rule of the build, the live twin and the segment planner.</summary>
+public static class JoinTiming
+{
+    /// <summary>The most the joined sound may last, in seconds (longer is the build's error AMP5100).</summary>
+    public const int MaxSeconds = 600;
+
+    /// <summary>The frames of silence between two parts: seconds plus beats (a beat is a quarter of a bar), never below zero.</summary>
+    /// <param name="value">The block's value of a parameter (its own, else the template's).</param>
+    /// <param name="rate">The rate of the first part.</param>
+    /// <param name="samplesPerBar">The frames of a bar.</param>
+    /// <param name="beatsPerBar">The beats of a bar.</param>
+    /// <returns>The gap in frames.</returns>
+    public static long Gap(Func<string, string> value, int rate, int samplesPerBar, double beatsPerBar)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return Math.Max(0, (long)Math.Round((Number(value("seconds")) * rate) + (Number(value("beats")) * samplesPerBar / beatsPerBar)));
+    }
+
+    /// <summary>The first frame of each part: the lengths of the parts before it plus a gap for each.</summary>
+    /// <param name="lengths">The frames of each part, in the order of the ports.</param>
+    /// <param name="gap">The frames between two parts.</param>
+    /// <returns>The first frame of each part; the last item is the length of the whole (no gap after the last part).</returns>
+    public static long[] Starts(IReadOnlyList<long> lengths, long gap)
+    {
+        ArgumentNullException.ThrowIfNull(lengths);
+        long[] starts = new long[lengths.Count + 1];
+        long at = 0;
+        for (int i = 0; i < lengths.Count; i++)
+        {
+            starts[i] = at;
+            at += lengths[i] + (i < lengths.Count - 1 ? gap : 0);
+        }
+
+        starts[lengths.Count] = at;
+        return starts;
     }
 
     private static double Number(string text)

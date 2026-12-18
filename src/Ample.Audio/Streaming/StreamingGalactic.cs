@@ -11,7 +11,7 @@ public static partial class StreamingEffects
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         string[] names = ["replace", "brightness", "detune", "bigness", "mix"];
         if (names.Any(n => Automation.Is(T(n)))) return null;
-        if (off) return new PassStream("galactic");   // the build hands its input on as it is (a mono take stays mono)
+        if (off) return Pass("galactic", timing);   // the build hands its input on as it is (a mono take stays mono)
         if (channels < 2) return null;   // the build writes a stereo take also for a mono input: the chain gives it two channels
         double Unit(string name, double fallback) => Math.Clamp(ExtraEffect.NumberOf(T(name), fallback), 0, 100) / 100;
         return new GalacticStream(new GalacticCore(

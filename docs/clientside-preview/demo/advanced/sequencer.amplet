@@ -1,6 +1,7 @@
-composition "Local sequencer preview" { ample 1  tempo 104  master-seed 5 }
+composition "Local sequencer preview" { ample 3  takes 16  tempo 104  master-seed 5 }
 
 sequencer sq at 1 for 8 {
+  math ample-legacy-v0.2.2
   lanes lane1=bass lane2=lead
   sequence {
     sequencer 1
@@ -29,5 +30,6 @@ mixer mix {
 }
 
 master master bake {
+  tail off
   from mix.audio -> audio
 }

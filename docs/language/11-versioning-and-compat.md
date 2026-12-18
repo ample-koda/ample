@@ -1,7 +1,7 @@
 # 11 Versioning and compatibility
 
 ## Spec version
-`../../spec/version.json` holds `specVersion` (`major.minor`) and `status` (`provisional` or `settled`). A song may state the language version it was written for on its `composition` line (`ample 1`); it is optional, and `ample migrate` moves an older song to the current version.
+`../../spec/version.json` holds `specVersion` (`major.minor`) and `status` (`provisional` or `settled`). A song states the language version it was written for on its `composition` line (`ample 3`, the current one); it is required (a song without it has the error `AMP1118`), and `ample migrate` moves an older song to the current version.
 
 - **Patch-level** wording fixes do not change the version.
 - **Minor** versions add things in a backward-compatible way (a new template, a new optional parameter, a new diagnostic code).

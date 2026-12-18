@@ -1,4 +1,4 @@
-composition "Transpose preview" { ample 1  tempo 96  master-seed 17 }
+composition "Transpose preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 midi-clip phrase {
   chords C Am F G
@@ -11,11 +11,13 @@ transpose octave {
 }
 
 synth instrument {
+  math ample-legacy-v0.2.2
   wave triangle
   gain -9 dB
   from octave.notes -> notes
 }
 
 master master {
+  tail off
   from instrument.audio -> audio
 }

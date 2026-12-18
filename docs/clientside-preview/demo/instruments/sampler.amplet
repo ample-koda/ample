@@ -1,4 +1,4 @@
-composition "Local sampler preview" { ample 1  tempo 110  master-seed 20261017 }
+composition "Local sampler preview" { ample 3  takes 16  tempo 110  master-seed 20261017 }
 
 midi-clip phrase {
   melody c4:1:96 e4:1:80 g4:2:100
@@ -6,6 +6,7 @@ midi-clip phrase {
 }
 
 sampler sample_source {
+  math ample-legacy-v0.2.2
   file recordings/sampler-preview.wav
   root 60
   mode oneshot
@@ -14,5 +15,6 @@ sampler sample_source {
 }
 
 master output {
+  tail off
   from sample_source.audio -> audio
 }

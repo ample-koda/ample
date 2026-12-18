@@ -11,7 +11,7 @@ public static partial class StreamingEffects
     {
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         if (TapeRenderer.Knobs.Any(k => Automation.Is(T(k.Name))) || Automation.Is(T("dust"))) return null;
-        if (off) return new PassStream("tape");   // the build hands its input on as it is
+        if (off) return Pass("tape", timing);   // the build hands its input on as it is
         if (channels < 2) return null;   // the build writes a stereo take also for a mono input: the chain gives it two channels
         double Unit(string name, double fallback) => Math.Clamp(ExtraEffect.NumberOf(T(name), fallback), 0, 100) / 100;
         double[] knobs = new double[TapeRenderer.Knobs.Length];

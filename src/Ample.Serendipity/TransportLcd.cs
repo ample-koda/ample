@@ -200,10 +200,10 @@ public sealed class TransportLcd : UserControl
         if (visual == shown) return;
         shown = visual;
         position.Opacity = glow.Opacity = visual.DigitsOpacity;
-        string key = visual.DigitsAmber ? "BarInfoBuild" : "BarDigits";
+        string key = visual.DigitsRed ? "BarRecDot" : visual.DigitsAmber ? "BarInfoBuild" : "BarDigits";
         position.SetResourceReference(TextBlock.ForegroundProperty, key);
-        glow.SetResourceReference(TextBlock.ForegroundProperty, visual.DigitsAmber ? "BarInfoBuild" : "BarDigitsGlow");
-        glow.Opacity = visual.DigitsOpacity * (visual.DigitsAmber ? 0.35 : 1);
+        glow.SetResourceReference(TextBlock.ForegroundProperty, visual.DigitsRed || visual.DigitsAmber ? key : "BarDigitsGlow");
+        glow.Opacity = visual.DigitsOpacity * (visual.DigitsRed || visual.DigitsAmber ? 0.35 : 1);
         pie.Visibility = visual.Pie is null ? Visibility.Collapsed : Visibility.Visible;
         if (visual.Pie is { } fill) pie.Fill = fill;
         segments.Visibility = visual.Segments ? Visibility.Visible : Visibility.Collapsed;

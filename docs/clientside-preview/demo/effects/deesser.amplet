@@ -1,11 +1,13 @@
-composition "De-esser preview" { ample 1  tempo 96  master-seed 17 }
+composition "De-esser preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 midi-clip phrase {
+  melody-lengths ample-legacy-v0.1.32
   melody C5:1/8 D5:1/8 E5:1/8 G5:1/8
   bars 1
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave saw
   gain -12 dB
   from phrase.notes -> notes
@@ -19,5 +21,6 @@ deesser ess {
 }
 
 master master {
+  tail off
   from ess.audio -> audio
 }

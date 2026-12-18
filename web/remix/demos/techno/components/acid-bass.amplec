@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a squelchy acid bass out: a saw synth, a filter that sweeps with the sixteenths, drive and a little weight in the low end. */
 #[DisplayName("Acid bass")]
 #[Category("Techno")]
@@ -34,9 +34,9 @@ component koda.techno.acidBass version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="2 ms", decay="150 ms", sustain="35", release="70 ms", cutoff="6000 Hz")
+      |> synth(wave="saw", attack="2 ms", decay="150 ms", sustain="35", release="70 ms", cutoff="6000 Hz", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=cutoff * 1Hz, lfo_rate="1/16", lfo_depth="1.5 oct", lfo_shape="saw")
-      |> distortion(drive=drive, mode="soft", tone=5000Hz, mix=75%)
+      |> distortion(drive=drive, mode="soft", tone=5000Hz, mix=75%, oversample="ample-legacy-v0.2.2")
       |> eq(low=2dB, high=-3dB)
       |> gain(level)
   }

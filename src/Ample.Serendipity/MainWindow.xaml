@@ -195,7 +195,7 @@
           <MenuItem Header="_Separate audio and transcribe…" Click="TranscribeClick" AutomationProperties.AutomationId="Transcribe" />
         </MenuItem>
         <!-- debugging the build of a song: breakpoints on helper code, steps, the call stack (plan/native-studio-build-log.md BL6; MainWindow.Debug.cs) -->
-        <MenuItem Header="_Debug">
+        <MenuItem x:Name="DebugMenu" Header="_Debug">
           <MenuItem Header="_Debug build" Click="DebugBuildClick" Tag="keys:debug-build" />
           <MenuItem Header="_Continue" Click="DebugContinueClick" Tag="keys:build-play" />
           <MenuItem Header="Step _over" Click="DebugStepOverClick" Tag="keys:debug-step-over" />
@@ -207,6 +207,7 @@
           <MenuItem Header="Breakpoint _condition…" Click="DebugBreakpointConditionClick" />
           <MenuItem Header="Delete _all breakpoints" Click="DebugClearBreakpointsClick" />
           <MenuItem Header="Debug _window" Click="DebugWindowClick" />
+          <MenuItem Header="Live _rings" Click="LiveRingsClick" />
         </MenuItem>
         <MenuItem Header="_Help">
           <MenuItem Header="_Guide" Click="GuideClick" AutomationProperties.AutomationId="HelpGuide" />

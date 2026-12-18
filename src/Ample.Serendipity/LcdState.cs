@@ -9,7 +9,10 @@ namespace Ample.Serendipity;
 /// <param name="Total">How many blocks the song has (0 when not known).</param>
 /// <param name="Built">How many of them are built or live.</param>
 /// <param name="Recording">Whether a MIDI recording is active.</param>
-public readonly record struct LcdInfo(PlayMode Mode, bool Starting, bool Playing, int Total, int Built, bool Recording);
+/// <param name="Behind">Whether a live branch missed its reader a moment ago (the PC is too slow for it: <see cref="BehindLight"/>).</param>
+/// <param name="OnlyMeasures">Whether every block not built yet is a block that measures its input in Pulse (a normalize: it cannot play live, its take is
+/// only measured): the digits show live, the count stays (owner, 2026-12-17).</param>
+public readonly record struct LcdInfo(PlayMode Mode, bool Starting, bool Playing, int Total, int Built, bool Recording, bool Behind = false, bool OnlyMeasures = false);
 
 /// <summary>What the display shows for it.</summary>
 /// <param name="DigitsOpacity">The opacity of the time digits.</param>
@@ -19,10 +22,32 @@ public readonly record struct LcdInfo(PlayMode Mode, bool Starting, bool Playing
 /// <param name="LiveDot">Whether the green dot of Pulse shows left of the time.</param>
 /// <param name="RecordDot">Whether the red dot of a MIDI recording shows in the bottom-right corner.</param>
 /// <param name="Words">The state in words for the sub line (empty when nothing is to be said).</param>
-public readonly record struct LcdVisual(double DigitsOpacity, bool DigitsAmber, double? Pie, bool Segments, bool LiveDot, bool RecordDot, string Words)
+/// <param name="DigitsRed">Whether the digits are red (a live branch is behind: the PC is too slow for the live tree; owner, 2026-12-17).</param>
+public readonly record struct LcdVisual(double DigitsOpacity, bool DigitsAmber, double? Pie, bool Segments, bool LiveDot, bool RecordDot, string Words, bool DigitsRed = false)
 {
     /// <summary>Gets the visual of a state with nothing to show.</summary>
     public static LcdVisual Plain { get; } = new(1, false, null, false, false, false, string.Empty);
+}
+
+/// <summary>Whether the live tree is behind: the misses of its rings grew in the last <see cref="Hold"/> (a stutter is short, so the red stays long enough to be seen).</summary>
+public sealed class BehindLight
+{
+    /// <summary>How long the red stays after the last miss.</summary>
+    public static readonly TimeSpan Hold = TimeSpan.FromSeconds(2);
+
+    private long seen = -1;
+    private TimeSpan lastMiss = TimeSpan.MinValue;
+
+    /// <summary>Takes the count of misses now and says whether the display is red.</summary>
+    /// <param name="misses">The misses of the rings so far (<c>FuseWorkers.Misses</c>).</param>
+    /// <param name="now">The time now (any clock that only goes forward).</param>
+    /// <returns>True while a miss was seen less than <see cref="Hold"/> ago.</returns>
+    public bool Update(long misses, TimeSpan now)
+    {
+        if (seen >= 0 && misses > seen) lastMiss = now;   // the first count is where it starts, not a miss: the counts of earlier playbacks are in it
+        seen = misses;
+        return lastMiss != TimeSpan.MinValue && now - lastMiss < Hold;
+    }
 }
 
 /// <summary>The rules that turn the state of the playback into what the display shows.</summary>
@@ -49,7 +74,8 @@ public static class LcdStateRules
         if (building) words = string.Create(CultureInfo.InvariantCulture, $"{(info.Playing ? "Plays" : "Builds")} {built}/{total}");
         else if (info.Starting) words = "Starting";
         else if (info.Playing && info.Mode == PlayMode.Pulse) words = "Live";
-        return new LcdVisual(dim ? DimmedOpacity : 1, partial, pie, segments, info.Playing && info.Mode == PlayMode.Pulse, info.Recording, words);
+        bool asLiveAsItGets = partial && info.Mode == PlayMode.Pulse && info.OnlyMeasures;   // no amber: the rest plays live, a normalize still measures
+        return new LcdVisual(dim ? DimmedOpacity : 1, partial && !asLiveAsItGets, pie, segments, info.Playing && info.Mode == PlayMode.Pulse, info.Recording, words, info.Playing && info.Behind);
     }
 
     /// <summary>The line of the hint panel for the display: what the state is, the mode, the time and what a mouse does.</summary>
@@ -65,6 +91,8 @@ public static class LcdStateRules
             parts.Add(string.Create(CultureInfo.InvariantCulture, $"Builds {Math.Clamp(info.Built, 0, info.Total)} of {info.Total} blocks{(info.Playing ? "; plays what is ready" : string.Empty)}"));
         }
 
+        if (info.Playing && info.Mode == PlayMode.Pulse && info.OnlyMeasures && info.Built < info.Total) parts.Add("Live; a normalize still measures its input");
+        if (visual.DigitsRed) parts.Add("Behind: the PC is too slow for the live tree");
         if (info.Recording) parts.Add("MIDI recording");
         parts.Add(info.Mode.ToString());
         parts.Add(time);

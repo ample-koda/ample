@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a round offbeat house bass out. */
 #[DisplayName("House bass")]
 #[Category("House")]
@@ -30,7 +30,7 @@ component koda.house.houseBass version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="3 ms", decay="120 ms", sustain="40", release="60 ms")
+      |> synth(wave="saw", attack="3 ms", decay="120 ms", sustain="40", release="60 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> gain(level)
   }

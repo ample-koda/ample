@@ -112,11 +112,39 @@ public interface IKeyedStreamingEffect : IStreamingEffect
 public static partial class StreamingEffects
 {
     /// <summary>The block types with a streaming twin.</summary>
-    public static IReadOnlyCollection<string> Types { get; }
-        = ["volume", "eq", "delay", "width", "bitcrusher", "distortion",
+    public static IReadOnlyCollection<string> Types => withExtended;
+
+    /// <summary>Gets the block types a program added with <see cref="Extend"/> and what their twin is.</summary>
+    public static IReadOnlyDictionary<string, string> ExtendedLabels => extendedLabels;
+
+    /// <summary>
+    /// Makes the twin of a block type that <see cref="Extend"/> added: the text of a parameter, the rate, the timing, whether a key is connected and where the twin is
+    /// made. It gives the twin, or null (the take plays). Only a program that sets it has those twins.
+    /// </summary>
+    public static Func<Func<string, string>, int, StreamTiming?, bool, EffectHost, IStreamingEffect?>? ExtendedTwin { get; set; }
+
+    /// <summary>
+    /// Makes the twin that reads an extra output of an extended block type (a plugin's <c>out2</c> to <c>out5</c>): as <see cref="ExtendedTwin"/>, with the output
+    /// name last. Null (or a null answer) means that output plays from its take.
+    /// </summary>
+    public static Func<Func<string, string>, int, StreamTiming?, bool, EffectHost, string, IStreamingEffect?>? ExtendedAuxTwin { get; set; }
+
+    /// <summary>Adds block types whose twin <see cref="ExtendedTwin"/> makes.</summary>
+    /// <param name="labels">The block types, each with what the twin is (shown as the reason it plays live).</param>
+    public static void Extend(IReadOnlyDictionary<string, string> labels)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        extendedLabels = labels;
+        withExtended = [.. CoreTypes, .. labels.Keys];
+    }
+
+    private static readonly string[] CoreTypes = ["volume", "eq", "delay", "width", "bitcrusher", "distortion",
         "filter", "gate", "reverb", "compressor", "deesser", "pan", "chorus", "flanger", "phaser", "tremolo", "peq", "limiter", "duck", "master",
         "meter", "fade", "pitch", "stretch", "normalize", "scratch", "shift", "denoise", "splitter", "crossfade", "cut", "region-merge", "vocoder",
         "convolution", "basskit", "orbitkick", "galactic", "mda-leslie", "mda-loudness", "mda-subsynth", "tape", "talkbox"];
+
+    private static IReadOnlyCollection<string> withExtended = CoreTypes;
+    private static IReadOnlyDictionary<string, string> extendedLabels = new Dictionary<string, string>();
 
     /// <summary>Whether the engine gives a mono input a stereo output for this block (pan, and the reverb and chorus that widen it); every other block keeps mono mono.</summary>
     /// <param name="blockType">The block type.</param>
@@ -197,14 +225,27 @@ public static partial class StreamingEffects
     /// <param name="valuesOnly">Whether the twin is made only to hand its values to <see cref="IRetunableEffect.TryRetune"/>: the delay and the reverb then
     /// skip their rings (large arrays that would be dropped at once) and must not be processed.</param>
     /// <param name="sections">The sections of the block and what its template says about them (a 2.0 effect), or null.</param>
+    /// <param name="host">The project folder and the block; only the block types of <see cref="Extend"/> read it (a twin that runs a program).</param>
     /// <returns>The effect, or null.</returns>
     /// <remarks>At a device rate other than the song's (W62) every twin that changes the sound is marked not exact: it runs the engine's arithmetic on a
     /// resampled take, which is close to the resampled build but not equal to it.</remarks>
     public static IStreamingEffect? Create(
         string blockType, Func<string, string> text, int sampleRate, int channels, bool monoInput = false, StreamTiming? timing = null, bool keyed = false,
-        bool approximate = false, string? output = null, bool valuesOnly = false, EffectSections? sections = null)
+        bool approximate = false, string? output = null, bool valuesOnly = false, EffectSections? sections = null, EffectHost? host = null)
     {
         ArgumentNullException.ThrowIfNull(text);
+        // a block type a program added (the plugin effect): its twin needs the project and the block, so without them there is none
+        if (extendedLabels.ContainsKey(blockType))
+        {
+            // an extra output bus of the plugin (out2 to out5) is read by a twin of its own that never runs the plugin; without one it plays from its take
+            if (output is not null && output != "audio")
+            {
+                return host is null || valuesOnly ? null : ExtendedAuxTwin?.Invoke(text, sampleRate, timing, keyed, host, output);
+            }
+
+            return host is null || valuesOnly ? null : ExtendedTwin?.Invoke(text, sampleRate, timing, keyed, host);
+        }
+
         IStreamingEffect? two = null;
         if (sections is { Sections.Count: > 0 } && SectionEffects.Contains(blockType))
         {
@@ -214,7 +255,7 @@ public static partial class StreamingEffects
         }
 
         IStreamingEffect? made = two ?? (blockType == "splitter"
-            ? Splitter(text, channels, monoInput, output)
+            ? Splitter(text, channels, monoInput, output, timing)
             : CreateAtSongRate(blockType, text, sampleRate, channels, monoInput, timing, keyed, approximate, output, valuesOnly));
         bool offRate = timing is not null && timing.DeviceRate != timing.SongRate;
         return made is null or PassStream or ChannelStream || !offRate ? made : new OffRateStream(made);
@@ -832,7 +873,8 @@ public static partial class StreamingEffects
                     string ceilingText = T("limiter").Length > 0 ? T("limiter") : "-1 dB";
                     int ceilingDb = Math.Clamp(Ample.Language.Decibels.Hundredths(ceilingText, -100), -1200, 0);
                     long ceiling = (long)FixedAudio.GainFromCentiDb(ceilingDb) * 32767 >> 15;
-                    LimiterStream sixteen = new(false, ceiling, Math.Max(1, 5 * sampleRate / 1000), Math.Max(1, 100 * sampleRate / 1000), c);
+                    (int masterLook, int masterRelease) = MasterLimiterTimes(sampleRate);
+                    LimiterStream sixteen = new(false, ceiling, masterLook, masterRelease, c);
                     // takes float: a float mix is limited in float and rounded once with dither, as the build's master (FloatMaster)
                     // ample 3: the master keeps the float take (no rounding, no dither), as FloatMaster.RenderFloat
                     return timing is { FloatTakes: true } ? new FloatMasterTwin(sixteen, ceilingDb, sampleRate, c, timing, TakePrecision.Makes("master", false, timing.FloatMode)) : sixteen;
@@ -845,8 +887,7 @@ public static partial class StreamingEffects
                     int Number(string n, int fallback) =>
                         Ample.Language.Decibels.Is("limiter", n) || Ample.Language.Fine.Is("limiter", n) ? Ample.Language.Decibels.Hundredths(T(n), fallback) : AudioEffects.Read(T(n), fallback);
                     long ceiling = (long)FixedAudio.GainFromCentiDb(Math.Clamp(Number("ceiling", -100), -2400, 0)) * 32767 >> 15;
-                    int look = Math.Max(1, Ample.Language.Fine.Samples(Math.Clamp(Number("lookahead", 500), 100, 2000), sampleRate));
-                    int release = Math.Max(1, Ample.Language.Fine.Samples(Math.Clamp(Number("release", 10000), 1000, 100000), sampleRate));
+                    (int look, int release) = LimiterTimes(T, sampleRate);
                     return new LimiterStream(off, ceiling, look, release, c) { Floats = FloatsOf("limiter", timing) };
                 }
 
@@ -871,9 +912,9 @@ public static partial class StreamingEffects
             case "fade":
                 {
                     // the fade block: the fade engine's amount per song sample, both sides; its output is always stereo (W24)
-                    if (off) return new PassStream("fade");
+                    if (off) return Pass("fade", timing);
                     string expression = Fades.Expression(T("direction") == "in", T("start"), T("length"), T("shape"));
-                    return LiveCurve.Of(expression, timing, v => v, fades: true) is { } amount ? new FadeStream(amount, timing!, c) : null;
+                    return LiveCurve.Of(expression, timing, v => v, fades: true) is { } amount ? new FadeStream(amount, timing!, c) { Floats = FloatsOf("fade", timing) } : null;
                 }
 
             case "ringmod":
@@ -887,14 +928,14 @@ public static partial class StreamingEffects
 
             case "pitch":
                 {
-                    if (T("method") == "repsycho") return off ? new PassStream("pitch") : WithFloats(MdaRePsychoTwin(T, c), "pitch", timing);
+                    if (T("method") == "repsycho") return off ? Pass("pitch", timing) : WithFloats(MdaRePsychoTwin(T, c), "pitch", timing);
                     // the engine leaves the sound as it is at 0 semitones; a constant shift has an approximation (W11, W29); so has a pitch curve (W34)
-                    if (Automation.Is(T("semitones"))) return off ? new PassStream("pitch") : approximate ? PitchCurve(T, sampleRate, c, timing) : null;
+                    if (Automation.Is(T("semitones"))) return off ? Pass("pitch", timing) : approximate ? PitchCurve(T, sampleRate, c, timing) : null;
                     int cents = double.TryParse(T("semitones"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double st)
                         ? (int)Math.Round(st * 100)
                         : 0;
                     cents = Math.Clamp(cents, -2400, 2400);
-                    if (off || cents == 0) return new PassStream("pitch");
+                    if (off || cents == 0) return Pass("pitch", timing);
                     return approximate ? new PitchApproxStream(cents, sampleRate, c) { Floats = FloatsOf("pitch", timing) } : null;
                 }
 
@@ -902,24 +943,24 @@ public static partial class StreamingEffects
                 {
                     // speed 100 leaves the sound as it is; another speed reads the input at another pace, so the output is not where the song is (W29)
                     if (Automation.Is(T("speed"))) return null;
-                    return off || Math.Clamp(Ample.Language.Decibels.Hundredths(T("speed"), 10000), 2500, 40000) == 10000 ? new PassStream("stretch") : null;
+                    return off || Math.Clamp(Ample.Language.Decibels.Hundredths(T("speed"), 10000), 2500, 40000) == 10000 ? Pass("stretch", timing) : null;
                 }
 
             case "scratch":
                 // Z63: the engine's steps with a look-ahead (a spin back reads up to four times the depth ahead)
-                return off ? new PassStream("scratch") : Scratch(T, sampleRate, c, timing);
+                return off ? Pass("scratch", timing) : Scratch(T, sampleRate, c, timing);
 
             case "shift":
                 // Z63: later by up to two seconds is a delay line; earlier, or further, plays from its take
-                return off ? new PassStream("shift") : Shift(T, sampleRate, c, timing);
+                return off ? Pass("shift", timing) : Shift(T, sampleRate, c, timing);
 
             case "crossfade":
                 // W24: a and b (the second input) at the same take frames; off gives a as it is
-                return off ? new PassStream("crossfade") : Crossfade(T, c, timing);
+                return off ? Pass("crossfade", timing) : Crossfade(T, c, timing);
 
             case "cut":
                 // W24: the stretch read a look-ahead of its start ahead; a loop or the last seconds play from the take
-                return off ? new PassStream("cut") : Cut(T, sampleRate, c);
+                return off ? Pass("cut", timing) : Cut(T, sampleRate, c, timing);
 
             case "region-merge":
                 // W24: the body alone is the body (a region input is not a live sound: the plan plays the block from its take then)
@@ -927,7 +968,19 @@ public static partial class StreamingEffects
 
             case "normalize":
                 // one gain from the whole input: only with a cached analysis of the input's take (W30, see Normalize); off passes the input on
-                return off ? new PassStream("normalize") : null;
+                return off ? Pass("normalize", timing) : null;
+
+            case "reverse" or "trim":
+                // A5: these read their whole input (the end first, the sound's start), which a frame-by-frame twin cannot: they play from their take;
+                // a block that is off leaves its input as it is (Build gives the input back), which is exact. A chop has no enabled word, so nothing here
+                return off ? Pass(blockType, timing) : null;
+
+            case "rewind":
+                // A5: a jump back or forward needs the input's past or future (the take); with no event, and not the fx sound (which Build refuses
+                // without an fx input), Build reads every frame of its input at its own place, which is the input as it is
+                // (its region output, the scratches alone, is not the input: that link plays the take)
+                if (output is not (null or "audio" or "out")) return null;
+                return off || (string.IsNullOrWhiteSpace(T("events").Replace(';', ' ')) && T("sound") != "fx") ? Pass("rewind", timing) : null;
 
             default:
                 return null;
@@ -996,6 +1049,38 @@ public static partial class StreamingEffects
     internal static int EchoesFor(int feedback, double floor) =>
         feedback <= 0 ? 1 : (int)Math.Ceiling(EngineMath.Log(floor) / EngineMath.Log(Math.Min(90, feedback) / 100.0)) + 1;
 
+    // the look-ahead and release of a limiter block's twin, in frames
+    private static (int Look, int Release) LimiterTimes(Func<string, string> T, int sampleRate)
+    {
+        int Number(string n, int fallback) =>
+            Ample.Language.Decibels.Is("limiter", n) || Ample.Language.Fine.Is("limiter", n) ? Ample.Language.Decibels.Hundredths(T(n), fallback) : AudioEffects.Read(T(n), fallback);
+        int look = Math.Max(1, Ample.Language.Fine.Samples(Math.Clamp(Number("lookahead", 500), 100, 2000), sampleRate));
+        int release = Math.Max(1, Ample.Language.Fine.Samples(Math.Clamp(Number("release", 10000), 1000, 100000), sampleRate));
+        return (look, release);
+    }
+
+    // the master's look-ahead limiter: 5 ms look-ahead, 100 ms release (the engine's LimitAudio)
+    private static (int Look, int Release) MasterLimiterTimes(int sampleRate) => (Math.Max(1, 5 * sampleRate / 1000), Math.Max(1, 100 * sampleRate / 1000));
+
+    /// <summary>
+    /// The frames after which a limiter twin is in the same state whatever it held before: its gain comes back from no gain at all to full in whole steps of at least
+    /// one (LimiterStream: <c>previous + max(1, (32768 - previous) / release)</c>), and the look-ahead window is filled once more. A warm-up of that length after a seek
+    /// is exact; the compressor rule (attack + release) gave 180 ms for the master, whose gain comes back in about 300 ms (2026-12-16).
+    /// </summary>
+    /// <param name="times">The look-ahead and the release in frames.</param>
+    /// <returns>The frames.</returns>
+    internal static int LimiterMemory((int Look, int Release) times)
+    {
+        long previous = 0, frames = 0;
+        while (previous < 32768)
+        {
+            previous += Math.Max(1, (32768 - previous) / times.Release);
+            frames++;
+        }
+
+        return (int)Math.Min(int.MaxValue, frames + (2L * times.Look) + 2);
+    }
+
     /// <summary>
     /// How long a block of this type remembers its input, in frames: the pre-roll that warms its state up after a seek (W66), at most two seconds.
     /// 0 for a block whose sound at a frame needs only that frame (a gain, a pan, a fade).
@@ -1024,7 +1109,10 @@ public static partial class StreamingEffects
             // a warm-up is near)
             "mda-subsynth" => Math.Max(Ms(500), SubSynthWarm(text, sampleRate)),
             "mda-leslie" => Ms(100),   // a horn delay of 200 frames and the crossover; the rotors follow the time (MdaLeslieCore.StartAt)
-            "compressor" or "gate" or "deesser" or "limiter" or "master" => Ms(Math.Clamp(Read("attack", 10), 0, 500) + Math.Clamp(Read("hold", 0), 0, 1000)
+            // a limiter twin (LimiterStream) comes back from any gain reduction in at most LimiterMemory frames: its own times, not those of a compressor
+            "limiter" => Math.Min(2 * sampleRate, LimiterMemory(LimiterTimes(T, sampleRate))),
+            "master" => Math.Min(2 * sampleRate, LimiterMemory(MasterLimiterTimes(sampleRate))),
+            "compressor" or "gate" or "deesser" => Ms(Math.Clamp(Read("attack", 10), 0, 500) + Math.Clamp(Read("hold", 0), 0, 1000)
                 + Math.Clamp(Read("release", 150), 0, 2000) + 20),
             "eq" or "peq" or "filter" or "distortion" or "phaser" => Ms(50),
             "pitch" => Ms(50),
@@ -1080,7 +1168,7 @@ public static partial class StreamingEffects
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(analysis);
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
-        if (T("enabled") == "off") return new PassStream("normalize");
+        if (T("enabled") == "off") return Pass("normalize", timing);
         string mode = T("mode");
         double peak = ExtraEffect.NumberOf(T("peak"), -1), loudness = ExtraEffect.NumberOf(T("loudness"), -18), most = ExtraEffect.NumberOf(T("max_gain"), 48);
         SampleMath math = SampleMath.Of(text);
@@ -2222,16 +2310,16 @@ public static partial class StreamingEffects
     // Z87: the splitter as the engine writes it (SplitterRenderer, ChannelMode): left and right are one channel of its input as a mono take (a mono
     // input gives the same on both), its sound is its input, summed to mono (the integer mean, as ChannelMode) with channels mono; stereo only copies a
     // mono sound into two equal channels, which the chain already plays
-    private static IStreamingEffect? Splitter(Func<string, string> text, int channels, bool monoInput, string? output)
+    private static IStreamingEffect? Splitter(Func<string, string> text, int channels, bool monoInput, string? output, StreamTiming? timing)
     {
         ArgumentNullException.ThrowIfNull(text);
         int c = Math.Clamp(channels, 1, 2);
         string mode = (text("channels") ?? string.Empty).Trim().Trim('"');
         return output switch
         {
-            "left" => c == 1 || monoInput ? new PassStream("splitter") : new ChannelStream(0),
-            "right" => c == 1 || monoInput ? new PassStream("splitter") : new ChannelStream(1),
-            null or "audio" => mode == "mono" && c == 2 && !monoInput ? new ChannelStream(-1) : new PassStream("splitter"),
+            "left" => c == 1 || monoInput ? Pass("splitter", timing) : new ChannelStream(0) { Floats = FloatsOf("splitter", timing) },
+            "right" => c == 1 || monoInput ? Pass("splitter", timing) : new ChannelStream(1) { Floats = FloatsOf("splitter", timing) },
+            null or "audio" => mode == "mono" && c == 2 && !monoInput ? new ChannelStream(-1) { Floats = FloatsOf("splitter", timing) } : Pass("splitter", timing),
             _ => null,
         };
     }
@@ -2240,8 +2328,27 @@ public static partial class StreamingEffects
     /// One channel of a stereo input on both sides (Z87: a splitter's left with 0, its right with 1), or with -1 the engine's mono sum of the two
     /// (<c>(left + right) / 2</c>, truncated as ChannelMode divides): exact at any rate, the samples are only moved.
     /// </summary>
-    private sealed class ChannelStream(int pick) : IStreamingEffect
+    private sealed class ChannelStream(int pick) : IStreamingEffect, IFloatStreamingEffect
     {
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the build's float steps, nothing rounded or clipped.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        // ample 3: the same pick of a side, or the build's mean of the two floats (ChannelMode)
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                float l = interleaved[2 * f], r = interleaved[(2 * f) + 1];
+                float v = pick switch { 0 => l, 1 => r, _ => (float)((l + (double)r) / 2) };
+                interleaved[2 * f] = v;
+                interleaved[(2 * f) + 1] = v;
+            }
+        }
         public string BlockType => "splitter";
 
         public bool Exact => true;
@@ -2263,6 +2370,9 @@ public static partial class StreamingEffects
         {
         }
     }
+
+    // a pass-through that keeps floats where the block's take is float in this song (ample 3)
+    private static PassStream Pass(string blockType, StreamTiming? timing) => new(blockType) { Floats = FloatsOf(blockType, timing) };
 
     /// <summary>A block that leaves its input as it is for these parameters (a meter, a pitch of 0, a speed of 100, a block that is off): exact at any rate.</summary>
     private sealed class PassStream(string blockType) : IStreamingEffect, IFloatStreamingEffect
@@ -2294,9 +2404,29 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The fade block: the fade engine's amount (Q15) at the song sample, both sides, truncated as the engine divides.</summary>
-    private sealed class FadeStream(LiveCurve amount, StreamTiming timing, int channels) : IStatefulEffect
+    private sealed class FadeStream(LiveCurve amount, StreamTiming timing, int channels) : IStatefulEffect, IFloatStreamingEffect
     {
         private long take;
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the build's float steps, nothing rounded or clipped.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        // ample 3: the build's float fade, each sample times the amount (Q15) divided by 32768 as a float
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame >= 0) take = takeFrame;
+            long first = take;
+            take += frames;
+            for (int f = 0; f < frames; f++)
+            {
+                float gain = amount.At(timing.SongSample(first + f)) / 32768f;
+                for (int ch = 0; ch < channels; ch++) interleaved[(f * channels) + ch] *= gain;
+            }
+        }
 
         // the gain is a function of the take frame, so the position is all there is
         public long[] SaveState() => StateIo.Save(io => io.Io(ref take));

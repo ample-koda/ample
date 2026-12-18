@@ -31,8 +31,9 @@ internal sealed partial class SegmentPlanner
     internal bool MonoOf(string name) => shared.Mono.GetOrCompute(name, () =>
     {
         BlockNode block = Block(name);
-        if (StreamingInstruments.Types.Contains(block.Type)) return Channels(block) == 1;
+        if (InstrumentLike(block)) return Channels(block) == 1;
         if (block.Type is "crossfade" or "vocoder") return false;   // not a chain of one input: stereo, as Fuse takes a block it does not follow
+        if (block.Type == "join") return ChannelMode.Of(block, doc) == "mono";   // Build writes a stereo file; only the channel mode makes it mono
         return StreamingEffects.MonoAfter(block.Type, Text(block), OutputOf(name), InputMono(block), ChannelMode.Of(block, doc), SectionsOf(block));
     });
 
@@ -72,6 +73,7 @@ internal sealed partial class SegmentPlanner
     // BottomAsync decides); another block takes its one input's
     private bool InputMono(BlockNode block)
     {
+        if (block.Type == "send") return block.Froms.Where(f => !f.Disabled).All(f => MonoOf(f.Block));   // Build: stereo when any input is
         if (block.Type is not ("mixer" or "bus")) return MonoOf(Input(block).Block);
         string? Value(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
         bool placed = (Value("pan") ?? "c").Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(p => p is not ("c" or "centre" or "center" or "0"))

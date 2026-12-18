@@ -71,13 +71,13 @@ The denoise panel's **Preview** runs a bounded spectral denoise approximation in
 
 The **Project** bottom panel shows the project tree/list with search, filters and view choices. The view mode, tile size, sort and detail-column layout are saved in the shared project settings; the current folder and tree width remain remembered per project in this browser. The detailed list includes lazy **Used by** and **SHA-256** columns. Tile cards and the picker show lazy WAV waveforms, MIDI note-roll summaries, song tempo/block counts and lyric excerpts using bounded cached project-preview routes. Project and picker OS file drops share the duplicate dialog, including Keep both and Apply to all. The file picker reuses the project tree, reveals nested preselected paths, shows file references, accepts uploads with per-file byte progress and offers all four conflict choices with Apply to all, creates folders, and has context actions for rename/move and deletion (folders must be empty). Lists above 2000 entries render a fixed-height virtual window. Tree rows support arrow-key navigation, Left/Right expansion, double-click expansion, `/` search and Backspace to move up; file fields can clear their path and sampleset fields select folders. Internal project-file drags carry relative paths; OS file drops use the upload flow.
 
-## Not yet (and where it comes)
+## Not yet
 
 For new plugins/views and a quick check on whether existing AMPLE work needs to migrate, see [Extending the Studio UI](studio-ui-integration.md). The complete, interactive AMPLE app mockup is maintained in the Studio plan.
 The full mockup must preserve every capability in the real AMPLE UI, even when the redesign moves actions into compact controls; maintain the current-app parity inventory and mockup findings in the Studio UI plan's `mockup/NOTES.md`.
 The source editor, lyrics editor, plugin settings, library, projects, branch manager, export and the settings in the properties panel are built, as is the language server in the editor.
-Planned: studio effect panels with preview, a file picker for every file field and a Unity-like Project panel.
-Planned: a launcher track (instance registry, `ample open`, a tray hub and project picker for Windows, a user-level asset home).
+Built since this page was first written: the studio effect panels with preview, the file picker (`web/app/filepicker.js`), the Project panel (`web/app/projectpanel.js`) and the launcher track (the instance registry, `ample open`, `ample instances` and the tray hub `Ample.Hub`; see [Launcher](launcher.md)).
+Nothing from the first plan is listed as planned here now.
 
 ## Honest differences from the sketch
 - **Groups live in the view, not in the song file.** The language has no inner graphs yet, so a group is stored in this browser per project. The source is never changed by grouping.

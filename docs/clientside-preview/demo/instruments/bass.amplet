@@ -1,4 +1,4 @@
-composition "Built-in bass preview" { ample 1  tempo 100  master-seed 20261017 }
+composition "Built-in bass preview" { ample 3  takes 16  tempo 100  master-seed 20261017 }
 
 midi-clip phrase {
   chords Am F C G
@@ -6,6 +6,7 @@ midi-clip phrase {
 }
 
 bass local_bass {
+  math ample-legacy-v0.2.2
   // To preview project samples locally, replace this value with a folder containing one mono C4.wav-style file per note.
   set analog-808
   pattern bass-A
@@ -14,5 +15,6 @@ bass local_bass {
 }
 
 master output {
+  tail off
   from local_bass.audio -> audio
 }

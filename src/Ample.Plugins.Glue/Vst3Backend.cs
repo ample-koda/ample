@@ -31,9 +31,26 @@ internal sealed unsafe class Vst3Backend : IBackend
         public nint Inputs, Outputs, InputParameterChanges, OutputParameterChanges, InputEvents, OutputEvents, ProcessContext;
     }
 
+    // Steinberg::Vst::ProcessContext; the flags: playing 1 << 1, project time music 1 << 9, tempo 1 << 10, bar position 1 << 11, time signature 1 << 13
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Context
+    {
+        public uint State;
+        public double SampleRate;
+        public long ProjectTimeSamples, SystemTime, ContinuousTimeSamples;
+        public double ProjectTimeMusic, BarPositionMusic, CycleStartMusic, CycleEndMusic, Tempo;
+        public int TimeSigNumerator, TimeSigDenominator;
+        public byte KeyNote, RootNote;
+        public short ChordMask;
+        public int SmpteOffsetSubframes;
+        public uint FramesPerSecond, FrameFlags;
+        public int SamplesToNextClock;
+    }
+
     private static readonly byte[] IidComponent = Tuid(0xE831FF31, 0xF2D54301, 0x928EBBEE, 0x25697802);
     private static readonly byte[] IidProcessor = Tuid(0x42043F99, 0xB7DA453C, 0xA569E79D, 0x9AAEC33D);
     private static readonly byte[] IidController = Tuid(0xDCD7BBE3, 0x7742448D, 0xA874AACC, 0x979C759E);
+    private static readonly byte[] IidMidiMapping = Tuid(0xDF0FF9F7, 0x49B74669, 0xB63AB732, 0x7ADBF5E5);
     private static readonly byte[] IidUnknown = Tuid(0x00000000, 0x00000000, 0xC0000000, 0x00000046);
 
     // the host objects the plugin calls: one event list, one parameter list, one stream, each a pointer to a table of function pointers
@@ -54,6 +71,15 @@ internal sealed unsafe class Vst3Backend : IBackend
     private nint inputTable, outputTable;
     private int maxFrames, inBusChannels;
     private bool running;
+    private bool hasTransport;
+    private Transport transport;
+    private readonly Dictionary<int, long> controllerIds = [];
+    private nint midiMapping;
+    private bool mappingLooked;
+    private nint view, frameObject, handlerObject, window;
+    private bool embeddedWindow;
+    private Action<string, double, string>? edited;
+    private Action? closed;
     private ProcessSetup setup;
 
     private Vst3Backend(string path, int index)
@@ -126,7 +152,7 @@ internal sealed unsafe class Vst3Backend : IBackend
         int buses = ((delegate* unmanaged[Cdecl]<nint, int, int, int>)(*(nint**)component)[7])(component, 1, 1);
         Info.Kind = ((delegate* unmanaged[Cdecl]<nint, int, int, int>)(*(nint**)component)[7])(component, 1, 0) > 0 ? "effect" : "instrument";
         Info.HasState = true;
-        Info.HasWindow = false;
+        Info.HasWindow = controller != 0;   // whether the plugin makes a view is known when it is opened: a plugin without one answers no there
         Info.Buses.Add(new BusInfo { Name = "out", Direction = "out", Channels = 2 });
         if (buses == 0) Info.Buses.Clear();
         if (Info.Buses.Count == 0) Info.Buses.Add(new BusInfo { Name = "out", Direction = "out", Channels = 2 });
@@ -201,6 +227,49 @@ internal sealed unsafe class Vst3Backend : IBackend
 
     public void SetParam(string key, double value) => pending.Add((key, value));
 
+    public void SetTransport(Transport value)
+    {
+        transport = value;
+        hasTransport = true;
+    }
+
+    // IMidiMapping::getMidiControllerAssignment(bus 0, channel 0, controller) -> parameter id; asked once per controller, the answer kept
+    private bool TryMapController(int number, out uint id)
+    {
+        id = 0;
+        if (controller == 0) return false;
+        if (!mappingLooked)
+        {
+            mappingLooked = true;
+            midiMapping = Query(controller, IidMidiMapping);
+        }
+
+        if (midiMapping == 0) return false;
+        if (controllerIds.TryGetValue(number, out long known))
+        {
+            id = (uint)known;
+            return known >= 0;
+        }
+
+        uint found = 0;
+        int result = ((delegate* unmanaged[Cdecl]<nint, int, short, short, uint*, int>)(*(nint**)midiMapping)[3])(midiMapping, 0, 0, (short)number, &found);
+        controllerIds[number] = result == 0 ? found : -1;
+        id = found;
+        return result == 0;
+    }
+
+    private static Context MakeContext(Transport t, double rate)
+    {
+        double barBeats = t.Num * 4.0 / Math.Max(1, t.Den);
+        return new Context
+        {
+            State = (t.Playing ? 2u : 0u) | (1u << 9) | (1u << 10) | (1u << 11) | (1u << 13),
+            SampleRate = rate, ProjectTimeSamples = t.Frame, ContinuousTimeSamples = t.Frame, ProjectTimeMusic = t.Beats,
+            BarPositionMusic = barBeats > 0 ? Math.Floor(t.Beats / barBeats) * barBeats : 0, Tempo = t.Tempo,
+            TimeSigNumerator = t.Num, TimeSigDenominator = t.Den,
+        };
+    }
+
     public byte[]? GetState()
     {
         streamData = new System.IO.MemoryStream();
@@ -242,9 +311,16 @@ internal sealed unsafe class Vst3Backend : IBackend
             {
                 if (keys.TryGetValue(e.Param, out uint id)) ChangesIn.Add((id, e.Value, e.At));
             }
-            else
+            else if (e.Type is "on" or "off")
             {
                 EventsIn.Add((e.At, e.Type == "on", e.Note, e.Velocity / 127f));
+            }
+
+            else if (e.Vst3Controller() is { } expression && TryMapController(expression.Number, out uint mapped))
+            {
+                // cc, pressure and bend reach a VST3 plugin as a change of the parameter its IMidiMapping names; a plugin without the mapping, or without
+                // that controller, ignores the event (a poly pressure has no controller number and is left out)
+                ChangesIn.Add((mapped, expression.Value, e.At));
             }
         }
 
@@ -262,11 +338,12 @@ internal sealed unsafe class Vst3Backend : IBackend
 
         BusBuffers inBus = new() { NumChannels = 2, Channels = inputTable };
         BusBuffers outBus = new() { NumChannels = 2, Channels = outputTable };
+        Context context = hasTransport ? MakeContext(transport, setup.SampleRate) : default;
         ProcessData data = new()
         {
             ProcessMode = 2, SymbolicSampleSize = 0, NumSamples = frames, NumInputs = inBusChannels > 0 ? 1 : 0, NumOutputs = 1,
             Inputs = (nint)(&inBus), Outputs = (nint)(&outBus), InputParameterChanges = hostParams, OutputParameterChanges = 0,
-            InputEvents = hostEvents, OutputEvents = 0, ProcessContext = 0,
+            InputEvents = hostEvents, OutputEvents = 0, ProcessContext = hasTransport ? (nint)(&context) : 0,
         };
         int result = ((delegate* unmanaged[Cdecl]<nint, ProcessData*, int>)(*(nint**)processor)[9])(processor, &data);
         if (result != 0) throw new InvalidOperationException("The plugin failed while rendering.");
@@ -277,22 +354,188 @@ internal sealed unsafe class Vst3Backend : IBackend
         }
     }
 
-    public bool OpenWindow(string title, nint owner, bool embedded, Action<string, double, string> edited, Action closed) => false;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ViewRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
 
-    public (int Width, int Height) WindowSize => (0, 0);
+    public (int Width, int Height) WindowSize { get; private set; }
+
+    // IEditController::createView (slot 17) gives an IPlugView; the host frame is a window of the glue (an HWND) on the glue's UI thread; the plugin tells its size through
+    // IPlugFrame::resizeView and its edits through IComponentHandler (set with setComponentHandler, slot 16). Windows only.
+    public bool OpenWindow(string title, nint owner, bool embedded, Action<string, double, string> edited, Action closed)
+    {
+        if (controller == 0 || window != 0 || !OperatingSystem.IsWindows()) return false;
+        nint* ct = *(nint**)controller;
+        nint made;
+        fixed (byte* editor = "editor\0"u8)
+        {
+            made = ((delegate* unmanaged[Cdecl]<nint, byte*, nint>)ct[17])(controller, editor);
+        }
+
+        if (made == 0) return false;
+        nint* vt = *(nint**)made;
+        bool supported;
+        fixed (byte* hwndType = "HWND\0"u8)
+        {
+            supported = ((delegate* unmanaged[Cdecl]<nint, byte*, int>)vt[3])(made, hwndType) == 0;
+        }
+
+        if (!supported)
+        {
+            ((delegate* unmanaged[Cdecl]<nint, uint>)vt[2])(made);
+            return false;
+        }
+
+        handlerObject = MakeObject(
+            (nint)(delegate* unmanaged[Cdecl]<nint, uint, int>)&BeginEdit, (nint)(delegate* unmanaged[Cdecl]<nint, uint, double, int>)&PerformEdit,
+            (nint)(delegate* unmanaged[Cdecl]<nint, uint, int>)&EndEdit, (nint)(delegate* unmanaged[Cdecl]<nint, int, int>)&RestartComponent);
+        ((delegate* unmanaged[Cdecl]<nint, nint, int>)ct[16])(controller, handlerObject);
+        ViewRect rect = default;
+        ((delegate* unmanaged[Cdecl]<nint, ViewRect*, int>)vt[9])(made, &rect);
+        int width = Math.Max(50, rect.Right - rect.Left), height = Math.Max(50, rect.Bottom - rect.Top);
+        embedded &= owner != 0;
+        Native.Rect frame = new() { Left = 0, Top = 0, Right = width, Bottom = height };
+        Native.AdjustWindowRect(ref frame, Native.WsPluginFrame, false);
+        window = embedded
+            ? Native.CreateWindowEx(0, "STATIC", string.Empty, Native.WsChild | Native.WsVisible, 0, 0, width, height, owner, 0, 0, 0)
+            : Native.CreateWindowEx(
+                0, "STATIC", title, Native.WsPluginFrame | Native.WsVisible, 100, 100, frame.Right - frame.Left, frame.Bottom - frame.Top, owner, 0, 0, 0);
+        if (window == 0)
+        {
+            ((delegate* unmanaged[Cdecl]<nint, uint>)vt[2])(made);
+            return false;
+        }
+
+        embeddedWindow = embedded;
+        frameObject = MakeObject((nint)(delegate* unmanaged[Cdecl]<nint, nint, ViewRect*, int>)&ResizeView);
+        view = made;
+        ((delegate* unmanaged[Cdecl]<nint, nint, int>)vt[12])(made, frameObject);
+        int attached;
+        fixed (byte* hwndType = "HWND\0"u8)
+        {
+            attached = ((delegate* unmanaged[Cdecl]<nint, nint, byte*, int>)vt[4])(made, window, hwndType);
+        }
+
+        if (attached != 0)
+        {
+            CloseWindow();
+            return false;
+        }
+
+        WindowSize = (width, height);
+        this.edited = edited;
+        this.closed = closed;
+        return true;
+    }
+
+    // the plugin asks for another size of its view: the window follows and the plugin is told the size it was given
+    private void ViewResized(ViewRect rect)
+    {
+        if (window == 0 || view == 0) return;
+        int width = Math.Max(50, rect.Right - rect.Left), height = Math.Max(50, rect.Bottom - rect.Top);
+        if (embeddedWindow) Native.ResizeChild(window, width, height);
+        else Native.FitClient(window, width, height);
+        WindowSize = (width, height);
+        ((delegate* unmanaged[Cdecl]<nint, ViewRect*, int>)(*(nint**)view)[10])(view, &rect);
+    }
+
+    private string? KeyOf(uint id)
+    {
+        foreach ((string key, uint known) in keys)
+        {
+            if (known == id) return key;
+        }
+
+        return null;
+    }
+
+    // a host object with the three methods of FUnknown and the given methods after them
+    private static nint MakeObject(params nint[] methods)
+    {
+        nint obj = Marshal.AllocHGlobal(nint.Size);
+        nint table = Marshal.AllocHGlobal((3 + methods.Length) * nint.Size);
+        nint* t = (nint*)table;
+        t[0] = (nint)(delegate* unmanaged[Cdecl]<nint, byte*, nint*, int>)&QueryHost;
+        t[1] = (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&Reference;
+        t[2] = (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&Reference;
+        for (int i = 0; i < methods.Length; i++) t[3 + i] = methods[i];
+        *(nint*)obj = table;
+        return obj;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int ResizeView(nint self, nint plugView, ViewRect* rect)
+    {
+        if (active is { } me && rect != null) me.ViewResized(*rect);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int BeginEdit(nint self, uint id)
+    {
+        if (active is { edited: { } report } me && me.KeyOf(id) is { } key) report(key, 0, "begin");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int PerformEdit(nint self, uint id, double value)
+    {
+        if (active is { edited: { } report } me && me.KeyOf(id) is { } key) report(key, value, string.Empty);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int EndEdit(nint self, uint id)
+    {
+        if (active is { edited: { } report } me && me.KeyOf(id) is { } key) report(key, 0, "end");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int RestartComponent(nint self, int flags) => 0;
 
     public void Idle()
     {
+        if (window == 0) return;
+        if (!Native.IsWindow(window))
+        {
+            window = 0;
+            CloseWindow();
+            closed?.Invoke();
+        }
     }
 
     public void CloseWindow()
     {
+        if (view != 0)
+        {
+            nint* vt = *(nint**)view;
+            ((delegate* unmanaged[Cdecl]<nint, int>)vt[5])(view);   // removed
+            ((delegate* unmanaged[Cdecl]<nint, nint, int>)vt[12])(view, 0);   // no frame any more
+            ((delegate* unmanaged[Cdecl]<nint, uint>)vt[2])(view);   // release
+            view = 0;
+        }
+
+        if (controller != 0 && handlerObject != 0)
+        {
+            ((delegate* unmanaged[Cdecl]<nint, nint, int>)(*(nint**)controller)[16])(controller, 0);
+            handlerObject = 0;
+        }
+
+        if (window != 0)
+        {
+            Native.DestroyWindow(window);
+            window = 0;
+        }
     }
 
     public void Dispose()
     {
         try
         {
+            CloseWindow();
             if (running)
             {
                 ((delegate* unmanaged[Cdecl]<nint, byte, int>)(*(nint**)processor)[8])(processor, 0);

@@ -37,6 +37,14 @@
       "message": "The output of \"sub\" is not used by any block.  [unused-output]"
     },
     {
+      "code": "AMP2117",
+      "severity": "warning",
+      "line": 5,
+      "col": 1,
+      "endCol": 9,
+      "message": "The variants block is deprecated: it builds nothing. Use the variants window (ample variants). It goes away with ample 4."
+    },
+    {
       "code": "L002",
       "severity": "warning",
       "line": 5,

@@ -1,4 +1,4 @@
-> Status (2026-10-02): design sketch from a brainstorm. Nothing here is built or tested.
+> Status (2026-12-18): a glossary. The terms are real studio and music words. Most of them are not keywords: AMPLE does not parse `lay back`, `fermata` or `tacet` as a command. `ample explain` exists, but it does not explain these terms: it says what each kind of edit does to a block (`ample explain <song> <block>`). The alias idea at the end (tolerant parser, Dutch spellings) is not built.
 
 # Jargon (glossary for AMPLE)
 

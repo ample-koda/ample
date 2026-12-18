@@ -649,6 +649,9 @@ public static partial class NotePipeline
         /// <summary>Gets an empty table.</summary>
         public static HelperTable Empty { get; } = new();
 
+        /// <summary>Gets a text that is equal for two tables exactly when they were built from the same declarations (a key of a cache; where a declaration stands in the file is not in it).</summary>
+        internal string Signature { get; private set; } = string.Empty;
+
         /// <summary>Gets what the editors need to know about every declaration.</summary>
         public IReadOnlyList<HelperInfo> Infos { get; private set; } = [];
 
@@ -758,6 +761,9 @@ public static partial class NotePipeline
 
             table.Analyze(all, issues);
             table.WorkOutVariables(all);
+            table.Signature = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                string.Join('\u0002', sources.Select(s => s.Text)) + "\u0001"   // as written: a warning of helper code names offsets in this text
+                + string.Join('\n', table.observerProperties.OrderBy(o => o.Key, StringComparer.Ordinal).Select(o => o.Key + ":" + string.Join(',', o.Value.Keys.Order(StringComparer.Ordinal)))))));
             return table;
         }
 

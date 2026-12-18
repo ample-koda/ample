@@ -31,7 +31,10 @@ public static class ChannelFold
     {
         ArgumentNullException.ThrowIfNull(effect);
         if (mode != "mono" || channels != 2) return effect;
-        return effect is IGainReductionMeter ? new MonoFoldMetered(effect) : new MonoFold(effect);   // only a twin that has a meter shows one
+        // a twin that reads and gives floats stays a float twin (the fold of the build: the mean of the two sides as floats); only a twin that has a meter shows one
+        if (effect is IFloatStreamingEffect)
+            return effect is IGainReductionMeter ? new MonoFoldFloatMetered(effect) : new MonoFoldFloat(effect);
+        return effect is IGainReductionMeter ? new MonoFoldMetered(effect) : new MonoFold(effect);
     }
 
     /// <summary>Wraps an instrument twin so that a stereo take is folded to mono when the mode says so (Z83), as Build does at the end of the block.</summary>
@@ -66,8 +69,10 @@ public static class ChannelFold
     }
 
     // a twin of a float take (ample 2) is folded as Build folds a float take: the mean of the two floats as a float, read as 16 bits only after that
-    private class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument, IMeasuredInstrument, IFloatInstrument
+    private class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument, IMeasuredInstrument, IFloatInstrument, ILiveParameters
     {
+        public bool SetParam(string key, double value) => inner is ILiveParameters twin && twin.SetParam(key, value);
+
         private const int Piece = 1024;
         private readonly float[] scratch = inner is IFloatInstrument { GivesFloat: true } ? new float[2 * Piece] : [];
 
@@ -170,6 +175,54 @@ public static class ChannelFold
     }
 
     private sealed class MonoFoldMetered(IStreamingEffect effect) : MonoFold(effect), IGainReductionMeter
+    {
+        public int LastGainQ15 => ((IGainReductionMeter)inner).LastGainQ15;
+    }
+
+    private class MonoFoldFloat(IStreamingEffect effect) : MonoFold(effect), IFloatKeyedStreamingEffect
+    {
+        public bool GivesFloat => ((IFloatStreamingEffect)inner).GivesFloat;
+
+        public bool TakesFloat(bool inputFloat) => ((IFloatStreamingEffect)inner).TakesFloat(inputFloat);
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            ((IFloatStreamingEffect)inner).ProcessFloat(interleaved, frames, takeFrame);
+            FoldFloat(interleaved, frames, GivesFloat);
+        }
+
+        public void ProcessFloat(Span<float> interleaved, ReadOnlySpan<float> key, int frames, long takeFrame)
+        {
+            if (inner is IFloatKeyedStreamingEffect keyed) keyed.ProcessFloat(interleaved, key, frames, takeFrame);
+            else ((IFloatStreamingEffect)inner).ProcessFloat(interleaved, frames, takeFrame);
+            FoldFloat(interleaved, frames, GivesFloat);
+        }
+
+        // a twin that gives floats is folded as the build folds a float take; one that writes 16-bit steps as floats (a master) is folded as steps, as before
+        private static void FoldFloat(Span<float> interleaved, int frames, bool gives)
+        {
+            if (!gives)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    int mid = (((int)MathF.Round(interleaved[i * 2] * 32768f)) + ((int)MathF.Round(interleaved[(i * 2) + 1] * 32768f))) / 2;
+                    interleaved[i * 2] = mid / 32768f;
+                    interleaved[(i * 2) + 1] = mid / 32768f;
+                }
+
+                return;
+            }
+
+            for (int i = 0; i < frames; i++)
+            {
+                float mid = (float)((interleaved[i * 2] + (double)interleaved[(i * 2) + 1]) / 2);
+                interleaved[i * 2] = mid;
+                interleaved[(i * 2) + 1] = mid;
+            }
+        }
+    }
+
+    private sealed class MonoFoldFloatMetered(IStreamingEffect effect) : MonoFoldFloat(effect), IGainReductionMeter
     {
         public int LastGainQ15 => ((IGainReductionMeter)inner).LastGainQ15;
     }

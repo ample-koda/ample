@@ -1,4 +1,4 @@
-composition "Normalize preview" { ample 1  tempo 96  master-seed 17 }
+composition "Normalize preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 midi-clip phrase {
   chords C Am F G
@@ -6,12 +6,14 @@ midi-clip phrase {
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave triangle
   gain -15 dB
   from phrase.notes -> notes
 }
 
 normalize peak {
+  math ample-legacy-v0.2.2
   mode peak
   peak -3 dBFS
   max_gain 24 dB
@@ -19,5 +21,6 @@ normalize peak {
 }
 
 master master {
+  tail off
   from peak.audio -> audio
 }

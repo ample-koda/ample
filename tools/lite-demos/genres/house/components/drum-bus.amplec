@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Four drum groups in, one drum bus out: a level for each group, glue compression, a little drive. */
 #[DisplayName("Drum bus")]
 #[Category("House")]
@@ -54,7 +54,7 @@ component koda.house.drumBus version 1.0.0 current {
     let p = perc |> gain(percLevel)
     emit mix(k, s, h, p)
       |> compressor(threshold=glue, ratio=3, attack=12ms, release=90ms)
-      |> distortion(drive=drive, mode="soft", tone=9000Hz, mix=18%)
+      |> distortion(drive=drive, mode="soft", tone=9000Hz, mix=18%, oversample="ample-legacy-v0.2.2")
       |> eq(low=1dB, high=1dB)
   }
 }

@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Two Audio inputs: the compressor of the sound listens to the sidechain. */
 #[DisplayName("Sidechain pump")]
 #[Category("Audio effects")]

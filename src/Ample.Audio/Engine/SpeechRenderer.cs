@@ -93,7 +93,17 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         }
     }
 
-    public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest request, CancellationToken cancellationToken)
+    public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest request, CancellationToken cancellationToken) => RenderWithMemo(request, null, cancellationToken);
+
+    /// <summary>
+    /// The render of the block with the words of words mode taken from <paramref name="memo"/> when they were made before (same word, pitch, rate, seed, voice, engine, maths
+    /// and every other input of the word): the bytes are the build's, a word that did not change is not made again. A null memo is <see cref="RenderAsync"/>.
+    /// </summary>
+    /// <param name="request">The block.</param>
+    /// <param name="memo">The words made before, or null.</param>
+    /// <param name="cancellationToken">The token.</param>
+    /// <returns>The outputs.</returns>
+    internal ValueTask<IReadOnlyList<RenderOutput>> RenderWithMemo(RenderRequest request, SpeechUnitMemo? memo, CancellationToken cancellationToken)
     {
         string Raw(string name) => request.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value
             ?? request.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
@@ -272,7 +282,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         double[]? wide = floating && mode == "words" && request.ActiveBars.Count > 0 ? new double[output.Length] : null;
         SpeechWordsRender musical = mode == "words" && request.ActiveBars.Count > 0
             ? RenderWords(request, output, wide, inputText, rate, pitch, fitMaxRate, durationPolicy, engine,
-                maxWorkingSamples, maxNoteEvents, brightness, userLexicon, voice, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
+                maxWorkingSamples, maxNoteEvents, brightness, userLexicon, voice, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), memo, cancellationToken)
             : new([], []);
         IReadOnlyList<SpeechWordTiming> musicalTimings = musical.Timings;
         if (mode != "words") CopyText(request, output, speech, cancellationToken);
@@ -517,9 +527,9 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
 
     private static SpeechWordsRender RenderWords(RenderRequest request, short[] output, double[]? wide, string text, double rate, double pitch,
         double fitMaxRate, string policy, string engine, int maxWorkingSamples, int maxNoteEvents, double brightness, FliteUserLexicon userLexicon, string fliteVoice,
-        Func<string, double, long, double> follow, CancellationToken token)
+        Func<string, double, long, double> follow, SpeechUnitMemo? memo, CancellationToken token)
     {
-        ISpeechMath maths = SampleMath.Of(request);   // the block's maths (#2519): the pitch of a note, the planner's contour and the voices
+        SampleMath maths = SampleMath.Of(request);   // the block's maths (#2519): the pitch of a note, the planner's contour and the voices
         int[] mix = new int[output.Length];
         string[] words = [.. SpeechText.Words(text)];
         if (words.Length == 0) return new([], []);   // an explicit empty text, or one without words (only punctuation): silence, with or without Notes
@@ -589,50 +599,71 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             double wordReferenceHz = concert ? referenceHz : follow(referenceName, referenceHz, placement.Start);
             SpeechNotePitch mapped = HumanicoNotePitchMapper.Map(placement.Note, referenceMidi, wordReferenceHz, maths);
             short[] samples;
-            if (engine == "flite")
+            // everything that decides the samples of this word (the start, the amplitude and the mix are applied after it, from the word's place)
+            string unitKey = memo is null ? string.Empty : string.Join('|', "speech-unit/1", engine, fliteVoice, assignment.Word, assignment.WordIndex, request.Seed, request.SampleRate,
+                maths.ToString(), AmpleVersions.OfBlock(request.Block, request.AmpleVersion), placement.Note.MidiPitch, mapped.FundamentalHz.ToString("R", CultureInfo.InvariantCulture),
+                wordRate.ToString("R", CultureInfo.InvariantCulture), policy, wordFit.ToString("R", CultureInfo.InvariantCulture), placement.Gate,
+                wordBrightness.ToString("R", CultureInfo.InvariantCulture), userLexicon.IsEmpty ? string.Empty : userLexicon.Canonical, wordReferenceHz.ToString("R", CultureInfo.InvariantCulture),
+                referenceMidi, maxWorkingSamples);
+            int warningsBefore = warnings.Count;
+            long workingBefore = fliteWorkingSamples;
+            if (memo is not null && memo.TryGet(unitKey, out SpeechUnit? made))
             {
-                // the pitch of the note is made without a library function (the mapper above checks the note and gives the amplitude)
-                double noteHz = FliteSpeechEngine.NotePitchHz(placement.Note.MidiPitch, referenceMidi, wordReferenceHz);
-                samples = RenderFliteWord(request, assignment, noteHz, wordRate, policy, wordFit, placement.Gate, warnings, ref fliteWorkingSamples,
-                    maxWorkingSamples, wordBrightness, userLexicon, fliteVoice, token);
+                samples = made.Samples;
+                foreach (string kind in made.Warnings) warnings.Add(new(kind, assignment.WordIndex));
+                fliteWorkingSamples += made.Working;
             }
             else
             {
-                IReadOnlyList<SpeechPhone> phones = HumanicoFrontEnd.WordToPhones(assignment.Word);
-                int frameLimit = maxWorkingSamples > 0 ? Math.Max(1, maxWorkingSamples / 50) : 0;
-                double effectiveRate = wordRate;
-                int frameCount = engine == "humanico"
-                    ? HumanicoCalibratedVoice.PlanPhones(phones, wordRate, frameLimit, token).Count
-                    : SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, wordRate, maths, token).Count;
-                int internalSamples = checked(frameCount * 50);
-                if (maxWorkingSamples > 0 && internalSamples > maxWorkingSamples)
-                    throw new SpeechResourceLimitException($"Speech word {assignment.WordIndex + 1} requires {internalSamples} working samples, above the configured limit of {maxWorkingSamples}.");
-                if (policy == "fit")
+                if (engine == "flite")
                 {
-                    double naturalSamples = frameCount * 50d * request.SampleRate / 10_000d;
-                    double fitRate = Math.Min(wordFit, wordRate * naturalSamples / placement.Gate);
-                    if (fitRate > wordRate)
-                    {
-                        warnings.Add(new("fit-accelerated", assignment.WordIndex));
-                        effectiveRate = fitRate;
-                    }
-                }
-                ulong wordSeed = SpeechSeed.ForWord(request.Seed, assignment.WordIndex);
-                if (engine == "humanico")
-                {
-                    double[] audio = HumanicoCalibratedVoice.RenderPhones(phones, mapped.FundamentalHz,
-                        effectiveRate, wordSeed, frameLimit, maths, token);
-                    HumanicoPcmResult pcm = HumanicoCalibratedVoice.ToPcm(audio, token);
-                    if (pcm.ClippedSamples > 0) throw new InvalidOperationException("Humanico voice exceeded its PCM headroom.");
-                    samples = pcm.Samples;
+                    // the pitch of the note is made without a library function (the mapper above checks the note and gives the amplitude)
+                    double noteHz = FliteSpeechEngine.NotePitchHz(placement.Note.MidiPitch, referenceMidi, wordReferenceHz);
+                    samples = RenderFliteWord(request, assignment, noteHz, wordRate, policy, wordFit, placement.Gate, warnings, ref fliteWorkingSamples,
+                        maxWorkingSamples, wordBrightness, userLexicon, fliteVoice, token);
                 }
                 else
                 {
-                    IReadOnlyList<SpeechFrame> frames = SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, effectiveRate, maths, token);
-                    samples = HumanicoFrameSynthesizer.Render(frames, wordSeed, maths, token);
+                    IReadOnlyList<SpeechPhone> phones = HumanicoFrontEnd.WordToPhones(assignment.Word);
+                    int frameLimit = maxWorkingSamples > 0 ? Math.Max(1, maxWorkingSamples / 50) : 0;
+                    double effectiveRate = wordRate;
+                    int frameCount = engine == "humanico"
+                        ? HumanicoCalibratedVoice.PlanPhones(phones, wordRate, frameLimit, token).Count
+                        : SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, wordRate, maths, token).Count;
+                    int internalSamples = checked(frameCount * 50);
+                    if (maxWorkingSamples > 0 && internalSamples > maxWorkingSamples)
+                        throw new SpeechResourceLimitException(
+                            $"Speech word {assignment.WordIndex + 1} requires {internalSamples} working samples, above the configured limit of {maxWorkingSamples}.");
+                    if (policy == "fit")
+                    {
+                        double naturalSamples = frameCount * 50d * request.SampleRate / 10_000d;
+                        double fitRate = Math.Min(wordFit, wordRate * naturalSamples / placement.Gate);
+                        if (fitRate > wordRate)
+                        {
+                            warnings.Add(new("fit-accelerated", assignment.WordIndex));
+                            effectiveRate = fitRate;
+                        }
+                    }
+                    ulong wordSeed = SpeechSeed.ForWord(request.Seed, assignment.WordIndex);
+                    if (engine == "humanico")
+                    {
+                        double[] audio = HumanicoCalibratedVoice.RenderPhones(phones, mapped.FundamentalHz,
+                            effectiveRate, wordSeed, frameLimit, maths, token);
+                        HumanicoPcmResult pcm = HumanicoCalibratedVoice.ToPcm(audio, token);
+                        if (pcm.ClippedSamples > 0) throw new InvalidOperationException("Humanico voice exceeded its PCM headroom.");
+                        samples = pcm.Samples;
+                    }
+                    else
+                    {
+                        IReadOnlyList<SpeechFrame> frames = SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, effectiveRate, maths, token);
+                        samples = HumanicoFrameSynthesizer.Render(frames, wordSeed, maths, token);
+                    }
+                    samples = Resample(samples, 10_000, request.SampleRate, request.Report, token);
                 }
-                samples = Resample(samples, 10_000, request.SampleRate, request.Report, token);
+
+                memo?.Put(unitKey, new SpeechUnit(samples, [.. warnings.Skip(warningsBefore).Select(w => w.Kind)], fliteWorkingSamples - workingBefore));
             }
+
             long start = placement.Start;
             long limit = policy == "natural" ? samples.Length : Math.Min(samples.Length, placement.Gate);
             if (policy != "natural" && samples.Length > placement.Gate)

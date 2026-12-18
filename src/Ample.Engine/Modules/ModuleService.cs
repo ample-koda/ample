@@ -45,6 +45,10 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// <param name="projectRoot">The project folder.</param>
     public static bool ProjectStrictAt(string projectRoot) => ProjectSettingsAt(projectRoot)?.Strict ?? false;
 
+    /// <summary>Whether the project in a folder plays live plugins in Safe mode (<c>"safePluginMode": true</c>); false (the adaptive lead) without a readable project file.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    public static bool ProjectSafePluginModeAt(string projectRoot) => projectRoot.Length > 0 && (ProjectSettingsAt(projectRoot)?.SafePluginMode ?? false);
+
     /// <summary>The look of the editors' buttons of the project in a folder (<c>settings.look</c>); the default when there is no project file.</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <returns>A name of <see cref="ProjectLooks.All"/>.</returns>
@@ -396,6 +400,12 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// </summary>
     public IReadOnlyDictionary<string, string>? ObservationSession { get; set; }
 
+    /// <summary>Gets or sets what earlier parses of the song made of its note pipelines (the host keeps one per session), or null for none.</summary>
+    public NoteFlowCache? NoteFlowCache { get; set; }
+
+    /// <summary>Gets or sets whether the parses check the migration fix they offer (<see cref="ParseOptions.MigrationCheck"/>); a host that checks it when it is chosen turns it off.</summary>
+    public bool MigrationCheck { get; set; } = true;
+
     /// <summary>The session layer as the parser takes it (for a host that parses without expanding), or null when nothing is set.</summary>
     public ConfigLayerInput? SessionLayerInput => SessionLayer();
 
@@ -435,6 +445,8 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
 
     private ParseOptions ProjectOptions() => new()
     {
+        NoteFlowCache = NoteFlowCache,
+        MigrationCheck = MigrationCheck,
         ObservationOverride = SessionLayer(),
         ObservationDefaults = ProjectLayer() is { } projectLayer ? [projectLayer] : [],
         ProjectCapabilities = ProjectCapabilities,

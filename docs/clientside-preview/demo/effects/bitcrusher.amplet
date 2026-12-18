@@ -1,11 +1,13 @@
-composition "Bitcrusher preview" { ample 1  tempo 96  master-seed 17 }
+composition "Bitcrusher preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 midi-clip phrase {
+  melody-lengths ample-legacy-v0.1.32
   melody C4:1/8 G4:1/8 E4:1/8 G4:1/8
   bars 2
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave saw
   gain -12 dB
   from phrase.notes -> notes
@@ -19,5 +21,6 @@ bitcrusher crush {
 }
 
 master master {
+  tail off
   from crush.audio -> audio
 }

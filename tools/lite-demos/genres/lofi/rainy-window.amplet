@@ -1,4 +1,4 @@
-composition "lo-fi" { ample 1  tempo 80  master-seed 80 }
+composition "lo-fi" { ample 3  takes 16  tempo 80  master-seed 80 }
 
 # LO-FI: lo-fi chill, 44 bars at 80 BPM (2:12), made of custom components.
 #
@@ -111,21 +111,25 @@ mixer music {
 
 # ------------------------------------------------------------------ the drums, voice by voice
 drums kick1 at 5 for 36 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x.....x...x.....
 }
 
 drums snare1 at 5 for 36 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:....x.......x...
 }
 
 drums hat1 at 1 for 44 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:x.x.x.x.x.x.x.xx
 }
 
 drums open1 at 21 for 12 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern open:......x.......x.
 }
@@ -169,5 +173,6 @@ koda.lofi.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> mix
 }

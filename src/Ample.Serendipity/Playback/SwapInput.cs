@@ -17,6 +17,8 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     private volatile bool currentFloat;   // the branch that plays gives float bit patterns
     private long frame;
     private int retired;
+    private int fadeFrames;   // the audio thread's: the fade in of the branch that came in last, and how far it is
+    private int fadeDone;
 
     /// <summary>Gets the song frame of the next pull.</summary>
     public long Frame => Interlocked.Read(ref frame);
@@ -60,13 +62,14 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     /// </summary>
     /// <param name="branch">The branch.</param>
     /// <param name="at">The song frame.</param>
+    /// <param name="fade">Frames the branch is faded in over from that frame (<c>pulse.come-in fade</c>); 0: none.</param>
     /// <returns>Whether it will come in there.</returns>
-    public bool ComeIn(FuseChainVoice branch, long at)
+    public bool ComeIn(FuseChainVoice branch, long at, int fade)
     {
         ArgumentNullException.ThrowIfNull(branch);
         if (at < Frame) return false;
         branch.SeekTo(at);
-        Next set = new(branch, at, wantsFloat && branch.GiveFloat());
+        Next set = new(branch, at, wantsFloat && branch.GiveFloat(), Math.Max(0, fade));
         Volatile.Write(ref next, set);
         if (at >= Frame) return true;
         Interlocked.CompareExchange(ref next, null, set);   // the frame went by while it was set
@@ -91,11 +94,14 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         {
             Volatile.Write(ref current, n.Branch);   // from this very frame on (the old one is retired by whoever set it); not when taken back (H7)
             currentFloat = n.Float;
+            fadeFrames = n.Fade;
+            fadeDone = 0;
         }
 
         int want = Volatile.Read(ref next) is { } waiting ? (int)Math.Min(frames, waiting.At - at) : frames;
         int got = Current.Pull(into, Math.Max(1, want));
         if (wantsFloat && !currentFloat && got > 0) FloatBits.Widen(into[..(got * Channels)]);
+        if (fadeDone < fadeFrames && got > 0) FadeIn(into, got, wantsFloat);
         if (got > 0) Interlocked.Add(ref frame, got);
         return got;
     }
@@ -138,5 +144,22 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         return wantsFloat;
     }
 
-    private sealed record Next(FuseChainVoice Branch, long At, bool Float);
+    // the first frames of a branch that came in rise from silence to full (a straight line), so it does not click in the middle of a note
+    private void FadeIn(Span<int> into, int got, bool floats)
+    {
+        int n = Math.Min(got, fadeFrames - fadeDone);
+        for (int f = 0; f < n; f++)
+        {
+            double gain = (double)(fadeDone + f) / fadeFrames;
+            for (int c = 0; c < channels; c++)
+            {
+                int i = (f * channels) + c;
+                into[i] = floats ? BitConverter.SingleToInt32Bits((float)(BitConverter.Int32BitsToSingle(into[i]) * gain)) : (int)Math.Round(into[i] * gain);
+            }
+        }
+
+        fadeDone += n;
+    }
+
+    private sealed record Next(FuseChainVoice Branch, long At, bool Float, int Fade);
 }

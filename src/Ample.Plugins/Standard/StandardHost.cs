@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
 using Ample.Language;
@@ -9,12 +10,26 @@ using Ample.Language;
 namespace Ample.Plugins.Standard;
 
 /// <summary>One running plugin spoken to with the frames of the Standard: u32 length, u8 kind (1 JSON, 2 audio), payload.</summary>
-public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan patience)
+public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan patience) : IDisposable
 {
     private const int MaxJson = 1 << 20;
 
+    // notices (an edit, the size of the window) a call skips before its answer; a plugin that never stops sending them gets the call refused, not waited for
+    private const int MaxNoticesPerAnswer = 10_000;
+
     // a state answer carries the state (up to PluginState.MaxBytes) as base64 inside JSON; no other JSON frame may be bigger than MaxJson
     private const int MaxStateJson = (((PluginState.MaxBytes + 2) / 3) * 4) + 4096;
+
+    /// <summary>The messages a plugin sends between its answers: an edit of its window, the size of the window, the close of the window, a changed state.</summary>
+    private const int MaxPumpFrame = 8192 * 8 * 4;
+
+    private readonly SemaphoreSlim readSide = new(1, 1);
+    private Channel<(byte Kind, byte[] Payload)>? pump;
+
+    private static readonly string[] NoticeTypes = ["stateDirty", "edited", "gui.size", "gui.closed"];
+
+    /// <summary>Raised for each notice read while an answer is waited for, in the order they came, once each. Not on the UI thread.</summary>
+    public event Action<JsonObject>? Notice;
 
     /// <summary>Sends a message.</summary>
     public async Task SendAsync(JsonObject message, CancellationToken cancellationToken)
@@ -65,6 +80,16 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
         (byte kind, byte[] payload) = await ReadAsync(type == "state" ? MaxStateJson : MaxJson, cancellationToken).ConfigureAwait(false);
         JsonObject answer = kind == 1 ? Parse(payload) : throw Broken("it sent audio where an answer was expected");
         string? got = answer["type"] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
+        int skipped = 0;
+        while (got is not null && got != type && NoticeTypes.Contains(got))
+        {
+            if (++skipped > MaxNoticesPerAnswer) throw Broken("it sent too many messages before its answer");
+            Notice?.Invoke(answer);
+            (kind, payload) = await ReadAsync(type == "state" ? MaxStateJson : MaxJson, cancellationToken).ConfigureAwait(false);
+            answer = kind == 1 ? Parse(payload) : throw Broken("it sent audio where an answer was expected");
+            got = answer["type"] is JsonValue w && w.TryGetValue(out string? t) ? t : null;
+        }
+
         if (got == "error") throw Broken("it says: " + Said(answer));
         return got == type ? answer : throw Broken($"it sent '{got}' where '{type}' was expected");
     }
@@ -74,8 +99,11 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
     {
         (byte kind, byte[] payload) = await ReadAsync(Math.Max(MaxJson, frames * 8), cancellationToken).ConfigureAwait(false);
         // a notice the plugin sends without being asked (a plugin can flag its state as changed at any time) is not an answer: skip it
-        while (kind == 1 && Parse(payload) is { } notice && Text(notice) == "stateDirty")
+        int skipped = 0;
+        while (kind == 1 && Parse(payload) is { } notice && NoticeTypes.Contains(Text(notice)))
         {
+            if (++skipped > MaxNoticesPerAnswer) throw Broken("it sent too many messages before its answer");
+            Notice?.Invoke(notice);
             (kind, payload) = await ReadAsync(Math.Max(MaxJson, frames * 8), cancellationToken).ConfigureAwait(false);
         }
 
@@ -113,7 +141,99 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
 
     private static AmpleException Broken(string what) => new("AMP5270", "The plugin failed: " + what + ".");
 
-    private Task<(byte Kind, byte[] Payload)> ReadAsync(int max, CancellationToken cancellationToken) => Patient(async token =>
+    /// <summary>
+    /// Lets one reader own the pipe between calls (a plugin window open in this process speaks without being asked). The reader reads every frame: a notice is raised at once,
+    /// anything else waits in a queue that the calls read from instead of the pipe, so there is never a second reader and no frame is lost or read twice. It ends with the
+    /// <c>gui.closed</c> notice, or when the pipe ends.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the start (not the reading).</param>
+    /// <returns>False when a reader is already there.</returns>
+    public async Task<bool> StartListeningAsync(CancellationToken cancellationToken)
+    {
+        await readSide.WaitAsync(cancellationToken).ConfigureAwait(false);   // a call that is reading right now finishes its frame first
+        try
+        {
+            if (Volatile.Read(ref pump) is not null) return false;
+            Channel<(byte Kind, byte[] Payload)> queue = Channel.CreateUnbounded<(byte Kind, byte[] Payload)>(new UnboundedChannelOptions { SingleWriter = true });
+            Volatile.Write(ref pump, queue);
+            PluginAside.Start(() => ListenAsync(queue.Writer), "idle reader");
+            return true;
+        }
+        finally
+        {
+            readSide.Release();
+        }
+    }
+
+    private async Task ListenAsync(ChannelWriter<(byte Kind, byte[] Payload)> writer)
+    {
+        try
+        {
+            while (true)
+            {
+                byte[] head = new byte[5];
+                if (await fromPlugin.ReadAtLeastAsync(head, 5, false, CancellationToken.None).ConfigureAwait(false) < 5) throw Broken("it stopped");
+                uint length = BinaryPrimitives.ReadUInt32LittleEndian(head);
+                // a JSON frame may be the answer to state.get (it holds the whole state); the call that takes it checks it against its own limit (ReadAsync)
+                if (length > (head[4] == 1 ? MaxStateJson : MaxPumpFrame)) throw Broken("it sent a frame that is too big");
+                byte[] payload = new byte[length];
+                if (await fromPlugin.ReadAtLeastAsync(payload, (int)length, false, CancellationToken.None).ConfigureAwait(false) < length) throw Broken("it stopped");
+                if (head[4] == 1 && Parse(payload) is { } message && NoticeTypes.Contains(Text(message)))
+                {
+                    Notice?.Invoke(message);
+                    if (Text(message) == "gui.closed") break;
+                    continue;
+                }
+
+                writer.TryWrite((head[4], payload));
+            }
+
+            writer.TryComplete();
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or ObjectDisposedException)
+        {
+            writer.TryComplete(ex);
+        }
+    }
+
+    private async Task<(byte Kind, byte[] Payload)> ReadAsync(int max, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Channel<(byte Kind, byte[] Payload)>? queue = Volatile.Read(ref pump);
+            if (queue is null)
+            {
+                await readSide.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    if (Volatile.Read(ref pump) is null) return await ReadDirectAsync(max, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    readSide.Release();
+                }
+
+                continue;
+            }
+
+            (byte Kind, byte[] Payload)? frame = await Patient(async token =>
+            {
+                if (!await queue.Reader.WaitToReadAsync(token).ConfigureAwait(false)) return ((byte, byte[])?)null;
+                return queue.Reader.TryRead(out (byte Kind, byte[] Payload) got) ? got : null;
+            }, cancellationToken).ConfigureAwait(false);
+            if (frame is null)
+            {
+                // the reader ended and everything it queued was read: the pipe belongs to the calls again
+                if (queue.Reader.Completion.IsCompleted) Interlocked.CompareExchange(ref pump, null, queue);
+                continue;
+            }
+
+            if (frame.Value.Payload.Length > max) throw Broken("it sent a frame that is too big");
+            return frame.Value;
+        }
+    }
+
+    private Task<(byte Kind, byte[] Payload)> ReadDirectAsync(int max, CancellationToken cancellationToken) => Patient(async token =>
     {
         byte[] head = new byte[5];
         if (await fromPlugin.ReadAtLeastAsync(head, 5, false, token).ConfigureAwait(false) < 5) throw Broken("it stopped");
@@ -142,6 +262,9 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
             throw Broken("it stopped");
         }
     }
+
+    /// <summary>Ends the gate that serialises the readers; the streams belong to the caller.</summary>
+    public void Dispose() => readSide.Dispose();
 }
 
 /// <summary>The host of this program: finds the installed plugin of a block and renders with it.</summary>
@@ -174,6 +297,7 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
     {
         PluginInstrumentRenderer.Host ??= new StandardHost();
         PluginLiveInstrument.Install();
+        PluginEffectTwins.Install();
     }
 
     /// <inheritdoc/>

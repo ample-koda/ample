@@ -266,6 +266,138 @@ public sealed class FuseAheadTests
     }
 
     [Fact]
+    public void A_branch_that_fell_far_behind_and_fills_only_at_real_time_moves_to_the_reader_and_is_heard_again()
+    {
+        // Forever Electric under load (2026-12-17): the music bus fell behind and then filled at real time, so every chunk paid the debt and the bus
+        // stayed silent for good; past the ring's depth twice over, the branch stutters: it moves a ring ahead of the reader and is heard in time again
+        using FuseWorkers none = new(0);   // the test is the worker
+        Ramp ramp = new();
+        FuseBranch ring = new(new FuseChainVoice(ramp, [("level", Effect("volume", ("gain", "0")), new BlockMeter())]), none, 4096);
+        int[] heard = new int[512 * 2];
+        long readerAt = 0;
+
+        // it is heard in time for a while
+        for (int i = 0; i < 8; i++)
+        {
+            ring.TryFill();
+            ring.Read(heard, 512);
+            readerAt += 512;
+        }
+
+        // the worker stalls for a second: the reader hears silence
+        for (int i = 0; i < 90; i++)
+        {
+            ring.Read(heard, 512);
+            readerAt += 512;
+        }
+
+        // then it fills one chunk per read, real time: it never gets ahead of the reader by itself
+        bool inTime = false;
+        for (int i = 0; i < 200; i++)
+        {
+            ring.TryFill();
+            ring.Read(heard, 512);
+            inTime = Ramped(heard, readerAt);
+            readerAt += 512;
+        }
+
+        Assert.True(inTime, "the last read is the branch at the reader's frame");
+        Assert.True(ring.Resyncs >= 1);
+    }
+
+    [Fact]
+    public void A_ring_made_slow_on_purpose_costs_what_it_is_told()
+    {
+        // the debug switch that plays a slow PC (owner, 2026-12-17): the ring of that block costs 0.8 s per second of audio, the others what they cost
+        using FuseWorkers none = new(0);
+        FuseBranch slow = new(new FuseChainVoice(new Ramp(), [("zz slowed", Effect("volume", ("gain", "0")), new BlockMeter())]), none, 4096);
+        FuseBranch other = new(new FuseChainVoice(new Ramp(), [("zz quick", Effect("volume", ("gain", "0")), new BlockMeter())]), none, 4096);
+        FuseBranch.SlowOnPurpose = ("zz slowed", 0.8);
+        try
+        {
+            slow.TryFill();
+            other.TryFill();
+        }
+        finally
+        {
+            FuseBranch.SlowOnPurpose = null;
+        }
+
+        Assert.Equal("zz slowed", slow.Block);
+        Assert.InRange(slow.CostPerSecond, 0.79, 5);
+        Assert.True(other.CostPerSecond < 0.5, $"{other.CostPerSecond}");
+    }
+
+    [Fact]
+    public void The_frames_a_ring_holds_never_read_below_0_while_it_is_written_and_read_at_once()
+    {
+        // a worker reads HeldFrames of other rings while their writer and reader move on: with written read before read, a reader that took frames
+        // between the two made it negative (Debug > Live rings showed -163 %, 2026-12-17); the seam moves the ring between the two reads
+        using FuseWorkers none = new(0);
+        FuseBranch ring = new(new FuseChainVoice(new Ramp(), [("level", Effect("volume", ("gain", "0")), new BlockMeter())]), none, 4096);
+        int[] heard = new int[512 * 2];
+        ring.TryFill();
+        ring.BetweenHeldReads = () =>
+        {
+            ring.BetweenHeldReads = null;   // Read asks for the fill itself
+            ring.TryFill();
+            ring.TryFill();
+            ring.Read(heard, 512);
+            ring.Read(heard, 512);
+            ring.Read(heard, 512);
+        };
+
+        Assert.True(ring.HeldFrames >= 0);
+    }
+
+    [Fact]
+    public void Empty_rings_whose_takes_are_not_ready_do_not_keep_the_worker_from_a_ring_that_can_fill()
+    {
+        // Forever Electric under load (2026-12-17): every worker took the emptiest ring and the first of equals; rings that could not fill yet (their
+        // takes not read) stayed empty and first, so a ring later in the list that could fill waited behind them
+        using FuseWorkers pool = new(1, interactive: false);
+        FuseBranch[] waiting = [.. Enumerable.Range(0, 4).Select(_ => new FuseBranch(new FuseChainVoice(new NeverReady(), []), pool, 4096))];
+        FuseBranch ready = new(new FuseChainVoice(new Ramp(), []), pool, 4096);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => ready.HeldFrames > 0, 3000), "the ring that can fill is filled");
+        }
+        finally
+        {
+            ready.RetireAll();
+            foreach (FuseBranch w in waiting) w.RetireAll();
+        }
+    }
+
+    // an input whose take is never read ahead: its chain is never ready
+    private sealed class NeverReady : IFuseInput
+    {
+        public int Channels => 2;
+
+        public TakeStream? FirstTake => null;
+
+        public int SampleRate => Rate;
+
+        public int Contiguous() => 0;
+
+        public long NextFrame() => 0;
+
+        public int Pull(Span<int> into, int frames) => 0;
+
+        public void ReadyNow()
+        {
+        }
+
+        public void RetireAll()
+        {
+        }
+
+        public void SeekTo(long to)
+        {
+        }
+    }
+
+    [Fact]
     public void A_ring_that_holds_a_hot_block_is_the_short_interactive_one_and_plays_the_same_samples()
     {
         // Z106: the branch of the block being edited is heard after a short ring, so the edit is heard soon; the others keep their deep rings
@@ -569,5 +701,17 @@ public sealed class FuseAheadTests
         TakeStream take = new(new WaveFileReader(new MemoryStream(bytes.ToArray())), Rate, 2, "take");
         take.SetLoop(0, take.LengthFrames);
         return take;
+    }
+
+    // whether the frames are those of the ramp from the frame on
+    private static bool Ramped(int[] heard, long from)
+    {
+        int frames = heard.Length / 2;
+        for (int i = 0; i < frames; i++)
+        {
+            if (heard[2 * i] != (int)((from + i) % 20000) - 10000) return false;
+        }
+
+        return true;
     }
 }

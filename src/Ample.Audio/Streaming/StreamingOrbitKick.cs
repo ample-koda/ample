@@ -11,7 +11,7 @@ public static partial class StreamingEffects
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         string[] names = ["drop", "shape", "start", "finish", "threshold", "mix"];
         if (names.Any(n => Automation.Is(T(n)))) return null;
-        if (off) return new PassStream("orbitkick");
+        if (off) return new PassStream("orbitkick") { Floats = floats };
         if (channels is < 1 or > 2) return null;
         return new OrbitKickStream(OrbitKickRenderer.CoreOf(T, sampleRate, SampleMath.Of(T)), channels) { Floats = floats };
     }

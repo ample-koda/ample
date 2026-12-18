@@ -220,7 +220,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
             // the pass lands (the branch of the old tree is made again and waits for its bar line) and at once an edit makes the tree again beside
             // the one that plays (Relisten, as TextChanged does): the old tree's branch comes in while the new tree is made or after it took over
             gate.Open();
-            typeof(FuseChainHost).GetMethod("Relisten", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(host, ["a test made the tree again"]);
+            typeof(FuseChainHost).GetMethod("Relisten", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(host, ["a test made the tree again", null]);
             List<Sample> swapping = watch.Until(() => !ReferenceEquals(watch.Voice, old), 30_000);
             Assert.NotSame(first, FuseChainHost.Meter("comp"));
             List<Sample> after = watch.For(9000);
@@ -277,6 +277,41 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
         });
     }
 
+    // a jump while the tree of another jump is made (no voice then) was lost: the place went back to the first jump (Transcendence, 2026-12-18)
+    [AudioDeviceFact]
+    public async Task A_jump_while_the_tree_of_another_jump_is_made_is_where_it_plays()
+    {
+        Gate gate = await GateFor(Solo);
+        gate.Open();
+        Play(Solo, gate, (host, watch) =>
+        {
+            watch.For(1500);
+            FuseChainVoice first = watch.Voice!;
+            bool second = false;
+            FuseChainHost.Trace = step =>
+            {
+                // the second jump at the moment the first jump's tree is made: the old voice is gone, the new one is not there yet
+                if (step != "core: start" || second) return;
+                second = true;
+                host.SeekSeconds(7.0);
+            };
+            try
+            {
+                host.SeekSeconds(3.0);
+                watch.Until(() => second, 10_000);
+            }
+            finally
+            {
+                FuseChainHost.Trace = null;
+            }
+
+            Assert.True(second, "the tree of the first jump was not made");
+            watch.Until(() => watch.Voice is not null && !ReferenceEquals(watch.Voice, first) && host.PositionSeconds is < 2.9 or > 3.1, 30_000);
+            watch.For(500);
+            Assert.InRange(host.PositionSeconds, 7.0, 8.2);   // from the second jump on, not from the first (that would be about 3.5)
+        });
+    }
+
     // a pause stays a pause until the person resumes: the tree made again while paused (an edit, a remake) waits at the paused place, and resume goes on from there;
     // made again while playing it still hands over (a new voice that plays)
     [AudioDeviceFact]
@@ -289,7 +324,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
             MethodInfo relisten = typeof(FuseChainHost).GetMethod("Relisten", BindingFlags.Instance | BindingFlags.NonPublic)!;
             watch.For(1500);
             FuseChainVoice first = watch.Voice!;
-            relisten.Invoke(host, ["a test made the tree again while it plays"]);
+            relisten.Invoke(host, ["a test made the tree again while it plays", null]);
             List<Sample> around = watch.Until(() => watch.Voice is not null && !ReferenceEquals(watch.Voice, first), 30_000);
             Assert.True(watch.Voice!.Playing, "a remake while playing must play");
             around.AddRange(watch.For(500));   // the hand-over comes a moment after the new voice is the host's
@@ -299,7 +334,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
             watch.For(300);
             FuseChainVoice before = watch.Voice!;
             double held = host.PositionSeconds;
-            relisten.Invoke(host, ["a test made the tree again while paused"]);
+            relisten.Invoke(host, ["a test made the tree again while paused", null]);
             watch.Until(() => watch.Voice is not null && !ReferenceEquals(watch.Voice, before), 30_000);
             Assert.False(watch.Voice!.Playing, "a remake while paused started the voice");
             watch.For(800);

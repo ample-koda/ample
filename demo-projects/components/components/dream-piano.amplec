@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, sound out: a piano with an echo and a room, one block with the notes of a melody going in. */
 #[DisplayName("Dream piano")]
 #[Category("Instruments")]
@@ -30,7 +30,7 @@ component koda.fx.dreamPiano version 1.0.0 current {
 
   process {
     emit notes
-      |> piano()
+      |> piano(ties=restrike, math="ample-legacy-v0.2.2")
       |> delay(time=250ms, feedback=feedback)
       |> reverb(size=room)
   }

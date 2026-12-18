@@ -138,7 +138,13 @@ public sealed class NotePreview : IDisposable
     private static NotePreview Create()
     {
         NotePreview preview = new();
-        if (Application.Current is { } app) app.Exit += (_, _) => preview.Dispose();
+        if (Application.Current is { } app)
+        {
+            // the first use can come from another thread than the App's (a test's WPF thread): the hook goes on through the App's own dispatcher
+            void Hook() => app.Exit += (_, _) => preview.Dispose();
+            if (app.Dispatcher.CheckAccess()) Hook();
+            else app.Dispatcher.BeginInvoke(Hook);
+        }
         return preview;
     }
 

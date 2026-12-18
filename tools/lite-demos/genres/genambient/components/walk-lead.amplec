@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a slow voice from a second walk out. */
 #[DisplayName("Walking voice")]
 #[Category("Generative ambient")]
@@ -30,7 +30,7 @@ component koda.genambient.walkLead version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="triangle", attack="500 ms", decay="400 ms", sustain="80", release="1800 ms")
+      |> synth(wave="triangle", attack="500 ms", decay="400 ms", sustain="80", release="1800 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> delay(time=2beat, feedback=50%, mix=36%)
       |> reverb(size=92%, decay=88%, mix=46%)

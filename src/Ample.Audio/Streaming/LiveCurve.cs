@@ -179,6 +179,15 @@ public sealed record NormalizeAnalysis(double Peak, double? Lufs)
     /// </summary>
     public NormalizeLater? Later { get; init; }
 
+    /// <summary>
+    /// Gets the points of the controls the block reads (<c>cutoff 110 Hz + 1100 * env.level</c>), worked out as the build does from the controls' takes
+    /// (<see cref="Engine.ControlBinding.Resolve"/>), by their <c>ctl:</c> name; null when the block reads none.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>>? ControlPoints { get; init; }
+
+    /// <summary>Gets, per parameter that reads a control, the <c>ctl:</c> name the twin reads and the text of the parameter the points were made from.</summary>
+    public IReadOnlyDictionary<string, (string Bound, string From)>? ControlValues { get; init; }
+
     /// <summary>A normalize that waits for the take of its input: 0 dB until it lands.</summary>
     /// <param name="later">Where the measurement comes from.</param>
     /// <returns>The provisional analysis.</returns>

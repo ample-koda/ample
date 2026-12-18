@@ -1,4 +1,4 @@
-composition "MIDI sequence render preview" { ample 1  tempo 120  master-seed 20261017 }
+composition "MIDI sequence render preview" { ample 3  takes 16  tempo 120  master-seed 20261017 }
 
 # Provide a Standard MIDI File at midi/input.mid before building.
 midi performance {
@@ -8,11 +8,13 @@ midi performance {
 }
 
 midi-render soundfont {
+  math ample-legacy-v0.2.2
   file pack:musescore-general
   track all
   from performance.sequence -> sequence
 }
 
 master output {
+  tail off
   from soundfont.audio -> audio
 }

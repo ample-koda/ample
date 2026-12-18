@@ -1,4 +1,4 @@
-> Status (2026-10-02): design sketch from a brainstorm. Nothing here is built or tested.
+> Status (2026-12-18): partly built. Built: `lock`, `freeze`, `pin` and `refresh` on blocks, take provenance and plans, the deterministic maths of the samples (see below) and golden hashes for the built-in blocks. Not built as written: the four declared determinism levels per plugin, `ample verify` running a plugin self-test twice, the platform fingerprint on machine-exact results, and the retry policy (`retry up to N takes`) of the design note. The rest of the page is the design.
 
 # Determinism in AMPLE
 

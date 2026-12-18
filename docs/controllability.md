@@ -1,4 +1,4 @@
-> Status (2026-10-02): design sketch from a brainstorm. The facts marked MEASURED come from earlier ACE-Step experiments recorded in Prompt bridge; everything else is **expected behaviour** that has to be measured before the producer can rely on it. The clickable sketch shows the panel (properties of an AI block, "Controls").
+> Status (2026-12-18): partly built. The freeze ladder is built as `lock`, `freeze seeds` and `freeze plan`, with `ample explain <song> <block>`, `ample seed`, `ample variants`, `ample choose` and `ample regen`; plans store seeds and versions, and `ample analyze --with melody` gives a plan for pinning (see "As built" at the end). The facts marked MEASURED come from earlier ACE-Step experiments recorded in Prompt bridge; everything else is **expected behaviour** that has to be measured before the producer can rely on it.
 
 # Controllability: what can the producer pin, tweak and expect?
 

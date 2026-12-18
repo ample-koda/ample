@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a wide slow pad out. */
 #[DisplayName("Liquid pad")]
 #[Category("Drum and bass")]
@@ -30,7 +30,7 @@ component koda.dnb.dnbPad version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="800 ms", decay="400 ms", sustain="80", release="1200 ms")
+      |> synth(wave="saw", attack="800 ms", decay="400 ms", sustain="80", release="1200 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> reverb(size=80%, decay=70%, mix=35%)
       |> gain(level)

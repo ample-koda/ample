@@ -75,7 +75,7 @@ internal sealed partial class SegmentPlanner
         bool arranged = BlockTiming.IsArranged(block, doc, []);
         if (!arranged && !BarsAreDeclared(block))
             throw new NotSupportedException($"{block.Name}: a control on an effect whose bars come from an input with no placement or bars of its own is not in the planner yet");
-        int bars = arranged ? songBars : BlockTiming.Bars(block, doc, [], null);
+        int bars = ControlSpan.Bars(block, doc, songBars);
         BlockNode normalized = UnitValues.Normalize(block, template.Sections);   // as Build, before the controls are worked out
         (BlockNode resolved, IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>> points) = ControlBinding.Resolve(normalized, template, inputs, Rate, Bar, 1, bars);
         return (resolved, points);
@@ -117,21 +117,29 @@ internal sealed partial class SegmentPlanner
 
     // the twin of an effect, made with its controls bound (the twin copies the points when it is made), for the output its readers read and the channels of its
     // input (SegmentPlanner.Channels.cs)
-    private IStreamingEffect? Twin(BlockNode block, bool keyed = false)
+    private IStreamingEffect? Twin(BlockNode block, bool keyed = false, PlanContext? ctx = null)
     {
+        if (IsMeasuredEffect(block)) return MeasuredTwin(block, ctx);   // a normalize's gain and a denoise's floor come from its whole input (SegmentPlanner.Measured.cs)
+
         // a talkbox with level matched: its voice gets the level of the whole modulator, measured once on the modulator's take (exact, as Build)
         if (block.Type == "talkbox" && keyed && TalkBoxMatched(block) && KeyOf(block) is { } voice)
         {
             float? gain = shared.TalkBoxGains.GetOrCompute(block.Name, () => TalkBoxGain(voice));
-            return StreamingEffects.TalkBoxMeasured(Text(block), Rate, 2, gain);
+            return StreamingEffects.TalkBoxMeasured(Text(block), Rate, 2, gain, Timing(1, songBars, block));
         }
 
         bool monoInput = TwinInputMono(block);
         string? output = OutputOf(block.Name);
         using IDisposable scope = ControlBinding.Use(block.ControlRefs.Count == 0 || IsSumming(block) ? NoPoints : ResolveControls(block).Points);
         EffectSections? sections = SectionsOf(block);
-        return StreamingEffects.Create(block.Type, Text(block), Rate, 2, monoInput, Timing(1, songBars, block), keyed, output: output, sections: sections);
+        EffectHost? host = ProjectRoot.Length > 0 ? new EffectHost(ProjectRoot, block) : null;   // no folder: a plugin effect plays its take
+        return StreamingEffects.Create(block.Type, Text(block), Rate, 2, monoInput, Timing(1, songBars, block), keyed, output: output, sections: sections, host: host);
     }
+
+    /// <summary>The twin <see cref="Twin"/> makes for a block (a test asks whether there is one).</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The twin, or null.</returns>
+    internal IStreamingEffect? EffectTwinOf(BlockNode block) => Twin(block);
 
     private bool TalkBoxMatched(BlockNode block) => (Text(block)("level") ?? string.Empty).Trim().Trim('"') != "raw";
 

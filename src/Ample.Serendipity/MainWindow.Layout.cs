@@ -54,7 +54,7 @@ public partial class MainWindow
 
     private void BusyChanged()
     {
-        if (!busy.IsBusy)
+        if (!busy.IsBusy || busy.InOwnWindow)
         {
             busyDelay?.Stop();
             busyDelay = null;

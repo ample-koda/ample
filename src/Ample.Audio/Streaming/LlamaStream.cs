@@ -120,12 +120,13 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument, IF
     private readonly int tapLeft, tapRight;
     private readonly double[] lineLeft, lineRight;
     private readonly int[] owners = new int[Chunk];
+    private long ownersFrom = -Chunk;
     private readonly double attackCoefficient, releaseCoefficient;
     private double gain, level, envelope;
     private DelayLlama.OutputStage stage;
 
     private LlamaStream(RenderRequest request, byte[]? notesBytes, DelayLlama.Settings settings, Curves curves, LlamaCurve? vowelCurve, LlamaCurve? voiceCurve,
-        LlamaCurve? mouthCurve, int length, bool silent)
+        LlamaCurve? mouthCurve, int length, bool silent, DelayLlama.Note[]? given = null, double[]? givenBend = null)
     {
         this.request = request;
         this.notesBytes = notesBytes;
@@ -138,7 +139,7 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument, IF
         this.silent = silent;
         rate = request.SampleRate;
         stereo = settings.Unison > 1 || settings.Echo > 0 || curves.Echo is not null;
-        notes = silent ? [] : [.. DelayLlama.NotesOf(notesBytes, request).Where(n => n.Length > 0).OrderBy(n => n.Start)];
+        notes = silent ? [] : [.. (given ?? [.. DelayLlama.NotesOf(notesBytes, request)]).Where(n => n.Length > 0).OrderBy(n => n.Start)];
         Dictionary<(long, long, int, int, int), int> first = [];
         canon = new int[notes.Length];
         for (int k = 0; k < notes.Length; k++)
@@ -148,7 +149,7 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument, IF
         }
 
         // the bend of the notes (the curve of the clip, the bend of a note): Build makes it over the whole take, so it is made once here, only when something bends
-        bend = notesBytes is not null && notesBytes.AsSpan().IndexOf("\"bend\""u8) >= 0
+        bend = given is not null ? givenBend : notesBytes is not null && notesBytes.AsSpan().IndexOf("\"bend\""u8) >= 0
             ? PitchBend.Curve(notesBytes, request.FirstBar, request.SamplesPerBar, rate, length, request.BeatsPerBarDecimal)
             : null;
         grainLength = Math.Max(16, (int)(rate * 0.02));
@@ -272,6 +273,40 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument, IF
         }
     }
 
+    /// <summary>
+    /// The voice of a Delay Llama channel of a sequencer: its settings and notes are the channel's (no block text, no curves), its bend is the notes' bends in semitones at
+    /// every sample. The seed is the request's (the sequencer gives the channel's own).
+    /// </summary>
+    /// <param name="request">The sequencer's request with the channel's seed.</param>
+    /// <param name="settings">The channel's settings.</param>
+    /// <param name="notes">The channel's notes.</param>
+    /// <param name="bend">The bend at every sample, or null.</param>
+    /// <param name="length">The frames of the take.</param>
+    /// <returns>The stream.</returns>
+    internal static LlamaStream OfChannel(RenderRequest request, DelayLlama.Settings settings, IReadOnlyList<DelayLlama.Note> notes, double[]? bend, int length) =>
+        new(request, null, settings, new Curves(), null, null, null, length, false, [.. notes], bend);
+
+    /// <summary>The next frame of the voice in doubles (left, right) before any rounding; zero past the end. The notes that own each frame are made a chunk at a time, no allocation.</summary>
+    /// <returns>The frame.</returns>
+    internal (double Left, double Right) StepNext()
+    {
+        if (silent || Position >= length)
+        {
+            Position++;
+            return (0, 0);
+        }
+
+        if (Position < ownersFrom || Position >= ownersFrom + Chunk)
+        {
+            FillOwners(Position, Chunk);
+            ownersFrom = Position;
+        }
+
+        (double left, double right) = Step(Position, owners[(int)(Position - ownersFrom)]);
+        Position++;
+        return (left, right);
+    }
+
     /// <summary>The parameters whose text can be a curve or a control.</summary>
     public static IReadOnlyList<string> ParameterNames { get; } =
         ["vowel", "voice", "mouth", "glide", "vibrato", "vibrato_rate", "breath", "detune", "spread", "echo", "gain", "leveler", "attack", "decay", "sustain", "release"];
@@ -313,6 +348,7 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument, IF
         Array.Clear(lineLeft);
         Array.Clear(lineRight);
         envelope = 0;
+        ownersFrom = -Chunk;
         stage = new DelayLlama.OutputStage(settings.Knee, rate);
         gain = EngineMath.Pow(10, Math.Clamp(settings.GainDb, -48, 12) / 20);
         level = Math.Clamp(settings.Leveler, 0, 1);

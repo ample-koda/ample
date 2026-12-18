@@ -27,7 +27,7 @@ public sealed partial class FuseChainVoice
             all.Add(v);
             IFuseInput feeds = v.input is PlacedInput placed ? placed.Inner : v.input;
             if (feeds is SwapInput swap) Walk(swap.Current);
-            foreach (FuseChainVoice under in feeds switch { MixSource m => m.Voices, SendSource s => s.Voices, _ => [] }) Walk(under);
+            foreach (FuseChainVoice under in feeds switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] }) Walk(under);
             if (SharedBranch.Under(v) is { } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
             {
@@ -109,6 +109,32 @@ public sealed partial class FuseChainVoice
 
         FuseBranch.MarkHot(Branches(), [block]);
         return true;
+    }
+
+    /// <summary>
+    /// Hands changed plugin parameters to the plugin-instrument twin of a block wherever it plays in this tree (any thread but the audio thread): no new twin and no
+    /// new plugin process; every place gets them, in the order they are given.
+    /// </summary>
+    /// <param name="block">The instrument's block.</param>
+    /// <param name="values">The wire key and the value of each changed parameter.</param>
+    /// <returns>False when the block plays nowhere live, a place has a twin that takes no parameters, or a change was dropped: the tree or the twin is made again.</returns>
+    internal bool TurnPlugin(string block, IReadOnlyList<(string Key, double Value)> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        bool any = false;
+        foreach (FuseChainVoice v in Tree())
+        {
+            if (v.SourceBlock != block || (v.input is PlacedInput placed ? placed.Inner : v.input) is not InstrumentInput played) continue;
+            foreach ((string key, double value) in values)
+            {
+                if (!played.SetParam(key, value)) return false;
+            }
+
+            any = true;
+        }
+
+        if (any) FuseBranch.MarkHot(Branches(), [block]);
+        return any;
     }
 
     /// <summary>

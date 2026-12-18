@@ -32,10 +32,23 @@ public sealed class FuseWarmUpTests
     [Fact]
     public void Every_kind_of_exception_is_caught_not_only_a_few()
     {
-        Assert.False(FuseWarmUp.Guarded(() => throw new InvalidCastException("x")));
-        Assert.False(FuseWarmUp.Guarded(() => throw new DivideByZeroException()));
-        Assert.False(FuseWarmUp.Guarded(() => throw new ArgumentOutOfRangeException("frames")));
-        Assert.True(FuseWarmUp.Guarded(() => { }));
+        // each failure is written to the errors log: of a folder of this test, never the person's own (it was, three lines a run)
+        string folder = Path.Combine(Path.GetTempPath(), "ample-warm-" + Guid.NewGuid().ToString("N"));
+        string? before = Environment.GetEnvironmentVariable("AMPLE_STUDIO_SETTINGS");
+        Environment.SetEnvironmentVariable("AMPLE_STUDIO_SETTINGS", Path.Combine(folder, "settings.json"));
+        try
+        {
+            Assert.False(FuseWarmUp.Guarded(() => throw new InvalidCastException("x")));
+            Assert.False(FuseWarmUp.Guarded(() => throw new DivideByZeroException()));
+            Assert.False(FuseWarmUp.Guarded(() => throw new ArgumentOutOfRangeException("frames")));
+            Assert.True(FuseWarmUp.Guarded(() => { }));
+            Assert.Equal(3, File.ReadAllLines(Path.Combine(folder, "errors.log")).Count(l => l.Contains("warm-up failed", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AMPLE_STUDIO_SETTINGS", before);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
     }
 
     [Fact]

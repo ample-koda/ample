@@ -1,6 +1,6 @@
 # 17 - Notes: what every note needs, writing them as formulas, and proving nothing changed
 
-Status: built. This page is the check that the built-in operators can write **anything** a note, and every setting of a note, needs; how the assistant finds the shortest way to write notes; and how "the result is the same" is proved instead of hoped for.
+Status (2026-12-18): built. This page is the check that the built-in operators can write **anything** a note, and every setting of a note, needs; how the assistant finds the shortest way to write notes; and how "the result is the same" is proved instead of hoped for.
 
 ## 1. What a note is, and where each part can be written
 

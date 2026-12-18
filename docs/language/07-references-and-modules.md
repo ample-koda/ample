@@ -12,7 +12,7 @@ Blocks that point at files (for example `lyrics` with `file lyrics/chorus.lyr`) 
 - Plugins and packs are referenced by name and version in the project and pinned by hash in `ample.lock`, which the tool writes and people do not edit.
 - A template that needs a plugin that is not installed is `AMP5001` (a warning).
 
-## Modules (spec 0.1)
+## Modules
 `features { ... }` switches opt-in modules on or off: `quality`, `credits`, `signing`, `secrets`, `lyrics`, `git-mirror`; `assist` sets how much help the editor gives (`off diff button auto`). Reusable block modules are defined below (added in chunk 94).
 
 ## Not yet specified

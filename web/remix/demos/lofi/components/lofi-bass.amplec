@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a soft round bass out. */
 #[DisplayName("Warm bass")]
 #[Category("Lo-fi")]
@@ -30,7 +30,7 @@ component koda.lofi.lofiBass version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="sine", attack="5 ms", decay="300 ms", sustain="70", release="150 ms")
+      |> synth(wave="sine", attack="5 ms", decay="300 ms", sustain="70", release="150 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> gain(level)
   }

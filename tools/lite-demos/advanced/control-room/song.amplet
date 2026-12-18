@@ -1,4 +1,4 @@
-composition "llama control room" { ample 1  tempo 100  master-seed 77 }
+composition "llama control room" { ample 3  takes 16  tempo 100  master-seed 77 }
 
 # LLAMA CONTROL ROOM: 24 bars at 100 BPM (58 seconds) played by curves.
 #
@@ -72,6 +72,7 @@ fire callC {
 
 # ------------------------------------------------------------------ the llamas: the mouth and the vowel are steered
 delay-llama low {
+  limit ample-legacy-v0.2.2
   vowel 100 * swing.level
   mouth 25 + 65 * slow.level
   voice 30
@@ -83,6 +84,7 @@ delay-llama low {
 }
 
 delay-llama mid {
+  limit ample-legacy-v0.2.2
   vowel 100 - 100 * swing.level
   mouth 30 + 60 * slow.level
   voice 55
@@ -95,6 +97,7 @@ delay-llama mid {
 }
 
 delay-llama high {
+  limit ample-legacy-v0.2.2
   vowel 20 + 60 * swing.level
   mouth 40 + 50 * slow.level
   voice 75
@@ -114,6 +117,8 @@ mixer choir {
 
 # ------------------------------------------------------------------ the beat and the pad
 synth thump at 1 for 24 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave sine
   attack 5 ms
   release 450 ms
@@ -122,6 +127,7 @@ synth thump at 1 for 24 {
 }
 
 drums hats at 1 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:x.x.x.x.x.x.x.x. open:..............x.
   swing 6
@@ -138,6 +144,7 @@ midi-clip chords at 1 for 24 {
 }
 
 synth pad at 1 for 24 {
+  math ample-legacy-v0.2.2
   wave saw
   attack 700 ms
   release 1000 ms
@@ -190,5 +197,6 @@ mixer room {
 }
 
 master out {
+  tail off
   from room.audio -> audio
 }

@@ -10,11 +10,24 @@ namespace Ample.Serendipity.Playback;
 /// </summary>
 public static class FuseCapabilities
 {
+    /// <summary>The note of the sequencer block: what plays live and what is made once.</summary>
+    public const string SequencerNote =
+        "plays every channel live (sample sets, tones, strums, drum and loop samples, gm, Delay Llama), summed as Build sums them, exact; "
+        + "the main output and each lane; no live notes; a channel whose notes bend is made once";
+
     /// <summary>The note of the drums block: which kits play live and which play from their take.</summary>
     public const string DrumsNote =
         "plays its notes live, exact: the built-in kits, the legacy sound and a sample set (round robins, loops, filters, expression); live notes, 32 voices; "
         + "voice sections (source, gain, pan) and kits of drum-voice blocks (synth:) play live in Pulse; "
         + "a lane that takes a synth block, a voice with a choke section or a kit that is not found plays from its take";
+
+    /// <summary>The note of the variants block: it has no renderer in a build (AMP2117, removed with ample 4).</summary>
+    public const string VariantsNote = "deprecated: builds nothing";
+
+    /// <summary>The note of the import-amplet block (P8): the imported song plays through its own plan when Pulse can resolve it.</summary>
+    public const string ImportAmpletNote =
+        "plays the imported song's own live chain at the importing song's tempo (Pulse); a baked block, an import nested too deep, "
+        + "another ample version than the importing song, a pair of outputs or a song that cannot be read plays its take";
 
     /// <summary>The capability of a block type.</summary>
     /// <param name="spec">The templates.</param>
@@ -29,6 +42,9 @@ public static class FuseCapabilities
         if (type is "silence" or "click") return ("live source", "plays its take frame by frame from Build's own function, exact" + FadeKnob);
         if (type == "ambience") return ("live source", "plays its take frame by frame from Build's own function (machine-exact, as Build)" + FadeKnob);
         if (type == "import-audio") return ("live source", "reads its file frame by frame as Build places it, exact; its body and loop region play from its take" + FadeKnob);
+        if (type == "import-amplet") return ("live source", ImportAmpletNote);
+        if (type == "variants") return ("deprecated", VariantsNote);
+        if (type == "speech") return ("take", FuseReasons.RenderedOnce);
         if (type == "guitar") return ("live instrument", "strums its sample set live with Build's own hits, exact; live notes, 32 voices" + HitKnob);
         if (type == "drums") return ("live instrument", DrumsNote + HitKnob);
         if (type == "delay-llama") return ("live instrument", "plays its notes from the sequence, exact; no live notes" + FadeKnob);
@@ -50,9 +66,12 @@ public static class FuseCapabilities
 
         if (type == "synth") return ("live instrument", "plays its notes live, exact; live notes, 32 voices" + SynthKnob);
         if (type == "modal") return ("live instrument", ModalNote + ModalKnob);
+        if (type == "sequencer") return ("live instrument", SequencerNote + FadeKnob);
         if (StreamingInstruments.ExtendedLabels.TryGetValue(type, out string? extended)) return ("live plugin", extended);
+        if (StreamingEffects.ExtendedLabels.TryGetValue(type, out string? extendedEffect)) return ("live plugin", extendedEffect);
         if (StreamingInstruments.Types.Contains(type)) return ("live instrument", "plays its notes live, exact; live notes, 32 voices" + HitKnob);
         if (type is "mixer" or "bus" or "send") return ("live sum", "its inputs are live chains at the same take frames");
+        if (type == "join") return ("live sum", "its inputs are live chains, one after the other at the frames Build puts them; the join is longer than the song; off plays from its take");
         // W11, W29, W30: the twins that depend on their values or on an analysis (plan/pulse/fuse-dsp-types.md)
         if (type == "pitch") return ("live twin", "0 semitones exact; a constant shift or a curve as an approximation (APPROX, W11, W34)");
         if (type == "stretch") return ("live twin", "speed 100 exact; another speed or a curve plays from its take in Fuse, as an approximation in Pulse (APPROX)");

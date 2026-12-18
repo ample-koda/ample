@@ -14,6 +14,20 @@ public static class PluginState
     /// <summary>The largest state that is read or written.</summary>
     public const int MaxBytes = AmpleBin.MaxBytes;
 
+    /// <summary>Decodes the state a plugin sent as base64: a plugin can send anything, so bad text or a size over the cap is a failure of the plugin, never an exception of another kind.</summary>
+    /// <param name="text">The text of the answer, or null or empty for no state.</param>
+    /// <returns>The bytes, or null when there is no state.</returns>
+    /// <exception cref="AmpleException">AMP5270: the text is not base64, or the state is bigger than <see cref="MaxBytes"/>.</exception>
+    internal static byte[]? DecodeFromPlugin(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        if (text.Length > ((MaxBytes + 2) / 3 * 4) + 4) throw new AmpleException("AMP5270", "The plugin failed: it sent a state that is too big.");
+        byte[] buffer = new byte[(text.Length / 4 * 3) + 3];
+        if (!Convert.TryFromBase64String(text, buffer, out int written)) throw new AmpleException("AMP5270", "The plugin failed: it sent a state that is not base64.");
+        if (written > MaxBytes) throw new AmpleException("AMP5270", "The plugin failed: it sent a state that is too big.");
+        return buffer.AsSpan(0, written).ToArray();
+    }
+
     /// <summary>The hex of a state id, or null when the text is not one.</summary>
     /// <param name="text">What the line says.</param>
     /// <returns>The 64 hex characters.</returns>

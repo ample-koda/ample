@@ -1,4 +1,4 @@
-composition "transitions" { ample 1  tempo 124  master-seed 9 }
+composition "transitions" { ample 3  takes 16  tempo 124  master-seed 9 }
 
 # TRANSITIONS: 24 bars at 124 BPM about the moves between sections, built from effects on audio (the notes are four short riffs, about 60 notes, repeated by a loop component).
 #
@@ -64,6 +64,8 @@ koda.demo.loop padLoop at 17 for 4 {
 
 # ------------------------------------------------------------------ the groove (bars 1-16)
 synth keysA at 1 for 16 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave triangle
   attack 15 ms
   release 400 ms
@@ -74,6 +76,8 @@ synth keysA at 1 for 16 {
 }
 
 synth bassA at 1 for 16 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave saw
   attack 4 ms
   release 110 ms
@@ -83,6 +87,7 @@ synth bassA at 1 for 16 {
 }
 
 drums kitA at 1 for 16 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x...x...x...x... snare:....x.......x... hat:x.xxx.xxx.xxx.xx open:......x.......x.
   swing 5
@@ -90,6 +95,8 @@ drums kitA at 1 for 16 {
 }
 
 synth leadA at 9 for 8 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave square
   attack 6 ms
   release 240 ms
@@ -122,6 +129,8 @@ mixer grooveMix {
 
 # the DJ rewind at bar 16.5 (events are counted in bars from the start of this block)
 rewind pull at 1 for 16 {
+  math ample-legacy-v0.2.2
+  crop ample-legacy-v0.2.2
   events "at 15.5bars scratch 500ms back 1.9s"
   sound spin
   brake 200 ms
@@ -130,6 +139,7 @@ rewind pull at 1 for 16 {
 
 # ------------------------------------------------------------------ the reversed swell into bar 9: an open hat, a huge reverb, the whole bar played backwards
 drums swellHit at 8 for 1 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern open:x...............
 }
@@ -147,6 +157,8 @@ reverse swell at 8 for 1 {
 
 # ------------------------------------------------------------------ the break (bars 17-20): a pad turned into clouds
 synth padBreak at 17 for 4 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave saw
   attack 800 ms
   release 1200 ms
@@ -163,6 +175,7 @@ filter padSweep at 17 for 4 {
 }
 
 granular clouds at 17 for 4 {
+  math ample-legacy-v0.2.2
   grain 90
   density 70
   scatter 85
@@ -179,6 +192,8 @@ tremolo drift at 17 for 4 {
 
 # ------------------------------------------------------------------ the groove returns (bars 21-24) and fades out
 synth keysB at 21 for 4 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave triangle
   attack 15 ms
   release 400 ms
@@ -189,6 +204,8 @@ synth keysB at 21 for 4 {
 }
 
 synth bassB at 21 for 4 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave saw
   attack 4 ms
   release 110 ms
@@ -198,6 +215,8 @@ synth bassB at 21 for 4 {
 }
 
 synth leadB at 21 for 4 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave square
   attack 6 ms
   release 240 ms
@@ -207,6 +226,7 @@ synth leadB at 21 for 4 {
 }
 
 drums kitB at 21 for 4 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x...x...x...x... snare:....x.......x... hat:x.xxx.xxx.xxx.xx open:......x.......x.
   swing 5
@@ -222,6 +242,7 @@ mixer returnMix {
 }
 
 fade outro at 21 for 4 {
+  crop ample-legacy-v0.2.2
   direction out
   start 23 bars
   length 2 bars
@@ -240,5 +261,6 @@ mixer sum {
 }
 
 master out {
+  tail off
   from sum.audio -> audio
 }

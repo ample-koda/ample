@@ -45,8 +45,8 @@ internal sealed partial class SegmentPlanner
     // whether the block runs as floats here: a float song, no instrument; a mixer, bus, crossfade, vocoder and reverse always; an effect or a convolution whose twin takes floats
     private bool UsesFloat(PlanContext ctx, BlockNode block, bool keyed)
     {
-        if (!BlockFloat(block) || StreamingInstruments.Types.Contains(block.Type)) return false;
-        if (block.Type is "mixer" or "bus" or "crossfade" or "vocoder" or "reverse") return true;
+        if (!BlockFloat(block) || InstrumentLike(block)) return false;
+        if (block.Type is "mixer" or "bus" or "crossfade" or "send" or "join" or "vocoder" or "reverse") return true;
         return floatCapable.GetOrAdd((block.Name, keyed), _ =>
         {
             if (block.Type == "convolution") return MakeConvolution(block) is IFloatStreamingEffect c && c.TakesFloat(true);
@@ -112,6 +112,8 @@ internal sealed partial class SegmentPlanner
         {
             "mixer" or "bus" => MixFloat(ctx, block, a, b),
             "crossfade" => CrossfadeFloat(ctx, block, a, b),
+            "send" => SendFloat(ctx, block, a, b),
+            "join" => JoinFloat(ctx, block, a, b),
             "vocoder" => VocodeFloat(ctx, block, a, b),
             "reverse" => ReverseFloat(ctx, block, a, b),
             "convolution" => ConvolutionFloat(ctx, block, a, b, Input(block)),
@@ -149,7 +151,7 @@ internal sealed partial class SegmentPlanner
         FromLine input = Input(block);
         FromLine? keyFrom = KeyOf(block);
         long shift = Shift(block);
-        IStreamingEffect twin = Twin(block, keyFrom is not null) ?? throw new InvalidOperationException("no twin for " + block.Type);
+        IStreamingEffect twin = Twin(block, keyFrom is not null, ctx) ?? throw new InvalidOperationException("no twin for " + block.Type);
         if (keyFrom is not null) ((IKeyedStreamingEffect)twin).KeyFrames = Length(keyFrom.Block);
         int latency = twin.LatencyFrames;
         long start = ctx.Adaptive is { } quick ? QuickStartOf(quick, block, a) : Math.Max(0, a - (WarmByType is { } byType && byType.TryGetValue(block.Type, out long own) ? own : warm));

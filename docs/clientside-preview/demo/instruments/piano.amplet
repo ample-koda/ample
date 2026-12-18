@@ -1,4 +1,4 @@
-composition "Built-in piano preview" { ample 1  tempo 108  master-seed 20261017 }
+composition "Built-in piano preview" { ample 3  takes 16  tempo 108  master-seed 20261017 }
 
 midi-clip melody {
   notes "1:0:1:60:92 1:1:1:64:78 1:2:1:67:100 1:3:1:72:110"
@@ -6,6 +6,7 @@ midi-clip melody {
 }
 
 piano felt {
+  math ample-legacy-v0.2.2
   // To preview project samples locally, replace this value with a folder containing one mono C4.wav-style file per note.
   set felt-piano
   humanize 0
@@ -13,5 +14,6 @@ piano felt {
 }
 
 master output {
+  tail off
   from felt.audio -> audio
 }

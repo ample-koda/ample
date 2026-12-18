@@ -103,10 +103,20 @@ internal static class PluginRender
                 file = f.FileHash,
                 uid = f.UniqueId,
                 bits = f.Bits,
-                host = "2",
+                host = ForeignHostRevision,
             })
-            : JsonSerializer.Serialize(new { standard = StandardPlugins.Standard, plugin = plugin.Id, version = plugin.Version, files, host = "1" });
+            : JsonSerializer.Serialize(new { standard = StandardPlugins.Standard, plugin = plugin.Id, version = plugin.Version, files, host = NativeHostRevision });
     }
+
+    /// <summary>
+    /// The revision of what the host gives a plugin that is a VST or CLAP file. "3": since the transport event and the clip's controllers and note pressure
+    /// are sent, a plugin that syncs to the host or reads a controller plays another sound than an older take of it, so the older takes are made again.
+    /// "2" was the first glue; "1" is not used for a foreign file.
+    /// </summary>
+    internal const string ForeignHostRevision = "3";
+
+    /// <summary>The revision for a plugin of the Standard itself: unchanged, it ignores an event kind it does not know and the files of its own folder are in the print.</summary>
+    internal const string NativeHostRevision = "1";
 
     /// <summary>Keeps what a take was made with, so a computer without the plugin (or with another build of it) can still play the take.</summary>
     public static void Remember(InstalledPlugin plugin, IBlockRenderer renderer, RenderRequest request) =>
@@ -128,6 +138,9 @@ internal static class PluginRender
             ? Math.Clamp(t, 0, 60) : 0;
         List<(int At, bool On, int Note, int Velocity)> events = NoteEvents.Of(request, length);
         double tempo = 60.0 * request.SampleRate * request.BeatsPerBar / request.SamplesPerBar;
+        PluginTimeline timeline = PluginTimeline.Of(request);
+        List<(int At, int Number, int Value)> controllers = PluginExpression.Of(request, length);
+        int nextController = 0;
         PluginSetup setup = new(request.SampleRate, Block, tempo, request.Seed & long.MaxValue, sent, state);
         using PluginProcess running = await PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
         int latency = running.Latency;
@@ -139,7 +152,13 @@ internal static class PluginRender
         for (int at = 0; at < total; at += Block)
         {
             int count = Math.Min(Block, total - at);
-            JsonArray list = [];
+            JsonArray list = [timeline.At(at)];
+            for (; nextController < controllers.Count && controllers[nextController].At < at + count; nextController++)
+            {
+                (int when, int number, int value) = controllers[nextController];
+                list.Add(PluginExpression.Event(Math.Max(0, when - at), number, value));
+            }
+
             for (; next < events.Count && events[next].At < at + count; next++)
             {
                 (int when, bool on, int note, int velocity) = events[next];

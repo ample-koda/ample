@@ -26,3 +26,11 @@ public sealed class RunAlone4Definition;
 /// <summary>The tests that start real plugins and write the scan folders and the glue folder.</summary>
 [CollectionDefinition("Foreign plugins (process-wide environment variables)", DisableParallelization = true)]
 public sealed class RunAloneForeignPluginsDefinition;
+
+/// <summary>The tests that set the process-wide twin hooks and labels of plugin effects (StreamingEffects.ExtendedTwin, ExtendedAuxTwin, Extend).</summary>
+[CollectionDefinition("Plugin effect hook (process-wide)", DisableParallelization = true)]
+public sealed class RunAlonePluginEffectHookDefinition;
+
+/// <summary>The tests that set the process-wide twin hooks and labels of plugin instruments (StreamingInstruments.ExtendedTwin, ExtendedAuxTwin, Extend).</summary>
+[CollectionDefinition("Plugin instrument hooks (process-wide)", DisableParallelization = true)]
+public sealed class RunAlonePluginInstrumentHookDefinition;

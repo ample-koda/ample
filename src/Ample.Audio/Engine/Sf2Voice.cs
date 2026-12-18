@@ -45,6 +45,7 @@ internal static partial class SampledInstruments
         // fixed when the voice is made
         private readonly Sf2PlayableRegion region;
         private readonly Sf2Sample header;
+        private readonly int tailFade;   // the frames over which a sample that ends without a loop fades (2 ms)
         private readonly int[] read;
         private readonly SampleMath math;   // the block's maths for the filter (#2515)
         private readonly int extraBits, sampleStart, sampleEnd, loopStart, loopEnd, length, gainQ15, outputRate, notePan, noteCut, noteFine, chokeAt;
@@ -66,6 +67,7 @@ internal static partial class SampledInstruments
         private Sf2ModEnvelope modEnvelope;
         private Sf2Lfo modLfo, vibLfo;
         private Sf2VolEnvelope? volEnvelope;
+        private CbGains envGains;   // the last gains of the envelope (a fall in centibels moves only every few frames)
         private Sf2Controllers? live;
         private MidiPerformanceEvent[] controls = [];
 
@@ -103,6 +105,7 @@ internal static partial class SampledInstruments
 
             Sf2Bank bank = plan.Bank;
             header = bank.Samples[region.Sample];
+            tailFade = Math.Max(1, checked((int)(header.Rate / 500)));
             if (!plan.Samples.TryGetValue(region.Sample, out int[]? source)) plan.Samples[region.Sample] = source = bank.ReadSampleFrames(region.Sample);
             extraBits = bank.ExtraBits;
             sampleStart = region.Start - checked((int)header.Start);
@@ -310,7 +313,14 @@ internal static partial class SampledInstruments
         /// </summary>
         /// <param name="f">What the voice adds at this frame (only when <see cref="Sf2Frame.Heard"/>).</param>
         /// <returns>False when the voice has ended (nothing was given).</returns>
-        public bool Next(ref Sf2Frame f)
+        public bool Next(ref Sf2Frame f) => Next(ref f, lean: false);
+
+        /// <summary>Steps the voice one frame, as <see cref="Next(ref Sf2Frame)"/>; <paramref name="lean"/> gives only the sound (<c>Left</c>, <c>Right</c>):
+        /// the reference and the sends stay 0, for a reader that adds the sound alone (the live twin), which saves their sums on every frame.</summary>
+        /// <param name="f">What the voice adds at this frame (only when <see cref="Sf2Frame.Heard"/>).</param>
+        /// <param name="lean">Only the sound.</param>
+        /// <returns>False when the voice has ended (nothing was given).</returns>
+        public bool Next(ref Sf2Frame f, bool lean)
         {
             if (done || Frame >= frames)
             {
@@ -357,10 +367,9 @@ internal static partial class SampledInstruments
             else if (next >= sampleEnd) next = sampleEnd - 1;
             int fraction = (int)(phaseQ16 & 0xFFFF);
             long interpolated = ((long)read[sourceIndex] * (65536 - fraction) + (long)read[next] * fraction) >> 16;
-            int env = volEnvelope is { } sf2Envelope ? sf2Envelope.Gain(frame, duration) : envelope.Gain(frame, duration);
+            int env = volEnvelope is { } sf2Envelope ? sf2Envelope.Gain(frame, duration, ref envGains) : envelope.Gain(frame, duration);
             if (frame < antiClickAttack) env = (int)((long)env * frame / antiClickAttack);
             if (frame >= chokeAt) env = (int)((long)env * Math.Max(0, chokeAt + chokeFade - frame) / chokeFade);
-            int tailFade = Math.Max(1, checked((int)(header.Rate / 500)));
             if (!looping && sampleEnd - sourceIndex < tailFade) env = (int)((long)env * (sampleEnd - sourceIndex) / tailFade);
             if (brightness < 64)
             {
@@ -393,6 +402,27 @@ internal static partial class SampledInstruments
             if (lfoVolumeQ15 != 32768) sample = sample * lfoVolumeQ15 >> 15;
             int controllerGainQ15 = live is not null ? 32768 : volume * expression * 32768 / (127 * 127);   // a soundfont zone has volume and expression in its attenuation
             long voiced = sample * controllerGainQ15 / 32768;
+            if (lean)
+            {
+                f.Heard = true;
+                if (!stereo)
+                {
+                    f.Left = voiced;
+                    f.Right = 0;
+                }
+                else
+                {
+                    int leanPosition = Math.Clamp(
+                        (note.PanPermille * PanTable.Range / 500) + (live is not null ? 0 : (panController - 64) * PanTable.Range / 63), -PanTable.Range, PanTable.Range);
+                    f.Left = voiced * PanTable.LeftGain(leanPosition) >> 15;
+                    f.Right = voiced * PanTable.RightGain(leanPosition) >> 15;
+                }
+
+                f.ReferenceLeft = f.ReferenceRight = f.SendLeft = f.SendRight = f.ChorusLeft = f.ChorusRight = 0;
+                Advance(frame, target);
+                return true;
+            }
+
             long referenceSample = sample;
             if (referenceQ15 != velocityQ15 || controllerGainQ15 != 32768)
             {
@@ -429,6 +459,13 @@ internal static partial class SampledInstruments
                 f.ChorusRight = chorusSend > 0 ? rightSide * chorusSend / 1000 : 0;
             }
 
+            Advance(frame, target);
+            return true;
+        }
+
+        // the end of a step: the vibrato of the modulation wheel, the pitch when it moved, the phase on, the age on
+        private void Advance(int frame, int target)
+        {
             if (live is null && modulation > 0 && frame % 32 == 0)   // a zone made by hand: the modulation wheel is a vibrato of up to 50 cents at 5 Hz
             {
                 int p = (int)((long)frame * 5 * 1024 / outputRate % 1024);
@@ -455,7 +492,6 @@ internal static partial class SampledInstruments
 
             phaseQ16 += stepQ16;
             Frame++;
-            return true;
         }
 
         // every 16 frames: the settings again after a controller changed, the LFOs and the modulation envelope on pitch, volume and the filter

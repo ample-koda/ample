@@ -109,6 +109,9 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     private readonly HashSet<string> selected = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Text, int Style, int Width), FormattedText> texts = [];
+
+    // each cached text as a drawing of its glyphs: FormattedText lays its line out again at every draw (most of a frame of a big board)
+    private readonly Dictionary<FormattedText, Drawing> textDrawings = new(ReferenceEqualityComparer.Instance);
     private double textDpi;
 
     private BlockGraph graph = BlockGraph.Empty;
@@ -527,6 +530,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         Dictionary<string, GraphNode> byName = derived.ByName;
         Rect visible = new(ToBoard(new Point(0, 0)), ToBoard(new Point(ActualWidth, ActualHeight)));   // in board coordinates: what is outside it is not drawn
 
+        long linksStart = System.Diagnostics.Stopwatch.GetTimestamp();
         // links, under the blocks
         foreach (GraphLink link in graph.Links)
         {
@@ -585,6 +589,8 @@ public sealed partial class BlockGraphView : FrameworkElement
             }
         }
 
+        RenderTrace.Note("board links", linksStart);
+        long nodesStart = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (GraphNode node in graph.Nodes)
         {
             Point at = Where(node);
@@ -592,6 +598,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             DrawNode(dc, node, derived.UsedIn, derived.UsedOut, draftType, dpi);
         }
 
+        RenderTrace.Note("board cards", nodesStart);
         DrawGhosts(dc, dpi);   // R3: the blocks a draft of Koda would add, dashed
         dc.Pop();
 
@@ -626,7 +633,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (graph.Nodes.Count == 0 && ActualWidth > 0)
         {
             FormattedText hint = Text("Add a block from the toolbox to start", HintStyle, 400, dpi);
-            dc.DrawText(hint, new Point((ActualWidth - hint.Width) / 2, (ActualHeight - hint.Height) / 2));
+            DrawText(dc, hint, new Point((ActualWidth - hint.Width) / 2, (ActualHeight - hint.Height) / 2));
         }
 
         if (RenderTrace.On && !cardNoted && graph.Nodes.Count > 0 && IsLoaded && ActualWidth > 0)
@@ -646,7 +653,9 @@ public sealed partial class BlockGraphView : FrameworkElement
         }
 
         DrawZoomButtons(dc, dpi);
+        long mapStart = System.Diagnostics.Stopwatch.GetTimestamp();
         DrawMiniMap(dc);
+        RenderTrace.Note("board minimap", mapStart);
         DrawCrumbs(dc, dpi);
         long overlay = System.Diagnostics.Stopwatch.GetTimestamp();
         Drawn?.Invoke();   // an overlay that follows the board (the play lights) puts its marks back
@@ -707,7 +716,7 @@ public sealed partial class BlockGraphView : FrameworkElement
                 _ => FuseTakeFill,
             };
             dc.DrawRoundedRectangle(fill, null, chip, 3, 3);
-            dc.DrawText(badge, new Point(chip.X + 4, chip.Y));
+            DrawText(dc, badge, new Point(chip.X + 4, chip.Y));
         }
 
         dc.DrawRectangle(ToolFill, null, tools);
@@ -739,7 +748,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             if (zoom >= 0.3)
             {
                 FormattedText mark = Text(BlockBadges.Mark(unheardBadge.Severity), unheardBadge.Severity == Ample.Language.Severity.Info ? InfoBadgeStyle : BadgeStyle, 12, dpi);
-                dc.DrawText(mark, new Point(badge.X - (mark.WidthIncludingTrailingWhitespace / 2), badge.Y - (mark.Height / 2)));
+                DrawText(dc, mark, new Point(badge.X - (mark.WidthIncludingTrailingWhitespace / 2), badge.Y - (mark.Height / 2)));
             }
         }
 
@@ -751,25 +760,25 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (pins.Contains(node.Name))
         {
             FormattedText pin = Text("\uE718", PinStyle, 20, dpi);   // the pin of Segoe MDL2 Assets: this block stays where it is
-            dc.DrawText(pin, new Point(power.X - 4 - pin.WidthIncludingTrailingWhitespace, p.Y + ((BlockGraph.HeadHeight - pin.Height) / 2)));
+            DrawText(dc, pin, new Point(power.X - 4 - pin.WidthIncludingTrailingWhitespace, p.Y + ((BlockGraph.HeadHeight - pin.Height) / 2)));
         }
 
         dc.DrawEllipse(null, node.Enabled ? PowerOn : PowerOff, new Point(power.X + (power.Width / 2), power.Y + (power.Height / 2)), 7, 7);
         if (!node.Enabled) dc.DrawLine(PowerOff, new Point(power.Left + 4, power.Bottom - 4), new Point(power.Right - 4, power.Top + 4));
         double room = w - 60 - (unheard ? (BadgeRadius * 2) + 6 : 0);
         FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, TitleStyle, Math.Max(20, room), dpi);
-        dc.DrawText(title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
+        DrawText(dc, title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
         // tool row: the type and the version on the left, the source button on the right
         double ty = p.Y + BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2);
         FormattedText kind = Text(node.Type, TypeStyle, 110, dpi);
-        dc.DrawText(kind, new Point(p.X + 10, ty - (kind.Height / 2)));
+        DrawText(dc, kind, new Point(p.X + 10, ty - (kind.Height / 2)));
         double used = p.X + 10 + kind.WidthIncludingTrailingWhitespace;   // the right end of what the tool row shows on its left
         if (node.Version.Length > 0)
         {
             FormattedText version = Text("v" + node.Version.TrimStart('v'), VersionStyle, 60, dpi);
             Rect pill = new(p.X + 18 + kind.WidthIncludingTrailingWhitespace, ty - 8, version.WidthIncludingTrailingWhitespace + 12, 16);
             dc.DrawRoundedRectangle(null, VersionPen, pill, 8, 8);
-            dc.DrawText(version, new Point(pill.X + 6, ty - (version.Height / 2)));
+            DrawText(dc, version, new Point(pill.X + 6, ty - (version.Height / 2)));
             used = pill.Right;
         }
 
@@ -779,7 +788,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             double bx = used + 6;
             Rect bakedPill = new(bx, ty - 8, baked.WidthIncludingTrailingWhitespace + 12, 16);
             dc.DrawRoundedRectangle(null, VersionPen, bakedPill, 8, 8);
-            dc.DrawText(baked, new Point(bakedPill.X + 6, ty - (baked.Height / 2)));
+            DrawText(dc, baked, new Point(bakedPill.X + 6, ty - (baked.Height / 2)));
             used = bakedPill.Right;
         }
 
@@ -792,7 +801,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             bool outNow = AvatarOut?.Invoke(node.Name) == true;
             dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "avatar") || outNow ? ButtonHover : ButtonFill, WellPen, avatar, 4, 4);
             FormattedText glyph = Text(node.Type == "miauw" ? "🐱" : "🦙", ButtonStyle, 40, dpi);
-            dc.DrawText(glyph, new Point(avatar.X + ((avatar.Width - glyph.WidthIncludingTrailingWhitespace) / 2), avatar.Y + ((avatar.Height - glyph.Height) / 2)));
+            DrawText(dc, glyph, new Point(avatar.X + ((avatar.Width - glyph.WidthIncludingTrailingWhitespace) / 2), avatar.Y + ((avatar.Height - glyph.Height) / 2)));
         }
 
         // the build state in the room left between the pills and the buttons (the light of the card still shows it when there is none)
@@ -800,12 +809,12 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (buildStates.GetValueOrDefault(node.Name) is { Text.Length: > 0 } said && stateRoom >= 28)
         {
             FormattedText state = Text(said.Text, TypeStyle, stateRoom, dpi);
-            dc.DrawText(state, new Point(leftmost.X - 6 - state.WidthIncludingTrailingWhitespace, ty - (state.Height / 2)));
+            DrawText(dc, state, new Point(leftmost.X - 6 - state.WidthIncludingTrailingWhitespace, ty - (state.Height / 2)));
         }
 
         dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "source") ? ButtonHover : ButtonFill, WellPen, source, 4, 4);
         FormattedText code = Text("</>", ButtonStyle, 40, dpi);
-        dc.DrawText(code, new Point(source.X + ((source.Width - code.WidthIncludingTrailingWhitespace) / 2), source.Y + ((source.Height - code.Height) / 2)));
+        DrawText(dc, code, new Point(source.X + ((source.Width - code.WidthIncludingTrailingWhitespace) / 2), source.Y + ((source.Height - code.Height) / 2)));
         if (!node.Enabled) dc.Pop();
     }
 
@@ -951,7 +960,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             double angle = (-225 + (270 * face[i].Part)) * Math.PI / 180;
             dc.DrawLine(arc, c, new Point(c.X + (Math.Cos(angle) * (Dial - 2)), c.Y + (Math.Sin(angle) * (Dial - 2))));
             FormattedText value = Text(face[i].Value, 11, Step - 2, dpi);   // the cached text: a card is drawn at every frame
-            dc.DrawText(value, new Point(c.X - (value.WidthIncludingTrailingWhitespace / 2), c.Y + Dial + 1));
+            DrawText(dc, value, new Point(c.X - (value.WidthIncludingTrailingWhitespace / 2), c.Y + Dial + 1));
         }
     }
 
@@ -1136,8 +1145,8 @@ public sealed partial class BlockGraphView : FrameworkElement
         dc.DrawRoundedRectangle(ShadowNear, null, new Rect(x + 1, y + 2, width, height), 4, 4);
         dc.DrawRoundedRectangle(TipFill, OverlayPen, new Rect(x, y, width, height), 4, 4);
         dc.DrawEllipse(ink.Fill, null, new Point(x + 9, y + (height / 2)), 3.5, 3.5);
-        dc.DrawText(name, new Point(x + 16, y + 3));
-        if (kind is not null) dc.DrawText(kind, new Point(x + 16 + name.WidthIncludingTrailingWhitespace + 8, y + 3));
+        DrawText(dc, name, new Point(x + 16, y + 3));
+        if (kind is not null) DrawText(dc, kind, new Point(x + 16 + name.WidthIncludingTrailingWhitespace + 8, y + 3));
     }
 
     /// <summary>The hint of the "!" badge (screen coordinates of the badge centre): a small amber-marked box under the badge.</summary>
@@ -1153,7 +1162,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         dc.DrawRoundedRectangle(ShadowNear, null, new Rect(x + 1, y + 2, width, height), 4, 4);
         dc.DrawRoundedRectangle(TipFill, OverlayPen, new Rect(x, y, width, height), 4, 4);
         dc.DrawEllipse(BadgeFillOf(said.Severity), null, new Point(x + 9, y + (height / 2)), 3.5, 3.5);
-        dc.DrawText(text, new Point(x + 16, y + 3));
+        DrawText(dc, text, new Point(x + 16, y + 3));
     }
 
     /// <summary>Hovers the badge of the first block that is not heard, so its hint is drawn (picture mode only).</summary>
@@ -1194,7 +1203,7 @@ public sealed partial class BlockGraphView : FrameworkElement
                 _ => (zoom * 100).ToString("0", CultureInfo.InvariantCulture) + "%",
             };
             FormattedText text = Text(label, TipStyle, box.Width, dpi);
-            dc.DrawText(text, new Point(box.X + ((box.Width - text.WidthIncludingTrailingWhitespace) / 2), box.Y + ((box.Height - text.Height) / 2)));
+            DrawText(dc, text, new Point(box.X + ((box.Width - text.WidthIncludingTrailingWhitespace) / 2), box.Y + ((box.Height - text.Height) / 2)));
         }
     }
 
@@ -1327,7 +1336,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             if (i > 0)
             {
                 FormattedText sep = Text("›", TypeStyle, 20, dpi);
-                dc.DrawText(sep, new Point(x, 12));
+                DrawText(dc, sep, new Point(x, 12));
                 x += sep.WidthIncludingTrailingWhitespace + 4;
             }
 
@@ -1339,7 +1348,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             Rect pill = new(x, 8, (name.WidthIncludingTrailingWhitespace * scale) + 14, 22);
             dc.DrawRoundedRectangle(CrumbBack, MiniEdge, pill, 4, 4);
             if (scale < 1) dc.PushTransform(new ScaleTransform(scale, scale, x + 7, 8 + 11));
-            dc.DrawText(name, new Point(x + 7, 8 + ((22 - name.Height) / 2)));
+            DrawText(dc, name, new Point(x + 7, 8 + ((22 - name.Height) / 2)));
             if (scale < 1) dc.Pop();
             crumbBoxes.Add(pill);
             x = pill.Right + 4;
@@ -2402,6 +2411,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (dpi != textDpi || texts.Count > 4000)
         {
             texts.Clear();
+            textDrawings.Clear();
             textDpi = dpi;
         }
 
@@ -2416,9 +2426,27 @@ public sealed partial class BlockGraphView : FrameworkElement
                 MaxLineCount = 1,
             };
             texts[key] = formatted;
+            var drawing = new DrawingGroup();
+            using (DrawingContext record = drawing.Open()) record.DrawText(formatted, default);
+            drawing.Freeze();
+            textDrawings[formatted] = drawing;
         }
 
         return formatted;
+    }
+
+    /// <summary>Draws a text at a place: a cached text as its laid-out glyphs (no layout per frame), any other text as it is.</summary>
+    private void DrawText(DrawingContext dc, FormattedText text, Point at)
+    {
+        if (!textDrawings.TryGetValue(text, out Drawing? drawing))
+        {
+            dc.DrawText(text, at);
+            return;
+        }
+
+        dc.PushTransform(new TranslateTransform(at.X, at.Y));
+        dc.DrawDrawing(drawing);
+        dc.Pop();
     }
 
     /// <summary>The family of a port type: "audio", "midi", "control", or "" when unknown.</summary>

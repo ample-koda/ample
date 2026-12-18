@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a lush pad for the breakdown out. */
 #[DisplayName("Trance pad")]
 #[Category("Trance")]
@@ -30,7 +30,7 @@ component koda.trance.trancePad version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="900 ms", decay="500 ms", sustain="85", release="1400 ms")
+      |> synth(wave="saw", attack="900 ms", decay="500 ms", sustain="85", release="1400 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> reverb(size=85%, decay=80%, mix=38%)
       |> gain(level)

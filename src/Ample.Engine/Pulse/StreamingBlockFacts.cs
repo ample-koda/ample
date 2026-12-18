@@ -13,8 +13,9 @@ namespace Ample.Engine.Pulse;
 /// <param name="beatsPerBar">The beats in a bar.</param>
 /// <param name="hasAnalysis">Whether the analysis of a measured block (normalize, vocoder, denoise, convolution) is cached; null: none is.</param>
 /// <param name="hasTake">Whether a block made outside the song has a take (the caller knows its store); null: none has.</param>
+/// <param name="projectRoot">The project folder; a block that runs a program of the machine (the plugin effect) has a twin only with it. Null: its take plays.</param>
 public sealed class StreamingBlockFacts(int sampleRate = 44100, double tempo = 120, double beatsPerBar = 4, Func<BlockNode, bool>? hasTake = null,
-    Func<BlockNode, bool>? hasAnalysis = null)
+    Func<BlockNode, bool>? hasAnalysis = null, string? projectRoot = null)
     : IPulseFacts
 {
     /// <inheritdoc/>
@@ -36,7 +37,8 @@ public sealed class StreamingBlockFacts(int sampleRate = 44100, double tempo = 1
         StreamTiming timing = new(1, samplesPerBar, sampleRate, sampleRate, beatsPerBar, Ample.Language.AmpleVersions.Current, false, false);
         bool keyed = block.Froms.Any(f => blockSpec.Inputs.FirstOrDefault(p => p.Name == f.Input || p.Stream == f.Input || p.Stream == f.RawInput)?.Pulse?.Role == "key");
         int Memory() => StreamingEffects.MemoryOf(block.Type, Text, sampleRate);
-        IStreamingEffect? twin = StreamingEffects.Create(block.Type, Text, sampleRate, 2, false, timing, keyed, sections: sections);
+        EffectHost? host = projectRoot is { Length: > 0 } ? new EffectHost(projectRoot, block) : null;
+        IStreamingEffect? twin = StreamingEffects.Create(block.Type, Text, sampleRate, 2, false, timing, keyed, sections: sections, host: host);
         if (twin is not null) return new TwinFact(true, twin.Exact, twin.LatencyFrames, Memory());
         if (StreamingEffects.SectionedReason(block.Type, Text, sampleRate, 2, sections, timing) is { } sectioned) return new TwinFact(false, false, 0, 0, Why: sectioned);
         if (StreamingEffects.Measured(block.Type))
@@ -47,7 +49,7 @@ public sealed class StreamingBlockFacts(int sampleRate = 44100, double tempo = 1
         }
 
         // a twin that is made only where an approximation is allowed (the pitch shift) counts as an inexact twin
-        twin = StreamingEffects.Create(block.Type, Text, sampleRate, 2, false, timing, keyed, approximate: true, sections: sections);
+        twin = StreamingEffects.Create(block.Type, Text, sampleRate, 2, false, timing, keyed, approximate: true, sections: sections, host: host);
         if (twin is not null) return new TwinFact(true, false, twin.LatencyFrames, Memory());
         return new TwinFact(false, false, 0, 0, Why: StreamingEffects.TakeReason(block.Type, Text));
     }

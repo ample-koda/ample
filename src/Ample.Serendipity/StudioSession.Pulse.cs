@@ -16,7 +16,18 @@ public sealed partial class StudioSession
     public async Task<PulseOptions> PulseOptionsAsync(string text, CancellationToken cancellationToken = default)
     {
         ProjectSettings settings = await ReadProjectSettingsAsync(cancellationToken).ConfigureAwait(false);
-        return await Task.Run(() => PulseOptions.Resolve(settings.Pulse, Parse(text).Settings), cancellationToken).ConfigureAwait(false);
+        return await Task.Run(() => PulseOptions.Resolve(settings.Pulse, Outline(text).Settings), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>How Pulse plays a song whose parse for play is there already (Play in Pulse: no parse of its own).</summary>
+    /// <param name="parsed">The song as Play parses it.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>The options.</returns>
+    public async Task<PulseOptions> PulseOptionsAsync(AmpleDocument parsed, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(parsed);
+        ProjectSettings settings = await ReadProjectSettingsAsync(cancellationToken).ConfigureAwait(false);
+        return PulseOptions.Resolve(settings.Pulse, parsed.Settings);
     }
 
     private Ample.Audio.Engine.SampleFingerprints? fingerprints;

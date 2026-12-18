@@ -507,6 +507,26 @@ public sealed partial class Takebank
         }
     });
 
+    /// <summary>Tombstones many takes in one transaction on one connection (a song's clean-up made one connection and one commit per take, 2026-12-17).</summary>
+    /// <param name="takeIds">The takes.</param>
+    /// <param name="reason">Why they are dropped.</param>
+    public void TombstoneMany(IReadOnlyList<string> takeIds, string reason) => Run(c =>
+    {
+        EnsureWritable();
+        string at = Now();
+        using SqliteTransaction tx = c.BeginTransaction();
+        foreach (string id in takeIds)
+        {
+            const string Sql = "UPDATE takes SET tombstoned = 1, tombstone_reason = $r, tombstone_at = $at WHERE take_id = $id";
+            if (Exec(c, tx, Sql, ("$r", reason), ("$at", at), ("$id", id)) == 0)
+            {
+                throw new AmpleException("AMP5223", $"There is no take {id}.");
+            }
+        }
+
+        tx.Commit();
+    });
+
     /// <summary>
     /// Takes a drop back: a take id is the hash of its plan and its data, so a take that is made again after it was dropped is the same row, still marked dropped, and the
     /// build cache would never find it. Only the build cache of Remix calls this.
@@ -665,6 +685,59 @@ public sealed partial class Takebank
             throw new AmpleException("AMP5226", $"The data {dataId} belongs to a live take and is not removed.");
         }
 
+        MoveOrDelete(dataId, archiveFolder);
+        Run(c => Exec(c, null, "UPDATE data SET removed = 1 WHERE data_id = $id", ("$id", dataId)));
+    }
+
+    /// <summary>
+    /// Removes the data of dropped takes, many at once on one connection, with the same rules as <see cref="RemoveDataOfDroppedTakes(string, string?)"/>:
+    /// a blob a segment owns stays, a blob of a live take is refused. The files removed are marked in one transaction, also when a later one is refused.
+    /// </summary>
+    /// <param name="dataIds">The data.</param>
+    /// <param name="archiveFolder">Where the files go, or null to delete them.</param>
+    /// <param name="removed">Gets the data whose files left, in order, also when a later one fails.</param>
+    public void RemoveDataOfDroppedTakesMany(IReadOnlyList<string> dataIds, string? archiveFolder, ICollection<string> removed)
+    {
+        ArgumentNullException.ThrowIfNull(removed);
+        EnsureWritable();
+        Run(c =>
+        {
+            List<string> gone = [];
+            try
+            {
+                foreach (string dataId in dataIds)
+                {
+                    if (Scalar(c, "SELECT 1 FROM segment_blobs WHERE data_id = $id LIMIT 1", ("$id", dataId)) is not null)
+                    {
+                        continue;   // a Pulse segment of the cache owns this content too (dedup): the cache frees it when it evicts the segment
+                    }
+
+                    const string Live = "SELECT 1 FROM take_data td JOIN takes t ON t.take_id = td.take_id WHERE td.data_id = $id AND t.tombstoned = 0";
+                    if (Scalar(c, Live, ("$id", dataId)) is not null)
+                    {
+                        throw new AmpleException("AMP5226", $"The data {dataId} belongs to a live take and is not removed.");
+                    }
+
+                    MoveOrDelete(dataId, archiveFolder);
+                    gone.Add(dataId);
+                    removed.Add(dataId);
+                }
+            }
+            finally
+            {
+                using SqliteTransaction tx = c.BeginTransaction();
+                foreach (string dataId in gone)
+                {
+                    Exec(c, tx, "UPDATE data SET removed = 1 WHERE data_id = $id", ("$id", dataId));
+                }
+
+                tx.Commit();
+            }
+        });
+    }
+
+    private void MoveOrDelete(string dataId, string? archiveFolder)
+    {
         string path = DataPath(dataId);
         if (archiveFolder is { Length: > 0 } && fs.FileExists(path))
         {
@@ -676,8 +749,6 @@ public sealed partial class Takebank
         {
             fs.DeleteFile(path);
         }
-
-        Run(c => Exec(c, null, "UPDATE data SET removed = 1 WHERE data_id = $id", ("$id", dataId)));
     }
 
     /// <summary>Determines whether a blob is on disk.</summary>

@@ -1,4 +1,4 @@
-composition "Denoise preview" { ample 1  tempo 96 master-seed 17 }
+composition "Denoise preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 midi-clip phrase {
   melody C4:1/4 D4:1/4 E4:1/4 G4:1/4
@@ -6,12 +6,14 @@ midi-clip phrase {
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave triangle
   gain -9 dB
   from phrase.notes -> notes
 }
 
 denoise cleanup {
+  math ample-legacy-v0.2.2
   reduction 12 dB
   sensitivity 50 %
   noise auto
@@ -19,5 +21,6 @@ denoise cleanup {
 }
 
 master master {
+  tail off
   from cleanup.audio -> audio
 }

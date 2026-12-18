@@ -113,6 +113,24 @@ public sealed class ManifestTests
     }
 
     [Fact]
+    public void The_settings_of_a_plugin_give_the_editor_their_whole_text_and_what_each_value_does()
+    {
+        PluginManifest echo = Paths.Find("echo").Manifest;
+        const string Schema = """
+            {"properties":{"model":{"type":"string","description":"Which model. The turbo model is the fastest.","enum":["turbo","sft","base"],
+            "enumDescriptions":["Fast, eight steps.","",null],"default":"turbo"}}}
+            """;
+        DiscoveredPlugin demo = new(echo with { Id = "demo", SettingsSchemaJson = Schema }, "demo");
+        Ample.Language.SettingHint hint = Assert.Single(PluginHost.SettingHints([demo, Paths.Find("echo")]));   // the test plugins are left out
+        Assert.Equal("demo.model", hint.Name);
+        Assert.Equal("Which model.", hint.Detail);
+        Assert.Equal("Which model. The turbo model is the fastest.", hint.Text);
+        Assert.Equal(["turbo", "sft", "base"], hint.Options);
+        Assert.Equal(new Dictionary<string, string> { ["turbo"] = "Fast, eight steps." }, hint.OptionTexts);
+        Assert.Equal("turbo", hint.Default);
+    }
+
+    [Fact]
     public void Settings_are_checked_against_the_schema_and_defaults_are_filled()
     {
         string schema = Paths.Find("echo").Manifest.SettingsSchemaJson;

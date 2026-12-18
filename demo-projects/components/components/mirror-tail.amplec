@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** The notes, followed by the same notes played backwards. */
 #[DisplayName("Mirror tail")]
 #[Category("Notes")]

@@ -29,7 +29,7 @@ public static partial class StreamingEffects
         ArgumentNullException.ThrowIfNull(text);
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         if (!PulseTypes.Contains(blockType) || Automation.Is(T("enabled"))) return null;
-        if (T("enabled") == "off") return new PassStream(blockType);
+        if (T("enabled") == "off") return Pass(blockType, timing);
         int c = Math.Clamp(channels, 1, 2);
         if (blockType == "stretch")
         {

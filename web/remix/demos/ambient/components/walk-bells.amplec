@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, bells that follow a seeded random walk out. */
 #[DisplayName("Walking bells")]
 #[Category("Generative ambient")]
@@ -25,7 +25,7 @@ component koda.genambient.walkBells version 1.0.0 current {
 
   process {
     emit notes
-      |> piano()
+      |> piano(ties=restrike, math="ample-legacy-v0.2.2")
       |> delay(time=1.5beat, feedback=55%, mix=40%)
       |> reverb(size=92%, decay=88%, mix=45%)
       |> gain(level)

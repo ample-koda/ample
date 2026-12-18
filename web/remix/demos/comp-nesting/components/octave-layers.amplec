@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Stacks the notes with copies an octave higher each. */
 #[DisplayName("Octave layers")]
 #[Category("Notes")]

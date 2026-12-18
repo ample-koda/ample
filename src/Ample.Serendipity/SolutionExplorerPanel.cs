@@ -774,7 +774,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             grid.Children.Add(play);
         }
 
-        return new ExplorerRow(this, node.FullPath, node.Name, node.IsRoot ? "project" : RelativeText(node.FullPath), node.IsFolder)
+        var row = new ExplorerRow(this, node.FullPath, node.Name, node.IsRoot ? "project" : RelativeText(node.FullPath), node.IsFolder)
         {
             Height = RowHeight,
             Padding = new Thickness(2 + (node.Depth * IndentWidth), 0, 6, 0),
@@ -782,6 +782,8 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             Child = grid,
             ToolTip = Tip(node.FullPath),
         };
+        row.Quiet.UnionWith([arrow, icon, name]);
+        return row;
     }
 
     private bool ProjectPathRulesAllow(string path, string folder) =>

@@ -7,7 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const ALLOW = new Set([]);
+// big-room calls dream-echo from another file, and `ample migrate` of a single file cannot resolve that import yet
+// ("does not build as it stands"): it stays `ample 1` until the migration can read imports.
+const ALLOW = new Set(['demo-projects/components/components/big-room.amplec']);
 const ample1 = /(^|[\s{;])ample\s+1(?![\d.])/m;
 
 function* amplets(dir) {
@@ -15,19 +17,22 @@ function* amplets(dir) {
     if (e.name === 'node_modules') continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) yield* amplets(p);
-    else if (e.name.endsWith('.amplet')) yield p;
+    else if (e.name.endsWith('.amplet') || e.name.endsWith('.amplec')) yield p;
   }
 }
 
 test('no demo or example song has an ample 1 header', () => {
   const bad = [];
   let n = 0;
-  for (const d of ['web/remix/demos', 'docs/examples', 'spec/demo', 'demo-projects/components']) {
+  for (const d of ['web/remix/demos', 'docs/examples', 'spec/demo', 'demo-projects/components', 'docs/clientside-preview', 'tools/lite-demos']) {
     for (const f of amplets(path.join(root, d))) {
       n++;
       const rel = path.relative(root, f).split(path.sep).join('/');
       if (ALLOW.has(rel)) continue;
-      const head = fs.readFileSync(f, 'utf8').split('\n').filter((l) => /\bcomposition\b/.test(l)).slice(0, 1).join('\n');
+      const lines = fs.readFileSync(f, 'utf8').split('\n');
+      // a component file states `ample N` on a line of its own; a song on its composition line
+      const stated = f.endsWith('.amplec') ? /^\s*ample\s+\d+\s*$/ : /\bcomposition\b/;
+      const head = lines.filter((l) => stated.test(l)).slice(0, 1).join('\n');
       if (ample1.test(head)) bad.push(rel);
     }
   }

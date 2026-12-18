@@ -12,8 +12,9 @@ public sealed class SharedBranch
     private int floatAsked;   // ample 2: a reader asked the branch for floats once (before anything plays)
     private bool floats;   // the branch gives float bit patterns; a tap whose reader reads 16 bits rounds them
     private readonly object gate = new();
-    private readonly int[] history;   // the last frames the branch gave, interleaved, as a ring
-    private readonly int capacity;
+    private int[] history;   // the last frames the branch gave, interleaved, as a ring; it grows when taps lie further apart (Grow)
+    private int capacity;
+    private readonly int most;   // the most frames the history may grow to
     private readonly int channels;
     private long head;   // the song frame the branch gives next
     private long start;   // the oldest song frame still in the history
@@ -28,8 +29,22 @@ public sealed class SharedBranch
     {
         this.branch = branch ?? throw new ArgumentNullException(nameof(branch));
         channels = branch.Channels;
-        capacity = historyFrames > 0 ? historyFrames : Math.Max(4096, branch.Input.SampleRate * 3 / 2);
+        // a tap lies behind another by the rings between them: a few start buffers deep (Transcendence, 1 s: 2 s), so the history starts there
+        capacity = historyFrames > 0 ? historyFrames : (int)Math.Max(branch.Input.SampleRate * 3L / 2, branch.Input.SampleRate * ((3L * FuseBranch.BackgroundMs) + 500) / 1000);
+        most = Math.Max(capacity, branch.Input.SampleRate * MostSeconds);
         history = new int[capacity * channels];
+    }
+
+    /// <summary>The most seconds two taps of one branch may lie apart; the history grows up to this.</summary>
+    public const int MostSeconds = 30;
+
+    /// <summary>Gets how many frames the history holds now.</summary>
+    public int HistoryFrames
+    {
+        get
+        {
+            lock (gate) return capacity;
+        }
     }
 
     /// <summary>Gets the branch that is made once.</summary>
@@ -48,7 +63,7 @@ public sealed class SharedBranch
     {
         bool first = Interlocked.Increment(ref taps) == 1;   // one tap walks into the branch (its meters, rings and takes), whoever comes first
         Interlocked.Increment(ref live);
-        return new FuseChainVoice(new TapInput(this, first), [("pulse share " + name, new PassOn(), new BlockMeter())]) { MonoOut = branch.MonoOut };
+        return new FuseChainVoice(new TapInput(this, first), [(FuseBranch.ShareStage + name, new PassOn(), new BlockMeter())]) { MonoOut = branch.MonoOut };
     }
 
     // the frames of one tap at a song frame: from the history, or pulled from the branch when the tap is the first one there
@@ -56,14 +71,26 @@ public sealed class SharedBranch
     {
         lock (gate)
         {
-            if (at < start || at > head)
+            if (at > head)
             {
-                // behind the history, or ahead of the branch (a seek of another tap went before it): silence, so the tap keeps its time
-                int gap = at < start ? (int)Math.Min(frames, start - at) : frames;
-                into[..(gap * channels)].Clear();
-                Interlocked.Add(ref misses, gap);
-                at += gap;
-                return gap;
+                // ahead of the branch (its rings are deeper than the tap that pulled it, or a seek of a tap behind it went last): the branch is
+                // pulled on to this tap's frame, and the history grows so the taps behind keep their frames (silence here never caught up)
+                if (at - head > most - (head - start)) return Silence(ref at, into, frames);
+                Grow(at - start);
+                while (head < at)
+                {
+                    int step = (int)Math.Min(Math.Min(frames, capacity), at - head);
+                    int pulled = branch.Pull(into, step);
+                    if (pulled <= 0) return 0;
+                    Keep(into, pulled);
+                }
+            }
+
+            if (at < start)
+            {
+                // behind the history: the frames are gone, so silence up to the oldest one, and the history grows so this tap is not behind again
+                Grow(head - at);
+                return Silence(ref at, into, (int)Math.Min(frames, start - at));
             }
 
             if (at == head)
@@ -71,14 +98,7 @@ public sealed class SharedBranch
                 int want = Math.Min(frames, capacity);
                 int got = branch.Pull(into, want);
                 if (got <= 0) return 0;
-                for (int f = 0; f < got; f++)
-                {
-                    int slot = (int)((head + f) % capacity) * channels;
-                    for (int c = 0; c < channels; c++) history[slot + c] = into[(f * channels) + c];
-                }
-
-                head += got;
-                start = Math.Max(start, head - capacity);
+                Keep(into, got);
                 at += got;
                 return got;
             }
@@ -95,9 +115,50 @@ public sealed class SharedBranch
         }
     }
 
+    // the frames the branch just gave go into the history (inside the lock)
+    private void Keep(ReadOnlySpan<int> frames, int got)
+    {
+        for (int f = 0; f < got; f++)
+        {
+            int slot = (int)((head + f) % capacity) * channels;
+            for (int c = 0; c < channels; c++) history[slot + c] = frames[(f * channels) + c];
+        }
+
+        Volatile.Write(ref head, head + got);
+        Volatile.Write(ref start, Math.Max(start, head - capacity));
+    }
+
+    // frames a tap cannot be given: silence, so the tap keeps its time (inside the lock)
+    private int Silence(ref long at, Span<int> into, int gap)
+    {
+        into[..(gap * channels)].Clear();
+        Interlocked.Add(ref misses, gap);
+        at += gap;
+        return gap;
+    }
+
+    // the history holds at least this many frames from now on, up to the most; the frames it holds stay (inside the lock)
+    private void Grow(long frames)
+    {
+        long wanted = Math.Min(most, frames + (frames / 4) + 4096);
+        if (wanted <= capacity) return;
+        int next = (int)Math.Max(wanted, Math.Min(most, 2L * capacity));
+        int[] grown = new int[next * channels];
+        for (long f = start; f < head; f++)
+        {
+            int from = (int)(f % capacity) * channels, to = (int)(f % next) * channels;
+            for (int c = 0; c < channels; c++) grown[to + c] = history[from + c];
+        }
+
+        history = grown;
+        capacity = next;
+    }
+
     private bool HasFrames(long at)
     {
-        lock (gate) return at < head && at >= start;
+        // no lock: a tap asks whether it has frames while another one renders the branch inside the lock (found in Forever Electric under load,
+        // 2026-12-17); head and start only move under the lock, and a read that finds them moved asks again there
+        return at < Volatile.Read(ref head) && at >= Volatile.Read(ref start);
     }
 
     // a seek of one tap: inside what the branch gave, only the tap moves; else the branch moves there and the history starts again
@@ -107,7 +168,8 @@ public sealed class SharedBranch
         {
             if (frame >= start && frame <= head) return;
             branch.SeekTo(frame);
-            head = start = frame;
+            Volatile.Write(ref start, frame);
+            Volatile.Write(ref head, frame);
         }
     }
 

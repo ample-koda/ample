@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a growling detuned bass out. */
 #[DisplayName("Reese bass")]
 #[Category("Drum and bass")]
@@ -30,9 +30,9 @@ component koda.dnb.reeseBass version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="4 ms", decay="200 ms", sustain="60", release="80 ms")
+      |> synth(wave="saw", attack="4 ms", decay="200 ms", sustain="60", release="80 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
-      |> distortion(drive=8dB, mode="soft", tone=4000Hz, mix=45%)
+      |> distortion(drive=8dB, mode="soft", tone=4000Hz, mix=45%, oversample="ample-legacy-v0.2.2")
       |> gain(level)
   }
 }

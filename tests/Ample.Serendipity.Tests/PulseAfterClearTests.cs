@@ -144,7 +144,7 @@ public sealed class PulseAfterClearTests(ITestOutputHelper output) : IAsyncLifet
             Array.Clear(buffer);
             voice.Render(buffer, 480);
             if (buffer.Max(Math.Abs) > 0) heard += 480;
-            else Thread.Sleep(2);
+            else Thread.Sleep(2);   // test-pattern-ok: paces the pulls like a device; SegmentVoice has no event for written frames, and the loop ends on the sound
         }
 
         return heard >= frames;

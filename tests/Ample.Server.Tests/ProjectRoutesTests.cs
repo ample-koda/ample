@@ -61,6 +61,23 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Safe_mode_of_live_plugins_is_a_project_setting_that_reads_and_writes()
+    {
+        using JsonDocument before = JsonDocument.Parse(await Text("/api/project/settings"));
+        Assert.False(before.RootElement.GetProperty("safePluginMode").GetBoolean());
+        await Refusal.Is(await Post("/api/project/settings", new { safePluginMode = "yes" }), HttpStatusCode.BadRequest, "AMP5285");
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { safePluginMode = true })).StatusCode);
+        using JsonDocument on = JsonDocument.Parse(await Text("/api/project/settings"));
+        Assert.True(on.RootElement.GetProperty("safePluginMode").GetBoolean());
+        Assert.True(Ample.Engine.Modules.ModuleService.ProjectSafePluginModeAt(folder));
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { koda = new { language = "en" } })).StatusCode);   // another save keeps it
+        using JsonDocument kept = JsonDocument.Parse(await Text("/api/project/settings"));
+        Assert.True(kept.RootElement.GetProperty("safePluginMode").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { safePluginMode = false })).StatusCode);
+        Assert.False(Ample.Engine.Modules.ModuleService.ProjectSafePluginModeAt(folder));
+    }
+
+    [Fact]
     public async Task Koda_shares_the_lane_of_the_assistant_until_it_has_a_login_of_its_own()
     {
         using JsonDocument status = JsonDocument.Parse(await Text("/api/koda/status"));

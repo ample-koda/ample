@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a soft muted melody out. */
 #[DisplayName("Muted lead")]
 #[Category("Lo-fi")]
@@ -30,7 +30,7 @@ component koda.lofi.lofiLead version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="triangle", attack="10 ms", decay="250 ms", sustain="55", release="300 ms")
+      |> synth(wave="triangle", attack="10 ms", decay="250 ms", sustain="55", release="300 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> delay(time=0.75beat, feedback=35%, mix=22%)
       |> reverb(size=55%, decay=50%, mix=20%)

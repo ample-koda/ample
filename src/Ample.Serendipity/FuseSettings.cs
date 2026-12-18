@@ -41,7 +41,11 @@ public sealed class FuseSettings
         [.. (text ?? string.Empty).Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal)];
 
     /// <summary>Gets the approximation policy of these settings.</summary>
-    public Ample.Serendipity.Playback.FusePolicy Policy => new(Approximations, ExactBlocks ?? []);
+    public Ample.Serendipity.Playback.FusePolicy Policy => new(Approximations, ExactBlocks ?? []) { Takes = SlowTakes.Count > 0 ? [.. SlowTakes] : null };
+
+    /// <summary>Gets the blocks of the song that plays that play their take because the PC was too slow for them live (not saved; empty at each start).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HashSet<string> SlowTakes { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Holds the values inside their limits.</summary>
     public void Normalize() => MaxLatencyMs = double.IsFinite(MaxLatencyMs) ? Math.Clamp(MaxLatencyMs, MinLatencyMs, MaxLatencyMsLimit) : 100;

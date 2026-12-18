@@ -6,8 +6,11 @@
 - **Good errors:** one front end produces diagnostics with stable codes and exact ranges for the editor, the terminal and CI ([08](08-diagnostics.md)).
 - Small and checkable: a line-oriented syntax a person can write by hand and a tool can recover from.
 
-## Non-goals (spec 0.1)
-General-purpose programming (no variables, loops or functions yet); defining new block types in the language (templates come from the library and plugins); audio DSP details (the engine's business).
+## Non-goals
+- **Unbounded general-purpose programming.** The language has helpers (functions), `let` and `var`, `if`, `repeat`, `for` and a bounded `while`
+  ([14](14-helpers-types-and-dynamic.md)), and reusable blocks written in the language as components ([19](19-components.md)). Every loop and every recursion
+  has a limit, and there are no lambdas, user-defined records or user-defined generics.
+- **Audio DSP details:** the engine's business. A component can combine audio, but the effects themselves come from the templates, the library and plugins.
 
 ## The model in one paragraph
 A song file declares a **composition** (name, language version, tempo, master seed), optional **features** and **lint** settings, and a list of **blocks**. A block has a **type** (from the template catalogue), a unique **name**, an optional **`pinned@version`**, optional **placements** on the timeline, optional **flags**, **parameters** and **`from`** lines that connect another block's output port to one of its own input ports. The blocks and their `from` lines form a directed acyclic graph that the engine builds into audio.
@@ -22,4 +25,4 @@ A song file declares a **composition** (name, language version, tempo, master se
 | `ample.lock` | pinned versions and hashes, written by the tool | |
 
 ## Conformance
-A tool conforms to spec 0.1 when it passes the corpus in `spec-tests/`: the same diagnostics (code, severity, range) for every case in `invalid/`, no errors for every case in `valid/`, identical output for `format/`, `roundtrip/` and the recovery expectations in `recovery/`.
+A tool conforms to the current spec (`spec/version.json`) when it passes the corpus in `spec-tests/`: the same diagnostics (code, severity, range) for every case in `invalid/`, no errors for every case in `valid/`, identical output for `format/`, `roundtrip/` and the recovery expectations in `recovery/`.

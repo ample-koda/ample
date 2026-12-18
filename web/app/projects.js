@@ -281,6 +281,9 @@ async function settings(body) {
     await api.post('/api/project/settings', { faer: { song: song.value, voice: voice.value, separation: separation.value, songModel: songModel.value.trim(), voiceModel: voiceModel.value.trim() } });
     if (changed) stopBuild();   // only after the server accepted the routing: a rejected edit must not cancel a running build
   });
+  const safePlugins = el('input', { id: 'ps-safe-plugins', type: 'checkbox', checked: s.safePluginMode === true });
+  row('plugin playback', el('label', {}, [safePlugins, ' Safe mode']), 'Safe mode keeps a fixed, longer buffer for live plugins. Without it the buffer is short and grows after a dropout.', 'Project');
+  saveBar('ps-save-plugins', 'Save plugin playback', () => api.post('/api/project/settings', { safePluginMode: safePlugins.checked }));
   // safe saves: a checkpoint before and after every save, and an autosave every few minutes (kept in .ample/auto-checkpoint.json, not in project.json)
   const auto = await api.get('/api/project/auto-checkpoint');
   panel = panels.saves;

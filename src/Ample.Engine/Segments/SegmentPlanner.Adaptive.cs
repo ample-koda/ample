@@ -32,6 +32,9 @@ internal sealed class AdaptiveRun(long pre, int parallelism)
 
     public ConcurrentDictionary<string, (byte[] Level, byte[] Gate)> Estimates { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets what the run measured over the part it plays for a normalize or a denoise (an estimate, never shared with the exact side).</summary>
+    public ConcurrentDictionary<string, object> Measured { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Gets the follow blocks whose control was estimated.</summary>
     public ConcurrentDictionary<string, bool> Estimated { get; } = new(StringComparer.Ordinal);
 

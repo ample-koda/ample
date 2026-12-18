@@ -119,7 +119,7 @@ public static class StreamingInstruments
     public static IReadOnlyCollection<string> Mda { get; } = [MdaEPianoRenderer.Type, MdaDX10Renderer.Type, MdaPianoRenderer.Type];
 
     private static readonly string[] CoreTypes =
-        ["synth", "bass", "piano", "drums", "sampler", "guitar", "delay-llama", "physical", ModalRenderer.Type, "macro", .. Mda, .. SoundFonts, .. Sources];
+        ["synth", "bass", "piano", "drums", "drum-voice", "sampler", "guitar", "delay-llama", "miauw", "physical", ModalRenderer.Type, "macro", "sequencer", .. Mda, .. SoundFonts, .. Sources];
 
     private static string[] withExtended = CoreTypes;
     private static IReadOnlyDictionary<string, string> extendedLabels = new Dictionary<string, string>();
@@ -129,6 +129,12 @@ public static class StreamingInstruments
     /// and the project folder give a twin, or null (the take plays). Only a program that sets it (with <see cref="Extend"/>) has those twins.
     /// </summary>
     public static Func<BlockNode, TemplateSpec, byte[]?, StreamTiming, int, ulong, string, IStreamingInstrument?>? ExtendedTwin { get; set; }
+
+    /// <summary>
+    /// Gets or sets what a program makes of a link that reads an extra output (out2 to out5) of a block of an extended type: the block, its template, its notes, the
+    /// timing, the bars, the seed, the project folder and the output give a twin that only reads that output, or null (the take plays).
+    /// </summary>
+    public static Func<BlockNode, TemplateSpec, byte[]?, StreamTiming, int, ulong, string, string, IStreamingInstrument?>? ExtendedAuxTwin { get; set; }
 
     /// <summary>Gets the block types with a streaming twin.</summary>
     public static IReadOnlyCollection<string> Types => withExtended;
@@ -146,7 +152,7 @@ public static class StreamingInstruments
     }
 
     /// <summary>Gets the block types whose twin plays from the block's own text, without notes from another block (W20: the drums; W23: the sources).</summary>
-    public static IReadOnlyCollection<string> OwnText { get; } = ["drums", "midi", .. Sources];
+    public static IReadOnlyCollection<string> OwnText { get; } = ["drums", "drum-voice", "midi", "sequencer", .. Sources];
 
     /// <summary>
     /// Whether the twin of an instrument or source gives this output (W19, W23): its main sound only. A SoundFont's sends, an import-audio's body and
@@ -158,8 +164,24 @@ public static class StreamingInstruments
     public static bool PlaysOutput(string blockType, string output) => blockType switch
     {
         "silence" or "click" or "ambience" => output is "audio" or "out",
+        "speech" => output is "audio" or "mix" or "out",   // rendered once when the song opens (RendersOnOpen): its sound is its main output
+        "sequencer" => output is "audio" or "mix" || LaneOf(output) > 0,
         _ => output == "audio",
     };
+
+    /// <summary>Whether an output name is one of the extra outputs of a plugin (out2 to out5).</summary>
+    /// <param name="output">The output name, or null.</param>
+    /// <returns>True for out2 to out5.</returns>
+    public static bool IsAuxOutput(string? output) => output is "out2" or "out3" or "out4" or "out5";
+
+    /// <summary>The lane (1 to 8) an output of a sequencer names, 0 for its main output (or no output) and -1 for anything else.</summary>
+    /// <param name="output">The output name: audio, mix or lane1 to lane8.</param>
+    /// <returns>The lane number.</returns>
+    public static int LaneOf(string? output)
+    {
+        if (string.IsNullOrEmpty(output) || output is "audio" or "mix") return 0;
+        return output.Length == 5 && output.StartsWith("lane", StringComparison.Ordinal) && output[4] is >= '1' and <= '8' ? output[4] - '0' : -1;
+    }
 
     /// <summary>Gets or sets whether a twin of added hits mixes a stretch at a time (the same samples as frame by frame, faster); off for comparisons.</summary>
     public static bool BlockMix { get; set; } = Environment.GetEnvironmentVariable("AMPLE_PULSE_BLOCKMIX") != "0";
@@ -198,19 +220,26 @@ public static class StreamingInstruments
     /// The notes of the blocks that cut a sampler 2.0, by input name (<c>choke</c> and <c>choke~group~block</c>, see <see cref="ChokeFeeds"/>), or null: a sampler that
     /// reads a choke input then plays its take.
     /// </param>
+    /// <param name="output">The output of the block that is read (a sequencer's lane1 to lane8), or null for its main sound.</param>
     /// <returns>The instrument, or null.</returns>
     public static IStreamingInstrument? Create(
         BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string projectRoot, ModuleMidiTwin? midi = null,
         TwinMeasures? measures = null, byte[]? key = null, IReadOnlyDictionary<string, BlockNode>? voiceBlocks = null,
-        IReadOnlyDictionary<string, byte[]>? chokeInputs = null)
+        IReadOnlyDictionary<string, byte[]>? chokeInputs = null, string? output = null)
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(timing);
-        if (extendedLabels.ContainsKey(block.Type)) return ExtendedTwin?.Invoke(block, template, notes, timing, bars, seed, projectRoot);
-        // ample 3: an instrument that writes a float take has no 16-bit twin (a synth 2.0 carries its own float twin): its take plays
+        if (extendedLabels.ContainsKey(block.Type))
+        {
+            return IsAuxOutput(output)
+                ? ExtendedAuxTwin?.Invoke(block, template, notes, timing, bars, seed, projectRoot, output!)
+                : ExtendedTwin?.Invoke(block, template, notes, timing, bars, seed, projectRoot);
+        }
+
+        // ample 3: an instrument that writes a float take has no 16-bit twin (a synth carries its own float twin): its take plays
         // (the sample, drum, bass, piano, guitar and source twins play the floats of the take: see ToneStream and FloatFrameStream)
-        if (TakePrecision.MakesFloat(block, timing.FloatMode) && !(block.Type == "synth" && block.Sections.Count > 0) && !FloatTwinTypes.Contains(block.Type)) return null;
+        if (TakePrecision.MakesFloat(block, timing.FloatMode) && block.Type != "synth" && !FloatTwinTypes.Contains(block.Type)) return null;
         if (SamplerTwoReason(block, chokeInputs) is not null) return null;
         if (GainCurveReason(block) is not null) return null;   // gm, piano, ..., midi-render: Build applies the curve after the render
         if (block.Sections.Count > 0 && block.Type == "synth") return SynthTwoOf(block, template, notes, timing, bars, seed, projectRoot, key);
@@ -219,7 +248,10 @@ public static class StreamingInstruments
             string Text(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v
                 ? v
                 : template.Parameters.GetValueOrDefault(name) ?? string.Empty;
-            return Create("synth", Text, notes, timing, bars, TieJoin.BlockFrames(block, timing.AmpleVersion));
+            IStreamingInstrument? plain = Create("synth", Text, notes, timing, bars, TieJoin.BlockFrames(block, timing.AmpleVersion));
+            // ample 3: Build keeps the sum of the voices as a float take (no clip at 16 bits); the twin gives the same floats
+            if (plain is SynthStream sum && TakePrecision.MakesFloat(block, timing.FloatMode)) sum.Floats = true;
+            return plain;
         }
 
         if (!Types.Contains(block.Type)) return null;
@@ -228,6 +260,20 @@ public static class StreamingInstruments
             if (ModalReason(block) is not null) return null;
             RenderRequest modal = RequestOf(block, template, notes, timing, bars, seed, projectRoot);
             return ModalStream.Of(modal, (long)modal.BarCount * modal.SamplesPerBar);
+        }
+
+        // a sequencer plays all its channels live and gives the mix or the lane its output names
+        if (block.Type == "sequencer")
+        {
+            int lane = LaneOf(output);
+            return lane < 0 ? null : SequencerRenderer.TwinOf(RequestOf(block, template, notes, timing, bars, seed, projectRoot), lane, measures);
+        }
+
+        // the voices of the block itself, its pattern and its notes (the take of DrumVoiceRenderer)
+        if (block.Type == "drum-voice")
+        {
+            RenderRequest own = RequestOf(block, template, notes, timing, bars, seed, projectRoot);
+            return DrumVoiceOf(own with { Blocks = voiceBlocks }, FloatsOf(own));
         }
 
         // a sample set (W21): the folder Build finds; a set that is named but not found plays from its take
@@ -250,6 +296,7 @@ public static class StreamingInstruments
         if (SoundFonts.Contains(block.Type)) return SoundFontOf(request, notes, length, measures);
         if (Sources.Contains(block.Type)) return SourceOf(request);
         if (block.Type == "delay-llama") return LlamaStream.Of(request, notes, length);
+        if (block.Type == "miauw") return MiauwStream.Of(request, length);
         if (block.Type == "macro") return MacroStream.TakeReason(block) is null ? MacroStream.Of(request) : null;
         if (block.Type == MdaEPianoRenderer.Type) return MdaEPianoRenderer.StreamOf(request, notes, length);
         if (block.Type == MdaDX10Renderer.Type) return MdaDX10Renderer.StreamOf(request, notes, length);
@@ -290,9 +337,15 @@ public static class StreamingInstruments
     // the instruments whose twin gives the floats of the take in ample 3 (IFloatInstrument); the other float types have no twin
     private static readonly HashSet<string> FloatTwinTypes = new(StringComparer.Ordinal)
     {
-        "drums", "bass", "piano", "guitar", "sampler", "click", "ambience", "silence", "gm", "midi", "midi-render",
-        "mda-piano", "mda-epiano", "mda-dx10", "modal", "physical",
+        "drums", "drum-voice", "bass", "piano", "guitar", "sampler", "click", "ambience", "silence", "import-audio", "gm", "midi", "midi-render",
+        "mda-piano", "mda-epiano", "mda-dx10", "modal", "physical", "delay-llama", "miauw", "macro", "sequencer",
     };
+
+    // ample 3: a WAV of 24 bits or more at the song's rate is a float take (ImportAudioRenderer.FloatPlaced), placed once here (not on the audio thread); else the 16-bit take
+    private static IFrameSource ImportTakeOf(RenderRequest request) =>
+        FloatsOf(request) && ImportAudioRenderer.FloatPlaced(request) is { } placed
+            ? new ImportAudioRenderer.FloatImportTake(placed.Left, placed.Right)
+            : ImportAudioRenderer.TakeOf(request);
 
     private static FrameStream? SourceOf(RenderRequest request)
     {
@@ -310,7 +363,7 @@ public static class StreamingInstruments
             {
                 "silence" => SilenceBlock.TakeOf(request),
                 "ambience" => AmbienceTake.Of(request, CancellationToken.None),
-                _ => ImportAudioRenderer.TakeOf(request),
+                _ => ImportTakeOf(request),
             };
             return new FrameStream(request.Block.Type, take, FloatsOf(request));
         }
@@ -377,11 +430,13 @@ public static class StreamingInstruments
     public static string? TakeReason(BlockNode block, string? projectRoot, IReadOnlyDictionary<string, BlockNode>? voiceBlocks = null, IReadOnlyCollection<BlockNode>? song = null)
     {
         ArgumentNullException.ThrowIfNull(block);
+        if (RendersOnOpen(block.Type)) return "it is rendered once when the song opens, as Build renders it, and that rendering plays";
         if (Ample.Language.ChokeGroup.Voices(block).Count > 0) return "a voice in a choke group";
         if (song is not null && !ChokeFeedsAreNotes(block, song)) return "a drum block cuts it: its hits are in its take";
         return SamplerTwoReason(block, song is null ? null : PlannedChokeInputs(block, song)) ?? GainCurveReason(block) ?? SynthTwoReason(block)
             ?? DrumsTakeReason(block, projectRoot, voiceBlocks) ?? ModalReason(block)
-            ?? (block.Type == "macro" ? MacroStream.TakeReason(block) : null);
+            ?? (block.Type == "macro" ? MacroStream.TakeReason(block) : null)
+            ?? (block.Type == "miauw" ? MiauwStream.TakeReason(block) : null);
     }
 
     // the names of the choke inputs a caller that knows the song gives to Create (empty values: only the names count for the reason)
@@ -521,6 +576,11 @@ public static class StreamingInstruments
     /// <returns>A short reason, or null.</returns>
     public static string? GainCurveReason(BlockNode block) => GainCurve.Has(block) ? "a curve on its gain is applied by Build after the render: it plays its take" : null;
 
+    /// <summary>Whether a block type has no live twin and is rendered once, off the audio thread, when the song opens (speech): Pulse plays that rendering.</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <returns>True for speech.</returns>
+    public static bool RendersOnOpen(string blockType) => blockType is "speech";
+
     /// <summary>An instrument that plays a take as it is (a block with no live twin): exact, no live notes, no allocation while it plays.</summary>
     /// <param name="blockType">The block type.</param>
     /// <param name="channels">The samples of the take, one array per channel (1 or 2, of the same length).</param>
@@ -567,6 +627,15 @@ public static class StreamingInstruments
         {
             return null;
         }
+    }
+
+    // a drum-voice block (plan note-tools NT9): the voices are made as Build makes them, here off the audio thread, and the twin adds the hits and the note sum of Build's take
+    private static IStreamingInstrument? DrumVoiceOf(RenderRequest request, bool floats)
+    {
+        if (DrumVoiceRenderer.TwinHitsOf(request) is not { } made) return null;
+        long frames = (long)request.BarCount * request.SamplesPerBar;
+        ToneStream stream = new("drum-voice", made.Channels, 0, frames, made.Live, floats);
+        return made.WideNotes is { } notes ? new NotedFloatStream(stream, notes) : stream;
     }
 
     // a drums block on a kit of voices made by a drum-voice block or a .ampledrum file (kit synth:pad): the voices are made as Build makes them (DrumVoice.Render, with
@@ -718,6 +787,19 @@ public static class StreamingInstruments
     {
         ArgumentNullException.ThrowIfNull(block);
         string Stat(string path) => SampleFingerprints.Describe(path, content);
+        if (block.Type == "sequencer")
+        {
+            // the sequence file, and every sample, loop, set folder and SoundFont its channels name (what Build reads), each by content, with the settings file of a set folder
+            StringBuilder files = new();
+            IReadOnlyList<string> list = SequencerFiles.Of(projectRoot, null, block);
+            foreach (string file in list) files.Append(Stat(file)).Append('\n');
+            foreach (string? folderOf in list.Select(Path.GetDirectoryName).Distinct(StringComparer.Ordinal))
+            {
+                if (folderOf is not null) files.Append("settings=").Append(Stat(Path.Combine(folderOf, SampleSet.SettingsFile))).Append('\n');
+            }
+            return files.ToString();
+        }
+
         string? folder = SampleSet.FolderOf(projectRoot, block);
         if (folder is null && block.Type is "sampler" or "import-audio")
         {
@@ -796,7 +878,7 @@ public static class StreamingInstruments
 
     // a SoundFont player (W19): its plans as Build makes them, and the twin learns the take's level from them; null when Build would refuse the block, or when
     // the notes carry a bend (Build bends the whole take afterwards) or a midi-render gets neither notes nor a sequence
-    private static SoundFontStream? SoundFontOf(RenderRequest request, byte[]? notes, long length, TwinMeasures? measures)
+    internal static SoundFontStream? SoundFontOf(RenderRequest request, byte[]? notes, long length, TwinMeasures? measures)
     {
         string type = request.Block.Type;
         if (notes is not null && notes.AsSpan().IndexOf("\"bend\""u8) >= 0) return null;
@@ -892,7 +974,7 @@ public static class StreamingInstruments
     // the most sounding notes a twin carries over from the one it takes over from (plan/pulse-live P2); more: the swap fades instead
     private const int MostCarried = 64;
 
-    private sealed class SynthStream : IRetunableInstrument
+    private sealed class SynthStream : IRetunableInstrument, IFloatInstrument
     {
         private readonly SynthRenderer.SynthVoice[] byStart;
         // voices of the twin this one took over from that still sound (plan/pulse-live P2): their own values, the new gain glided in
@@ -967,7 +1049,20 @@ public static class StreamingInstruments
 
         public void Bend(double semitones) => bend.Set(semitones);
 
-        public void Render(Span<int> interleaved, int frames, int channels)
+        // ample 3: the sum of the voices as floats, not clipped to 16 bits (Synth.cs writes the take so)
+        public bool Floats { get; set; }
+
+        public bool GivesFloat => Floats;
+
+        public void RenderFloat(Span<float> interleaved, int frames, int channels)
+        {
+            if (!Floats) throw new InvalidOperationException("this twin gives no floats");
+            RenderCore(default, interleaved, frames, channels);
+        }
+
+        public void Render(Span<int> interleaved, int frames, int channels) => RenderCore(interleaved, default, frames, channels);
+
+        private void RenderCore(Span<int> interleaved, Span<float> floating, int frames, int channels)
         {
             TakeLive();
             bend.Begin(frames, rate);
@@ -1088,6 +1183,13 @@ public static class StreamingInstruments
                 }
 
                 int i = f * channels;
+                if (!floating.IsEmpty)
+                {
+                    floating[i] = l / 32768f;
+                    for (int ch = 1; ch < channels; ch++) floating[i + ch] = (ch == 1 ? r : l) / 32768f;
+                    continue;
+                }
+
                 interleaved[i] = FixedAudio.Clip(l);
                 for (int ch = 1; ch < channels; ch++) interleaved[i + ch] = FixedAudio.Clip(ch == 1 ? r : l);
             }
@@ -1133,7 +1235,8 @@ public static class StreamingInstruments
         // twin's cutoff; the voices of the take that start from the place on are this twin's. A curve on the gain or the cutoff is refused (the swap fades instead)
         public bool TakeOver(IStreamingInstrument playing)
         {
-            if (playing is not SynthStream old || settings is null || old.settings is null || old.stereo != stereo || old.rate != rate || old.LengthFrames != LengthFrames) return false;
+            if (playing is not SynthStream old || settings is null || old.settings is null) return false;
+            if (old.stereo != stereo || old.rate != rate || old.LengthFrames != LengthFrames || old.Floats != Floats) return false;
             if (Gains is not null || Cutoffs is not null || old.Gains is not null || old.Cutoffs is not null || Position != 0) return false;
             old.TakeLive();   // keys pressed or let go in the last moment
             if (old.activeCount + old.carriedCount > carried.Length) return false;
@@ -1241,6 +1344,73 @@ public static class StreamingInstruments
         }
 
         public bool HasNoState => true;
+
+        public long[] SaveState() => [];
+
+        public void RestoreState(long[] values)
+        {
+        }
+    }
+
+    /// <summary>
+    /// The pattern of a drum-voice block with notes in an ample 3 song: Build writes the pattern as a float take, then adds the notes' double sum to the floats read
+    /// back (<see cref="DrumVoiceRenderer"/>), so the twin does the same two steps: the float of the pattern's twin, then the notes. No allocation while it plays.
+    /// </summary>
+    private sealed class NotedFloatStream(ToneStream pattern, double[] notes) : ISeekableInstrument, IFloatInstrument
+    {
+        public string BlockType => pattern.BlockType;
+
+        public int Channels => pattern.Channels;
+
+        public long LengthFrames => pattern.LengthFrames;
+
+        public long Position => pattern.Position;
+
+        public bool GivesFloat => true;
+
+        public bool HasNoState => true;
+
+        public void RenderFloat(Span<float> interleaved, int frames, int channels)
+        {
+            for (int done = 0; done < frames;)
+            {
+                long at = pattern.Position;
+                int n = Math.Min(256, frames - done);
+                Span<float> piece = interleaved.Slice(done * channels, n * channels);
+                pattern.RenderFloat(piece, n, channels);
+                for (int f = 0; f < n; f++)
+                {
+                    double note = at + f < notes.Length ? notes[at + f] : 0;
+                    if (note == 0) continue;
+                    for (int c = 0; c < channels; c++) piece[(f * channels) + c] = (float)((((double)piece[(f * channels) + c] * 32768.0) + note) / 32768.0);
+                }
+
+                done += n;
+            }
+        }
+
+        // the 16-bit step a 16-bit reader gets from the float take (FloatTake.Round), a few hundred frames at a time
+        public void Render(Span<int> interleaved, int frames, int channels)
+        {
+            Span<float> piece = stackalloc float[256 * Math.Max(1, channels)];
+            for (int done = 0; done < frames;)
+            {
+                int n = Math.Min(256, frames - done);
+                RenderFloat(piece[..(n * channels)], n, channels);
+                for (int i = 0; i < n * channels; i++) interleaved[(done * channels) + i] = FloatTake.Round(piece[i]);
+                done += n;
+            }
+        }
+
+        public void Restart() => pattern.Restart();
+
+        public bool SkipTo(long frame) => pattern.SkipTo(frame);
+
+        public bool NoteOn(int pitch, int velocity) => false;
+
+        public void NoteOff(int pitch)
+        {
+        }
 
         public long[] SaveState() => [];
 

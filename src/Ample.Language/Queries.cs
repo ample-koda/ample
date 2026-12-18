@@ -25,7 +25,29 @@ public sealed record CompletionItem(string Label, string Kind, string Detail, st
 /// <param name="Detail">What it does (the plugin's own description).</param>
 /// <param name="Options">The values it can take when that is a fixed list (empty for free text and numbers).</param>
 /// <param name="Default">The value the plugin uses when the song does not say (empty when there is none).</param>
-public sealed record SettingHint(string Name, string Detail, IReadOnlyList<string> Options, string Default);
+public sealed record SettingHint(string Name, string Detail, IReadOnlyList<string> Options, string Default)
+{
+    /// <summary>Gets the whole description, for the tooltip (<see cref="Detail"/> is its first sentence); null: the detail.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>Gets what each value of <see cref="Options"/> does, when the plugin says it; a value without a text is left out.</summary>
+    public IReadOnlyDictionary<string, string>? OptionTexts { get; init; }
+
+    /// <summary>The tooltip of the setting: what it does, its values and its default, as Markdown.</summary>
+    /// <returns>The Markdown.</returns>
+    public string Help()
+    {
+        IEnumerable<string> values = Options.Select(o => OptionTexts?.GetValueOrDefault(o) is { } text ? $"- `{o}`: {text}" : $"- `{o}`");
+        string list = Options.Count == 0 ? string.Empty : "\n\n" + string.Join('\n', values);
+        string standard = Default.Length == 0 ? string.Empty : $"\n\nDefault: `{Default}`.";
+        return $"`{Name}`\n\n{Text ?? Detail}{list}{standard}";
+    }
+
+    /// <summary>The tooltip of one value: what it does when the plugin says it, else the setting's own.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The Markdown.</returns>
+    public string Help(string value) => OptionTexts?.GetValueOrDefault(value) is { } text ? $"`{Name} {value}`\n\n{text}" : Help();
+}
 
 /// <summary>Read-only questions about a document, used by the language server and the editor.</summary>
 public static partial class Queries
@@ -354,14 +376,19 @@ public static partial class Queries
     }
 
     /// <summary>Gives hover text for a block type, block name or parameter name at the position, or null.</summary>
-    public static string? HoverAt(AmpleDocument doc, SpecData spec, int line, int col)
+    /// <param name="doc">The parsed song.</param>
+    /// <param name="spec">The language spec.</param>
+    /// <param name="line">The 1-based line.</param>
+    /// <param name="col">The 1-based column.</param>
+    /// <param name="settingHints">What the installed plugins accept in a <c>settings</c> line; null when it is not known.</param>
+    public static string? HoverAt(AmpleDocument doc, SpecData spec, int line, int col, IReadOnlyList<SettingHint>? settingHints = null)
     {
         if (MarkHover(Line(doc, line), col) is { } markText) return markText;
         spec = doc.Spec ?? spec;   // the templates of the components of this song are block types too
         if (ValueHoverAt(doc, spec, line, col) is { } valueText) return valueText;
         if (SectionHover(doc, spec, line, col) is { } sectionText) return sectionText;
         string raw = Line(doc, line);
-        if (PulseHover(raw, col) is { } pulseText) return pulseText;
+        if (SettingsHover(raw, col, settingHints) is { } settingText) return settingText;
         string? word = WordAt(raw, col);
         if (word is null)
         {
@@ -485,6 +512,9 @@ public static partial class Queries
         {
             return [];
         }
+
+        // a one-line note of a notes section: the next note, the pitches of the clip and the fields not written yet
+        if (owner.Type == "midi-clip" && NoteLineCompletion.At(doc.Lines, owner, line - 1, before, doc.Project?.BeatsPerBar ?? 4) is { } noteLine) return noteLine;
 
         if (SectionCompletions(owner, t2, line - 1, col - 1, trimmed) is { } inSection) return inSection;   // inside a section: only what that section takes
 
@@ -638,30 +668,68 @@ public static partial class Queries
         return block is not null && spec.Templates.TryGetValue(block.Type, out TemplateSpec? template) ? PortNames.Find(template.Outputs, text[(dot + 1)..].Trim(), true)?.Type : null;
     }
 
-    // hovering a pulse setting or its value on a settings line says what it does
-    private static string? PulseHover(string raw, int col)
+    // hovering a setting or its value on a settings line or the composition line says what it does (the words of the completion)
+    private static string? SettingsHover(string raw, int col, IReadOnlyList<SettingHint>? hints)
     {
-        if (!raw.TrimStart().StartsWith("settings", StringComparison.Ordinal)) return null;
-        int cursor = col - 1;
-        string? key = null;
-        for (int i = 0; i < raw.Length;)
+        string trimmed = raw.TrimStart();
+        bool settings = StartsWithWord(trimmed, "settings");
+        if (!settings && !StartsWithWord(trimmed, "composition") && !StartsWithWord(trimmed, "project")) return null;
+        int open = raw.IndexOf('{', StringComparison.Ordinal);
+        if (open < 0) return null;
+        List<(string Word, int Start, int End)> words = LineWords(raw, open + 1);
+        for (int w = 0; w < words.Count; w++)
         {
-            if (raw[i] is ' ' or '\t' or '{' or '}')
+            (string word, int start, int end) = words[w];
+            if (col - 1 < start || col - 1 > end) continue;
+            bool isKey = w % 2 == 0;
+            string key = isKey ? word : words[w - 1].Word;
+            if (!settings) return CompositionHelp(key, isKey ? null : word);
+            if (key.StartsWith("pulse.", StringComparison.Ordinal)) return isKey ? PulseOptions.Help(key) : PulseOptions.Help(key, word);
+            SettingHint? hint = hints?.FirstOrDefault(h => h.Name == key);
+            return hint is null ? null : isKey ? hint.Help() : hint.Help(word);
+        }
+
+        return null;
+    }
+
+    private static bool StartsWithWord(string text, string word) =>
+        text.StartsWith(word, StringComparison.Ordinal) && (text.Length == word.Length || text[word.Length] is ' ' or '\t' or '{');
+
+    // the words between the braces of a settings or composition line with where each lies; a quoted value is one word
+    private static List<(string Word, int Start, int End)> LineWords(string raw, int from)
+    {
+        List<(string, int, int)> words = [];
+        for (int i = from; i < raw.Length && raw[i] != '}';)
+        {
+            if (raw[i] is ' ' or '\t' or ';')
             {
                 i++;
                 continue;
             }
 
-            int end = i;
-            while (end < raw.Length && raw[end] is not (' ' or '\t' or '{' or '}')) end++;
-            string word = raw[i..end];
-            bool isKey = word.StartsWith("pulse.", StringComparison.Ordinal);
-            if (cursor >= i && cursor <= end) return isKey ? PulseOptions.Help(word) : key is null ? null : PulseOptions.Help(key, word);
-            key = isKey ? word : null;
+            int end = i + 1;
+            if (raw[i] == '"')
+            {
+                while (end < raw.Length && raw[end] != '"') end++;
+                words.Add((raw[(i + 1)..end], i, Math.Min(end + 1, raw.Length)));
+                i = end + 1;
+                continue;
+            }
+
+            while (end < raw.Length && raw[end] is not (' ' or '\t' or ';' or '}')) end++;
+            words.Add((raw[i..end], i, end));
             i = end;
         }
 
-        return null;
+        return words;
+    }
+
+    private static string? CompositionHelp(string key, string? value)
+    {
+        if (Array.Find(CompositionSettings, s => s.Word == key) is not { } setting) return null;
+        if (value is not null && Array.Find(setting.Values, v => v.Word == value) is { Word: not null } one) return $"`{key} {value}`\n\n{one.Text}";
+        string values = setting.Values.Length == 0 ? string.Empty : "\n\n" + string.Join('\n', setting.Values.Select(v => $"- `{v.Word}`: {v.Text}"));
+        return $"`{key}`\n\n{setting.Detail}{values}";
     }
 
     // the settings of live play are the language's own: offered beside the plugins'
@@ -669,15 +737,19 @@ public static partial class Queries
         [.. PulseOptions.Settings.Where(s => !s.ProjectOnly).Select(s => new SettingHint("pulse." + s.Name, s.TextWithModes, [.. s.Values.Select(v => v.Name)], s.Default))];
 
     /// <summary>The names and values inside <c>settings { name value name value }</c>: names the plugins accept and are not stated yet, then the values of the name just typed.</summary>
-    private static readonly (string Word, string Detail)[] CompositionSettings =
+    private static readonly CompositionSetting[] CompositionSettings =
     [
-        ("ample", "The AMPLE version the song was written for: " + AmpleVersions.Stated),
-        ("takes", "takes float: 32-bit float takes between blocks (ample 2); without it takes are 16-bit"),
-        ("strict", "strict on: every warning counts as an error; strict off: not, whatever the project says"),
-        ("tempo", "Beats per minute: tempo 120"),
-        ("meter", "The meter of the song: meter 3/4 (default 4/4)"),
-        ("master-seed", "The root of every seed of the song: master-seed 7"),
+        new("ample", "The AMPLE version the song was written for: " + AmpleVersions.Stated, []),
+        new("takes", "takes float: 32-bit float takes between blocks (ample 2); without it takes are 16-bit", [("float", "32-bit float takes between blocks (needs ample 2)")]),
+        new("strict", "strict on: every warning counts as an error; strict off: not, whatever the project says",
+            [("on", "Every warning counts as an error"), ("off", "Warnings stay warnings, whatever the project says")]),
+        new("tempo", "Beats per minute: tempo 120", []),
+        new("meter", "The meter of the song: meter 3/4 (default 4/4)", []),
+        new("master-seed", "The root of every seed of the song: master-seed 7", []),
     ];
+
+    // a setting of the composition line: what it does and what each of its words does (the completion and the tooltip read these)
+    private sealed record CompositionSetting(string Word, string Detail, (string Word, string Text)[] Values);
 
     /// <summary>
     /// Inside the braces of the composition line: the settings not written yet, and after <c>takes</c> its one format. Null outside the braces.
@@ -698,19 +770,9 @@ public static partial class Queries
         string[] words = trimmed[(open + 1)..].Split([' ', '\t', ';'], StringSplitOptions.RemoveEmptyEntries);
         bool atEnd = trimmed.EndsWith(' ') || trimmed.EndsWith('\t') || trimmed.EndsWith('{') || trimmed.EndsWith(';');
         string[] done = atEnd ? words : words[..^1];
-        if (done.Length > 0 && done[^1] == "takes")
+        if (done.Length > 0 && Array.Find(CompositionSettings, s => s.Word == done[^1]) is { } setting)
         {
-            return [new("float", "keyword", "32-bit float takes between blocks (needs ample 2)")];
-        }
-
-        if (done.Length > 0 && done[^1] == "strict")
-        {
-            return [new("on", "keyword", "Every warning counts as an error"), new("off", "keyword", "Warnings stay warnings, whatever the project says")];
-        }
-
-        if (done.Length > 0 && Array.Exists(CompositionSettings, s => s.Word == done[^1]))
-        {
-            return [];   // the value of a setting comes next
+            return [.. setting.Values.Select(v => new CompletionItem(v.Word, "keyword", v.Text))];   // the value of a setting comes next
         }
 
         return [.. CompositionSettings.Where(s => !done.Contains(s.Word)).Select(s => new CompletionItem(s.Word, "keyword", s.Detail))];
@@ -747,12 +809,14 @@ public static partial class Queries
                 return [];
             }
 
-            return [.. hint.Options.Select(o => new CompletionItem(o.Contains(' ', StringComparison.Ordinal) ? "\"" + o + "\"" : o, "value", hint.Detail))];
+            return [.. hint.Options.Select(o => new CompletionItem(Quoted(o), "value", hint.OptionTexts?.GetValueOrDefault(o) ?? hint.Detail))];
         }
 
         HashSet<string> stated = [.. words.Where((_, i) => i % 2 == 0)];
         return [.. hints.Where(h => !stated.Contains(h.Name)).Select(h => new CompletionItem(h.Name, "parameter", h.Default.Length > 0 ? $"{h.Detail} (default {h.Default})" : h.Detail))];
     }
+
+    private static string Quoted(string value) => value.Contains(' ', StringComparison.Ordinal) ? "\"" + value + "\"" : value;
 
     /// <summary>Splits the text after <c>settings {</c> into words, keeping a quoted value with spaces as one word; reports an open quote and whether the closing brace was passed.</summary>
     private static (List<string> Words, bool InQuote, bool Closed) SettingsWords(string inside)

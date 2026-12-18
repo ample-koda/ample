@@ -1,4 +1,4 @@
-> Status (2026-10-02): design sketch from a brainstorm. Nothing here is built; the clickable sketch only simulates it (its preview plays a stand-in synth, but it does follow the chords you type for piano and bass).
+> Status (2026-12-18): this page describes how blocks, ports and the timeline work, and that is built: the real engine, the web UI and `ample build` follow it. The text was first written against the clickable sketch (2026-10-02) and still names the sketch in places; where it says what the sketch does or does not do, that is history. `docs/language/` and `docs/web-ui.md` hold the current rules.
 
 # How the blocks make a song
 
@@ -45,7 +45,7 @@ The graph is a **dependency graph of typed values on one shared timeline**. A li
 ## 7. Where the song actually lives
 The **text** (`.amplet`) is the song; the graph and the arrangement are views of it, and visual edits become patches to the text. A tiny excerpt of what the text could look like:
 ```
-composition "my-song" { ample 1  tempo 92  master-seed 424242 }
+composition "my-song" { ample 3  tempo 92  master-seed 424242 }
 midi chords   { chords "Am F C G"  bars 8 }
 sampler piano using felt-piano   { from chords.notes }
 sampler bass  using analog-808   { from chords.notes  pattern root-1-3 }

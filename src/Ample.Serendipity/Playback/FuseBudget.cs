@@ -98,9 +98,11 @@ public static class FuseBudget
         bool keyed = plan.Keys?.ContainsKey(block) == true;
         bool near = plan.Approximate?.Contains(block) == true;
         IStreamingEffect? twin = StreamingEffects.Create(
-            node.Type, values, rate, 2, timing: timing, keyed: keyed, approximate: near, output: plan.OutputOf(block), sections: plan.SectionsOf(block));
+            node.Type, values, rate, 2, timing: timing, keyed: keyed, approximate: near, output: plan.OutputOf(block), sections: plan.SectionsOf(block),
+            host: policy.HostFor(node));
         twin ??= near && policy.Pulse ? StreamingEffects.PulseApproximation(node.Type, values, rate, 2, timing) : null;   // Pulse: its window counts too
         int latency = twin?.LatencyFrames ?? 0;
+        (twin as IDisposable)?.Dispose();   // made only to measure: a twin with a thread of its own (a plugin effect) must not outlive the question
         string name = near ? "an approximation" : "its exact twin";
         List<FuseStrategy> list = [new(name, near ? FuseAccuracy.Approximate : FuseAccuracy.Exact, latency)];
         if (!near && node.Type == "limiter" && latency > 1 && policy.Allows(block))

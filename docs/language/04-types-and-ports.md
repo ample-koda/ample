@@ -2,7 +2,7 @@
 
 A connection can be temporarily switched off without removing it: `from kit.audio -> audio disabled`. The canvas retains it as a dimmed dashed line; its context menu enables it again. Disabled connections supply no input and do not create active build dependencies. Mixer inputs are optional; a mixer processes the active channels, or produces no take when none remain. Required consumers and audio/render effects with their main input switched off become implicitly disabled. Enabling a connection restores its original endpoints.
 
-Every block template declares input ports and output ports, each with a type. The types of spec 0.1 are in `../../spec/types.json`:
+Every block template declares input ports and output ports, each with a type. The types of the spec are in `../../spec/types.json`:
 
 | Type | Meaning |
 | --- | --- |
@@ -42,4 +42,4 @@ The plan and cache identity include the source and its inputs, then the ordered 
 
 ## Groups
 
-A `group` block has one `any` input and one `any` output and may contain an inner graph that is edited in the node editor. Inner graphs are not part of the `.amplet` text in spec 0.1.
+A `group` block has one `any` input and one `any` output and may contain an inner graph that is edited in the node editor. Inner graphs are not part of the `.amplet` text.

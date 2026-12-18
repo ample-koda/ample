@@ -1,79 +1,49 @@
 # Release
 
-Status (2026-10-03): chunk 98 is **partly done**. The parts that can be done and proven on the development machine are done; the rest needs a machine, a runner or a decision that was not there. This page says exactly which.
+Status (2026-12-18): this page is the release process as it is now. The 0.1.0 measurements it once held were taken on 2026-10-03 and are gone; the performance budgets live in `docs/perf-budgets.json`. The program is at version 0.3.0 (`Directory.Build.props`); the releases so far are tagged `ample-v<version>` in the public repository.
 
 ## Release criteria
 
 | Version | Needs | State |
 | --- | --- | --- |
-| **v0.1** | milestones M1 to M3 done | done (chunks 00 to 60 and the engine) |
+| **0.x** | the milestones M1 to M3 done | done; releases 0.1.32 up to 0.3.0 are out and AMPLE is beta (see below) |
 | **v1.0** | M4 and M5 done, parity complete, no open critical risk, security checklist signed off, Linux suite seen green, release artefacts verified | **not yet**: see "Open items" |
 
-The spec version stays **0.1 (draft)** on purpose: it becomes 1.0 only with v1.0.
+The spec version is in `spec/version.json` (status `provisional`); it is settled only with v1.0.
 
-## What is built and measured
+## What the checks and the build cover
 
-| Item | Result |
+| Item | Where it is checked |
 | --- | --- |
-| Parity | 34 of 34 sketch features have an executable test (`node tools/parity-report.mjs --check --require-complete`, part of `check-all`) |
-| Chaos | `Category=Chaos`: a crash injected at **every** mutating step of five kinds of command (file write, settings, dangerous act...) leaves either the old or the new file, a verifying black box and nothing unresolvable; clocks that jump back and forward 10 years; 3000 files through backup, verify and restore |
-| Disk full and read-only media | the journal fails closed (AMP5230) and the command does not run (`BlackBoxTests`), a failing durable write leaves a truncated file that is never mistaken for a record |
-| Performance gate | `Category=Performance` against `docs/perf-budgets.json` (below) |
-| Packaging | `tools/package.ps1`: self-contained single-file zips for win-x64 and linux-x64 (with `web/`, `spec/`, `docs/` and the real plugin next to the program; the test plugins are left out), the dotnet tool (`Ample.Cli.0.1.0.nupkg`), the VS Code `.vsix`, `SHA256SUMS.txt`, optional signatures (`-Sign`, see [Security](security.md)) |
-| Installer smoke test | `tools/smoke-package.ps1` unpacks the zip of this operating system into a clean folder outside the repository and checks `--version`, `new`, `check`, `build`, `plugins list` and that `serve` answers with the web UI and the help. **Passed on Windows 11 (2026-10-03).** |
+| Build, format, node and spec checks | `tools/check-all.ps1` and `tools/check-all.sh` (`--full` adds the slow suites; `--skip-tests` leaves the test projects to CI) |
+| Parity with the clickable sketch | `node tools/parity-report.mjs --check --require-complete`, part of `check-all` where `docs/sketch/` is present (the sketch is not in the public repository); on 2026-12-18 it gave 30 of 40 sketch features with an executable test, so it fails |
+| Unit and server tests on Linux | the CI workflow "Build and test" runs on Ubuntu for every pull request and push to main; the release workflow runs a Linux test of the installed packages |
+| Performance gate | `Category=Performance` against `docs/perf-budgets.json`; the budgets are about ten times a measured baseline, so a slow runner passes and a real regression fails. Raise a budget only with a line saying why |
+| Chaos | `Category=Chaos`: a crash injected at every mutating step of five kinds of command leaves the old or the new file, a verifying black box and nothing unresolvable; clocks that jump; thousands of files through backup, verify and restore. Both run in the nightly workflow |
+| Packaging | `tools/package.ps1`: self-contained zips for win-x64 and linux-x64 (with `web/`, `spec/`, `docs/`, `plugins/` and `content/` next to the program), the dotnet tool, the VS Code `.vsix`, `SHA256SUMS.txt`, optional signatures (`-Sign`, see [Security](security.md)) |
+| Package smoke test | `tools/smoke-package.ps1` unpacks the zip of this operating system into a clean folder and checks `--version`, `new`, `check`, `build`, `plugins list` and that `serve` answers with the web UI and the help |
 
-### Performance baselines (measured 2026-10-03, development machine, Windows 11, not a CI runner)
-
-| Measurement | Baseline | Budget |
-| --- | --- | --- |
-| parse a song of 2000 blocks | 33 ms | 500 ms |
-| format it | 21 ms | 500 ms |
-| 1000 black box appends (each one made durable) | 2359 ms | 25 000 ms |
-| read and verify 1000 records | 26 ms | 500 ms |
-| build 41 blocks (preview) | 1095 ms | 15 000 ms |
-| the same build again, all from the cache | 161 ms | 3000 ms |
-| list 1500 takes | 29 ms | 1000 ms |
-| back up 64 MiB in 64 files | 591 ms | 10 000 ms |
-| verify that backup | 650 ms | 10 000 ms |
-| a second, unchanged backup | 285 ms | 4000 ms |
-
-### Denoise baseline (measured 2026-10-17, development machine, Windows 11)
-
-| Measurement | Before | After | Budget |
-| --- | --- | --- | --- |
-| auto denoise, 60 seconds of synthetic stereo audio at 44.1 kHz | 10 812 ms | 10 348 ms | 120 000 ms |
-
-The optimized output is byte-identical to the previous renderer for both `noise=auto` and `noise=start`. The measured `auto` runtime improvement was about 4% on this run; this is a small gain, while flattening the stored spectra also removes thousands of per-frame array allocations. A known `noise=start` profile avoids analyzing every frame before the render pass.
-
-The performance tests run **alone** (an xUnit collection that is not run in parallel): in the first full run, while other test classes used the same disk, the numbers were twenty times worse (23.7 s instead of 1.1 s for the build, 51 s instead of 2.4 s for the appends), which is why the gate must not share the machine with other tests. The budgets are about ten times the baseline (more for the disk-bound ones), so a slow runner passes and a real regression fails. Raise a budget only with a line here saying why. Not measured yet: the LSP under load, the web UI with a very large graph, a 10 GB take bank.
-
-### Package sizes and times (2026-10-03)
-
-| Artefact | Size | Time |
-| --- | --- | --- |
-| `ample-0.1.0-win-x64.zip` | 45 MB (the program is 105 MB, self-contained and not trimmed) | publish 24 s, zip 4 s |
-| `ample-0.1.0-linux-x64.zip` | 44 MB | publish 7 s, zip 3 s |
-| `Ample.Cli.0.1.0.nupkg` | 18 MB | 21 s |
-| `ample-vscode-0.1.0.vsix` | 0.5 MB | 52 s (with `npm install`) |
+The performance tests run alone (an xUnit collection that is not run in parallel): when other test classes use the same disk, the numbers are many times worse. Not measured: the LSP under load, the web UI with a very large graph, a 10 GB take bank.
 
 ## Open items (why this is not v1.0)
 
-1. **The Linux test run has not been seen.** The CI matrix (`.github/workflows/ample.yml`) runs the fail-closed full suite on Ubuntu and Windows, including installed grammar and browser-parity dependencies, but this machine cannot run Linux and nobody has looked at a Linux result in this build-out. The Linux zip is built and not run.
-2. **Golden audio hashes on Linux** are therefore unproven (the Windows hashes are tested; the integer DSP is designed to be platform independent).
-3. **The VS Code extension is smoke-tested, but the `.vsix` is unsigned by a marketplace publisher.** On 2026-10-03, a fresh package was installed into an isolated VS Code 1.140.0 profile; activation, commands and an LSP completion passed. The completion used a local test server fixture; the AMPLE CLI stdio handshake passed separately.
-4. **The security checklist is not signed off** ([Security review](security-review.md)).
-5. **No licence file**: the owner has to choose.
-6. **No clean-VM installer test**; the smoke test ran on the development machine in a clean folder, which is close but not the same.
-7. Not measured: the LSP under load, a huge graph in the browser, a 10 GB take bank, a long soak run (the nightly workflow runs the chaos and performance tests; nobody has seen it yet).
-8. The release workflow is `public-root/.github/workflows/release.yml` (it is `.github/workflows/release.yml` in the public tree; there is no other): it is started by hand, and signing needs the owner's key.
+1. **The security checklist is not signed off** ([Security review](security-review.md)); parts of it were last checked on 2026-10-03.
+2. **Golden audio hashes on Linux:** the Windows hashes are tested and the integer DSP is designed to be platform independent; the Linux jobs run the same tests. Look at the Linux result of the release commit before 1.0.
+3. **The VS Code extension** is smoke-tested, but the `.vsix` is not published by a marketplace publisher.
+4. **No clean-VM installer test by hand:** the release workflow installs the MSI and the Debian packages on a runner and removes them again; a test on a fresh machine with a person at it is not done.
+5. Not measured: the LSP under load, a huge graph in the browser, a 10 GB take bank, a long soak run (the nightly workflow runs the chaos and performance tests).
+6. Parity complete and no open critical risk are criteria too; this page does not claim them.
 
 ## How to make a release
 
-1. `pwsh ample/tools/check-all.ps1 -Full` (or `bash ample/tools/check-all.sh --full`) is green on both systems. Full mode fails rather than silently omitting the VS Code grammar or browser-parity suites.
-2. Raise `<Version>` in `ample/Directory.Build.props` and `ample/editors/vscode/package.json`; write the notes in [CHANGELOG](../CHANGELOG.md).
+The release workflow is `.github/workflows/release.yml` of the public repository. It is started by hand (`workflow_dispatch`); nothing publishes itself.
+
+1. `pwsh tools/check-all.ps1 -Full` (or `bash tools/check-all.sh --full`) is green on both systems. Full mode fails rather than silently omitting the VS Code grammar or browser-parity suites.
+2. Raise `<Version>` in `Directory.Build.props` and the version in `editors/vscode/package.json`; write the notes in [CHANGELOG](../CHANGELOG.md) (the `Unreleased` lines get the version and the date).
 3. Re-run the audits of [Security review](security-review.md).
-4. Tag `ample-v<version>`; the release workflow builds the artefacts on Windows, runs `tools/smoke-package.ps1`, and attaches the files and `SHA256SUMS.txt` to a **draft** release. Sign them with `pwsh ample/tools/package.ps1 -Sign` on the machine that has the signing key (`ample keys generate` once; the passphrase comes from `AMPLE_VAULT_PASSPHRASE`), and check with `ample verify --file <artefact>`.
-5. The owner reads the draft, then publishes it.
+4. Start the release workflow on the commit to release. It checks the sources, reads the result of "Build and test" for that commit (a red or missing result needs a written re-test note), builds the zips, the dotnet tool and the `.vsix` on Windows, runs `tools/smoke-package.ps1`, builds and tests the MSI, builds the Debian packages and tests them on Linux, writes the manifest, and makes a **draft** release tagged `ample-v<version>`. The files in the draft are unsigned.
+5. Sign them on the machine that has the signing key (`tools/sign-release.ps1`, or `pwsh tools/package.ps1 -Sign`; `ample keys generate` once; the passphrase comes from a file or `AMPLE_VAULT_PASSPHRASE`, never an argument), upload the signatures and check with `ample verify --file <artefact> --release`.
+6. The owner reads the draft, then publishes it.
 
 ### The sample pack zips (only when a pack is added or changed)
 

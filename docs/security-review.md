@@ -1,6 +1,6 @@
 # Security review checklist
 
-Status (2026-10-03): written in chunk 98 from what is built and tested. **The owner has not signed it off yet** (the acceptance item of chunk 98 needs that). Everything marked "not verified" is listed at the end.
+Status (2026-12-18): written on 2026-10-03 from what was built and tested then, and only partly re-checked since. **It is not signed off.** The defences and test names below are those of that audit; anything not re-checked since 2026-10-03 says so. What is not verified is listed at the end.
 
 ## Server (`ample serve`)
 
@@ -30,17 +30,17 @@ Status (2026-10-03): written in chunk 98 from what is built and tested. **The ow
 
 See [Security](security.md) for the threat model, the vault, signing and the optional encryption (AES-256-GCM, PBKDF2, ECDSA P-256 from the .NET platform; no custom cryptography). Tests: the canary-secret scan of the project, the black box, a backup and an export; wrong-passphrase, tamper and key-loss paths.
 
-## Dependencies (audited 2026-10-03)
+## Dependencies (audit of 2026-10-03, not re-checked since)
 
 - `dotnet list package --vulnerable --include-transitive` on the solution: **no vulnerable packages** (against the NuGet vulnerability feed of that day).
-- `npm audit --omit=dev` in `ample/`: 0 vulnerabilities.
+- `npm audit --omit=dev` in the repository root: 0 vulnerabilities.
 - `npm audit` in `editors/vscode`: 6 high findings, all in the chain `@vscode/vsce` > secretlint > globby > fast-glob > micromatch > braces (a denial of service by deeply nested glob patterns). They are in the **packaging tool only**, which runs on the developer's or the release machine on trusted input; nothing of it is shipped in the `.vsix`. The runtime dependency `vscode-languageclient` has no finding. Revisit when `@vscode/vsce` moves its dependency.
-- Re-run both audits before every release (`tools/package.ps1` does not; the release workflow does).
+- Re-run both audits before every release (`tools/package.ps1` does not; the release workflow does: `dotnet list package --vulnerable` and `npm audit --omit=dev`).
 
 ## Not verified, or left to the owner
 
 - Sign-off of this checklist by the owner.
-- No licence file is chosen: the repository and the extension say `UNLICENSED`. Picking a licence is the owner's decision.
+- Licence: the repository has a `LICENSE` file (MIT) and the VS Code extension says `MIT` in `package.json`.
 - No external penetration test; no fuzzing beyond the parser and format tests.
 - The server has not been run behind a reverse proxy or with `--allow-lan` on a real network.
-- Linux and macOS: the Linux package is built, but the Linux test run has not been seen yet (the CI matrix includes it; see [Release](release.md)).
+- Linux and macOS: the CI workflow and the release workflow run the tests and the package install on Ubuntu; a Linux result has not been checked against this list since 2026-10-03. macOS is not built or tested (see [Release](release.md)).

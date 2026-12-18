@@ -41,8 +41,54 @@ internal sealed class ScanInfo
     [JsonPropertyName("presets")] public List<string> Presets { get; set; } = [];
 }
 
-/// <summary>An event inside one block, at a frame of that block.</summary>
-internal readonly record struct Ev(int At, string Type, int Note, int Velocity, string Param, double Value);
+/// <summary>
+/// An event inside one block, at a frame of that block. The kinds: <c>on</c> and <c>off</c> (note, velocity), <c>param</c> (id, value), and the expression kinds
+/// <c>bend</c> (value -1 to 1), <c>cc</c> (note = the controller, value 0 to 127), <c>pressure</c> (channel pressure, value 0 to 1) and <c>poly</c> (note, value 0 to 1).
+/// </summary>
+internal readonly record struct Ev(int At, string Type, int Note, int Velocity, string Param, double Value)
+{
+    /// <summary>Whether this glue plays a kind of event; any other kind is left out without an error.</summary>
+    /// <param name="type">The kind.</param>
+    /// <returns>True for the kinds above.</returns>
+    public static bool Known(string type) => type is "on" or "off" or "param" or "bend" or "cc" or "pressure" or "poly";
+
+    /// <summary>Gets the three bytes of a MIDI message on channel 1 for an expression kind, or null for any other kind.</summary>
+    /// <returns>Status, first data byte, second data byte.</returns>
+    public (byte Status, byte Data1, byte Data2)? Midi() => Type switch
+    {
+        "cc" => (0xB0, (byte)Math.Clamp(Note, 0, 127), (byte)Math.Clamp(Math.Round(Value), 0, 127)),
+        "pressure" => (0xD0, (byte)Math.Clamp(Math.Round(Value * 127), 0, 127), 0),
+        "poly" => (0xA0, (byte)Math.Clamp(Note, 0, 127), (byte)Math.Clamp(Math.Round(Value * 127), 0, 127)),
+        "bend" => Bend(Value),
+        _ => null,
+    };
+
+    /// <summary>Gets the controller number and the normalized value (0 to 1) a VST3 plugin is given through IMidiMapping, or null for any other kind.</summary>
+    /// <remarks>VST3 numbers: 0 to 127 are the MIDI controllers, 128 is the channel pressure, 129 the pitch bend. A poly pressure has no controller number.</remarks>
+    /// <returns>The number and the value.</returns>
+    public (int Number, double Value)? Vst3Controller() => Type switch
+    {
+        "cc" => (Math.Clamp(Note, 0, 127), Math.Clamp(Value, 0, 127) / 127.0),
+        "pressure" => (128, Math.Clamp(Value, 0, 1)),
+        "bend" => (129, (Math.Clamp(Value, -1, 1) + 1) / 2),
+        _ => null,
+    };
+
+    private static (byte, byte, byte) Bend(double value)
+    {
+        int fourteen = (int)Math.Clamp(Math.Round((Math.Clamp(value, -1, 1) + 1) * 8192), 0, 16383);
+        return (0xE0, (byte)(fourteen & 0x7F), (byte)(fourteen >> 7));
+    }
+}
+
+/// <summary>The tempo, the meter and the place in the song the host gives with a block.</summary>
+/// <param name="Tempo">Quarter notes per minute.</param>
+/// <param name="Num">The numerator of the time signature.</param>
+/// <param name="Den">The denominator of the time signature.</param>
+/// <param name="Frame">The frame of the song at the first frame of the block.</param>
+/// <param name="Beats">The same place in quarter notes.</param>
+/// <param name="Playing">Whether the transport runs.</param>
+internal readonly record struct Transport(double Tempo, int Num, int Den, long Frame, double Beats, bool Playing);
 
 /// <summary>A running foreign plugin, whatever its format.</summary>
 internal interface IBackend : IDisposable
@@ -71,6 +117,12 @@ internal interface IBackend : IDisposable
     /// <summary>Gets the interleaved stereo audio of the extra output buses after a <see cref="Process"/> (first frames of each array), one array per bus.</summary>
     float[][] Aux { get; }
 
+    /// <summary>Gives the tempo, the meter and the place in the song of the next <see cref="Process"/> (a format that does not tell its plugin ignores it).</summary>
+    /// <param name="transport">The transport.</param>
+    void SetTransport(Transport transport)
+    {
+    }
+
     /// <summary>Renders a block: interleaved stereo in and out.</summary>
     void Process(int frames, IReadOnlyList<Ev> events, float[]? input, float[]? key, float[] output);
 
@@ -91,4 +143,8 @@ internal interface IBackend : IDisposable
 
     /// <summary>Closes the window.</summary>
     void CloseWindow();
+
+    /// <summary>Clears what rings inside the plugin (delay lines, reverb tail, envelopes) and keeps its parameters, state and window.</summary>
+    /// <returns>False when this format has no such call; the caller then starts the plugin again.</returns>
+    bool Reset() => false;
 }

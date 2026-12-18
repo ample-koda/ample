@@ -1,6 +1,7 @@
-composition "Imported audio preview" { ample 1  tempo 92  master-seed 20261017 }
+composition "Imported audio preview" { ample 3  takes 16  tempo 92  master-seed 20261017 }
 
 import-audio recording at 1 for 8 {
+  math ample-legacy-v0.2.2
   file recordings/preview.wav
   start 0 s
   end 30 s
@@ -9,5 +10,6 @@ import-audio recording at 1 for 8 {
 }
 
 master master {
+  tail off
   from recording.audio -> audio
 }

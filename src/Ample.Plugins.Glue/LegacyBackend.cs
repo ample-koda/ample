@@ -43,6 +43,9 @@ internal sealed unsafe class LegacyBackend : IBackend
     private int maxFrames;
     private long position;
     private double rate = 44100, tempo = 120;
+    private Transport transport;
+    private bool hasTransport;
+    private long blockStart;
     private nint window;
     private Action<string, double, string>? edited;
     private Action? closed;
@@ -89,6 +92,16 @@ internal sealed unsafe class LegacyBackend : IBackend
 
     /// <summary>Opens a file.</summary>
     public static IBackend Open(string path) => new LegacyBackend(path);
+
+    // suspend and resume (effMainsChanged off, then on) is how a VST2 host clears the delay lines and the tail
+    public bool Reset()
+    {
+        Dispatch(OpStopProcess);
+        Dispatch(OpMainsChanged, 0, 0);
+        Dispatch(OpMainsChanged, 0, 1);
+        Dispatch(OpStartProcess);
+        return true;
+    }
 
     public void Setup(int sampleRate, int maxFrames, double tempo)
     {
@@ -162,6 +175,7 @@ internal sealed unsafe class LegacyBackend : IBackend
         foreach ((string k, double v) in pending) ApplyParam(k, v);
         pending.Clear();
         int next = 0;
+        blockStart = position;
         for (int at = 0; at < frames; at += SubBlock)
         {
             int count = Math.Min(SubBlock, frames - at);
@@ -175,16 +189,22 @@ internal sealed unsafe class LegacyBackend : IBackend
                     continue;
                 }
 
-                byte status = (byte)(e.Type == "on" ? 0x90 : 0x80);
+                (byte Status, byte Data1, byte Data2)? message = e.Type switch
+                {
+                    "on" => ((byte)0x90, (byte)Math.Clamp(e.Note, 0, 127), (byte)Math.Clamp(e.Velocity, 1, 127)),
+                    "off" => ((byte)0x80, (byte)Math.Clamp(e.Note, 0, 127), (byte)0),
+                    _ => e.Midi(),
+                };
+                if (message is not { } midi) continue;
                 if (n >= SubBlock * 4) break;
                 byte* ev = (byte*)eventBlock + 4096 + (n * 48);
                 new Span<byte>(ev, 40).Clear();
                 *(int*)ev = 1;
                 *(int*)(ev + 4) = 32;
                 *(int*)(ev + 8) = Math.Max(0, e.At - at);
-                ev[24] = status;
-                ev[25] = (byte)Math.Clamp(e.Note, 0, 127);
-                ev[26] = (byte)(e.Type == "on" ? Math.Clamp(e.Velocity, 1, 127) : 0);
+                ev[24] = midi.Status;
+                ev[25] = midi.Data1;
+                ev[26] = midi.Data2;
                 n++;
             }
 
@@ -372,15 +392,29 @@ internal sealed unsafe class LegacyBackend : IBackend
         ((delegate* unmanaged[Cdecl]<Effect*, int, float, void>)effect->SetParameter)(effect, index, (float)Math.Clamp(value, 0, 1));
     }
 
+    public void SetTransport(Transport value)
+    {
+        transport = value;
+        hasTransport = true;
+    }
+
+    // audioMasterGetTime: with a transport from the host the tempo, the meter and the place are the song's (offset by the frames of the block already done);
+    // without one (an older host) the glue counts its own samples at the set-up tempo in 4/4, as before
     private void UpdateTime(long samples)
     {
         byte* t = (byte*)timeInfo;
-        *(double*)t = samples;
+        double bpm = hasTransport ? transport.Tempo : tempo;
+        double place = hasTransport ? transport.Frame + (samples - blockStart) : samples;
+        double beats = hasTransport ? transport.Beats + ((samples - blockStart) / rate * (bpm / 60.0)) : samples / rate * (bpm / 60.0);
+        int num = hasTransport ? transport.Num : 4, den = hasTransport ? transport.Den : 4;
+        double barBeats = num * 4.0 / Math.Max(1, den);
+        *(double*)t = place;
         *(double*)(t + 8) = rate;
-        *(double*)(t + 24) = samples / rate * (tempo / 60.0);
-        *(double*)(t + 32) = tempo;
-        *(int*)(t + 64) = 4;
-        *(int*)(t + 68) = 4;
-        *(int*)(t + 84) = 2 | 512 | 1024 | 8192;
+        *(double*)(t + 24) = beats;
+        *(double*)(t + 32) = bpm;
+        *(double*)(t + 40) = Math.Floor(beats / barBeats) * barBeats;
+        *(int*)(t + 64) = num;
+        *(int*)(t + 68) = den;
+        *(int*)(t + 84) = (hasTransport && !transport.Playing ? 0 : 2) | 512 | 1024 | 2048 | 8192;
     }
 }

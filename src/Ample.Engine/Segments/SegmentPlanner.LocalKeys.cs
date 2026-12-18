@@ -27,7 +27,11 @@ internal sealed partial class SegmentPlanner
 
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32];
 
-    private bool IsInstrument(string name) => StreamingInstruments.Types.Contains(Block(name).Type);
+    private bool IsInstrument(string name) => InstrumentLike(Block(name));
+
+    // an instrument, or a speech or sequencer block that has no twin and plays the take PulseSession rendered when the song opened (like an instrument that has no twin)
+    private bool InstrumentLike(BlockNode block) =>
+        StreamingInstruments.Types.Contains(block.Type) || (StreamingInstruments.RendersOnOpen(block.Type) && Takes is not null && Takes.ContainsKey(block.Name));
 
     /// <summary>What a block is, apart from what it reads: type, values, rate, song bars, length, and for an instrument its bars and seed; for the master where its input sits.</summary>
     private string Fingerprint(string name)
@@ -48,6 +52,8 @@ internal sealed partial class SegmentPlanner
         key.Append(CultureInfo.InvariantCulture, $"\nrate={Rate};songBars={songBars};len={Length(name)}");
         // a talkbox with level matched brings its voice to the level of the WHOLE modulator: what changes it anywhere changes every bar
         if (block.Type == "talkbox" && TalkBoxMatched(block) && KeyOf(block) is { } voice) key.Append(";voice=").Append(ChainIdentity(voice.Block));
+        // a normalize's gain and a denoise's noise floor are measured over the WHOLE input: what changes it anywhere changes every bar
+        if (IsMeasuredEffect(block) && !IsOff(block)) key.Append(";whole=").Append(ChainIdentity(Input(block).Block));
         if (IsInstrument(name))
         {
             // the channels of the twin come from all the notes (a panned note makes a synth stereo), so a change anywhere changes how every bar is made
@@ -61,7 +67,7 @@ internal sealed partial class SegmentPlanner
             }
 
             // the voices of a drums block that come from drum-voice blocks of the song or from a file are made from their text: it is part of the key, whatever take it plays
-            if (block.Type == "drums") key.Append(DrumVoiceIdentity(block));
+            if (block.Type is "drums" or "drum-voice") key.Append(DrumVoiceIdentity(block));
 
             // the notes that cut a sampler 2.0 reach every hit before them: any of them is a change of the whole take
             if (block.Type == "sampler") key.Append(ChokeIdentity(block));
@@ -103,8 +109,12 @@ internal sealed partial class SegmentPlanner
         IReadOnlyDictionary<string, BlockNode> voices = DrumKitSources.VoiceBlocks(doc.Blocks);
         StringBuilder s = new();
         // a built-in kit is in the key by its fingerprint already (and the kit a drum-voice block starts from comes with that block)
+        // (a drum-voice block names no kit in its key elsewhere, so its built-in kit and its .ampledrum file are here)
         string kit = DrumKitSources.KitOf(block);
-        IEnumerable<(string Label, string Hash)> own = DrumKitSources.IsVoiceSource(kit) && !DrumKits.IsVoiceKit(kit) ? DrumKitSources.PlanOf(kit, ProjectRoot, voices) : [];
+        bool voiceBlock = block.Type == "drum-voice";
+        IEnumerable<(string Label, string Hash)> own = DrumKitSources.IsVoiceSource(kit) && (voiceBlock || !DrumKits.IsVoiceKit(kit)) ? DrumKitSources.PlanOf(kit, ProjectRoot, voices) : [];
+        string file = voiceBlock ? block.Parameters.LastOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"') ?? string.Empty : string.Empty;
+        if (file.Length > 0) own = own.Concat(DrumKitSources.PlanOf(file, ProjectRoot, voices));
         foreach ((string label, string hash) in own.Concat(DrumKitSources.PlanOfSections(block, ProjectRoot, doc.Blocks)))
         {
             s.Append(";voices.").Append(label).Append('=').Append(hash);
@@ -287,7 +297,8 @@ internal sealed partial class SegmentPlanner
     }
 
     // the instruments whose bar window NotesWindow knows; any other instrument with a live twin plays its take when exact frames are asked (KeyAudited, TakeReason)
-    private static readonly HashSet<string> KeyedTypes = new(["synth", "gm", "drums", "bass", "piano", "sampler", "delay-llama", .. StreamingInstruments.Mda], StringComparer.Ordinal);
+    private static readonly HashSet<string> KeyedTypes = new(
+        ["synth", "gm", "drums", "drum-voice", "sequencer", "bass", "piano", "sampler", "delay-llama", .. StreamingInstruments.Mda], StringComparer.Ordinal);
 
     /// <summary>Whether the segment key of an instrument type is audited (NotesWindow knows what a bar of it reads).</summary>
     /// <param name="type">The block type.</param>
@@ -351,6 +362,12 @@ internal sealed partial class SegmentPlanner
             case "drums":
                 // a drum block plays from its own text and keeps no state between bars (its hits are made from the text, the seed and the files, all in the fingerprint);
                 // what a bar can hear of the hits before it (a tail, a round robin, a choke by a later hit) is the same for the whole take, so no notes belong to it
+                return Hash("own text");
+            case "drum-voice":
+                // its pattern plays from its own text (in the fingerprint, like a drums block); its notes are summed into one take, so any note changes every bar
+                return Hash("own text;notes=" + (NotesBytes(block) is { } noteBytes ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(noteBytes)) : "none"));
+            case "sequencer":
+                // its channels play from the sequence (in the fingerprint with the files it names), the notes of a pattern come from it alone and no notes come in
                 return Hash("own text");
             case "bass" or "piano":
                 string human = (Text(block)("humanize") ?? string.Empty).Trim().Trim('"').TrimEnd('%', ' ');

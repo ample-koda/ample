@@ -17,6 +17,7 @@ public sealed class PatternsViewWindow : Window
     private readonly Border host = new();
     private readonly SectionTimeline timeline = new();
     private readonly DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private bool arrange;   // the sections of the song shown under the bar of the rack
 
     /// <summary>Initializes a new instance of the <see cref="PatternsViewWindow"/> class.</summary>
     /// <param name="song">The song.</param>
@@ -26,8 +27,8 @@ public sealed class PatternsViewWindow : Window
         this.song = song ?? throw new ArgumentNullException(nameof(song));
         this.block = block;
         Title = "Patterns of " + block;
-        Width = 1100;
-        Height = 640;
+        Width = 980;
+        Height = 460;
         ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "Chrome");
         SetResourceReference(ForegroundProperty, "Text");
@@ -35,7 +36,7 @@ public sealed class PatternsViewWindow : Window
         DockPanel root = new();
         DockPanel.SetDock(timeline, Dock.Top);
         root.Children.Add(timeline);
-        root.Children.Add(new ScrollViewer { Content = host, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        root.Children.Add(host);
         Content = root;
         pause.Tick += (_, _) =>
         {
@@ -66,7 +67,9 @@ public sealed class PatternsViewWindow : Window
             return;
         }
 
-        host.Child = made.Drums ? StepEditors.Drums(made.Context) : StepEditors.Strum(made.Context);
+        host.Child = made.Drums
+            ? StepEditors.Rack(made.Context, Draw, arrange, () => { arrange = !arrange; Draw(); })
+            : new ScrollViewer { Content = StepEditors.Strum(made.Context), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         (IReadOnlyList<PatternSection> sections, _) = DrumPatternSet.ParseSong(made.Context.Value("song"));
         timeline.Show(sections, StepEditors.ChosenPattern(made.Context.Key), made.Bars);
     }

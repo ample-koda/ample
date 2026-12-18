@@ -283,6 +283,47 @@ public sealed class PulseModeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task While_the_live_tree_is_behind_the_background_builds_run_one_at_a_time_on_one_core()
+    {
+        // making room (owner, 2026-12-17): while a ring missed its reader a moment ago (the red time), one build at a time on one core
+        const string song = """
+            composition "room" { ample 1  tempo 120  master-seed 7 }
+            midi-clip notes1 at 1 for 4 {
+              notes 1:0:1:60:110
+            }
+            synth one {
+              from notes1.notes -> notes
+            }
+            reverse r1 {
+              from one.audio -> audio
+            }
+            reverse r2 {
+              from one.audio -> audio
+            }
+            """;
+        SideBySide gated = new(session!);
+        PulseProject pulse = new(gated);
+        int budget = PulseProject.BackgroundParallelism;
+        PulseProject.BackgroundParallelism = 8;   // room for four builds at once, so one at a time is the rule and not the machine
+        FuseWorkers.Pressed = true;
+        try
+        {
+            foreach (string block in new[] { "r1", "r2" }) _ = await pulse.BuildBlockAsync(songPath, song, block);
+            Assert.True(SpinWait.SpinUntil(() => gated.Running == 1, 10_000), $"{gated.Running} builds ran");
+            gated.Go();
+            Assert.True(SpinWait.SpinUntil(() => pulse.Waiting == 0, 10_000), "the queue did not empty");
+        }
+        finally
+        {
+            FuseWorkers.Pressed = false;
+            PulseProject.BackgroundParallelism = budget;
+        }
+
+        Assert.Equal(1, gated.Most);
+        Assert.All(gated.Shares, s => Assert.Equal(1, s));
+    }
+
+    [Fact]
     public async Task Background_builds_go_nearest_the_playhead_and_smallest_first()
     {
         const string song = """
@@ -535,6 +576,74 @@ public sealed class PulseModeTests : IAsyncLifetime
         Assert.True(diff < 0, $"after the bar line Pulse differs from the build first at frame {diff + line}");
     }
 
+    // a filter whose cutoff reads a follow and a curve, and a volume whose gain reads the follow (Transcendence's bass, acid and duck, 2026-12-16)
+    private const string Controlled = """
+        composition "controlled" { ample 1  tempo 120  master-seed 7 }
+
+        midi-clip n at 1 for 4 {
+          notes 1:0:1:48:110 1:2:1:55:90 2:0:2:51:100 3:1:1:43:120 4:0:1:48:80
+        }
+
+        synth s {
+          wave saw
+          from n.notes -> notes
+        }
+
+        follow env {
+          attack 1 ms
+          release 30 ms
+          normalize on
+          from s.audio -> audio
+        }
+
+        curve sweep {
+          value auto(1:0, 2:300, 3:900, 4:100)
+        }
+
+        filter lp {
+          type lowpass
+          slope 24
+          resonance 40 %
+          cutoff 150 Hz + 2600 * sweep.level + 1700 * env.level
+          from s.audio -> audio
+        }
+
+        volume duck {
+          gain -9 dB * env.level
+          from lp.audio -> audio
+        }
+
+        master final {
+          from duck.audio -> audio
+        }
+        """;
+
+    [Theory]
+    [InlineData(0, true, null)]
+    [InlineData(2, true, null)]
+    [InlineData(2, false, null)]
+    [InlineData(2, true, "-3 dB")]
+    [InlineData(2, false, "auto(1:-9, 3:0, 4:-6)")]
+    public async Task A_filter_and_a_volume_that_read_controls_play_live_and_are_the_build(int fromBar, bool cutoff, string? gain)
+    {
+        string song = Controlled;
+        if (!cutoff) song = song.Replace("150 Hz + 2600 * sweep.level + 1700 * env.level", "700 Hz", StringComparison.Ordinal);
+        if (gain is not null) song = song.Replace("-9 dB * env.level", gain, StringComparison.Ordinal);
+        AmpleDocument parsed = session!.Parse(song);
+        int rate = FuseChainHost.ChainRate(parsed);
+        short[][] expected = await TakeOf(song, "final");   // builds every take, the controls' too
+        PulseProject pulse = Pulse(parsed, rate);
+        await pulse.Prepare(songPath, song, FuseChainHost.NotesOf(parsed));
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
+        Assert.Contains("lp", plan.AllLive());
+        Assert.Contains("duck", plan.AllLive());
+        int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
+        long from = (long)fromBar * spb;
+        int[] got = await PullAsync(pulse, parsed, plan, rate, from, (int)(expected[0].Length - from), song);
+        int diff = FirstDiff(got, expected, (int)from);
+        Assert.True(diff < 0, $"Pulse differs from the build first at frame {diff + from} (bar {((diff + from) / spb) + 1})");
+    }
+
     private PulseProject Pulse(AmpleDocument parsed, int rate) =>
         new(session!) { SilentRate = rate, SilentFrames = (long)FuseChainHost.SongBars(parsed) * FusePlan.TimingOf(parsed, rate).SamplesPerBar };
 
@@ -546,7 +655,17 @@ public sealed class PulseModeTests : IAsyncLifetime
         bool waiting = FuseWorkers.BeginWait();
         try
         {
-            if (from > 0) Assert.True(voice.Prime(from, 10000), "the warm-up did not get its frames");
+            // a seek warms the tree up as the Studio does (W66): from its longest memory before the place, unheard
+            long warm = Math.Min(from, FuseChainHost.WarmUpOf(pulse, parsed, plan, rate));
+            if (from > 0) Assert.True(voice.Prime(from - warm, 10000), "the warm-up did not get its frames");
+            int[] unheard = new int[441 * 2];
+            for (long at = 0; at < warm; at += 441)
+            {
+                Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the takes did not read ahead");
+                int n = (int)Math.Min(441, warm - at);
+                Assert.Equal(n, voice.Pull(unheard.AsSpan(0, n * 2), n));
+            }
+
             int[] got = new int[frames * 2];
             for (int at = 0; at < frames; at += 441)
             {

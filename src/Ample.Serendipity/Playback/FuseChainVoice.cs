@@ -208,7 +208,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         {
             if (!seen.Add(v)) return;
             if (v.SourceBlock is { } source) all.Add(source);
-            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, SwapInput w => [w.Current], _ => [] };
+            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, SwapInput w => [w.Current], _ => [] };
             foreach (FuseChainVoice u in under) Walk(u);
             if (SharedBranch.Under(v) is { } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
@@ -254,13 +254,18 @@ public sealed partial class FuseChainVoice : IAudioVoice
 
     /// <summary>Gets the rings under the chain, all the way down (W10; off the audio thread, it allocates).</summary>
     /// <returns>The branches rendered ahead.</returns>
-    public IReadOnlyList<FuseBranch> Branches()
+    public IReadOnlyList<FuseBranch> Branches() => Branches(throughSwaps: false);
+
+    /// <summary>Gets the rings under the chain, all the way down, and with <paramref name="throughSwaps"/> also under the branch each Pulse swap plays now.</summary>
+    /// <param name="throughSwaps">Whether to look into the branch a swap plays (it changes on a bar line: for a look, not for filling).</param>
+    /// <returns>The branches rendered ahead.</returns>
+    public IReadOnlyList<FuseBranch> Branches(bool throughSwaps)
     {
         List<FuseBranch> all = [];
         void Walk(FuseChainVoice v)
         {
-            IReadOnlyList<FuseBranch?> rings = v.input switch { MixSource m => m.Rings, SendSource s => s.Rings, _ => [] };
-            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, _ => [] };
+            IReadOnlyList<FuseBranch?> rings = v.input switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, _ => [] };
+            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] };
             for (int i = 0; i < under.Count; i++)
             {
                 if (i < rings.Count && rings[i] is { } r) all.Add(r);
@@ -268,6 +273,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
             }
 
             if (SharedBranch.Under(v) is { First: true } shared) Walk(shared.Branch);   // PULSE2: a branch read in several places, once
+            if (throughSwaps && v.input is SwapInput swap) Walk(swap.Current);
 
             foreach (Stage s in Volatile.Read(ref v.stages))
             {
@@ -291,8 +297,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         void Walk(FuseChainVoice v)
         {
             if (v.PlainTake is { FirstTake: { } take }) all.Add(take);
-            IReadOnlyList<FuseBranch?> rings = v.input switch { MixSource m => m.Rings, SendSource s => s.Rings, _ => [] };
-            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, _ => [] };
+            IReadOnlyList<FuseBranch?> rings = v.input switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, _ => [] };
+            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] };
             for (int i = 0; i < under.Count; i++)
             {
                 if (i >= rings.Count || rings[i] is null) Walk(under[i]);
@@ -317,7 +323,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         List<(string, BlockMeter)> all = [];
         void Walk(FuseChainVoice v)
         {
-            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, _ => [] };
+            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] };
             foreach (FuseChainVoice u in under) Walk(u);
             if (SharedBranch.Under(v) is { First: true } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
@@ -340,8 +346,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         get
         {
             int most = 0;
-            IReadOnlyList<FuseBranch?> rings = input switch { MixSource m => m.Rings, SendSource s => s.Rings, _ => [] };
-            IReadOnlyList<FuseChainVoice> under = input switch { MixSource m => m.Voices, SendSource s => s.Voices, _ => [] };
+            IReadOnlyList<FuseBranch?> rings = input switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, _ => [] };
+            IReadOnlyList<FuseChainVoice> under = input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] };
             for (int i = 0; i < under.Count; i++) most = Math.Max(most, (i < rings.Count && rings[i] is { } r ? r.CapacityFrames : 0) + under[i].AheadFrames);
             if (SharedBranch.Under(this) is { } shared) most = Math.Max(most, shared.Branch.AheadFrames);
             foreach (Stage s in Volatile.Read(ref stages))
@@ -391,7 +397,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
     /// <returns>True when a pull would find frames everywhere.</returns>
     public bool Ready()
     {
-        bool sums = (input is not MixSource m || m.Ready()) && (input is not SendSource sent || sent.Ready());
+        bool sums = (input is not MixSource m || m.Ready()) && (input is not SendSource sent || sent.Ready()) && (input is not JoinSource joined || joined.Ready());
         if (input.Contiguous() <= 0 || !sums) return false;
         foreach (Stage s in Volatile.Read(ref stages))
         {
@@ -586,7 +592,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
             bool isFloat = inputFloat;   // ample 2: the run holds float bit patterns (FloatBits) until a block that reads 16 bits reads it
             foreach (Stage held in now)
             {
-                Stage stage = Turned(held);
+                Stage stage = Turned(held, isFloat);
                 float inPeak = Peak(Steps(s, isFloat));
                 long began = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (stage.Effect is IFloatStreamingEffect floating && floating.TakesFloat(isFloat))
@@ -686,12 +692,29 @@ public sealed partial class FuseChainVoice : IAudioVoice
         bool was = FuseWorkers.BeginWait();   // W10: off the audio thread a ring is waited for, so the warm-up hears every branch
         try
         {
-            return PrimeAt(frame, timeoutMs) & FillAhead(timeoutMs);
+            bool warm = PrimeAt(frame, timeoutMs);
+            FuseChainHost.Trace?.Invoke("prime: warm " + (warm ? "done" : "timed out"));
+            bool filled = FillAhead(Math.Max(timeoutMs, FuseBranch.BackgroundMs * 3));   // a deeper ring (the start buffer) gets the time to fill
+            FuseChainHost.Trace?.Invoke("prime: filled " + filled);
+            return warm & filled;
         }
         finally
         {
             FuseWorkers.EndWait(was);
         }
+    }
+
+    // how long a warm-up waits at most for its branches to reach the place (the seek), apart from the warm-up's own time
+    private const int SeekPatienceMs = 20000;
+
+    private static bool AnySeeking(IReadOnlyList<FuseBranch> branches)
+    {
+        for (int i = 0; i < branches.Count; i++)
+        {
+            if (branches[i].Seeking) return true;
+        }
+
+        return false;
     }
 
     private bool PrimeAt(long frame, int timeoutMs)
@@ -703,24 +726,41 @@ public sealed partial class FuseChainVoice : IAudioVoice
         expected = here - back;
         warmUntil = here;
         int[] scratch = new int[4096 * channels];
-        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew(), all = System.Diagnostics.Stopwatch.StartNew();
+        IReadOnlyList<FuseBranch> branches = Branches();
+        long pulled = 0, ringWait = 0, seekWait = 0;
+        // the branches move to the place on the workers first (a pull would wait for them inside, on the warm-up's clock): the seek is not the warm-up
+        long seekStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (AnySeeking(branches) && all.ElapsedMilliseconds < SeekPatienceMs) Thread.Sleep(1);
+        seekWait = System.Diagnostics.Stopwatch.GetTimestamp() - seekStart;
+        clock.Restart();
         priming = true;
         try
         {
-            while (warmUntil >= 0 && clock.ElapsedMilliseconds < timeoutMs)
+            while (warmUntil >= 0 && clock.ElapsedMilliseconds < timeoutMs && all.ElapsedMilliseconds < SeekPatienceMs)
             {
                 if (!Ready())
                 {
+                    // the time a branch still moves to the place is the seek, not a slow warm-up: given up there, the cold start below sought every
+                    // branch again (Transcendence at 3:00: 1.7 s more, 2026-12-16)
+                    long slept = System.Diagnostics.Stopwatch.GetTimestamp();
+                    bool seeking = AnySeeking(branches);
+                    if (seeking) clock.Restart();
                     Thread.Sleep(1);
+                    long waited = System.Diagnostics.Stopwatch.GetTimestamp() - slept;
+                    if (seeking) seekWait += waited;
+                    else ringWait += waited;
                     continue;
                 }
 
-                Pull(scratch, 4096);
+                pulled += Pull(scratch, 4096);
             }
         }
         finally
         {
             priming = false;
+            double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            FuseChainHost.Trace?.Invoke($"prime: {pulled} of {back} frames in {all.ElapsedMilliseconds} ms; {Ms(seekWait):0} ms waiting for seeks, {Ms(ringWait):0} ms for rings");
         }
 
         if (warmUntil < 0)
@@ -741,9 +781,20 @@ public sealed partial class FuseChainVoice : IAudioVoice
     private bool Jumped(long to, Stage[] now)
     {
         warmUntil = -1;
-        if (to == 0 || to == input.LapStart) return false;   // Z60: a lap of a loop that starts in the song rings on, as a lap from the start does
+        if (to == 0 || to == input.LapStart)
+        {
+            // Z60: a lap of a loop that starts in the song rings on, as a lap from the start does; a plugin that syncs to the song is told the lap's first frame
+            foreach (Stage lap in now)
+            {
+                if (lap.Effect is IPlaceAwareEffect wrapped) wrapped.Wrapped(to);
+            }
+
+            return false;
+        }
+
         foreach (Stage stage in now)
         {
+            if (stage.Effect is IPlaceAwareEffect placed) placed.SetPlace(to);   // a plugin that syncs to the song knows where it starts
             stage.Effect.Reset();
             stage.KeyDelay?.Clear();
             stage.FadeLeft = 0;   // what rang before the jump is gone, the old twin with it
@@ -772,6 +823,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         input.SeekTo(frame);
         foreach (Stage s in Volatile.Read(ref stages))
         {
+            if (s.Effect is IPlaceAwareEffect placed) placed.SetPlace(frame);
             s.Effect.Reset();
             s.KeyDelay?.Clear();
             s.FadeLeft = 0;
@@ -797,6 +849,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
             InstrumentInput played => [],
             MixSource mix => mix.Voices,
             SendSource send => send.Voices,
+            JoinSource join => join.Voices,
             SwapInput swap => [swap.Current],   // PULSE2: a branch that came in on its own plays live notes too
             _ => [],
         };
@@ -819,6 +872,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         InstrumentInput i => i.Instrument.LengthFrames,
         MixSource m => m.LoopFrames,   // the target's length when it rings on past the sum (the master's tail)
         SendSource s => s.Voices.Count > 0 ? s.Voices[0].LoopFrames : 0,
+        JoinSource j => j.TotalFrames,   // every part and the gaps: longer than the song
         _ => 0,
     };
 
@@ -923,6 +977,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
             {
                 MixSource mix => mix.Voices,
                 SendSource send => send.Voices,
+                JoinSource join => join.Voices,
                 _ => [],
             };
             foreach (FuseChainVoice v in under) below = Math.Max(below, v.TreeLatencyFrames);
@@ -936,8 +991,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         }
     }
 
-    // the stage as it is heard now (the audio thread): a turn that waits is applied first; no allocation
-    private Stage Turned(Stage stage)
+    // the stage as it is heard now (the audio thread): a turn that waits is applied first; no allocation. runFloat: the run that reaches it holds floats
+    private Stage Turned(Stage stage, bool runFloat)
     {
         Knob knob = stage.Turn;
         if (Volatile.Read(ref knob.Next) is not null && Interlocked.Exchange(ref knob.Next, null) is { } fresh)
@@ -945,8 +1000,9 @@ public sealed partial class FuseChainVoice : IAudioVoice
             if (stage.Effect is not IRetunableEffect twin || !twin.TryRetune(fresh))
             {
                 Interlocked.Add(ref latencyChange, fresh.LatencyFrames - stage.Effect.LatencyFrames);
-                // P1c: the old twin fades out beside the new one when both are heard at the same place (same latency, no key, 16-bit samples)
-                bool fade = fresh.LatencyFrames == stage.Effect.LatencyFrames && stage.Key is null && stage.Effect is not IFloatStreamingEffect && fresh is not IFloatStreamingEffect;
+                // P1c: the old twin fades out beside the new one when both are heard at the same place (same latency, no key, 16-bit samples). A twin that
+                // has a float path but runs on 16-bit samples here (a delay in a 16-bit song) fades too
+                bool fade = fresh.LatencyFrames == stage.Effect.LatencyFrames && stage.Key is null && !RunsFloat(stage.Effect, runFloat) && !RunsFloat(fresh, runFloat);
                 stage.Old = fade ? stage.Effect : null;
                 stage.FadeLeft = fade ? fadeFrames : 0;
                 stage.Effect = fresh;
@@ -955,6 +1011,9 @@ public sealed partial class FuseChainVoice : IAudioVoice
 
         return stage;
     }
+
+    // whether the render loop runs this twin on floats (the same test it makes)
+    private static bool RunsFloat(IStreamingEffect effect, bool runFloat) => effect is IFloatStreamingEffect floating && floating.TakesFloat(runFloat);
 
     // a turn of a knob that waits for the audio thread
     private sealed class Knob

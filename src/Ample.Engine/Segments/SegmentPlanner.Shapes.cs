@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using Ample.Audio.Engine;
-using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
 
@@ -68,6 +67,7 @@ internal sealed partial class SegmentPlanner
     // the bar where an input of a timeline block starts (BuildEngine.PlacedAt), in frames; 0 for an input that is padded to the song
     private long PlacedShift(BlockNode owner, FromLine from)
     {
+        if (owner.Type == "join") return JoinStartOf(owner, from);   // a join places its inputs one after the other, not at a bar
         int placed = BuildEngine.PlacedAt(doc, spec, owner, from);
         return placed > 0 ? (long)(placed - 1) * Bar : 0;
     }
@@ -80,7 +80,7 @@ internal sealed partial class SegmentPlanner
     /// </summary>
     private long EffectShift(BlockNode block)
     {
-        if (BlockTiming.IsTimeline(block) || StreamingInstruments.Types.Contains(block.Type)) return 0;
+        if (BlockTiming.IsTimeline(block) || InstrumentLike(block)) return 0;
         long shift = 0;
         foreach (FromLine f in block.Froms.Where(f => !f.Disabled))
         {
@@ -102,7 +102,7 @@ internal sealed partial class SegmentPlanner
 
     // the window of an effect with at/for after a mixer, a bus or the master (EffectWindow, ample 3): Build makes it a placed effect on its own bars
     private (int At, int Bars)? Window(BlockNode block) =>
-        StreamingInstruments.Types.Contains(block.Type) ? null : EffectWindow.Of(block, doc.Blocks, AmpleVersions.Of(doc));
+        InstrumentLike(block) ? null : EffectWindow.Of(block, doc.Blocks, AmpleVersions.Of(doc));
 
     // whether Build cuts the input of the effect to its own bars: it is placed at another bar than its input, or it has a window after an arranged sound
     private bool Cropped(BlockNode block) => EffectShift(block) != 0 || Window(block) is not null;
@@ -132,7 +132,7 @@ internal sealed partial class SegmentPlanner
     }
 
     /// <summary>Whether the block sums or blends several inputs frame by frame, with no memory and no look-ahead (a mixer, a bus, a crossfade).</summary>
-    private static bool IsSumming(BlockNode block) => block.Type is "mixer" or "bus" or "crossfade";
+    private static bool IsSumming(BlockNode block) => block.Type is "mixer" or "bus" or "crossfade" or "send" or "join";
 
     // the shape the planner plays: no control on it, and only the inputs it knows (a mixer's in1..in16, a crossfade's a and b); anything else is refused, not guessed
     private static void RefuseMixShape(BlockNode block)
@@ -142,6 +142,18 @@ internal sealed partial class SegmentPlanner
             if (block.ControlRefs.Count > 0) throw new NotSupportedException($"{block.Name}: the planner takes no control on a crossfade");
             string[] known = ["a", "b"];
             if (block.Froms.Any(f => !f.Disabled && !known.Contains(f.Input))) throw new NotSupportedException($"{block.Name}: a crossfade has only the inputs a and b");
+            return;
+        }
+
+        if (block.Type == "send")
+        {
+            RefuseSendShape(block);
+            return;
+        }
+
+        if (block.Type == "join")
+        {
+            RefuseJoinShape(block);
             return;
         }
 
@@ -188,6 +200,7 @@ internal sealed partial class SegmentPlanner
         StringBuilder key = new();
         foreach (Part part in block.Parts) key.Append("\npart=").Append(part.At).Append(':').Append(part.Length);   // a placed crossfade has its length from it
         foreach (var p in block.Parameters.OrderBy(p => p.Name, StringComparer.Ordinal)) key.Append('\n').Append(p.Name).Append('=').Append(p.Value);
+        if (block.Type == "send") key.Append("\noutput=").Append(SendOutput(block));   // its two outputs are two sounds
         foreach (FromLine f in block.Froms.Where(f => !f.Disabled).OrderBy(f => f.Input, StringComparer.Ordinal))
         {
             key.Append("\nin:").Append(f.Input).Append('@').Append(PlacedShift(block, f)).Append('=').Append(input(f));

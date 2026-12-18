@@ -45,7 +45,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         long l = 0, r = 0;
         foreach (Sf2Voice voice in note)
         {
-            if (!voice.Next(ref f) || !f.Heard) continue;
+            if (!voice.Next(ref f, lean: true) || !f.Heard) continue;
             l += f.Left;
             r += f.Right;
         }
@@ -122,6 +122,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
     public void RenderFloat(Span<float> interleaved, int frames, int channels)
     {
         if (!floats) throw new InvalidOperationException("this twin gives no floats");
+        foreach (Part part in parts) part.PrepareBlock((int)Position, frames);
         for (int i = 0; i < frames; i++, Position++)
         {
             int at = (int)Position;
@@ -183,6 +184,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
 
         TakeLive();
         bend.Begin(frames, 48000);   // the smoothing only needs the rate roughly
+        foreach (Part part in parts) part.PrepareBlock((int)Position, frames);
         Sf2Frame f = default;
         for (int i = 0; i < frames; i++, Position++)
         {
@@ -225,7 +227,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
                     long nl = 0, nr = 0;
                     foreach (Sf2Voice voice in note)
                     {
-                        if (!voice.Next(ref f) || !f.Heard) continue;
+                        if (!voice.Next(ref f, lean: true) || !f.Heard) continue;
                         nl += f.Left;
                         nr += f.Right;
                         liveLeft += fading[k] > 0 ? f.Left * fading[k] / Fade : f.Left;
@@ -306,6 +308,8 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         }
     }
 
+    private const int BlockFrames = 1024;   // the frames summed voice by voice at a time (Part.PrepareBlock)
+
     /// <summary>One GM take: its voices by start, the level and the end fade it learned in its dry pass, its limiter.</summary>
     private sealed class Part
     {
@@ -320,6 +324,10 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         private readonly bool floats;
         private int activeCount;
         private int next;
+        private readonly long[] blockLeft = new long[BlockFrames], blockRight = new long[BlockFrames];   // the sums of a block, voice by voice (PrepareBlock)
+        private int blockFrom, blockCount;
+        private long[][] groupLeft = [], groupRight = [];   // the sums of each group of voices when a block is split over threads
+        private bool[]? ended;   // per active voice: whether it ended in the split block
 
         public Part(Sf2Plan plan, TwinMeasure? known, bool floats = false)
         {
@@ -358,7 +366,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
                         }
                     }
 
-                    (long l, long r, long refLeft, long refRight) = Sum(at);
+                    (long l, long r, long refLeft, long refRight) = Sum(at, lean: false);
                     peak = Math.Max(peak, Math.Max(Math.Abs(refLeft), Stereo ? Math.Abs(refRight) : 0));
                     int tail = at - (length - watched);
                     if (tail >= 0)
@@ -466,8 +474,103 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
             return peak;
         }
 
+        /// <summary>Sums the voices of the frames from <paramref name="from"/> one voice at a time (each voice runs its frames in a row, which keeps its
+        /// state in the cache); the frames then read the sums. A voice is a function of its own age and the sums are whole numbers, so the order changes
+        /// nothing: the samples are those of frame by frame (live only, where the reference sums are not read).</summary>
+        public void PrepareBlock(int from, int count)
+        {
+            count = Math.Min(count, BlockFrames);
+            Array.Clear(blockLeft, 0, count);
+            Array.Clear(blockRight, 0, count);
+            int to = from + count;
+            while (next < voices.Length && voices[next].Start < to) active[activeCount++] = next++;
+            if (activeCount >= VoiceSplit.At && VoiceSplit.MayOnThisThread)
+            {
+                SumSplit(from, to);
+                blockFrom = from;
+                blockCount = count;
+                return;
+            }
+
+            Sf2Frame f = default;
+            for (int i = 0; i < activeCount; i++)
+            {
+                Sf2Voice v = voices[active[i]];
+                bool ended = false;
+                for (int at = Math.Max(from, v.Start); at < to; at++)
+                {
+                    if (!v.Next(ref f, lean: true)) { ended = true; break; }
+                    if (!f.Heard) continue;
+                    blockLeft[at - from] += f.Left;
+                    blockRight[at - from] += f.Right;
+                }
+
+                if (ended) active[i--] = active[--activeCount];
+            }
+
+            blockFrom = from;
+            blockCount = count;
+        }
+
+        // the voices of a block over threads (plan/pulse/heavy-branches.md A): each group sums its own voices into its own buffers, and the groups are added
+        // after; the sums are whole numbers, so the samples are those of one thread. The voices that ended leave the active list afterwards.
+        private void SumSplit(int from, int to)
+        {
+            int n = activeCount, count = to - from;
+            int groups = Math.Clamp(n / VoiceSplit.PerGroup, 2, VoiceSplit.MaxGroups);
+            if (groupLeft.Length < groups)
+            {
+                groupLeft = [.. Enumerable.Range(0, groups).Select(_ => new long[BlockFrames])];
+                groupRight = [.. Enumerable.Range(0, groups).Select(_ => new long[BlockFrames])];
+            }
+
+            ended ??= new bool[active.Length];
+            Parallel.For(0, groups, g =>
+            {
+                long[] l = groupLeft[g], r = groupRight[g];
+                Array.Clear(l, 0, count);
+                Array.Clear(r, 0, count);
+                Sf2Frame f = default;
+                for (int i = g * n / groups; i < (g + 1) * n / groups; i++)
+                {
+                    Sf2Voice v = voices[active[i]];
+                    ended[i] = false;
+                    for (int at = Math.Max(from, v.Start); at < to; at++)
+                    {
+                        if (!v.Next(ref f, lean: true))
+                        {
+                            ended[i] = true;
+                            break;
+                        }
+
+                        if (!f.Heard) continue;
+                        l[at - from] += f.Left;
+                        r[at - from] += f.Right;
+                    }
+                }
+            });
+
+            for (int g = 0; g < groups; g++)
+            {
+                long[] l = groupLeft[g], r = groupRight[g];
+                for (int k = 0; k < count; k++)
+                {
+                    blockLeft[k] += l[k];
+                    blockRight[k] += r[k];
+                }
+            }
+
+            for (int i = n - 1; i >= 0; i--)
+            {
+                if (ended[i]) active[i] = active[--activeCount];
+            }
+
+            VoiceSplit.Counted();
+        }
+
         public void Restart()
         {
+            blockCount = 0;
             next = 0;
             activeCount = 0;
             foreach (Sf2Voice v in voices) v.Reset();
@@ -484,7 +587,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
                 Sf2Voice v = voices[index];
                 int steps = frame - Math.Max(0, v.Start);   // a voice joins at its start, or at frame 0 when it began before the take
                 if (steps >= v.Frames) continue;   // over before the frame: the sum would have dropped it
-                for (int i = 0; i < steps; i++) v.Next(ref skipped);
+                for (int i = 0; i < steps; i++) v.Next(ref skipped, lean: true);
                 active[activeCount++] = index;
             }
         }
@@ -492,7 +595,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         /// <summary>The take's samples at a frame, with the live notes added before the level (they sound at the take's level).</summary>
         public (short Left, short Right) Frame(int at, long liveLeft, long liveRight)
         {
-            (long l, long r, _, _) = Sum(at);
+            (long l, long r, _, _) = Sum(at, lean: true);
             l = Level(l + liveLeft);
             r = Level(r + liveRight);
             int k = at - (length - fade);
@@ -509,7 +612,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         /// <summary>The take's samples at a frame in a float take (<c>SampledInstruments.Gm.FloatOut</c>): the sums times the level factor, then the end fade, at the 16-bit scale.</summary>
         public (double Left, double Right) FrameFloat(int at)
         {
-            (long l, long r, _, _) = Sum(at);
+            (long l, long r, _, _) = Sum(at, lean: true);
             double factor = unity > 0 ? 16423.0 / unity : 1.0;
             double left = l * factor, right = r * factor;
             int k = at - (length - fade);
@@ -525,15 +628,17 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         private long Level(long v) => unity > 0 ? v * 16423 / unity : v;
 
         // the voices that sound at a frame, summed (sound and reference); a voice joins at its start and leaves when it ends
-        private (long Left, long Right, long ReferenceLeft, long ReferenceRight) Sum(int at)
+        private (long Left, long Right, long ReferenceLeft, long ReferenceRight) Sum(int at, bool lean)
         {
+            int k = at - blockFrom;
+            if (k >= 0 && k < blockCount) return (blockLeft[k], blockRight[k], 0, 0);   // summed already, voice by voice (the reference is not asked for live)
             while (next < voices.Length && voices[next].Start <= at) active[activeCount++] = next++;
             long l = 0, r = 0, refLeft = 0, refRight = 0;
             Sf2Frame f = default;
             for (int i = 0; i < activeCount; i++)
             {
                 Sf2Voice v = voices[active[i]];
-                if (v.Next(ref f))
+                if (v.Next(ref f, lean))
                 {
                     if (!f.Heard) continue;
                     l += f.Left;

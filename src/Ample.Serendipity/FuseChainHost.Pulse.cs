@@ -71,6 +71,7 @@ public sealed partial class FuseChainHost
             // the tree never came: the pause and the place held for it are let go, so the next Play or seek starts clean
             pausedWhileMade = null;
             seekTarget = null;
+            pendingSeek = null;
             Log("error", failure + e.Message, null);
             StatusChanged?.Invoke(failure + e.Message);
         }
@@ -78,8 +79,9 @@ public sealed partial class FuseChainHost
 
     // Z115: the master of a song from the model of its last check when no check is running (a parse of a big song took 0.3 to 0.5 s of the UI
     // thread at Play); a song that is being checked is parsed here
-    private static BlockNode? MasterOf(IFuseProject current, SongDocument song) =>
-        (song.Parsed is { } checkedModel && !song.IsChecking ? checkedModel : current.Parse(song.Text)).Blocks
+    // (or from the parse the notes made on open kept for this text: no parse on the UI thread then either)
+    private BlockNode? MasterOf(IFuseProject current, SongDocument song) =>
+        (song.Parsed is { } checkedModel && !song.IsChecking ? checkedModel : pulseProject?.KnownParse(song.Text) ?? current.Parse(song.Text)).Blocks
             .FirstOrDefault(b => b.Type == "master" && !b.Skipped);
 
     // every tree is made through here: in Pulse the background builds wait meanwhile (they would take cores from it, and the tree's notes come first)
@@ -97,6 +99,16 @@ public sealed partial class FuseChainHost
         }
     }
 
+    // the parse that Pulse made for the notes pass, for the tree that is made next from the same text (taken once)
+    private (string Text, AmpleDocument Parsed)? preparsed;
+
+    private AmpleDocument? TakePreparsed(string text)
+    {
+        (string Text, AmpleDocument Parsed)? kept = preparsed;
+        preparsed = null;
+        return kept is { } k && k.Text == text ? k.Parsed : null;
+    }
+
     private async Task ListenPreparedAsync(SongDocument song, string block, string? limitReason, long startFrame, int cut, bool soon, bool seek)
     {
         PulseProject? held = pulse ? Project() as PulseProject : null;
@@ -104,7 +116,10 @@ public sealed partial class FuseChainHost
         if (held is not null)
         {
             string pulseText = song.Text;
-            AmpleDocument parsed = await Task.Run(() => held.ParseForPlay(pulseText));   // Z115: a parse of a big song is 0.3 to 0.5 s, off the UI thread
+            Trace?.Invoke("prepared: start");
+            AmpleDocument parsed = await Task.Run(() => held.ParseForPlay(pulseText));
+            Trace?.Invoke("prepared: parsed");   // Z115: a parse of a big song is 0.3 to 0.5 s, off the UI thread
+            preparsed = (pulseText, parsed);   // the tree below uses this parse: a second one cost 1.5 s of a cold start
             StreamTiming timing0 = FusePlan.TimingOf(parsed, 1);
             held.SilentRate = timing0.SongRate;
             held.SilentFrames = (long)SongBars(parsed) * timing0.SamplesPerBar;   // as long as a block take that is not placed
@@ -114,17 +129,22 @@ public sealed partial class FuseChainHost
             // a branch comes in on the first bar line at least half a second ahead (the rings of the tree read ahead of what is heard)
             held.NextLine = () => ToChain(
                 StudioTransport.TakeFrameAt(StudioTransport.NextBarLine(StudioAudioOutput.Shared.FramesPlayed + (deviceRate / 2))), songRate, deviceRate);
-            // at the song's very start a bar line is a whole bar of silence away: in the first bar a branch that is ready comes in at once, where it is
+            // at the song's very start a bar line is a whole bar of silence away: in the first bar a branch that is ready comes in at once, where it is;
+            // later on the first bar line after the frame the branch plays now (its rings read ahead of what is heard, more than the half second)
             long firstBar = timing0.SamplesPerBar;
-            held.BranchLine = startFrame == 0
-                ? frame => frame < firstBar ? frame + (songRate / 20) : held.NextLine()
-                : null;
+            bool fromStart = startFrame == 0;
+            PulseComeIn comeIn = session() is StudioSession open ? (await open.PulseOptionsAsync(parsed)).ComeIn : PulseComeIn.Bar;   // a remote project: on the bar
+            held.BranchLine = frame => ComeInLine(comeIn, frame, held.NextLine(), firstBar, fromStart, songRate);
+            held.FadeInFrames = comeIn == PulseComeIn.Fade ? songRate * FadeInMs / 1000 : 0;
             held.BeginTree();
             held.Hold(true);
             // W15: the notes of every note block and the takes in the cache in one pass; when nothing plays yet it may hold the start only a moment,
             // what it has not found by then plays silent (RENDER) and comes in on a bar line when the pass lands
-            Task prepared = held.Prepare(song.Path, song.Text, NotesOf(parsed));
-            await Task.WhenAny(prepared, Task.Delay(voice is null ? PassWaitMs : 60_000));
+            Task prepared = held.Prepare(song.Path, song.Text, PassOf(parsed));
+            // a remake while a tree plays waits for the pass (the old tree plays on meanwhile); a jump does not: the old tree plays the old place, and a
+            // jump during the first pass waited for all of it (7.4 s on a cold Transcendence)
+            await Task.WhenAny(prepared, Task.Delay(QuickStart(voice is null, seek) ? PassWaitMs : 60_000));
+            Trace?.Invoke(prepared.IsCompleted ? "prepared: pass done" : "prepared: pass still runs");
         }
 
         // the first start of Pulse may not wait for a slow branch (a SoundFont, a sample set): what is not made a moment after the pass plays silent
@@ -135,7 +155,7 @@ public sealed partial class FuseChainHost
             return;   // stopped while the notes were prepared
         }
 
-        PulseStart? start = held is not null && voice is null ? new PulseStart(Task.Delay(StartWaitMs), held) : null;
+        PulseStart? start = held is not null && QuickStart(voice is null, seek) ? new PulseStart(Task.Delay(StartWaitMs), held) : null;
         StartBy.Value = start;
         try
         {
@@ -154,6 +174,12 @@ public sealed partial class FuseChainHost
     internal const int StartWaitMs = 1500;
 
     /// <summary>How long Pulse lets the one pass hold the first start (PULSE2: the notes come in per block now, so the tree need not wait for all).</summary>
+    /// <summary>Whether a Pulse tree starts as soon as it can (what is not ready plays silent and comes in on a bar line): nothing plays yet, or a jump.</summary>
+    /// <param name=nothingPlays>Whether no tree plays.</param>
+    /// <param name=jump>Whether the tree is made for a jump.</param>
+    /// <returns>True for a quick start; false for a remake while a tree plays, which waits for the pass.</returns>
+    internal static bool QuickStart(bool nothingPlays, bool jump) => nothingPlays || jump;
+
     internal static int PassWaitMs { get; set; } = 300;   // measured: 1.5 s held the first sound at 3.1 s, 0.3 s gives 1.8 to 2.5 s
 
     /// <summary>The note blocks and outputs every live instrument of the song plays from (its notes input; a midi-render's sequence too).</summary>
@@ -168,6 +194,18 @@ public sealed partial class FuseChainHost
             foreach (FromLine f in b.Froms.Where(f => !f.Disabled && (f.Input == "notes" || (b.Type == "midi-render" && f.Input == "sequence")))) found.Add((f.Block, f.Output));
         }
 
+        return found;
+    }
+
+    /// <summary>What the one pass builds: the notes of every live instrument and the controls a block reads (their takes are then in the cache, so
+    /// the host reads a control and builds none: a build of the session per control took 8 to 24 s on Transcendence, 2026-12-17).</summary>
+    /// <param name="parsed">The song.</param>
+    /// <returns>The blocks and outputs.</returns>
+    internal static IReadOnlyCollection<(string Block, string Output)> PassOf(AmpleDocument parsed)
+    {
+        ArgumentNullException.ThrowIfNull(parsed);
+        HashSet<(string, string)> found = [.. NotesOf(parsed)];
+        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped)) foreach (ControlRef c in b.ControlRefs) found.Add((c.Block, c.Output));
         return found;
     }
 
@@ -237,6 +275,7 @@ public sealed partial class FuseChainHost
         long at = (long)(plan.PlacedBar - 1) * FusePlan.TimingOf(parsed, rate).SamplesPerBar;   // the build's range starts at bar 1
         int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
         long length = bottom is TailedInput tailed ? tailed.TotalFrames   // Z99: the tail is part of what is placed
+            : bottom is JoinSource joined ? joined.TotalFrames   // every part of a join and the gaps
             : bottom.FirstTake?.LengthFrames ?? (bottom as InstrumentInput)?.Instrument.LengthFrames ?? long.MaxValue;
         if (parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Parts: [var part] }) length = Math.Min(length, (long)part.Length * spb);   // its own bars
         bottom = new PlacedInput(bottom, at, length);
@@ -260,11 +299,13 @@ public sealed partial class FuseChainHost
             Dictionary<string, string> took = new(StringComparer.Ordinal);
             List<(string Block, BlockMeter Meter)>? held = meterSink is null ? null : [];
             helds[i] = held;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             FuseChainVoice? v = await Task.Run(() =>
             {
                 if (held is not null) HeldMeters.Value = held;
                 return SubVoiceAsync(current, path, text, parsed, p.Value, rate, channels, mine, took);
             });
+            Trace?.Invoke($"branch {p.Value.Target}: {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms");
             if (v is not null && held is not null)
             {
                 v.Heard = () =>
@@ -282,6 +323,7 @@ public sealed partial class FuseChainHost
         {
             // Pulse, the first start: a branch that is not made by the deadline plays silent and comes in on its own when it is made
             await Task.WhenAny(Task.WhenAll(jobs), start.Deadline);
+            Trace?.Invoke($"deadline: {jobs.Count(j => !j.IsCompleted)} of {jobs.Length} branches late");
             for (int i = 0; i < jobs.Length; i++)
             {
                 if (jobs[i].IsCompleted) continue;
@@ -423,7 +465,8 @@ public sealed partial class FuseChainHost
             string? Value(string name) => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
             bool placed = (Value("pan") ?? "c").Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(p => p is not ("c" or "centre" or "center" or "0"))
                 || Value("channels") == "stereo";
-            mono = Value("channels") == "mono" || (inputs.Values.All(i => ExpectedMono(parsed, spec, i)) && !placed);   // as BottomAsync decides
+            mono = mixer.Type == "join" ? Ample.Audio.Engine.ChannelMode.Of(mixer, parsed) == "mono"   // a join's file is stereo, whatever goes in
+                : Value("channels") == "mono" || (inputs.Values.All(i => ExpectedMono(parsed, spec, i)) && !placed);   // as BottomAsync decides
         }
         else
         {
@@ -446,7 +489,15 @@ public sealed partial class FuseChainHost
     private IFuseProject? Project()
     {
         if (session() is not { } current) return null;
-        if (!pulse) return current;
+        return pulse ? PulseOf(current) : current;
+    }
+
+    /// <summary>Files of the project changed on the disk (a sample, an imported song): Pulse makes its pass and controls again at the next ask.</summary>
+    public void FilesChanged() => pulseProject?.FilesChanged();
+
+    // the Pulse project of the open project, made once per project (Play in Pulse and the notes made when a song is opened share it)
+    private PulseProject PulseOf(IFuseProject current)
+    {
         if (!ReferenceEquals(pulseProject?.Inner, current))
         {
             pulseProject?.Cancel();
@@ -456,6 +507,112 @@ public sealed partial class FuseChainHost
         }
 
         return pulseProject;
+    }
+
+    /// <summary>
+    /// Makes the notes of a song that is opened or chosen in the background (the one notes pass of Pulse), so a later Play in Pulse finds the pass
+    /// running or done instead of starting it. Nothing while something plays (the pass of a new text would end the tree's pass).
+    /// </summary>
+    /// <param name="song">The song.</param>
+    /// <returns>The work, or null when nothing is started.</returns>
+    public Task? WarmNotes(SongDocument song)
+    {
+        ArgumentNullException.ThrowIfNull(song);
+        if (!WarmNotesOn) return null;
+        System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        string name = System.IO.Path.GetFileName(song.Path);
+        (string Path, string Text) asked = (song.Path, song.Text);
+        Task? work = WarmNotes(song.Path, song.Text, (seconds, count, levels) => ui.BeginInvoke(() =>
+        {
+            // the song asked several times (opened, chosen, checked) waits for one pass: it is said once (it was said four times)
+            if (notesSaid == asked) return;
+            notesSaid = asked;
+            Log("info", $"Pulse: the notes of {name} are made ({count} blocks, {levels} SoundFont levels, {seconds:0.0} s).", null);
+            if (!Sounding) StatusChanged?.Invoke($"Notes ready: {name} ({count} blocks, {levels} SoundFont levels, {seconds:0.0} s)");
+        }));
+        if (work is not null) StatusChanged?.Invoke($"Notes: {name}…");
+        return work;
+    }
+
+    private (string Path, string Text)? notesSaid;   // the song and text whose notes were said last
+
+    /// <summary>Gets or sets whether a song's notes are made when it is opened (AMPLE_PULSE_WARM=0 switches it off).</summary>
+    internal static bool WarmNotesOn { get; set; } = Environment.GetEnvironmentVariable("AMPLE_PULSE_WARM") != "0";
+
+    /// <summary>
+    /// Makes the twin of every SoundFont block of a song once and drops it, so its dry pass (the level Build gives its take, 4 to 10 s per block on
+    /// Transcendence) is in the project's measures before Play makes the tree; the same request as the tree's (its parse, the chain's rate, the notes of
+    /// the pass), so the tree finds it by its key. One at a time: the dry pass uses several threads itself.
+    /// </summary>
+    /// <param name="current">The project.</param>
+    /// <param name="parsed">The song as Play parses it.</param>
+    /// <param name="held">The Pulse project whose pass made the notes.</param>
+    /// <returns>How many twins were made.</returns>
+    internal static int MeasureTwins(IFuseProject current, AmpleDocument parsed, PulseProject held)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(parsed);
+        ArgumentNullException.ThrowIfNull(held);
+        if (current.Measures is not { } measures) return 0;
+        int rate = ChainRate(parsed), made = 0;
+        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped && StreamingInstruments.SoundFonts.Contains(b.Type)))
+        {
+            if (b.Froms.FirstOrDefault(f => !f.Disabled && (f.Input == "notes" || (b.Type == "midi-render" && f.Input == "sequence"))) is not { } from) continue;
+            if (held.NoteBytes(from.Block + "." + from.Output) is not { } data) continue;
+            try
+            {
+                if (FuseInstruments.Create(current.Spec, current.ProjectRoot, parsed, b, data, rate, measures) is { } twin)
+                {
+                    made++;
+                    (twin as IDisposable)?.Dispose();
+                }
+            }
+#pragma warning disable CA1031 // a twin that cannot be made here is made (or refused) by the tree as before
+            catch (Exception failed)
+#pragma warning restore CA1031
+            {
+                System.Diagnostics.Trace.WriteLine($"Pulse: the twin of {b.Name} could not be measured ahead: {failed.Message}");
+            }
+        }
+
+        return made;
+    }
+
+    /// <summary>Gets the Pulse project of the open project, or null before one was made (for tests).</summary>
+    internal PulseProject? PulseNow => pulseProject;
+
+    /// <summary>The work of <see cref="WarmNotes(SongDocument)"/> for a path and a text.</summary>
+    /// <param name="path">The song.</param>
+    /// <param name="text">Its text.</param>
+    /// <param name="done">Told the seconds, the note blocks and the SoundFont twins measured when the work is done.</param>
+    /// <returns>The work, or null when nothing is started.</returns>
+    internal Task? WarmNotes(string path, string text, Action<double, int, int>? done = null)
+    {
+        if (Sounding || session() is not { } current) return null;
+        PulseProject held = PulseOf(current);
+        return Task.Run(async () =>
+        {
+            try
+            {
+                System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+                AmpleDocument parsed = held.ParseForPlay(text);
+                IReadOnlyCollection<(string Block, string Output)> notes = PassOf(parsed);
+                if (notes.Count == 0) return;
+                await held.Prepare(path, text, notes).ConfigureAwait(false);
+                int levels = MeasureTwins(current, parsed, held);
+                done?.Invoke(clock.Elapsed.TotalSeconds, notes.Count, levels);
+            }
+            catch (OperationCanceledException)
+            {
+                // another song was chosen: its pass runs now
+            }
+#pragma warning disable CA1031 // a failure here only means Play makes the notes itself, as before
+            catch (Exception failed)
+#pragma warning restore CA1031
+            {
+                System.Diagnostics.Trace.WriteLine("Pulse: the notes made on open failed: " + failed.Message);
+            }
+        });
     }
 
     // a branch came in on its own (a pool thread): the board says so; nothing else is made again
@@ -475,6 +632,37 @@ public sealed partial class FuseChainHost
     }
 
     private Coalescer<string>? pulseCameIn;
+
+    /// <summary>
+    /// The frame a Pulse branch that is ready comes in at: in the first bar of a play from the start at once (a twentieth of a second ahead), else the
+    /// first bar line after the frame its swap plays now, and never before the line a half second ahead of what is heard.
+    /// </summary>
+    /// <param name="frame">The frame the swap plays now (the tree reads ahead of what is heard).</param>
+    /// <param name="heardLine">The first bar line half a second ahead of what is heard (0 before the grid is set).</param>
+    /// <param name="barFrames">The frames of one bar of the tree.</param>
+    /// <param name="fromStart">Whether the song plays from its start.</param>
+    /// <param name="rate">The rate of the tree.</param>
+    /// <returns>The frame, after <paramref name="frame"/>.</returns>
+    /// <summary>How long <c>pulse.come-in fade</c> fades a branch in.</summary>
+    internal const int FadeInMs = 15;
+
+    /// <summary>The frame a branch that is ready comes in at, by <c>pulse.come-in</c>: on a bar line (<see cref="PulseLine"/>), or a moment after the frame the swap plays.</summary>
+    /// <param name="comeIn">The setting.</param>
+    /// <param name="frame">The frame the swap plays now.</param>
+    /// <param name="heardLine">The first bar line half a second ahead of what is heard.</param>
+    /// <param name="barFrames">Frames per bar.</param>
+    /// <param name="fromStart">Whether the tree started at the song's start.</param>
+    /// <param name="rate">The song's rate.</param>
+    /// <returns>The song frame.</returns>
+    internal static long ComeInLine(PulseComeIn comeIn, long frame, long heardLine, long barFrames, bool fromStart, int rate) =>
+        comeIn == PulseComeIn.Bar ? PulseLine(frame, heardLine, barFrames, fromStart, rate) : frame + (rate / 20);   // 50 ms: time to move the branch there
+
+    internal static long PulseLine(long frame, long heardLine, long barFrames, bool fromStart, int rate)
+    {
+        if (fromStart && frame < barFrames) return frame + (rate / 20);
+        long after = barFrames > 0 ? ((frame / barFrames) + 1) * barFrames : frame + (rate / 20);   // a line the swap has not played yet
+        return Math.Max(heardLine, after);
+    }
 
     // Pulse ends (Stop, Fuse play, listening to one block): its background builds stop
     private void EndPulse()

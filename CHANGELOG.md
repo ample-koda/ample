@@ -4,7 +4,64 @@ What reached this repository, release by release, newest first. Version
 numbers match the release tags (`ample-v<version>`). For how to migrate a song
 from an older `ample N` version, see `ample migrate` and the guide.
 
-## 0.3.0 (unreleased)
+## Unreleased
+
+### Added
+
+- **Live everything, part 1.** `import-amplet`, `miauw`, `speech` and the
+  `sequencer` (every channel kind, lanes, 16-bit and float) play live in Fuse
+  and Pulse. A `join` plays its inputs one after the other live.
+- **Plugins live: turn a knob, hear it.** Plugin effects and instruments run
+  live in Fuse and Pulse, so a knob change is heard at once. `out2` to `out5`
+  of a plugin effect and of a plugin instrument play live from the one running
+  plugin; a link to an output the plugin does not give live plays its take and
+  names that output in its reason. The project setting Safe plugin mode
+  (`settings.safePluginMode` in `.ample/project.json`) uses a fixed look-ahead
+  instead of the adaptive one.
+- **Float twins (`ample 3`).** fade, crossfade, cut, shift, splitter, send,
+  delay-llama, macro, import-audio and drum-voice play live in float;
+  `normalize` and `denoise` play live from a measurement of their whole input.
+- **Pulse.** `pulse.come-in` (`bar`, `direct` or `fade`) says how a part that
+  was not ready comes in. On a slow computer a take setting, a window of rings
+  and voices spread over threads keep the live tree going; a branch that cannot
+  keep real time stutters instead of going silent, and the time display turns
+  red while it is behind.
+- **Studio.** An export window per part, a piano roll from the code with Play,
+  editable computed notes and a channel rack. Every setting has a tooltip, and
+  plugin settings can be edited in the Studio editor.
+- **Editors.** Every keyword of the code language (helpers, types, control
+  flow, components) is coloured in the Windows Studio and on the web, from one
+  list in `spec/tokens.json`.
+- **Tools.** `tools/test-skips.mjs` (the skipped-test report of CI),
+  `tools/check-pack-mirror.mjs` and `tools/build-sample-pack-zips.mjs`.
+
+### Changed
+
+- The `variants` block is deprecated: every one gets the warning AMP2117 (it
+  builds nothing; use the variants window or `ample variants`).
+- Build: eq, bitcrusher, filter, deesser, width and duck stay float in
+  `ample 3` when their input is 16-bit.
+- SoundFont voices keep their envelope gain and sum one block at a time.
+- Documentation: every page reads its spec version from `spec/version.json`;
+  examples and demo songs are written in `ample 3`; the grammar now covers
+  helpers, types, control flow and components; the release and security pages
+  describe the current state, and every status line has a date.
+- The Studio stays quick with large songs: a knob write parses the song once
+  instead of many times, and board text and note marks no longer make the UI
+  lag.
+
+### Fixed
+
+- Pulse: a cold start parses the song once and says honestly what it waits
+  for; notes are made on open; a jump starts at once and is kept while a tree
+  is made; Stop stops; a take whose data is gone is not used; a shared branch
+  that lies far behind or ahead plays again.
+- A plugin effect places the blocks of each loop of a take correctly, also
+  after the second loop.
+- The Studio checks the migration fix when you choose it.
+- The Explorer no longer floods the UI Automation tree.
+
+## 0.3.0 (16 December 2026)
 
 The first release with `ample 3`. Pull requests #704 and #705 carry it here.
 

@@ -88,6 +88,19 @@ public sealed class KnobControl : FrameworkElement
     /// <inheritdoc />
     protected override void OnRender(DrawingContext dc)
     {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            RenderKnob(dc);
+        }
+        finally
+        {
+            RenderTrace.Note("knob", start);
+        }
+    }
+
+    private void RenderKnob(DrawingContext dc)
+    {
         double half = ActualWidth / 2;
         DrawKnob(dc, new Point(half, half), half - 8, position, Accent, ShotFocus.Shows(this));
         if (Math.Abs(ModDepth) < 0.001) return;

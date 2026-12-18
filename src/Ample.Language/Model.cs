@@ -22,7 +22,15 @@ public enum Severity
 /// <param name="EndCol">1-based exclusive end column of a replacement.</param>
 /// <param name="Risky">True when the fix changes what the song sounds like.</param>
 /// <param name="EndLine">1-based line where the replacement ends (<c>EndCol</c> counts on that line); 0 means the same line as <c>Line</c>.</param>
-public sealed record Fix(string Label, string Kind, string Text, int Line, int Col, int EndCol, bool Risky, int EndLine = 0);
+public sealed record Fix(string Label, string Kind, string Text, int Line, int Col, int EndCol, bool Risky, int EndLine = 0)
+{
+    /// <summary>
+    /// Gets whether the fix was made without its check: a migration of a parse that leaves the check out (<see cref="ParseOptions.MigrationCheck"/>). The host
+    /// checks it when it is chosen (<see cref="AmpleMigration.CheckFix"/>).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Unchecked { get; init; }
+}
 
 /// <summary>Another place that matters for a diagnostic.</summary>
 /// <param name="Line">1-based line.</param>
@@ -323,6 +331,19 @@ public sealed class AmpleDocument
         AmpleDocument copy = (AmpleDocument)MemberwiseClone();
         copy.blocks = upgraded;
         copy.BlocksVersion = version;
+        return copy;
+    }
+
+    /// <summary>
+    /// A copy of this document with other blocks that were made from <see cref="Blocks"/> (same version, text, lines and diagnostics): the segment planner reads a send as two.
+    /// </summary>
+    /// <param name="other">The blocks of the copy.</param>
+    /// <returns>The copy.</returns>
+    public AmpleDocument WithBlocksOf(IReadOnlyList<BlockNode> other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        AmpleDocument copy = (AmpleDocument)MemberwiseClone();
+        copy.blocks = other;
         return copy;
     }
 
