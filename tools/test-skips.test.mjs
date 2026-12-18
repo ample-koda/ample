@@ -4,10 +4,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { results, skipsByReason } from './test-skips.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const here = path.dirname(fileURLToPath(import.meta.url));
 const trx = `<?xml version="1.0" encoding="utf-8"?><TestRun><Results>
 <UnitTestResult testName="A.Ran" outcome="Passed" />
 <UnitTestResult testName="A.Win" outcome="NotExecuted"><Output><ErrorInfo><Message>Windows only: a junction &amp; more</Message></ErrorInfo></Output></UnitTestResult>
@@ -46,6 +47,36 @@ test('the command prints the counts, writes the summary, fails on no results and
     assert.match(fs.readFileSync(summary, 'utf8'), /### Skipped tests: 4 \(of 6\)[\s\S]*\| 2 \| Windows only: a junction & more \|/);
     assert.equal(run(path.join(dir, 'r'), '--max-skipped', '3').code, 1);
     assert.equal(run(path.join(dir, 'r'), '--max-skipped', '4').code, 0);
+    assert.equal(run(path.join(dir, 'r'), '--max-skipped').code, 2);   // no number: an error, never a silent "no limit"
+    assert.equal(run(path.join(dir, 'r'), '--max-skipped', 'x').code, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a reason with a backslash before a pipe stays in its own cell of the summary table', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-skips-'));
+  try {
+    const odd = trx.replace('set X=1 to run', 'path a\\|b and \\p and |');
+    fs.writeFileSync(path.join(dir, 'a.trx'), odd);
+    const summary = path.join(dir, 'summary.md');
+    execFileSync(process.execPath, [path.join(here, 'test-skips.mjs'), dir, '--summary', summary], { encoding: 'utf8', stdio: 'pipe' });
+    const row = fs.readFileSync(summary, 'utf8').split('\n').find((l) => l.includes('path a'));
+    assert.equal(row, '| 1 | path a\\\\\\|b and \\\\p and \\| |');
+    assert.equal(row.replace(/\\./g, '').split('|').length - 1, 3);   // only the three pipes of the table are not escaped
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the command runs from a folder whose path has a space', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test skips '));
+  try {
+    fs.mkdirSync(path.join(dir, 'tools'));
+    fs.copyFileSync(path.join(here, 'test-skips.mjs'), path.join(dir, 'tools', 'test-skips.mjs'));
+    fs.writeFileSync(path.join(dir, 'a.trx'), trx);
+    const out = execFileSync(process.execPath, [path.join(dir, 'tools', 'test-skips.mjs'), dir], { encoding: 'utf8', stdio: 'pipe' });
+    assert.match(out, /4 skipped, 2 ran/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

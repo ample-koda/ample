@@ -15,6 +15,10 @@ import { tipsOf, withTips } from './pack-tips.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoPacks = path.resolve(here, '..', 'audio-packs');
+if (!fs.existsSync(path.join(repoPacks, 'packs.json'))) {
+  console.error('build-sample-pack-zips: audio-packs/packs.json (the pack manifest) is not in this copy of the repository; the zips are made where it is');
+  process.exit(1);
+}
 const [packsDir, outDir, ...only] = process.argv.slice(2);
 if (packsDir === '--tips') {
   const manifestPacks = JSON.parse(fs.readFileSync(path.join(repoPacks, 'packs.json'), 'utf8')).packs;

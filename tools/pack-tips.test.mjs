@@ -8,7 +8,10 @@ import { tipsOf, withTips } from './pack-tips.mjs';
 const packs = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'audio-packs');
 const read = (name) => JSON.parse(fs.readFileSync(path.join(packs, name), 'utf8'));
 
-test('the tips in packs.json are the tips of the catalog the program embeds (run node tools/build-sample-pack-zips.mjs --tips)', () => {
+// packs.json (the manifest the zips are made from) is not in every copy of the repository; without it there is nothing to compare
+const manifestMissing = fs.existsSync(path.join(packs, 'packs.json')) ? false : 'audio-packs/packs.json is not in this copy of the repository';
+
+test('the tips in packs.json are the tips of the catalog the program embeds (run node tools/build-sample-pack-zips.mjs --tips)', { skip: manifestMissing }, () => {
   const manifest = read('packs.json');
   const index = read('packs-index.json');
   assert.deepEqual(index, withTips(index, manifest.packs));

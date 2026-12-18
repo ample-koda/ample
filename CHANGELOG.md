@@ -43,7 +43,9 @@ from an older `ample N` version, see `ample migrate` and the guide.
   `ample 3` when their input is 16-bit.
 - SoundFont voices keep their envelope gain and sum one block at a time.
 - Documentation: every page reads its spec version from `spec/version.json`;
-  examples and demo songs are written in `ample 3`; the grammar now covers
+  the examples of the docs, the demo songs of the docs and the Lite demos, the
+  welcome song and the components of the demos are written in `ample 3` (the
+  Remix demo songs and the demo projects stay `ample 2`); the grammar now covers
   helpers, types, control flow and components; the release and security pages
   describe the current state, and every status line has a date.
 - The Studio stays quick with large songs: a knob write parses the song once

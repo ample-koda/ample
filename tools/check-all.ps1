@@ -100,6 +100,14 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  # the pack tools: the tips of the catalog and the mirror check (a missing pack manifest skips its test with the reason)
+  foreach ($packTest in 'pack-tips', 'check-pack-mirror') {
+    if (Test-Path (Join-Path $repositoryRoot "tools\$packTest.test.mjs")) {
+      node --test @nodeIsolation (Join-Path $repositoryRoot "tools\$packTest.test.mjs")
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+  }
+
   # #2523: the skip report of the CI test runs
   if (Test-Path (Join-Path $repositoryRoot 'tools\test-skips.test.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\test-skips.test.mjs')

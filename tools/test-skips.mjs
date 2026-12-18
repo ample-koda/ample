@@ -6,6 +6,7 @@
 // Usage: node tools/test-skips.mjs <folder>... [--summary <file>] [--max-skipped <n>]
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const decode = (text) => text
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
@@ -51,8 +52,17 @@ function main(argv) {
   let max = null;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--summary') summary = argv[++i];
-    else if (argv[i] === '--max-skipped') max = Number(argv[++i]);
+    else if (argv[i] === '--max-skipped') max = argv[++i] ?? '';
     else folders.push(argv[i]);
+  }
+
+  if (max !== null) {
+    if (!/^\d+$/.test(max)) {
+      console.error(`test-skips: --max-skipped needs a whole number, not '${max}'`);
+      return 2;
+    }
+
+    max = Number(max);
   }
 
   const files = folders.flatMap(trxFiles);
@@ -68,7 +78,7 @@ function main(argv) {
   for (const [reason, names] of groups) console.log(`${String(names.length).padStart(5)}  ${reason}`);
   console.log(`test-skips: ${skipped} skipped, ${ran} ran, in ${files.length} result file(s)`);
   if (summary) {
-    const rows = groups.map(([reason, names]) => `| ${names.length} | ${reason.replace(/\|/g, '\\|').replace(/\s+/g, ' ')} |`);
+    const rows = groups.map(([reason, names]) => `| ${names.length} | ${reason.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ')} |`);
     fs.appendFileSync(summary, [`### Skipped tests: ${skipped} (of ${skipped + ran})`, '', '| Tests | Reason |', '| ---: | --- |', ...rows, ''].join('\n') + '\n');
   }
 
@@ -80,6 +90,6 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }
