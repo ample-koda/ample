@@ -82,6 +82,12 @@ public sealed partial class CodeEditor
     /// <summary>Raised with a line for the status bar.</summary>
     public event Action<string>? AssistStatus;
 
+    /// <summary>
+    /// Gets or sets the question asked before a checked migration is written (the text before, the text after): it gives the text to write, or null to keep
+    /// the song as it is. The song document asks it with the dialog of the sound changes (<see cref="MigrationSoundWindow"/>); null writes at once.
+    /// </summary>
+    public Func<string, string, Task<string?>>? ConfirmMigration { get; set; }
+
     /// <summary>Gets whether the completion list is open (for a test).</summary>
     public bool CompletionOpen => completion is not null;
 
@@ -806,6 +812,24 @@ public sealed partial class CodeEditor
         {
             AssistStatus?.Invoke(found.Reason ?? "No migration for this text.");
             return;
+        }
+
+        if (ConfirmMigration is { } confirm)
+        {
+            string? chosen = await confirm(before, fixedText);
+            if (chosen is null)
+            {
+                AssistStatus?.Invoke("Not migrated.");
+                return;
+            }
+
+            if (!string.Equals(editor.Text, before, StringComparison.Ordinal))
+            {
+                AssistStatus?.Invoke("The text changed: nothing was migrated.");
+                return;
+            }
+
+            fixedText = chosen;
         }
 
         TextReplaced?.Invoke(fixedText, title + ".");

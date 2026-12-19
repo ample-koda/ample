@@ -18,6 +18,15 @@ A song keeps its `ample N` and keeps its sound; `ample migrate` and a warning on
   Where it cannot sound as intended under that version (it depends on a default that changed later), it works and gives a warning that names the version it is meant for; under strict mode this is an error.
 - **Never silence:** a block that AMPLE knows is never muted because of the `ample N` line.
 
+Every version step declares its sound changes: one entry per rule in `SoundChanges.All` (src/Ample.Audio/Engine/SoundChanges.cs), with what sounds different and why.
+A rule that changes nothing gets an entry that says so. From ample 4 on, the Studio shows these entries when a song is migrated: the blocks that will or may sound different, each with its reason, and an A/B of the first 8 bars (at most 32; old, then new).
+Each block keeps its old sound (the migration writes the old word) unless New sound is chosen for it; `ample migrate --new-sound` takes the new sound for every block.
+Full analysis renders the whole song old and new, lights up the bars that differ and lists the peak and RMS of the difference for the whole song and for each block's own take.
+It compares the chosen blocks, or every listed block when none is chosen.
+A difference is "rounding only" up to -84 dBFS peak (about two 16-bit steps), "quiet" up to -60 dBFS and "may be audible" above.
+Migrate with a block on the new sound that the full analysis did not cover asks first.
+`SoundChangesTests` fails when a version constant (`...From = N`), a legacy word (`ample-legacy-v...`) or a version step has no entry.
+
 ## Opening a song in an older AMPLE
 An older AMPLE program does not know blocks or options that were added later, whatever the `ample N` line says.
 It cannot tell such a name from a typing error, so the error says both and names the running version:

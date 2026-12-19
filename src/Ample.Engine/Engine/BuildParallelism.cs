@@ -44,6 +44,74 @@ public static class BuildParallelism
         return Math.Clamp(wanted, 1, limit);
     }
 
+    /// <summary>
+    /// The bytes one block may hold while it renders, per frame of the song (measured 2026-12-19 on a 7-minute song of 52 blocks: 15.4 GB at 12 blocks at a
+    /// time, 5.5 GB at 2, so 1.3 to 2.5 GB per block for 18.7 million frames). A block holds its inputs, the buffers of its renderer and its take, each as long
+    /// as the song; 96 bytes a frame is the middle of what was measured.
+    /// </summary>
+    public const long BytesPerFrame = 96;
+
+    /// <summary>The part of the memory that is free when the build starts that the blocks rendering at the same time may use; the rest stays for the program and the machine.</summary>
+    public const double MemoryShare = 0.7;
+
+    /// <summary>
+    /// How many blocks may render at the same time so that their buffers fit in the memory (owner, 2026-12-19: a 7-minute song of 142 blocks took 21 GB):
+    /// the budget over the bytes of one block, at least 1. A short song gets the full number; only a long song on a machine with little free memory gets fewer.
+    /// </summary>
+    /// <param name="frames">The frames every block is made over (the bars times the samples of a bar).</param>
+    /// <param name="budgetBytes">The bytes the blocks may use together; 0 or less: no budget.</param>
+    /// <returns>The number of blocks, or int.MaxValue when there is no budget.</returns>
+    public static int ByMemory(long frames, long budgetBytes)
+    {
+        if (budgetBytes <= 0 || frames <= 0) return int.MaxValue;
+        long perBlock = Math.Max(1, frames) * BytesPerFrame;
+        return (int)Math.Clamp(budgetBytes / perBlock, 1, int.MaxValue);
+    }
+
+    /// <summary>
+    /// The bytes the blocks of a build may use together: <c>AMPLE_BUILD_MEMORY_GB</c> when it is set (a number of GB; 0 switches the budget off), else the
+    /// project's <c>settings.build.memoryGb</c>, else <see cref="MemoryShare"/> of the memory that is free (what the runtime reports: the machine's memory or
+    /// the limit of its container, less what is in use).
+    /// </summary>
+    /// <param name="projectRoot">The project folder, or null.</param>
+    /// <returns>The bytes, or 0 when the free memory is not known or the budget is off.</returns>
+    public static long MemoryBudget(string? projectRoot = null)
+    {
+        const double Gb = 1024.0 * 1024 * 1024;
+        if (double.TryParse(Environment.GetEnvironmentVariable("AMPLE_BUILD_MEMORY_GB"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double gb))
+        {
+            return gb <= 0 ? 0 : (long)(gb * Gb);
+        }
+
+        if (projectRoot is not null && MemoryGbOfProject(projectRoot) is { } own) return own <= 0 ? 0 : (long)(own * Gb);
+
+        GCMemoryInfo info = GC.GetGCMemoryInfo();
+        long total = info.TotalAvailableMemoryBytes, used = info.MemoryLoadBytes;
+        if (total <= 0) return 0;
+        long free = Math.Max(total - used, total / 10);   // a machine that reports nearly everything in use still builds, one block at a time
+        return (long)(free * MemoryShare);
+    }
+
+    private static string ProjectFile(string projectRoot) =>
+        Path.Combine(projectRoot, Ample.Storage.Projects.ProjectLayout.AmpleFolder, Ample.Storage.Projects.ProjectLayout.ProjectFile);
+
+    /// <summary>Reads the memory a project allows its builds (<c>settings.build.memoryGb</c> of its project.json, in GB; 0 switches the budget off), or null.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>The number of GB, or null when it says nothing or the file cannot be read.</returns>
+    public static double? MemoryGbOfProject(string projectRoot)
+    {
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(ProjectFile(projectRoot)));
+            return doc.RootElement.TryGetProperty("settings", out JsonElement settings) && settings.TryGetProperty("build", out JsonElement build)
+                && build.TryGetProperty("memoryGb", out JsonElement value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Reads what a project asks for (<c>settings.build.parallelism</c> of its project.json), or null when it says nothing or the file cannot be read.</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <returns>The number, or null.</returns>
@@ -51,7 +119,7 @@ public static class BuildParallelism
     {
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectRoot, Ample.Storage.Projects.ProjectLayout.AmpleFolder, Ample.Storage.Projects.ProjectLayout.ProjectFile)));
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(ProjectFile(projectRoot)));
             return doc.RootElement.TryGetProperty("settings", out JsonElement settings) && settings.TryGetProperty("build", out JsonElement build) && build.TryGetProperty("parallelism", out JsonElement number) && number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out int value) && value > 0 ? value : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)

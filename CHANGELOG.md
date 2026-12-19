@@ -39,12 +39,25 @@ from an older `ample N` version, see `ample migrate` and the guide.
 
 ### Changed
 
-- The `variants` block is deprecated: every one gets the warning AMP2117 (it
-  builds nothing; use the variants window or `ample variants`).
+- **`ample 4` is the current version.** New songs write it; an `ample 3` song
+  plays as before. "Migrate to ample 4" (`ample migrate <file> --write`) keeps
+  every sound by default and writes the old word into each block that would
+  sound different. Per block the author may take the new sound instead
+  (`ample migrate <file> --new-sound` for every block, `--new-sound a,b` for
+  some).
+- The `variants` block is deprecated: in `ample 3` and older it gets the
+  warning AMP2117 (it builds nothing; use the variants window or
+  `ample variants`). In `ample 4` it is the error AMP2118, and migrating to
+  ample 4 deletes it and links what read its pick to what fed it.
 - Build: eq, bitcrusher, filter, deesser, width and duck keep the take
   precision of 0.3.0 in `ample 3` songs (float only after a float input; a
-  16-bit input gives a 16-bit take). From ample 4 they are float by type, and
-  the live twins now follow Build.
+  16-bit input gives a 16-bit take). In ample 4 they are float by type, and
+  the live twins now follow Build. The block word `takes ample-legacy-v0.3.0`
+  keeps the rule of ample 3 in an ample 4 song.
+- The pack set `vsco-2-ce/violin-pizzicato` sounds one octave above its file
+  names (g2 to d5 hold G3 to D6). `ample 3` songs keep playing the names as
+  written; in ample 4 a `bass`, `piano` or `guitar` block plays the written
+  note. The new word `tuning ample-legacy-v0.3.0` keeps the reading of ample 3.
 - SoundFont voices keep their envelope gain and sum one block at a time.
 - Documentation: every page reads its spec version from `spec/version.json`;
   the examples of the docs, the demo songs of the docs and the Lite demos, the

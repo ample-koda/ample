@@ -294,7 +294,13 @@ const playingBpm = () => { const A = window.AmpleAudio; for (const [s, m] of (A 
 function showMusic(i) {
   const spec = musicSpec(i), th = THEMES.find((x) => x.key === musicSet.keys[i]), r = window.AmpletGen.specToAmplet(spec, true), id = (window.REMIX_IDS || {})[r.id];
   $('mt').textContent = th.name; $('mm').textContent = '· ' + th.wave + ' in ' + noteName(th.root) + ' · ' + (i + 1) + '/' + musicSet.keys.length;
-  $('mremix').href = id ? 'https://remix.ample-koda.dev/mix/' + id : 'https://remix.ample-koda.dev/';
+  // the song rides in the hash too: Remix opens it from there when the share is not on the server, so the link never expires
+  const bytes = new TextEncoder().encode(r.code);
+  let raw = '';
+  for (let k = 0; k < bytes.length; k += 0x8000) raw += String.fromCharCode.apply(null, bytes.subarray(k, k + 0x8000));
+  const song = btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const base = id ? 'https://remix.ample-koda.dev/mix/' + id : 'https://remix.ample-koda.dev/remix/';
+  $('mremix').href = base + '#song=' + song + '&title=' + encodeURIComponent(th.name);
   const pre = $('mcode'); pre.textContent = r.code; pre.dataset.code = r.code;
   window.AmplePreviews.highlight(pre, r.code).catch(() => { pre.textContent = r.code; });
 }

@@ -10,11 +10,11 @@ import { LITE_AMPLE, songTemplate } from '../../remix/lite-templates.mjs';
 
 // AMPLE 3 in the browser (twin of AmpleVersions, LlamaLimit and DelayLlama.OutputStage; tests/Ample.Language.Tests/AmpleThreeTests.cs)
 
-test('the current version is 3 everywhere the browser writes or reads it', () => {
-  assert.equal(CURRENT_AMPLE, 3);
+test('the current version is the same everywhere the browser writes or reads it (ample 4)', () => {
+  assert.equal(CURRENT_AMPLE, 4);
   assert.equal(CURRENT_VERSION, CURRENT_AMPLE);
   assert.equal(LITE_AMPLE, CURRENT_AMPLE);
-  assert.match(songTemplate('x'), /\{ ample 3 {2}tempo/);
+  assert.match(songTemplate('x'), /\{ ample 4 {2}tempo/);
 });
 
 test('a block with sections reads as at least ample 2, else as its song', () => {
@@ -99,7 +99,9 @@ test('2 -> 3: a bass, piano or guitar on a shifted pack or a project folder keep
   }
   for (const set of ['pack:free/meatbass/pizzicato', 'samples/keys.sfz', 'analog-808', undefined]) assert.equal(stepParams('bass', { set }, { version: 2 }).tuning, undefined, String(set));
   assert.equal(stepParams('bass', { set: 'samples/growly', tuning: 'exact' }, { version: 2 }).tuning, 'exact');
-  assert.equal(stepParams('bass', { set: 'samples/growly' }, { version: 3 }).tuning, undefined);
+  // an ample 3 block gets no word of ample 2; a project folder may be a copy of violin-pizzicato, so the step to ample 4 keeps ample 3's names
+  assert.equal(stepParams('bass', { set: 'samples/growly' }, { version: 3 }).tuning, 'ample-legacy-v0.3.0');
+  assert.equal(stepParams('bass', { set: 'pack:free/growlybass/sustain' }, { version: 3 }).tuning, undefined);
 });
 
 test('drums: humanize on the built-in beats keeps its ample 2 reading through the step (DrumFeel, #2601)', async () => {

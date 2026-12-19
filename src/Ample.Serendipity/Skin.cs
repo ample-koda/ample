@@ -122,13 +122,14 @@ public static class Skin
     /// <param name="actions">The buttons on the right of the header.</param>
     /// <param name="content">The body.</param>
     /// <param name="accent">The accent of the kind.</param>
+    /// <param name="asWritten">Keeps the title as written (a block name is code), instead of in capitals.</param>
     /// <returns>The card.</returns>
-    public static Border Card(string kind, string title, StackPanel actions, UIElement content, Color accent)
+    public static Border Card(string kind, string title, StackPanel actions, UIElement content, Color accent, bool asWritten = false)
     {
         ArgumentNullException.ThrowIfNull(actions);
         TextBlock name = new()
         {
-            Text = title.ToUpperInvariant(),
+            Text = asWritten ? title : title.ToUpperInvariant(),
             FontWeight = FontWeights.SemiBold,
             FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,

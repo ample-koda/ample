@@ -838,6 +838,7 @@
     {"code":"AMP2113","severity":"error","title":"A unit the parameter does not take","explanation":"In an ample 2 song a number takes only the unit of its parameter (or none), and a parameter without a unit takes the number alone; an option of a section too. ample 1 read the number and dropped the unit (the warning AMP2099). Migrating writes the number that was played, cut to the range as the build cut it: pan 60 % becomes pan 32.","wrongExample":"pan p { pan 20 % }","rightExample":"pan p { pan 20 }","since":"1.0","retired":false,"stage":"static"},
     {"code":"AMP2114","severity":"error","title":"Text after a number","explanation":"In an ample 2 song a number is the whole value: the number and the unit of its parameter (or none). Text after it (a second number, a word, a second decimal point) is refused, in a flat parameter and in an option of a section. ample 1 read the number at the start and dropped the rest (the warning AMP2115). Migrating writes the number that was played, cut to the range: pan 20 30 becomes pan 20.","wrongExample":"pan p { pan 20 30 }","rightExample":"pan p { pan 20 }","since":"1.0","retired":false,"stage":"static"},
     {"code":"AMP2115","severity":"warning","title":"Text after a number is ignored","explanation":"In an ample 1 song a number with text after it (a second number, a word, a second decimal point) is read as the number at the start; the rest is dropped. In ample 2 this is the error AMP2114; migrating writes the number that was played.","wrongExample":"pan p { pan 20 30 }","rightExample":"pan p { pan 20 }","since":"1.0","retired":false,"stage":"static"},
+    {"code":"AMP2118","severity":"error","title":"There is no variants block in ample 4","explanation":"The variants block built nothing and is gone in ample 4. The migration to ample 4 deletes it and links what read its pick to what fed the block. Use the variants window of the Studio or `ample variants` for takes.","wrongExample":"composition \"Song\" { ample 4 }\nvariants candidates {\n  count 3\n  from source.audio -> block\n}","rightExample":"# no variants block: use the variants window (ample variants)","since":"1.0","retired":false,"stage":"static"},
     {"code":"AMP2117","severity":"warning","title":"The variants block is deprecated","explanation":"A variants block builds nothing: a build has no renderer for it, and a song that reads its pick stops with AMP5251. Use the variants window of the Studio or `ample variants`, which make the takes in the control store. The block is removed with ample 4; the migration then deletes it and connects what its pick fed to what fed the block.","wrongExample":"variants candidates {\n  count 3\n  from source.audio -> block\n}","rightExample":"# no variants block: use the variants window (ample variants)","since":"1.0","retired":false,"stage":"static"},
     {"code":"AMP2116","severity":"warning","title":"A number without a unit where more than one unit is possible","explanation":"Some values take more than one kind of unit: the start and length of a fade (bars or seconds), an import-audio offset (seconds or beats), a delay time (milliseconds or a note value). A number without a unit keeps its meaning (the first unit the parameter lists); the fix writes that unit. The same holds for the positions of fadein and fadeout.","wrongExample":"fade f { start 5  length 2 }","rightExample":"fade f { start 5 bars  length 2 bars }","since":"1.0","retired":false,"stage":"static"},
     {"code":"AMP2104","severity":"error","title":"A word the parameter does not take","explanation":"In an ample 2 song a choice parameter takes only the words its template lists. Any other word, for example a typing error, is refused instead of silently playing one of the choices. An ample 1 song reads such a word as AMPLE 0.1.32 did and migrating writes that choice; a block or a choice that came after 0.1.32 (ringmod, drum-voice, strum, sampler ties) is strict in ample 1 too.","wrongExample":"ringmod rm { shape squre }","rightExample":"ringmod rm { shape square }","since":"1.0","retired":false,"stage":"static"},
@@ -2354,6 +2355,17 @@
       "stage": "runtime"
     },
     {
+      "code": "AMP5497",
+      "severity": "error",
+      "title": "Not enough disk space for the build",
+      "explanation": "Before it writes, a CLI build estimates the takes it stores (the blocks that render times the song length) and refuses when the drive of its store has less room, counting what the other running CLI builds in the same temp folder still need. Free space, wait for the other builds, or keep the takes on another drive with --cache. AMPLE_SPACE_CHECK=off skips the check.",
+      "wrongExample": "",
+      "rightExample": "ample build song.amplet --cache D:/ample-cache --out song.wav",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
       "code": "AMP5482",
       "severity": "error",
       "title": "Talkbox inputs",
@@ -2973,7 +2985,7 @@
       "code": "AMP5608",
       "severity": "error",
       "title": "A block ran out of memory",
-      "explanation": "The block needed more memory than this machine could give while it rendered. The message names the block, the length of the song in bars, how many blocks rendered at the same time, the memory the runtime reports as available and the size of the managed heap. A long song with many effects needs several gigabytes, and every block that renders at the same time needs its own working copy of the sound. Lower the build parallelism (settings.build.parallelism of the project, or ample serve --parallelism 1), build a range of bars instead of the whole song, or free memory on the machine.",
+      "explanation": "The block needed more memory than this machine could give while it rendered. The message names the block, the length of the song in bars, how many blocks rendered at the same time, the memory the runtime reports as available and the size of the managed heap. A long song with many effects needs several gigabytes, and every block that renders at the same time needs its own working copy of the sound. Lower the memory a build may use (settings.build.memoryGb of the project, or AMPLE_BUILD_MEMORY_GB) or the build parallelism (settings.build.parallelism of the project, or ample serve --parallelism 1), build a range of bars instead of the whole song, or free memory on the machine.",
       "wrongExample": "",
       "rightExample": "",
       "since": "1.0",

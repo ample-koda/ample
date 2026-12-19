@@ -1,4 +1,4 @@
-// The exact-song corpus (#2519, #2515 point 6): songs of the current language version whose blocks write `math exact`, one per block family of
+// The exact-song corpus (#2519, #2515 point 6): songs of ample 3 (frozen, also after ample 4 became current) whose blocks write `math exact`, one per block family of
 // spec-tests/old-songs. Their PCM must be the same on every platform, so the manifest has ONE row per song and no platform column; the check fails on
 // any difference, on any platform. The hashes change only when the exact maths changes on purpose: record again and say why in the commit.
 //   node tools/exact-songs.mjs --check     render with the current CLI build (tools/cli-build.mjs) and compare

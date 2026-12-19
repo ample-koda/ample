@@ -5,6 +5,7 @@ import { CURRENT_AMPLE } from '../lib/drum-kit-names.mjs';
 import { initToken, getToken } from '../app/api.js';
 import { buildForm, sendSummary, sizeText, withHashes, checkBuild, describe, neededFiles, pickEntry } from './lite-build.mjs';
 import { missingFileDiagnostics } from './lite-missing-files.mjs';
+import { songFromHash, songInHash } from './lite-song-hash.mjs';
 import { CATEGORIES, demoFiles, entryOf, filterDemos, isUnchangedDemo, loadCatalog, shareUrl, sharedDemoId } from './lite-demos.mjs';
 import { createLiteEditor } from './lite-editor.js';
 import { createRoll } from './lite-roll.js';
@@ -1138,7 +1139,12 @@ async function openShareLink(id, tour) {
   try {
     const headers = { 'X-Ample-Token': getToken() };
     const response = await fetch(`/api/remix/shares/${id}`, { headers });
-    if (!response.ok) { tour.fail('This share is no longer available.'); return false; }   // an unknown id and a share that is gone look the same
+    if (!response.ok) {
+      // a link of the docs carries the song itself (#song=): it opens from there when the share is not on this server, so such a link never expires
+      if (songInHash(location.hash)) { tour.close(); await importSongFromHash(); return true; }
+      tour.fail('This share is no longer available.');   // an unknown id and a share that is gone look the same
+      return false;
+    }
     const info = await response.json();
     tour.title(info.title);
     tour.about(info);
@@ -1155,6 +1161,7 @@ async function openShareLink(id, tour) {
     await openFile(info.entry);
     return true;
   } catch (error) {
+    if (songInHash(location.hash)) { tour.close(); await importSongFromHash(); return true; }   // the files of the share are gone: the song of the link
     tour.fail(errorText(error));
     return false;
   }
@@ -1328,7 +1335,7 @@ async function start() {
   if (shareLink && manageCode) openManage({ id: shareLink[1], code: manageCode, token: getToken });   // the management link of the maker
   else if (shareLink) runShareLink(shareLink[1]);   // a link to a shared song
   else if (shared) runShared(shared);   // a shared demo: the window with the steps, then Play
-  else if (/[#&]song=/.test(location.hash)) importSongFromHash().catch((error) => toast(errorText(error), 'error'));   // layered sounds from the docs
+  else if (songInHash(location.hash)) importSongFromHash().catch((error) => toast(errorText(error), 'error'));   // layered sounds from the docs
   else if (emptyWorkspace) {
     // nothing is kept yet (a first visit, or after Reset workspace): the AMPLE demo song is there to look at, not built and not played. Ready only once it is
     // in the editor: a text typed after "ready" was overwritten when the demo came in late (#2796)
@@ -1340,12 +1347,8 @@ async function start() {
 
 /** #song=<base64url of UTF-8 text>&title=<encoded title> (the docs site sends layered previews this way): a NEW local project with that song.amplet, opened, not built. */
 async function importSongFromHash() {
-  const params = new URLSearchParams(location.hash.slice(1));
-  const raw = params.get('song') || '';
-  const b64 = raw.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (raw.length % 4)) % 4);
-  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  const text = new TextDecoder().decode(bytes);
-  const name = (params.get('title') || '').trim().slice(0, 80) || 'Remix';
+  const { text, title } = songFromHash(location.hash) ?? { text: '', title: '' };
+  const name = title || 'Remix';
   history.replaceState(null, '', location.pathname + location.search);
   if (!text.trim()) return;
   const project = await app.store.createProject({ name, files: [{ path: 'song.amplet', text }] });

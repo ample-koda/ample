@@ -64,7 +64,7 @@ internal static class QualityCreditsCommands
 
             if (results.Count == 0)
             {
-                output.WriteLine("No takes with audio yet. Build the song first.");
+                output.WriteLine("No takes with audio yet. Build the song with --keep first (a CLI build keeps no takes without it).");
             }
 
             return requiredFailed ? 1 : 0;

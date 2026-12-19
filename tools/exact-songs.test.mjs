@@ -10,6 +10,8 @@ import { MATH_TYPES } from '../web/lib/ample-steps.mjs';
 
 const hash = (c) => c.repeat(64);
 const row = (song, pcm = hash('a')) => ({ song, pcm_sha256: pcm });
+/** The version the corpus was made at. The songs are frozen with their pinned PCM, so a newer current version (ample 4) leaves them on ample 3. */
+const CORPUS_VERSION = 3;
 const current = Number(/public const int Current = (\d+);/.exec(readFileSync(new URL('../src/Ample.Language/AmpleVersions.cs', import.meta.url), 'utf8'))[1]);
 
 /** A float song (`float-<topic>.amplet`): ample 3 without `takes 16`; it belongs to no block family of the old songs. */
@@ -41,10 +43,11 @@ test('the old-family songs state takes 16 (the pinned 16-bit PCM), the float-* s
   assert.ok(songs(CORPUS).filter(isFloat).length >= 3);
 });
 
-test('every exact song reads the current version, and every block that takes the math word says exact', () => {
+test('every exact song reads ample 3, the version of its pinned PCM, and every block that takes the math word says exact', () => {
+  assert.ok(current >= CORPUS_VERSION, `the corpus version ${CORPUS_VERSION} is newer than the current version ${current}`);
   for (const song of songs(CORPUS)) {
     const text = readFileSync(join(CORPUS, song), 'utf8');
-    assert.equal(Number(/\{ ample ([0-9]+) /.exec(text)?.[1]), current, `${song}: not ample ${current}`);
+    assert.equal(Number(/\{ ample ([0-9]+) /.exec(text)?.[1]), CORPUS_VERSION, `${song}: not ample ${CORPUS_VERSION}`);
     assert.doesNotMatch(text, /^\s*math (?!exact\s*$)/m, `${song}: a math word that is not exact`);
     const mine = blocks(text).filter((b) => MATH_TYPES.has(b.type));
     assert.ok(mine.length > 0, `${song}: no block that takes the math word`);

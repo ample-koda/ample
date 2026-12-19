@@ -71,6 +71,56 @@ public static class FloatMigrationReport
         return Compare(a, b, c, d);
     }
 
+    /// <summary>
+    /// The peak of the difference of two WAV files per bar, in dBFS (negative infinity where they are the same): the places a migration changes, for the
+    /// strip of the migration dialog. A file that is shorter counts as silence after its end. Studio only (no JavaScript twin).
+    /// </summary>
+    /// <param name="oldWav">The old render.</param>
+    /// <param name="newWav">The new render.</param>
+    /// <param name="samplesPerBar">The frames of one bar.</param>
+    /// <returns>One value per bar, from the first frame of the files.</returns>
+    public static double[] PeakPerBar(byte[] oldWav, byte[] newWav, int samplesPerBar)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(samplesPerBar, 1);
+        (float[] a, float[] b) = Channels(oldWav);
+        (float[] c, float[] d) = Channels(newWav);
+        int frames = Math.Max(a.Length, c.Length);
+        double[] bars = new double[(frames + samplesPerBar - 1) / samplesPerBar];
+        for (int bar = 0; bar < bars.Length; bar++)
+        {
+            double peak = 0;
+            for (int i = bar * samplesPerBar, end = Math.Min(frames, (bar + 1) * samplesPerBar); i < end; i++)
+            {
+                peak = Math.Max(peak, Math.Max(Math.Abs(At(a, i) - At(c, i)), Math.Abs(At(b, i) - At(d, i))));
+            }
+
+            bars[bar] = Db(peak);
+        }
+
+        return bars;
+    }
+
+    /// <summary>The peak level of a WAV file in <paramref name="columns"/> equal parts (0 to 1), for a waveform.</summary>
+    /// <param name="wav">The file.</param>
+    /// <param name="columns">The parts.</param>
+    /// <returns>One peak per part.</returns>
+    public static float[] Peaks(byte[] wav, int columns)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
+        (float[] left, float[] right) = Channels(wav);
+        float[] peaks = new float[columns];
+        if (left.Length == 0) return peaks;
+        for (int i = 0; i < left.Length; i++)
+        {
+            int column = (int)((long)i * columns / left.Length);
+            peaks[column] = Math.Max(peaks[column], Math.Min(1f, Math.Max(Math.Abs(left[i]), Math.Abs(right[i]))));
+        }
+
+        return peaks;
+    }
+
+    private static double At(float[] x, int i) => i < x.Length ? x[i] : 0;
+
     private static (float[] Left, float[] Right) Channels(byte[] wav)
     {
         if (FloatWavReader.Read(wav) is { } read) return (read.Left, read.Right ?? read.Left);

@@ -5,7 +5,7 @@
     "line": 1,
     "col": 22,
     "endCol": 27,
-    "message": "Written for ample 1; this is most likely not on purpose. Migrate to ample 3 (`ample migrate`), or add `# ample-ignore AMP1133` above the composition line to keep ample 1 on purpose. Some of its blocks read differently in AMPLE 3; it plays as it did, and migrating writes them with the same sound."
+    "message": "Written for ample 1; this is most likely not on purpose. Migrate to ample 4 (`ample migrate`), or add `# ample-ignore AMP1133` above the composition line to keep ample 1 on purpose. Some of its blocks read differently in AMPLE 4; it plays as it did, and migrating writes them with the same sound."
   },
   {
     "code": "AMP2016",

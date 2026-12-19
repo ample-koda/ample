@@ -1993,8 +1993,14 @@ public partial class MainWindow : Window
     private async Task NewSongAsync(string folder)
     {
         if (session is null) return;
-        string? name = AskSongName();
-        if (name is null) return;
+        if (NewSongDialog.Ask(this, SongNameError, session.Spec, settings.Documents.NewSongTemplate) is not { } choice) return;
+        string name = choice.Name;
+        if (choice.TemplateId != settings.Documents.NewSongTemplate)
+        {
+            settings.Documents.NewSongTemplate = choice.TemplateId;   // the next new song starts from the same
+            if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        }
+
         string? place = folder;
         try
         {
@@ -2022,7 +2028,7 @@ public partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(place!);
-            string starter = $"composition \"{name}\" {{ {Ample.Language.AmpleVersions.Stated}  tempo 110  master-seed 1 }}\n\n";
+            string starter = Ample.Storage.Projects.SongTemplates.Text(choice.TemplateId, choice.Title, choice.Tempo, 1);
             if (File.Exists(path)) throw new IOException($"{Path.GetFileName(path)} exists already.");
             await session!.SaveFileAsync(path, starter);   // a new song goes through the black box journal like every save
         }
@@ -2033,7 +2039,7 @@ public partial class MainWindow : Window
         }
 
         Say("Made " + Path.GetFileName(path) + ".");
-        await OpenFileAsync(path);
+        if (await OpenFileAsync(path) is SongDocument song) song.ViewIndex = settings.Documents.NewSongViewIndex;   // only a new song takes the view from the settings
     }
 
     /// <summary>The song name without ".amplet", trimmed.</summary>
@@ -2055,54 +2061,6 @@ public partial class MainWindow : Window
         string stem = name.Split('.')[0].Trim();
         if (ReservedNames.Contains(stem, StringComparer.OrdinalIgnoreCase)) return "Windows reserves that name.";
         return null;
-    }
-
-    /// <summary>A small dark dialog that asks for the name of a new song; null when cancelled.</summary>
-    private string? AskSongName()
-    {
-        Window dialog = new()
-        {
-            Title = "New song",
-            Owner = this,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            SizeToContent = SizeToContent.WidthAndHeight,
-            ResizeMode = ResizeMode.NoResize,
-            WindowStyle = WindowStyle.ToolWindow,
-            ShowInTaskbar = false,
-            Background = (Brush)FindResource("Chrome"),
-            Foreground = (Brush)FindResource("Text"),
-            FontFamily = this.FontFamily,
-            FontSize = this.FontSize,
-        };
-        TextBox box = new() { Text = "new-song", Width = 300, Margin = new Thickness(0, 6, 0, 0) };
-        TextBlock problem = new()
-        {
-            Foreground = (Brush)FindResource("Error"),
-            Margin = new Thickness(0, 6, 0, 0),
-            TextWrapping = TextWrapping.Wrap,
-            MaxWidth = 300,
-            Visibility = Visibility.Collapsed,
-        };
-        Button ok = new() { Content = "Create", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 6, 0) };
-        Button cancel = new() { Content = "Cancel", IsCancel = true, MinWidth = 80 };
-        ok.Click += (_, _) =>
-        {
-            string? error = SongNameError(box.Text);
-            if (error is null) { dialog.DialogResult = true; return; }
-            problem.Text = error;
-            problem.Visibility = Visibility.Visible;
-        };
-        StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-        buttons.Children.Add(ok);
-        buttons.Children.Add(cancel);
-        StackPanel root = new() { Margin = new Thickness(14) };
-        root.Children.Add(new TextBlock { Text = "Name of the new song (.amplet is added):" });
-        root.Children.Add(box);
-        root.Children.Add(problem);
-        root.Children.Add(buttons);
-        dialog.Content = root;
-        dialog.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
-        return dialog.ShowDialog() == true ? CleanSongName(box.Text) : null;
     }
 
     private bool transportLoaded;   // a playback of the song is loaded (playing or paused); the Fuse playback counts too (TransportLoaded)
@@ -2393,6 +2351,9 @@ public partial class MainWindow : Window
             {
                 song.BuildEnded();
             }
+
+            // fire-and-forget-ok: KeepTakesUnderLimitAsync catches and shows its own failure in the status line
+            _ = KeepTakesUnderLimitAsync(current);
 
             candidate = outcome.Audio;
             if (!builds.Owns(ticket) || current != session || !OpenDocuments().Contains(song)) return;

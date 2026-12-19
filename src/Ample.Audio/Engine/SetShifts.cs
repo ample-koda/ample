@@ -9,16 +9,16 @@ namespace Ample.Audio.Engine;
 /// </summary>
 public static class SetShifts
 {
-    /// <summary>Gives the resolver of a project.</summary>
+    /// <summary>Gives the resolver of a project: (set, version) to the shift of the set in the table of that version (the step from ample 2 asks ample 3's, the step from ample 3 both).</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="ampleRoot">The AMPLE folder (installed packs), or null.</param>
-    public static Func<string, int> Resolver(string projectRoot, string? ampleRoot = null)
+    public static Func<string, int, int> Resolver(string projectRoot, string? ampleRoot = null)
     {
         ArgumentNullException.ThrowIfNull(projectRoot);
-        return set =>
+        return (set, version) =>
         {
             string value = SetTuning.CleanSet(set);
-            return SetTuning.ShiftOf(value, () => Fingerprint(projectRoot, ampleRoot, value));
+            return SetTuning.ShiftOf(value, version, () => Fingerprint(projectRoot, ampleRoot, value));
         };
     }
 

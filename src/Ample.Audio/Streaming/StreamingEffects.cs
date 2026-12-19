@@ -259,7 +259,8 @@ public static partial class StreamingEffects
             : CreateAtSongRate(blockType, text, sampleRate, channels, monoInput, timing, keyed, approximate, output, valuesOnly));
         // ample 3: these types keep a float take only after a float input, as v0.3.0; a sectioned block is float by type, as its Build path is, and so is a
         // plain filter (only the moving filter twin is gated)
-        if (two is null && made is IInputGatedFloat gated && timing is { } song && TakePrecision.NeedsFloatInput(blockType, song.AmpleVersion))
+        if (two is null && made is IInputGatedFloat gated && timing is { } song
+            && TakePrecision.NeedsFloatInput(blockType, Ample.Language.AmpleVersions.FloatRuleVersion(text("takes"), song.AmpleVersion)))
         {
             gated.InputGated = true;
         }

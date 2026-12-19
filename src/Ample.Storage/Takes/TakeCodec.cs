@@ -34,22 +34,67 @@ public static partial class TakeCodec
         header[4] = Version;
         BinaryPrimitives.WriteInt64LittleEndian(header[5..], plain.Length);
         output.Write(header);
-        // low bytes of all samples first, then the high bytes: the high bytes of audio are smooth and compress far better apart
-        byte[] shuffled = new byte[plain.Length];
+        // low bytes of all samples first, then the high bytes: the high bytes of audio are smooth and compress far better apart. They go to the compressor a
+        // chunk at a time, never as a shuffled copy of the whole take (plan D, 2026-12-19); the decoded bytes are the same.
+        using BrotliStream brotli = new(output, new BrotliCompressionOptions { Quality = 4 }, leaveOpen: true);
+        byte[] chunk = new byte[1 << 20];
         int pairs = plain.Length / 2;
-        for (int i = 0; i < pairs; i++)
+        for (int half = 0; half < 2; half++)
         {
-            shuffled[i] = plain[2 * i];
-            shuffled[pairs + i] = plain[(2 * i) + 1];
+            for (int start = 0; start < pairs; start += chunk.Length)
+            {
+                int n = Math.Min(chunk.Length, pairs - start);
+                for (int i = 0; i < n; i++)
+                {
+                    chunk[i] = plain[(2 * (start + i)) + half];
+                }
+
+                brotli.Write(chunk, 0, n);
+            }
         }
 
         if ((plain.Length & 1) == 1)
         {
-            shuffled[^1] = plain[^1];
+            brotli.WriteByte(plain[^1]);
+        }
+    }
+
+    private const int PartLength = 1 << 24;   // the low bytes are kept in parts of 16 MB as the decompression delivers them
+
+    private static void KeepLow(List<byte[]> low, int at, ReadOnlySpan<byte> bytes, int pairs)
+    {
+        while (bytes.Length > 0)
+        {
+            int part = at / PartLength;
+            int offset = at % PartLength;
+            if (part == low.Count)
+            {
+                low.Add(new byte[Math.Min(PartLength, pairs - (part * PartLength))]);   // the last part only as long as the low bytes
+            }
+
+            int n = Math.Min(bytes.Length, low[part].Length - offset);
+            bytes[..n].CopyTo(low[part].AsSpan(offset));
+            bytes = bytes[n..];
+            at += n;
+        }
+    }
+
+    // the result, with the low bytes in their places; the parts are let go
+    private static byte[] Interleave(List<byte[]> low, long length, int pairs)
+    {
+        byte[] plain = new byte[length];
+        for (int p = 0, to = 0; p < low.Count; p++)
+        {
+            byte[] part = low[p];
+            int count = Math.Min(PartLength, pairs - (p * PartLength));
+            for (int j = 0; j < count; j++, to += 2)
+            {
+                plain[to] = part[j];
+            }
         }
 
-        using BrotliStream brotli = new(output, new BrotliCompressionOptions { Quality = 4 }, leaveOpen: true);
-        brotli.Write(shuffled);
+        low.Clear();
+        return plain;
     }
 
     /// <summary>Reads a container back into the original bytes.</summary>
@@ -68,41 +113,55 @@ public static partial class TakeCodec
             throw new InvalidDataException("The take container names an impossible length.");
         }
 
-        // the length is what the file says about itself: memory grows with what really comes out of the decompression, never in one step with the claim
-        byte[] shuffled;
+        // the stream holds the low byte of every pair, then the high bytes, then an odd last byte. The length is what the file says about itself, so
+        // memory grows with what really comes out (#1068): the low bytes are kept in parts, and the result is made only when all of them came (half the
+        // length is then real output); the high bytes go straight to their place. At most one and a half times the take, never a copy of all of it
+        // (before: the collected bytes, their copy and the result, plan D step 1, 2026-12-19).
+        int pairs = (int)(length / 2);
+        List<byte[]> low = [];
+        byte[]? plain = null;
         using (BrotliStream brotli = new(container, CompressionMode.Decompress, leaveOpen: true))
-        using (MemoryStream collected = new())
         {
             byte[] chunk = new byte[1 << 20];
-            long left = length;
-            while (left > 0)
+            long at = 0;
+            while (at < length)
             {
-                int read = brotli.Read(chunk, 0, (int)Math.Min(chunk.Length, left));
+                int read = brotli.Read(chunk, 0, (int)Math.Min(chunk.Length, length - at));
                 if (read == 0)
                 {
                     throw new InvalidDataException("The take container ends before the length it names.");
                 }
 
-                collected.Write(chunk, 0, read);
-                left -= read;
+                int i = 0;
+                if (at < pairs)
+                {
+                    int n = (int)Math.Min(read, pairs - at);
+                    KeepLow(low, (int)at, chunk.AsSpan(0, n), pairs);
+                    at += n;
+                    i = n;
+                }
+
+                if (i < read)
+                {
+                    plain ??= Interleave(low, length, pairs);
+                    int highs = (int)Math.Max(0, Math.Min(read - i, (2L * pairs) - at));
+                    int to = (int)(((at - pairs) * 2) + 1);
+                    for (int k = 0; k < highs; k++, to += 2)
+                    {
+                        plain[to] = chunk[i + k];
+                    }
+
+                    at += highs;
+                    i += highs;
+                    if (i < read)
+                    {
+                        plain[^1] = chunk[i];
+                        at++;
+                    }
+                }
             }
-
-            shuffled = collected.ToArray();
         }
 
-        byte[] plain = new byte[length];
-        int pairs = (int)length / 2;
-        for (int i = 0; i < pairs; i++)
-        {
-            plain[2 * i] = shuffled[i];
-            plain[(2 * i) + 1] = shuffled[pairs + i];
-        }
-
-        if ((length & 1) == 1)
-        {
-            plain[^1] = shuffled[^1];
-        }
-
-        return plain;
+        return plain ?? Interleave(low, length, pairs);
     }
 }

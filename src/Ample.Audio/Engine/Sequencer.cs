@@ -238,13 +238,16 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
             string tuningWord = channel.Get("tuning");
             if (!Ample.Language.SetTuning.IsKnownWord(tuningWord))
             {
-                throw new AmpleException("AMP5380", $"The tuning of the channel '{channel.Name}' must be exact or {Ample.Language.SetTuning.Legacy} (found '{tuningWord}').");
+                throw new AmpleException(
+                    "AMP5380",
+                    $"The tuning of the channel '{channel.Name}' must be exact, {Ample.Language.SetTuning.Legacy030} or {Ample.Language.SetTuning.Legacy} (found '{tuningWord}').");
             }
 
-            // the channel's own word decides, never the version: without it the old pitch
-            if (Ample.Language.SetTuning.IsExactWord(tuningWord, 0))
+            // the channel's own word decides: without it the old pitch; exact reads the table of the song's version (a set measured later moves from the next version)
+            int table = Ample.Language.SetTuning.ChannelTableVersion(tuningWord, AmpleVersions.OfBlock(r.Block, r.AmpleVersion));
+            if (table >= Ample.Language.SetTuning.ExactSince)
             {
-                set = set.WithRootShift(Ample.Language.SetTuning.ShiftOf(channel.Get("set"), () => SampledInstruments.SetFingerprint(set)));
+                set = set.WithRootShift(Ample.Language.SetTuning.ShiftOf(channel.Get("set"), table, () => SampledInstruments.SetFingerprint(set)));
             }
 
             instrument = SampledInstruments.Pitched(set, channel.Get("set"));

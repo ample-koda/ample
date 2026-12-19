@@ -18,17 +18,22 @@ Never touched: the `renders/` folder and every other file of yours.
 
 ## Dry run, impact, progress
 - **Studio:** Projects, Storage: a bar (protected / can be given back), the reasons, the free space of the drive; "See what a clean-up would do…" shows the impact (takes and GB per reason and per block, free space before and after, what stays protected); "Clean up" runs it in the background with a **progress bar** and **Cancel** (it stops between items and leaves a consistent store).
-- **CLI:** `ample storage show`, `ample storage clean` (dry run, prints a fingerprint), `ample storage clean --accept <fingerprint>`, `ample storage settings --soft-limit-gb 10 --keep-superseded 1 --archive-path D:\ample-archive`.
+- **CLI:** `ample storage show`, `ample storage clean` (dry run, prints a fingerprint), `ample storage clean --accept <fingerprint>`, `ample storage settings --soft-limit-gb 10 --keep-superseded 1 --archive-path D:\ample-archive --auto-clean on`.
 - **API:** `GET /api/storage`, `POST /api/storage/plan`, `POST /api/storage/clean` (the fingerprint of the dry run must still match), `GET /api/storage/status`, `POST /api/storage/cancel`, `POST /api/storage/settings`; progress also goes to the event stream (`storage.progress`, `storage.done`).
 - Temporary working files (finished AI tasks, `.ample/tmp`) older than a day are part of the dry run.
 
 ## Soft limit
-`softLimitGb` (default 10; 0 is off) never deletes anything: when the project is over it, or the drive has less than 5 GB free, the studio shows a hint with the real numbers and the CLI says so.
+`softLimitGb` (default 10; 0 is off) deletes nothing by itself: when the project is over it, or the drive has less than 5 GB free, the studio shows a hint with the real numbers and the CLI says so.
+
+With `autoClean` on (the default), the native Studio keeps the takebank under the soft limit: after a build that leaves it above, the data of dropped takes goes first, then the oldest takes a clean-up may remove, until it is under again. Protected takes never go. The status line says how many takes went and how much was freed. Turn it off with `ample storage settings --auto-clean off`.
+
+A clean-up of the whole project also removes the data of takes that were dropped before (a clean-up that stopped halfway leaves it); the dry run lists it as `dropped`.
 
 ## Options (`.ample/storage.json`, also in the Storage page)
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `softLimitGb` | 10 | size above which a clean-up is suggested |
+| `autoClean` | true | after a Studio build over the soft limit, the oldest reclaimable takes go |
 | `keepSuperseded` | 0 | older takes of each block that stay besides the current one |
 | `keepMinutes` | 15 | the take a block had before its current one stays this long (an open preview may still play it); older takes are not kept by it |
 | `archivePath` | none | a clean-up moves the data here instead of deleting it |

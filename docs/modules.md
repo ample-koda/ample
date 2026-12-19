@@ -70,7 +70,7 @@ A module is a file `modules/<name>.module` (project, linked folder or pack) and 
 - Not done: the node editor does not draw a module instance as a node (the source editor shows it), a module cannot move its blocks on the timeline, and there is no sharing or catalog of modules (out of scope).
 
 ### Quality checks
-`ample check quality [--take id]` measures the newest take of every block that has audio (or one take) and applies the rules of `spec/quality-rules.json`:
+`ample check quality [--take id]` measures the newest take of every block that has audio (or one take; a CLI build keeps its takes only with `--keep`) and applies the rules of `spec/quality-rules.json`:
 
 | Rule | What | Default limit |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ Results are kept per take in `.ample/quality/<take>.json` (derived data, easy to
 Limits: only 16-bit PCM WAV (mono or stereo, mixed down) is measured; the true peak uses a cubic interpolation, not the 48-tap filter of the standard; there is no UI for the results yet (the data is in the files and the command output).
 
 ### Credits
-`ample credits [--format md|json] [--out file] [--write]` makes the credit sheet from the plans of the newest takes (plugin, version, voice, toolprint), the modules and the library assets that the songs use (with licence and credit as kept in the library), and the people in `.ample/credits.json` (`{"usage":"commercial","people":[{"name":"...","role":"words","note":""}]}`). Licence warnings (AMP5332): a non-commercial asset when the project has a release (a tag, or usage `commercial`), a no-derivatives asset, an asset without a licence. **Advisory, not legal advice.** `--write` keeps the sheet in `.ample/credits/`; `ample export` and the server's export refresh it first, so every export carries a sheet made from what was really used.
+`ample credits [--format md|json] [--out file] [--write]` makes the credit sheet from the plans of the newest takes (a CLI build keeps them only with `--keep`) (plugin, version, voice, toolprint), the modules and the library assets that the songs use (with licence and credit as kept in the library), and the people in `.ample/credits.json` (`{"usage":"commercial","people":[{"name":"...","role":"words","note":""}]}`). Licence warnings (AMP5332): a non-commercial asset when the project has a release (a tag, or usage `commercial`), a no-derivatives asset, an asset without a licence. **Advisory, not legal advice.** `--write` keeps the sheet in `.ample/credits/`; `ample export` and the server's export refresh it first, so every export carries a sheet made from what was really used.
 
 ### Analysis
 Tempo, key, loudness, spectrum, pitch and melody analysers and the `analysis` plugin contract are in [Analysis](analysis.md). They are plugins by design (never in the core) and are not wired into the quality rules yet.

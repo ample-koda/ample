@@ -150,6 +150,21 @@ public sealed class DocumentSettings
     /// <summary>Gets or sets whether a single click on a file in the Solution Explorer opens it in a preview tab (as Visual Studio does).</summary>
     public bool PreviewTab { get; set; } = true;
 
+    /// <summary>The value of <see cref="NewSongView"/> that opens a new song on the block board.</summary>
+    public const string BlocksView = "blocks";
+
+    /// <summary>The value of <see cref="NewSongView"/> that opens a new song on its code.</summary>
+    public const string CodeView = "code";
+
+    /// <summary>Gets or sets the view a new song opens in: <see cref="BlocksView"/> or <see cref="CodeView"/>. Songs that already exist open as they were left.</summary>
+    public string NewSongView { get; set; } = BlocksView;
+
+    /// <summary>Gets or sets the template the New song dialog starts with (<c>blank</c>, <c>loop</c>, <c>demo</c> or <c>full</c>).</summary>
+    public string NewSongTemplate { get; set; } = Ample.Storage.Projects.SongTemplates.DefaultId;
+
+    /// <summary>Gets the index of the view a new song opens in (as <c>SongDocument.ViewIndex</c>: 0 blocks, 1 code).</summary>
+    public int NewSongViewIndex => string.Equals(NewSongView, CodeView, StringComparison.Ordinal) ? 1 : 0;
+
     /// <summary>Gets or sets the project that was open when the Studio closed (a full path), or empty.</summary>
     public string LastProject { get; set; } = string.Empty;
 
@@ -159,6 +174,8 @@ public sealed class DocumentSettings
     /// <summary>Holds the values to safe shapes: a rooted project folder, relative paths without "..", a limited count.</summary>
     public void Normalize()
     {
+        NewSongView = string.Equals(NewSongView, CodeView, StringComparison.Ordinal) ? CodeView : BlocksView;
+        NewSongTemplate = Ample.Storage.Projects.SongTemplates.Find(NewSongTemplate).Id;
         string project = LastProject ?? string.Empty;
         LastProject = project.Length is > 0 and < 1000 && project.IndexOfAny(System.IO.Path.GetInvalidPathChars()) < 0 && System.IO.Path.IsPathRooted(project)
             ? project

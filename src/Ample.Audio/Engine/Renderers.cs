@@ -36,6 +36,9 @@ public sealed record RenderRequest(BlockNode Block, TemplateSpec Template, int S
     /// <summary>Gets the AMPLE version the song is written for (<c>ample N</c>): a renderer whose reading changed plays the old one for an older song (owner, 2026-12-07).</summary>
     public int AmpleVersion { get; init; } = Ample.Language.AmpleVersions.Current;
 
+    /// <summary>Gets the version whose take rule the block follows: <see cref="AmpleVersion"/>, or ample 3 when it says <c>takes ample-legacy-v0.3.0</c>.</summary>
+    public int FloatRuleVersion => Ample.Language.AmpleVersions.FloatRuleVersion(Block, AmpleVersion);
+
     /// <summary>Gets a value indicating whether the song asks for float takes (<c>takes float</c>, <see cref="FloatTake.Makes(string, bool, FloatMode)"/>).</summary>
     public bool FloatTakes { get; init; }
 

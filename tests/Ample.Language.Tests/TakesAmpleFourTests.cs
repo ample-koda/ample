@@ -60,10 +60,10 @@ public class TakesAmpleFourTests
     }
 
     [Fact]
-    public void The_current_version_is_3_and_float_everywhere_starts_there()
+    public void Float_everywhere_starts_at_ample_3()
     {
-        Assert.Equal(3, AmpleVersions.Current);
-        Assert.Equal(AmpleVersions.Current, AmpleVersions.FloatAllFrom);
+        Assert.Equal(3, AmpleVersions.FloatAllFrom);
+        Assert.True(AmpleVersions.Current >= AmpleVersions.FloatAllFrom);
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public class TakesAmpleFourTests
     public void The_step_from_2_to_3_writes_the_old_takes_and_no_plugins_line_without_plugin_blocks(string takes, string written)
     {
         string text = $"composition \"x\" {{ ample 2{takes}  tempo 100  master-seed 1 }}\n";
-        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
+        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec, to: 3);   // the step of ample 3 alone
         Assert.Equal(3, plan.To);
         Assert.Contains("ample 3", plan.Text, StringComparison.Ordinal);
         Assert.Contains(written, plan.Text, StringComparison.Ordinal);
@@ -104,9 +104,9 @@ public class TakesAmpleFourTests
     }
 
     [Fact]
-    public void An_ample_3_song_is_not_migrated_again()
+    public void A_current_song_is_not_migrated_again()
     {
-        string text = "composition \"x\" { ample 3  tempo 100  master-seed 1 }\n";
+        string text = $"composition \"x\" {{ {AmpleVersions.Stated}  tempo 100  master-seed 1 }}\n";
         Assert.False(AmpleMigration.Plan(text, Corpus.Spec).Changed);
     }
 }

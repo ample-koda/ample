@@ -38,6 +38,9 @@ public sealed class PhysicalFileSystem : IFileSystem
     public Stream CreateDurableWriteStream(string path) => new DurableStream(path);
 
     /// <inheritdoc />
+    public Stream CreateWriteStream(string path) => new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+
+    /// <inheritdoc />
     public Stream OpenAppend(string path) => new AppendStream(path);
 
     /// <inheritdoc />

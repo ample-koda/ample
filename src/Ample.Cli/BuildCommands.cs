@@ -60,13 +60,15 @@ internal static class BuildCommands
         Option<bool> requireInstance = new("--require-instance") { Description = "With --through-instance, fail instead of building directly when no instance is running." };
         Option<string?> instanceProjectId = new("--instance-project-id") { Description = "Require this project ID for the running instance." };
 
+        Option<bool> stats = new("--stats") { Description = "After the build: the takes by who needs them, and the memory the process used." };
+        Option<string?> statsJson = new("--stats-json") { Description = "Like --stats, written as JSON to this file." };
         Command build = new("build", "Renders the song; blocks whose plan is unchanged come from the cache.") {
-            file, root, only, preview, outFile, throughInstance, requireInstance, instanceProjectId,
+            file, root, only, preview, outFile, throughInstance, requireInstance, instanceProjectId, stats, statsJson,
         };
         foreach (Option o in inputs.All) build.Options.Add(o);
         build.SetAction(async (p, t) => await Run(output, ContextRequest.From(p, inputs, p.GetValue(file)!, p.GetValue(outFile) is not null),
             p.GetValue(only), p.GetValue(preview), p.GetValue(outFile), false, p.GetValue(throughInstance), p.GetValue(requireInstance),
-            p.GetValue(instanceProjectId), t));
+            p.GetValue(instanceProjectId), t, p.GetValue(stats), p.GetValue(statsJson)));
 
         Command play = new("play", "Builds a preview and writes the WAV (no player is started).") { file, root, outFile };
         foreach (Option o in inputs.All) play.Options.Add(o);
@@ -76,22 +78,60 @@ internal static class BuildCommands
         Argument<string> block = new("block") { Description = "The block to bake." };
         Command bake = new("bake", "Renders a block at full quality and marks it baked in the song source.") { file, block, root, project };
         bake.SetAction(async (p, t) => await Run(output,
-            ContextRequest.From(p, new BuildInputs(), p.GetValue(file)!, false) with { Project = p.GetValue(project) },
+            ContextRequest.From(p, new BuildInputs(), p.GetValue(file)!, false) with { Project = p.GetValue(project), Keep = true },   // a baked take stays
             p.GetValue(block), null, null, true, false, false, null, t));
 
         return [build, play, bake];
     }
 
-    /// <summary>Builds a song in this process (a low-quality preview of everything), for the debug adapter, which sets its hook around the call.</summary>
-    internal static Task<int> RunDirectAsync(TextWriter output, string songPath, string projectFolder, string outFile, CancellationToken token) =>
-        Run(output, new ContextRequest(songPath, projectFolder, null, false, [], [], null, null, null, true), null, "all", outFile, false, false, false, null, token);
+    /// <summary>
+    /// Refuses a build that does not fit on the drive of its store (AMP5497) before it writes, instead of failing halfway with a disk I/O error
+    /// (plan/takebank step 2): the blocks that will render (a plan-only pass) times the song length, the estimate of the Studio (BuildStats).
+    /// AMPLE_SPACE_CHECK=off skips it.
+    /// </summary>
+    private static async Task CheckSpaceAsync(Takebank bank, SpecData spec, Guid projectId, string projectRoot, string stateRoot, AmpleDocument doc,
+        BuildOptions options, FileStream? claim, CancellationToken token)
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable("AMPLE_SPACE_CHECK"), "off", StringComparison.OrdinalIgnoreCase)) return;
+        BuildEngine planner = new(bank, spec, projectId, projectRoot);
+        BuildReport plan = await planner.BuildAsync(doc, options with { PlanOnly = true }, token);
+        Dictionary<string, string> types = [];
+        foreach (BlockNode b in doc.Blocks) types[b.Name] = b.Type;
+        List<string> rendering = [.. plan.Blocks.Where(b => Ample.Audio.Engine.BuildStats.WillRender(b.Status)).Select(b => types.GetValueOrDefault(b.Block, "mixer"))];
+        long need = Ample.Audio.Engine.BuildStats.Load(stateRoot).Estimate(rendering, planner.SongSeconds(doc)).Bytes;
+        TempStores.CheckSpace(Path.GetTempPath(), stateRoot, need, claim, FreeBytes);
+    }
 
-    private static async Task<int> Run(TextWriter output, ContextRequest request,
-        string? only, string? preview, string? outFile, bool bakeFlag, bool throughInstance, bool requireInstance,
-        string? instanceProjectId, CancellationToken token)
+    private static long FreeBytes(string folder)
     {
         try
         {
+            return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!).AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return long.MaxValue;   // an unknown drive is not a reason to refuse
+        }
+    }
+
+    /// <summary>Builds a song in this process (a low-quality preview of everything), for the debug adapter, which sets its hook around the call.</summary>
+    internal static Task<int> RunDirectAsync(TextWriter output, string songPath, string projectFolder, string outFile, CancellationToken token) =>
+        Run(output, new ContextRequest(songPath, projectFolder, null, false, [], [], null, null, null, true) { Keep = true }, null, "all", outFile, false, false, false, null, token);
+
+    private static async Task<int> Run(TextWriter output, ContextRequest request,
+        string? only, string? preview, string? outFile, bool bakeFlag, bool throughInstance, bool requireInstance,
+        string? instanceProjectId, CancellationToken token, bool stats = false, string? statsJson = null)
+    {
+        try
+        {
+            // the temp stores of builds that were stopped (killed) stay behind: take them away before this build adds one
+            (int swept, long sweptBytes) = TempStores.Sweep(Path.GetTempPath(), DateTime.UtcNow, TempStores.StaleAfter);
+            if (swept > 0)
+            {
+                string gb = (sweptBytes / 1073741824.0).ToString("0.0", CultureInfo.InvariantCulture);
+                output.WriteLine($"Removed {swept.ToString(CultureInfo.InvariantCulture)} temp folder(s) of stopped builds ({gb} GB).");
+            }
+
             using BuildContext context = await BuildContext.OpenAsync(request, token);
             string song = context.Song;
             string projectRoot = context.ReadRoot;
@@ -111,7 +151,7 @@ internal static class BuildCommands
             }
 
             // AMP1153: a 16-bit block after a float block in a float song (info, never stops the build)
-            foreach (Diagnostic d in FloatLint.Check(doc))
+            foreach (Diagnostic d in FloatLint.Check(doc, spec))
             {
                 output.WriteLine($"{song}({d.Line},{d.Col}): info {d.Code}: {d.Message}");
             }
@@ -130,6 +170,13 @@ internal static class BuildCommands
 
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, stateRoot, readOnly: false, token);
             Takebank bank = Takebank.Open(Fs, Clock, stateRoot);
+            // a build in a project without --keep: the project names the plans and gives its settings and takes, read only
+            ProjectManifest manifest = context.TakesFrom is { } from
+                ? ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(from, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), token))
+                : open.Manifest;
+            Takebank? projectTakes = context.TakesFrom is { } takesFrom && File.Exists(Path.Combine(takesFrom, ProjectLayout.AmpleFolder, "history.db"))
+                ? Takebank.OpenReadOnly(Fs, Clock, takesFrom)
+                : null;
             BarRange? range = null;
             string intent = preview is null ? "bake" : "preview";
             if (preview is not null && preview != "all")
@@ -147,7 +194,7 @@ internal static class BuildCommands
                 IReadOnlyList<IBlockRenderer> local = await Ample.Plugins.PluginRenderer.CreateAsync(
                     host, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo" or "analysis-fake")), jobsFolder,
                     projectRoot: projectRoot, settingsFor: id => ProjectPluginSettings(projectRoot, id), cancellationToken: token);
-                renderers = Ample.Plugins.FaerRouting.Apply(local, open.Manifest.Settings.Faer, jobsFolder);
+                renderers = Ample.Plugins.FaerRouting.Apply(local, manifest.Settings.Faer, jobsFolder);
             }
             catch (AmpleException ex)
             {
@@ -155,15 +202,21 @@ internal static class BuildCommands
             }
 
             // the song folder lets AMP5350 say when a file is next to the song in a folder that is not the project
-            BuildOptions options = new(intent, range, only, ExtraRenderers: renderers) { SongFolder = Path.GetDirectoryName(song) };
-            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot) { ShowProjectPaths = true }.BuildAsync(doc, options, token);
+            // a temp store is deleted after the build: its takes are written plain, never packed and not flushed to the device (owner, 2026-12-19)
+            TakeStore store = context.ThrowAway ? TakeStore.ThrowAway : TakeStore.AsConfigured;
+            BuildOptions options = new(intent, range, only, ExtraRenderers: renderers) { SongFolder = Path.GetDirectoryName(song), Store = store };
+            await CheckSpaceAsync(bank, spec, manifest.Id, projectRoot, stateRoot, doc, options, context.StoreClaim, token);
+            BuildEngine engine = new(bank, spec, manifest.Id, projectRoot, null, projectTakes) { ShowProjectPaths = true };
+            BuildReport report = await engine.BuildAsync(doc, options, token);
             context.VerifyUntouched();
+            if (stats || statsJson is not null) BuildStats.Write(output, bank, doc, report, projectRoot, statsJson);
             foreach (BlockResult r in report.Blocks)
             {
                 output.WriteLine($"{r.Status,-9} {r.Block}{(r.Message is null ? string.Empty : "  " + r.Message)}");
             }
 
             output.WriteLine(BuildTimings.Summarize(report).Describe());
+            if (report.MemoryNote is { } memoryNote) output.WriteLine(memoryNote);
             output.WriteLine($"build: {report.Hits.ToString(CultureInfo.InvariantCulture)} from cache, {report.Misses.ToString(CultureInfo.InvariantCulture)} rendered, {report.Blocks.Count(b => b.Status == "skipped").ToString(CultureInfo.InvariantCulture)} skipped");
             if (report.Blocks.Any(b => b.Status is "failed" or "cancelled"))
             {

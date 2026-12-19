@@ -43,6 +43,12 @@ public sealed class TakeCodecTests
                 Assert.Equal(plain, copy.ToArray());
             }
 
+            // a packed take hands its decoded bytes over without a copy (BuildEngine.ReadAllAsync, 2026-12-19)
+            using (Stream packed = bank.OpenData(silenceId))
+            {
+                Assert.True(packed is MemoryStream { } m && m.TryGetBuffer(out ArraySegment<byte> whole) && whole.Count == silence.Length);
+            }
+
             // small and non-WAV blobs stay plain
             string text = await bank.PutDataAsync(TakeFixtures.Bytes("not audio"));
             Assert.Equal(9, bank.DiskSizeOfData(text));

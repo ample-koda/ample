@@ -10,7 +10,10 @@ using Microsoft.Data.Sqlite;
 
 namespace Ample.Storage.Takes;
 
-/// <summary>The takebank: content-addressed, immutable data blobs and takes, and the plans they were made from. A take cannot exist without its plan (the Always rule): <see cref="BeginAsync"/> stores the plan first and the only way to create a take is <see cref="TakeTicket.CommitAsync"/>.</summary>
+/// <summary>
+/// The takebank: content-addressed, immutable data blobs and takes, and the plans they were made from. A take cannot exist without its plan (the Always rule):
+/// <see cref="BeginAsync"/> stores the plan first and the only way to create a take is a commit of its <see cref="TakeTicket"/>.
+/// </summary>
 public sealed partial class Takebank
 {
     private static readonly Regex IdPattern = HexId();
@@ -95,16 +98,18 @@ public sealed partial class Takebank
     }
 
     /// <summary>Stores a blob by content (streamed, hashed on the way, deduplicated) and returns its id <c>sha256:...</c>.</summary>
-    public async ValueTask<string> PutDataAsync(Stream data, CancellationToken cancellationToken = default)
+    public ValueTask<string> PutDataAsync(Stream data, CancellationToken cancellationToken = default) => PutDataAsync(data, TakeStore.AsConfigured, cancellationToken);
+
+    private async ValueTask<string> PutDataAsync(Stream data, TakeStore store, CancellationToken cancellationToken)
     {
         EnsureWritable();
         ArgumentNullException.ThrowIfNull(data);
-        string temp = Ample("tmp", Guid.NewGuid().ToString("N") + AtomicFile.TempSuffix);
+        string temp = TempFor();
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long size = 0;
         try
         {
-            await using (Stream output = fs.CreateDurableWriteStream(temp))
+            await using (Stream output = Writer(store, temp))
             {
                 byte[] buffer = new byte[81920];
                 int read;
@@ -119,7 +124,7 @@ public sealed partial class Takebank
             string hex = Convert.ToHexStringLower(hash.GetHashAndReset());
             string dataId = "sha256:" + hex;
             bool exists = fs.FileExists(DataPath(dataId));
-            if (!exists && size >= TakeCodec.MinimumLength && StorageSettings.Load(root).Intermediates == "compressed")
+            if (!exists && store == TakeStore.AsConfigured && size >= TakeCodec.MinimumLength && StorageSettings.Load(root).Intermediates == "compressed")
             {
                 temp = Compress(temp);
             }
@@ -169,19 +174,22 @@ public sealed partial class Takebank
     /// Stores a buffer that is in memory already, by content, with the same id as the stream path. A blob that is there is not written again, and under compressed storage a new WAV is packed
     /// straight into its one durable temp file: no plain copy is written and read back first (issue 297).
     /// </summary>
-    public async ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+    public ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) => PutBufferAsync(data, TakeStore.AsConfigured, cancellationToken);
+
+    private async ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, TakeStore store, CancellationToken cancellationToken)
     {
         EnsureWritable();
         cancellationToken.ThrowIfCancellationRequested();
         string dataId = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(data.Span));
         bool exists = fs.FileExists(DataPath(dataId));
-        string temp = Ample("tmp", Guid.NewGuid().ToString("N") + AtomicFile.TempSuffix);
+        string temp = TempFor();
         try
         {
             if (!exists)
             {
-                bool pack = data.Length >= TakeCodec.MinimumLength && StorageSettings.Load(root).Intermediates == "compressed" && TakeCodec.IsWav(data.Span);
-                await using Stream output = fs.CreateDurableWriteStream(temp);
+                bool pack = store == TakeStore.AsConfigured && data.Length >= TakeCodec.MinimumLength && StorageSettings.Load(root).Intermediates == "compressed"
+                    && TakeCodec.IsWav(data.Span);
+                await using Stream output = Writer(store, temp);
                 if (pack)
                 {
                     TakeCodec.Encode(data.Span, output);
@@ -233,7 +241,9 @@ public sealed partial class Takebank
             try
             {
                 raw.Position = 0;
-                return new MemoryStream(TakeCodec.Decode(raw), writable: false);
+                byte[] decoded = TakeCodec.Decode(raw);
+                // publiclyVisible: a reader may take the decoded bytes without a copy (TryGetBuffer, BuildEngine.ReadAllAsync)
+                return new MemoryStream(decoded, 0, decoded.Length, writable: false, publiclyVisible: true);
             }
             finally
             {
@@ -326,6 +336,56 @@ public sealed partial class Takebank
             TryDelete(packed);
         }
     }
+
+    /// <summary>
+    /// Packs the data of takes that a build wrote plain (<see cref="TakeStore.PlainForNow"/>), when the storage options keep takes compressed; the takes and
+    /// their ids do not change. A blob that is in use (open for playback: Windows refuses to replace it) stays plain and is named in the result, so the
+    /// caller can try it again later.
+    /// </summary>
+    /// <param name="takeIds">The takes whose data is packed.</param>
+    /// <param name="cancellationToken">Stops between blobs.</param>
+    /// <returns>The bytes given back, and the data ids that stayed plain because they were in use.</returns>
+    public (long Freed, IReadOnlyList<string> InUse) CompressTakes(IEnumerable<string> takeIds, CancellationToken cancellationToken)
+    {
+        List<string> inUse = [];
+        if (readOnly || StorageSettings.Load(root).Intermediates != "compressed")
+        {
+            return (0, inUse);
+        }
+
+        long freed = 0;
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (string takeId in takeIds)
+        {
+            TakeRecord take;
+            try
+            {
+                take = GetTake(takeId);
+            }
+            catch (AmpleException)
+            {
+                continue;   // cleaned up meanwhile
+            }
+
+            foreach (TakeDataRef d in take.Data.Where(d => seen.Add(d.DataId)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    freed += CompressInPlace(d.DataId);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    inUse.Add(d.DataId);
+                }
+            }
+        }
+
+        return (freed, inUse);
+    }
+
+    // a store that is thrown away after the run is not flushed to the device: the flush of each take cost more than its write (plan D, 2026-12-19)
+    private Stream Writer(TakeStore store, string path) => store == TakeStore.ThrowAway ? fs.CreateWriteStream(path) : fs.CreateDurableWriteStream(path);
 
     /// <summary>Determines whether a blob is stored as plain WAV (it could be compressed).</summary>
     public bool IsPlainWav(string dataId)
@@ -772,13 +832,14 @@ public sealed partial class Takebank
     private readonly object commitGate = new();
     private int commitsRunning;
 
-    internal async ValueTask<TakeRecord> CommitAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, CancellationToken cancellationToken)
+    internal async ValueTask<TakeRecord> CommitAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, TakeStore store,
+        CancellationToken cancellationToken)
     {
         EnsureWritable();
         lock (commitGate) commitsRunning++;
         try
         {
-            return await CommitDataAsync(attempt, planId, outputs, metaJson, cancellationToken).ConfigureAwait(false);
+            return await CommitDataAsync(attempt, planId, outputs, metaJson, store, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -786,7 +847,8 @@ public sealed partial class Takebank
         }
     }
 
-    private async ValueTask<TakeRecord> CommitDataAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, CancellationToken cancellationToken)
+    private async ValueTask<TakeRecord> CommitDataAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, TakeStore store,
+        CancellationToken cancellationToken)
     {
         List<TakeDataRef> refs = [];
         List<(byte[] Buffer, int Offset, int Count, string Id)> stored = [];
@@ -803,13 +865,14 @@ public sealed partial class Takebank
                     continue;
                 }
 
-                string id = await PutBufferAsync(new ReadOnlyMemory<byte>(array, seg.Offset, seg.Count), cancellationToken).ConfigureAwait(false);   // the buffer is hashed and written once, packed directly when storage is compressed (issue 297)
+                // the buffer is hashed and written once, packed directly when storage is compressed (issue 297)
+                string id = await PutBufferAsync(new ReadOnlyMemory<byte>(array, seg.Offset, seg.Count), store, cancellationToken).ConfigureAwait(false);
                 stored.Add((array, seg.Offset, seg.Count, id));
                 refs.Add(new TakeDataRef(role, id));
                 continue;
             }
 
-            refs.Add(new TakeDataRef(role, await PutDataAsync(data, cancellationToken).ConfigureAwait(false)));
+            refs.Add(new TakeDataRef(role, await PutDataAsync(data, store, cancellationToken).ConfigureAwait(false)));
         }
 
         string meta = CanonicalMeta(metaJson);
@@ -862,6 +925,24 @@ public sealed partial class Takebank
     }
 
     private string Ample(params string[] parts) => Path.Combine([root, ProjectLayout.AmpleFolder, .. parts]);
+
+    /// <summary>
+    /// A new temp file for data on its way in, on the drive it is written to (<see cref="WritePath"/>): the move into place is then a rename, never a
+    /// copy of every byte to another drive (plan D step 1, 2026-12-19). With a data path elsewhere it is <c>&lt;data path&gt;/tmp</c>.
+    /// </summary>
+    internal string TempFor()
+    {
+        string name = Guid.NewGuid().ToString("N") + AtomicFile.TempSuffix;
+        string configured = StorageSettings.Load(root).DataPath ?? string.Empty;
+        if (configured.Length == 0 || !fs.DirectoryExists(Path.GetFullPath(configured)))
+        {
+            return Ample("tmp", name);
+        }
+
+        string folder = Path.Combine(Path.GetFullPath(configured), "tmp");
+        fs.CreateDirectory(folder);
+        return Path.Combine(folder, name);
+    }
 
     /// <summary>Gets where new data is written: the data path of the project's storage options, else <c>.ample/data</c>.</summary>
     private string WritePath(string dataId)
@@ -973,8 +1054,33 @@ public sealed partial class Takebank
                 throw raised;
             }
 
+            if (Explained(ex) is { } explained) throw explained;
             throw;
         }
+    }
+
+    /// <summary>
+    /// A disk I/O error (10) or a full database (13) says no more than "disk I/O error": the same exception, with its extended code and the free
+    /// space of the takebank's drive in the message, so a full disk can be told from a lock or a driver fault (plan/takebank step 2).
+    /// </summary>
+    /// <param name="ex">The error SQLite gave.</param>
+    /// <returns>The explained error, or null for other errors.</returns>
+    internal SqliteException? Explained(SqliteException ex)
+    {
+        if (ex.SqliteErrorCode is not (10 or 13)) return null;
+        string free;
+        try
+        {
+            free = (fs.GetFreeSpace(databasePath) / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MB free";
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            free = "free space unknown";
+        }
+
+        string code = ex.SqliteExtendedErrorCode.ToString(CultureInfo.InvariantCulture);
+        return new SqliteException($"{ex.Message} (SQLite extended code {code}; {free} on the drive of the takebank)", ex.SqliteErrorCode,
+            ex.SqliteExtendedErrorCode);
     }
 
     private void EnsureWritable()
@@ -1045,12 +1151,20 @@ public sealed class TakeTicket
     /// <param name="outputs">Role and content of each output (for example <c>audio</c>).</param>
     /// <param name="metaJson">Free metadata as JSON text.</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    public async ValueTask<TakeRecord> CommitAsync(IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson = "{}", CancellationToken cancellationToken = default)
+    public ValueTask<TakeRecord> CommitAsync(IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson = "{}", CancellationToken cancellationToken = default) =>
+        CommitAsync(outputs, metaJson, TakeStore.AsConfigured, cancellationToken);
+
+    /// <summary>Stores the outputs and creates the take, the data as the store says (<see cref="TakeStore"/>).</summary>
+    /// <param name="outputs">Role and content of each output.</param>
+    /// <param name="metaJson">Free metadata as JSON text.</param>
+    /// <param name="store">Whether the data is packed now as the storage options say, or written plain for now.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    public async ValueTask<TakeRecord> CommitAsync(IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, TakeStore store, CancellationToken cancellationToken)
     {
         Claim();
         try
         {
-            return await bank.CommitAsync(AttemptId, PlanId, outputs, metaJson, cancellationToken).ConfigureAwait(false);
+            return await bank.CommitAsync(AttemptId, PlanId, outputs, metaJson, store, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1114,4 +1228,20 @@ public sealed class TakeTicket
 
         finished = true;
     }
+}
+
+/// <summary>How a commit stores the data of a take.</summary>
+public enum TakeStore
+{
+    /// <summary>As the storage options say: a WAV is packed when intermediates are compressed.</summary>
+    AsConfigured,
+
+    /// <summary>
+    /// Plain for now: a build writes its takes as they are (packing a take costs more than rendering many of them, plan D) and packs them afterwards,
+    /// off the build (<see cref="Takebank.CompressTakes"/>), or never for a store that is thrown away.
+    /// </summary>
+    PlainForNow,
+
+    /// <summary>Plain and not flushed to the device: for a store that is deleted after the run (a CLI build without --cache). A crash may leave a take whose file is short.</summary>
+    ThrowAway,
 }

@@ -141,6 +141,90 @@ public sealed partial class StudioSession
         }
     }
 
+    private int keepingUnder;   // one automatic clean-up at a time
+    private readonly HashSet<string> toPack = new(StringComparer.Ordinal);   // takes a build wrote plain, not packed yet (the lock: this set)
+
+    /// <summary>
+    /// After a build: when the project keeps its takebank under the soft limit (<see cref="StorageSettings.AutoClean"/>) and it is over, removes the oldest takes
+    /// a clean-up may remove until it is under again; no build runs meanwhile. Protected takes are never removed.
+    /// </summary>
+    /// <param name="cancellationToken">Stops between items, leaving a consistent store.</param>
+    /// <returns>What went, for the status line; null when nothing had to go.</returns>
+    public async Task<string?> KeepUnderLimitAsync(CancellationToken cancellationToken)
+    {
+        StorageSettings settings = StorageSettings.Load(ProjectRoot);
+        if (Interlocked.Exchange(ref keepingUnder, 1) == 1)
+        {
+            return null;
+        }
+
+        try
+        {
+            await PackPlainTakesAsync(cancellationToken).ConfigureAwait(false);
+            if (!settings.AutoClean || settings.SoftLimitGb <= 0)
+            {
+                return null;
+            }
+
+            long budget = (long)(settings.SoftLimitGb * 1024 * 1024 * 1024);
+            StorageCleanPlan plan;
+            using (IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false))
+            using (OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: true, cancellationToken).ConfigureAwait(false))
+            {
+                StorageService storage = Storage();
+                plan = await Task.Run(() => storage.PlanUnder(budget), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (plan.TakeIds.Count == 0 && plan.DataIds.Count == 0)
+            {
+                return null;
+            }
+
+            long freed = await CleanProjectAsync(plan, null, cancellationToken).ConfigureAwait(false);
+            string limit = settings.SoftLimitGb.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            return $"Takes over {limit} GB: {plan.TakeIds.Count} old take(s) removed, {ReduxCleanup.Size(freed)} freed.";
+        }
+        finally
+        {
+            Interlocked.Exchange(ref keepingUnder, 0);
+        }
+    }
+
+    /// <summary>
+    /// Packs the takes the builds wrote plain (<see cref="TakeStore.PlainForNow"/>) while no clean-up runs (the shared build gate). A take that is open for
+    /// playback stays plain and is tried again after the next build.
+    /// </summary>
+    private async Task PackPlainTakesAsync(CancellationToken cancellationToken)
+    {
+        string[] takes;
+        lock (toPack)
+        {
+            takes = [.. toPack];
+            toPack.Clear();
+        }
+
+        if (takes.Length == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> inUse;
+        using (IDisposable share = await buildGate.SharedAsync(cancellationToken).ConfigureAwait(false))
+        {
+            Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
+            inUse = (await Task.Run(() => bank.CompressTakes(takes, cancellationToken), cancellationToken).ConfigureAwait(false)).InUse;
+            if (inUse.Count > 0)
+            {
+                HashSet<string> busy = new(inUse, StringComparer.Ordinal);
+                string[] again = [.. takes.Where(t => bank.GetTake(t).Data.Any(d => busy.Contains(d.DataId)))];
+                lock (toPack)
+                {
+                    toPack.UnionWith(again);
+                }
+            }
+        }
+    }
+
     private StorageService Storage() =>
         new(Takebank.Open(Fs, Clock, ProjectRoot), ProjectRoot, Path.Combine(ProjectRoot, ".ample", "history.db"), Clock);
 

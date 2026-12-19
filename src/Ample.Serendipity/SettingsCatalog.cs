@@ -501,6 +501,17 @@ public static partial class SettingsCatalog
         new("Appearance & layout", "Reopen the last song on start",
             "Open the project that was open when the Studio closed, with its tabs, the active one and where you were in each.", SettingKind.Toggle, 0, 0,
             s => s.Documents.ReopenLast, (s, v) => s.Documents.ReopenLast = (bool)v),
+        new("Appearance & layout", "New songs open in",
+            "The view a new song opens in: the block board or the code. A song that already exists opens as you left it.",
+            SettingKind.Choice, 0, 0,
+            s => s.Documents.NewSongView, (s, v) => { s.Documents.NewSongView = (string)v; s.Documents.Normalize(); })
+        {
+            Choices = () =>
+            [
+                (DocumentSettings.BlocksView, "Blocks"),
+                (DocumentSettings.CodeView, "Code"),
+            ],
+        },
         new("Appearance & layout", "Preview tab on a single click",
             "A single click on a file in the Solution Explorer shows it in a preview tab (in italics) that the next click replaces; "
             + "a double click or an edit keeps it open.", SettingKind.Toggle, 0, 0,

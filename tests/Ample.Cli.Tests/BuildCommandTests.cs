@@ -28,6 +28,34 @@ public sealed class BuildCommandTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(folder, ".ample")));
     }
 
+    private static int DataFiles(string project)
+    {
+        string data = Path.Combine(project, ".ample", "data");
+        return Directory.Exists(data) ? Directory.GetFiles(data, "*", SearchOption.AllDirectories).Length : 0;
+    }
+
+    [Fact]
+    public async Task A_build_in_a_project_keeps_its_takes_only_with_keep_and_uses_the_projects_takes_either_way()
+    {
+        string project = Path.Combine(folder, "k");
+        Assert.Equal(0, Run("new", project).Code);
+        string song = Path.Combine(project, "song.amplet");
+        await File.WriteAllTextAsync(song, Song);
+
+        (int code, _) = Run("build", song);   // a quick mp3: nothing stays in the project (owner, 2026-12-19)
+        Assert.Equal(0, code);
+        Assert.True(File.Exists(Path.Combine(project, "out", "song.wav")));
+        Assert.Equal(0, DataFiles(project));
+        Assert.Contains("0 from cache, 4 rendered", Run("build", song).Output, StringComparison.Ordinal);
+        Assert.Equal(0, DataFiles(project));
+
+        Assert.Contains("0 from cache, 4 rendered", Run("build", song, "--keep").Output, StringComparison.Ordinal);
+        int kept = DataFiles(project);
+        Assert.True(kept > 0);
+        Assert.Contains("4 from cache, 0 rendered", Run("build", song).Output, StringComparison.Ordinal);   // the project's takes, read only
+        Assert.Equal(kept, DataFiles(project));
+    }
+
     [Fact]
     public async Task Build_play_and_bake_work_end_to_end_and_the_second_build_comes_from_the_cache()
     {
@@ -36,7 +64,7 @@ public sealed class BuildCommandTests : IDisposable
         string song = Path.Combine(project, "song.amplet");
         await File.WriteAllTextAsync(song, Song);
 
-        (int code, string text) = Run("build", song);
+        (int code, string text) = Run("build", song, "--keep");
         Assert.Equal(0, code);
         Assert.Contains("rendered  master", text, StringComparison.Ordinal);
         string wav = Path.Combine(project, "out", "song.wav");
