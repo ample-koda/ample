@@ -86,10 +86,7 @@ public static class VariantsBlockRemoval
         int depth = 0;
         for (int i = start; i < lines.Count; i++)
         {
-            string code = lines[i];
-            int hash = code.IndexOf('#', StringComparison.Ordinal);
-            if (hash >= 0) code = code[..hash];
-            foreach (char c in code)
+            foreach (char c in CodeOf(lines[i]))
             {
                 if (c == '{') depth++;
                 else if (c == '}') depth--;
@@ -99,5 +96,28 @@ public static class VariantsBlockRemoval
         }
 
         return lines.Count - 1;
+    }
+
+    // the line without its # comment and without the text of its "..." strings (a # or a brace inside a string is text, not a comment or a brace)
+    private static string CodeOf(string line)
+    {
+        System.Text.StringBuilder code = new(line.Length);
+        bool inString = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (inString)
+            {
+                if (c == '\\' && i + 1 < line.Length) i++;   // an escaped character
+                else if (c == '"') inString = false;
+                continue;
+            }
+
+            if (c == '"') inString = true;
+            else if (c == '#') break;
+            else code.Append(c);
+        }
+
+        return code.ToString();
     }
 }

@@ -94,8 +94,8 @@ import { keepsStereo } from '../lib/voice-sampler.mjs';
 import { builtinDrumSongSupported, drumWorkingSetBytes, renderBuiltinDrumChannels } from '../lib/clientside-drums.mjs';
 import { resolveDrums } from './drum-folders.js';
 import { blockVersion, playParams, songVersion } from '../lib/drum-grid.mjs';
-import { floatAll, keepFloatMode, setFloatForBlock } from '../lib/float-all.mjs';
-import { blockMode, floatModeOf, makesFloat } from '../lib/take-precision.mjs';
+import { floatAll, keepFloatMode, setFloatAll, setFloatForBlock } from '../lib/float-all.mjs';
+import { blockMode, floatModeOf, makesFloat, needsFloatInput } from '../lib/take-precision.mjs';
 import { mathIsExact, playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
 import { sampleMath } from '../lib/sample-math.mjs';
 
@@ -578,6 +578,15 @@ async function runClientPreview() {
     };
     /** The block's own mode (takes 16 / takes float over the song's): 'none', 'legacy' or 'all'. */
     const modeOfBlock = (node) => blockMode(floatModeOf(S.doc?.project), node?.params?.takes);
+    /** Whether Build writes the take of this block as a float take: its type is float in its mode, and a guarded effect of an ample 3 song also needs a float input (TakePrecision.NeedsFloatInput). */
+    const guarded = (node) => needsFloatInput(node.tpl, node.ampleVersion ?? songVersion(S.doc?.project), node.params, node.hasSections === true);
+    const takeIsFloat = (id, depth = 0) => {
+      const node = nodes.get(id);
+      if (!node || isDisabled(node) || depth > 64 || !makesFloat(node.tpl, node.hasSections === true, modeOfBlock(node))) return false;
+      if (!guarded(node)) return true;
+      const link = audioInput(id);
+      return link ? takeIsFloat(link.from, depth + 1) : false;
+    };
     const resolve = async (id, output) => {
       const node = nodes.get(id);
       const fresh = !!node && !isDisabled(node) && !memo.has(`${id}:${output || ''}`) && !progress.done.has(id);
@@ -702,6 +711,8 @@ async function runClientPreview() {
       await prepareSteered(id);
       const node = nodes.get(id);
       setFloatForBlock(floatModeOf(S.doc?.project), node?.params?.takes);   // ample 3: the cores of this block leave their 16-bit steps out
+      // ample 3: a 16-bit input gives a 16-bit take, as v0.3.0
+      if (node && guarded(node) && floatAll() && !takeIsFloat(audioInput(id)?.from ?? '')) setFloatAll(false);
       if (!node || isDisabled(node)) return null;
       const key = `${id}:${output || ''}`;
       if (memo.has(key)) return memo.get(key);

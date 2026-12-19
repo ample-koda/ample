@@ -19,6 +19,7 @@ internal sealed class SpeechStream : ISeekableInstrument, IFloatInstrument, IDis
     private readonly bool floats;
     private short[]? samples;
     private float[]? floated;
+    private int made;   // 1 once the take is there (set after the take itself, so a reader that sees it sees the take)
     private long position;
     private int underruns;
     private volatile bool failed;
@@ -60,7 +61,7 @@ internal sealed class SpeechStream : ISeekableInstrument, IFloatInstrument, IDis
     }
 
     /// <summary>Gets a value indicating whether the take is made and plays.</summary>
-    public bool Ready => Volatile.Read(ref samples) is not null;
+    public bool Ready => Volatile.Read(ref made) != 0;
 
     /// <summary>Gets a value indicating whether the render failed (Build refuses the block too): the take of the block says why.</summary>
     public bool Failed => failed;
@@ -116,12 +117,14 @@ internal sealed class SpeechStream : ISeekableInstrument, IFloatInstrument, IDis
     public void Render(Span<int> interleaved, int frames, int channels)
     {
         long from = Volatile.Read(ref position);
+        bool ready = Volatile.Read(ref made) != 0;
         short[]? take = Volatile.Read(ref samples);
-        if (take is null && from < length) Interlocked.Increment(ref underruns);
+        float[]? taken = Volatile.Read(ref floated);
+        if (!ready && from < length) Interlocked.Increment(ref underruns);
         for (int i = 0; i < frames; i++)
         {
             long frame = from + i;
-            int v = take is not null && frame < take.Length ? floats && floated is { } f ? FloatTake.Round(f[frame]) : take[frame] : 0;
+            int v = !ready ? 0 : floats && taken is not null ? (frame < taken.Length ? FloatTake.Round(taken[frame]) : 0) : take is not null && frame < take.Length ? take[frame] : 0;
             for (int c = 0; c < channels; c++) interleaved[(i * channels) + c] = v;
         }
 
@@ -133,7 +136,7 @@ internal sealed class SpeechStream : ISeekableInstrument, IFloatInstrument, IDis
     {
         long from = Volatile.Read(ref position);
         float[]? take = Volatile.Read(ref floated);
-        if (Volatile.Read(ref samples) is null && from < length) Interlocked.Increment(ref underruns);
+        if (Volatile.Read(ref made) == 0 && from < length) Interlocked.Increment(ref underruns);
         for (int i = 0; i < frames; i++)
         {
             long frame = from + i;
@@ -161,13 +164,14 @@ internal sealed class SpeechStream : ISeekableInstrument, IFloatInstrument, IDis
             {
                 (float[] left, _, _, _) = FloatTake.Decode(output.Data);
                 Volatile.Write(ref floated, left);
-                Volatile.Write(ref samples, new short[left.Length]);   // the 16-bit view is only a "made" mark: a float take plays its floats
+                Volatile.Write(ref made, 1);
                 return;
             }
 
             short[] take = new short[(output.Data.Length - 44) / 2];
             for (int i = 0; i < take.Length; i++) take[i] = BitConverter.ToInt16(output.Data, 44 + (2 * i));
             Volatile.Write(ref samples, take);
+            Volatile.Write(ref made, 1);
         }
         catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or OperationCanceledException or InvalidOperationException or ArgumentException)
         {

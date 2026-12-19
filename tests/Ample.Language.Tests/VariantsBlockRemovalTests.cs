@@ -45,6 +45,27 @@ public sealed class VariantsBlockRemovalTests
     }
 
     [Fact]
+    public void A_hash_inside_a_string_is_text_and_does_not_hide_the_closing_brace()
+    {
+        string song = Head + "variants candidates {\n  from source.audio -> block\n  label \"take #1\" }\n\nmixer mix {\n  from candidates.pick -> audio1\n}\n";
+
+        (string text, IReadOnlyList<VariantsLinkReport> reports) = VariantsBlockRemoval.RemoveVariantsBlocks(song);
+
+        Assert.Empty(reports);
+        Assert.Equal(Head + "mixer mix {\n  from source.audio -> audio1\n}\n", text);
+    }
+
+    [Fact]
+    public void A_real_comment_still_hides_a_brace_after_it()
+    {
+        string song = Head + "variants candidates {\n  from source.audio -> block  # } not the end\n}\n\nmixer mix {\n  from candidates.pick -> audio1\n}\n";
+
+        (string text, _) = VariantsBlockRemoval.RemoveVariantsBlocks(song);
+
+        Assert.Equal(Head + "mixer mix {\n  from source.audio -> audio1\n}\n", text);
+    }
+
+    [Fact]
     public void A_link_that_names_the_block_without_its_output_is_connected_too()
     {
         string song = Head + Block + "master out {\n  from candidates -> audio\n}\n";

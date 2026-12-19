@@ -54,6 +54,7 @@ internal sealed class PluginLiveSession : IDisposable
     private int editorOpen;
     private string? failure;
     private byte[]? lastState;
+    private long driverClaim;
 
     /// <summary>Initializes a new instance of the <see cref="PluginLiveSession"/> class.</summary>
     /// <param name="key">What it is keyed by.</param>
@@ -221,6 +222,15 @@ internal sealed class PluginLiveSession : IDisposable
     /// <summary>Gets how many extra output buses (out2 and on) the plugin has.</summary>
     public int AuxBuses => blocks.AuxBuses;
 
+    /// <summary>Makes the caller the one driver that pumps this session: an older driver is retired (its next block is refused, it ends without failing).</summary>
+    /// <returns>The number of the claim.</returns>
+    public long ClaimDriver() => Interlocked.Increment(ref driverClaim);
+
+    /// <summary>Gets whether a claim is still the newest (the driver of it may pump).</summary>
+    /// <param name="claim">The number <see cref="ClaimDriver"/> gave.</param>
+    /// <returns>True for the newest driver.</returns>
+    public bool IsDriver(long claim) => Volatile.Read(ref driverClaim) == claim;
+
     /// <summary>Gets the queue of parameter changes that goes into the next block.</summary>
     public PluginParamChanges Changes { get; } = new();
 
@@ -264,6 +274,20 @@ internal sealed class PluginLiveSession : IDisposable
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>Interleaved stereo audio.</returns>
     public async Task<float[]> ProcessAsync(int frames, JsonArray events, float[]? input, float[]? key, CancellationToken cancellationToken)
+        => (await ProcessWithAuxAsync(frames, events, input, key, cancellationToken).ConfigureAwait(false)).Audio;
+
+    /// <summary>
+    /// Renders one block like <see cref="ProcessAsync"/> and gives the extra outputs of that same block, read while this caller still holds the turn (a later caller of the
+    /// session cannot have replaced them).
+    /// </summary>
+    /// <param name="frames">The frames.</param>
+    /// <param name="events">The events of the block.</param>
+    /// <param name="input">Interleaved stereo input, or null.</param>
+    /// <param name="key">Interleaved stereo key, or null.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The main audio and the audio of the extra outputs.</returns>
+    public async Task<(float[] Audio, IReadOnlyList<float[]> Aux)> ProcessWithAuxAsync(
+        int frames, JsonArray events, float[]? input, float[]? key, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(events);
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -287,8 +311,9 @@ internal sealed class PluginLiveSession : IDisposable
                 Fail(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"plugin stopped: no answer in {(int)HangAfter.TotalMilliseconds} ms"));
                 throw new AmpleException("AMP5270", Failure ?? "The plugin stopped.");
             }
-            catch (Exception ex) when (ex is AmpleException or IOException or InvalidOperationException or ObjectDisposedException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // any other fault of the plugin (known or not) fails the session: the twins play their fallback and a restart can follow
                 Fail("plugin stopped: " + ex.Message);
                 throw;
             }
@@ -301,7 +326,7 @@ internal sealed class PluginLiveSession : IDisposable
                 throw new AmpleException("AMP5270", Failure ?? "The plugin stopped.");
             }
 
-            return audio;
+            return (audio, blocks.LastAux);
         }
         finally
         {
@@ -423,8 +448,22 @@ internal sealed record SessionBlocks(PluginLiveSession Session) : IPluginBlocks
     public int Latency => Session.Latency;
 
     /// <inheritdoc/>
-    public Task<float[]> ProcessAsync(int frames, JsonArray events, CancellationToken cancellationToken) =>
-        Session.ProcessAsync(frames, events, null, null, cancellationToken);
+    public async Task<float[]> ProcessAsync(int frames, JsonArray events, CancellationToken cancellationToken)
+    {
+        if (Retired) throw new OperationCanceledException("a newer twin pumps this plugin");
+        (float[] audio, IReadOnlyList<float[]> aux) = await Session.ProcessWithAuxAsync(frames, events, null, null, cancellationToken).ConfigureAwait(false);
+        LastAux = aux;   // read under the turn: the extra outputs of this block, not of a block another caller of the session made after it
+        return audio;
+    }
+
+    /// <summary>Gets the number of this pump's claim on the session (one driver at a time).</summary>
+    public long Claim { get; } = Session.ClaimDriver();
+
+    /// <summary>Gets whether a newer twin took over the session: this pump ends.</summary>
+    public bool Retired => !Session.IsDriver(Claim);
+
+    /// <summary>Gets the extra outputs of the last block this pump made.</summary>
+    public IReadOnlyList<float[]> LastAux { get; private set; } = [];
 
     /// <inheritdoc/>
     public void Dispose()

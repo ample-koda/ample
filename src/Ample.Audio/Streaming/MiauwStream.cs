@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using Ample.Audio.Engine;
 using Ample.Language;
 
@@ -123,11 +122,11 @@ internal sealed class MiauwStream : ISeekableInstrument, IFloatInstrument, IDisp
         }
     }
 
-    // a number, or a name or a switch the cat reads itself: no curve is made for it
-    private static bool IsPlain(string text)
+    // a number, a name or a switch the cat reads itself: no curve is made for it. A curve is what CurveReader makes one of (auto, lfo, env and the like): it costs 8 bytes a frame
+    internal static bool IsPlain(string text)
     {
         string t = text.Trim().Trim('"').Trim();
-        return t.Length == 0 || double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out _) || char.IsLetter(t[0]);
+        return !(Automation.Is(t) && !Fades.Is(t) && !ControlBinding.Is(t));
     }
 
     /// <inheritdoc/>

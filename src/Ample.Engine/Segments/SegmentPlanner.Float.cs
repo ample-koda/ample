@@ -47,12 +47,25 @@ internal sealed partial class SegmentPlanner
     {
         if (!BlockFloat(block) || InstrumentLike(block)) return false;
         if (block.Type is "mixer" or "bus" or "crossfade" or "send" or "join" or "vocoder" or "reverse") return true;
+        if (InputGuarded(block) && !TakeIsFloat(Input(block).Block, 0)) return false;   // ample 3: Build makes a 16-bit take from a 16-bit input
         return floatCapable.GetOrAdd((block.Name, keyed), _ =>
         {
             if (block.Type == "convolution") return MakeConvolution(block) is IFloatStreamingEffect c && c.TakesFloat(true);
             IStreamingEffect? twin = Twin(block, keyed);
             return keyed ? twin is IFloatKeyedStreamingEffect k && k.TakesFloat(true) : twin is IFloatStreamingEffect f && f.TakesFloat(true);
         });
+    }
+
+    // the eq, bitcrusher, filter, deesser, width and duck of an ample 3 song (TakePrecision.NeedsFloatInput): Build makes their take float only after a float input
+    private bool InputGuarded(BlockNode block) => TakePrecision.NeedsFloatInput(block, AmpleVersions.Of(doc.Project));
+
+    // whether Build writes the take of this block as a float take: its type is float in its mode, and a guarded effect also needs a float input
+    private bool TakeIsFloat(string name, int depth)
+    {
+        if (FloatMixes is not null && FloatMixes.ContainsKey(name)) return true;
+        BlockNode block = Block(name);
+        if (depth > 64 || !TakePrecision.Makes(block.Type, block.Sections.Count > 0, BlockModeOf(block))) return false;
+        return !InputGuarded(block) || TakeIsFloat(Input(block).Block, depth + 1);
     }
 
     /// <summary>Frames [a, b) of the block's take as floats per channel (two): the float segments of a float block, else the 16-bit range widened exactly.</summary>

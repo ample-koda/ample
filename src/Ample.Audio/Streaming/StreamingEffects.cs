@@ -257,6 +257,13 @@ public static partial class StreamingEffects
         IStreamingEffect? made = two ?? (blockType == "splitter"
             ? Splitter(text, channels, monoInput, output, timing)
             : CreateAtSongRate(blockType, text, sampleRate, channels, monoInput, timing, keyed, approximate, output, valuesOnly));
+        // ample 3: these types keep a float take only after a float input, as v0.3.0; a sectioned block is float by type, as its Build path is, and so is a
+        // plain filter (only the moving filter twin is gated)
+        if (two is null && made is IInputGatedFloat gated && timing is { } song && TakePrecision.NeedsFloatInput(blockType, song.AmpleVersion))
+        {
+            gated.InputGated = true;
+        }
+
         bool offRate = timing is not null && timing.DeviceRate != timing.SongRate;
         return made is null or PassStream or ChannelStream || !offRate ? made : new OffRateStream(made);
     }
@@ -1633,7 +1640,10 @@ public static partial class StreamingEffects
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
@@ -2223,7 +2233,10 @@ public static partial class StreamingEffects
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
@@ -3298,7 +3311,10 @@ public static partial class StreamingEffects
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
@@ -3888,14 +3904,17 @@ public static partial class StreamingEffects
     }
 
     // width 2.0 (the image section): the frames of the build's WidthTwo, rounded as the build rounds its output
-    private sealed class WidthTwoStream(Ample.Audio.Voice.WidthPatch patch, LaneValues values, int rate) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
+    private sealed class WidthTwoStream(Ample.Audio.Voice.WidthPatch patch, LaneValues values, int rate) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect, IInputGatedFloat
     {
         /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the build's core in the 16-bit scale, nothing rounded or clipped.</summary>
         public bool Floats { get; init; }
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
@@ -4253,14 +4272,17 @@ public static partial class StreamingEffects
     }
 
     // bitcrusher 2.0 (crusher { model bitglitter }): the build's AirwindowsLofi one frame at a time, rounded as the build rounds its output
-    private sealed class LofiTwoStream(string model, LaneValues values, int channels, int rate) : IRetunableEffect, IFloatStreamingEffect, IStatefulEffect
+    private sealed class LofiTwoStream(string model, LaneValues values, int channels, int rate) : IRetunableEffect, IFloatStreamingEffect, IInputGatedFloat, IStatefulEffect
     {
         /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the build's core in the 16-bit scale, nothing rounded or clipped.</summary>
         public bool Floats { get; init; }
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
@@ -4674,14 +4696,17 @@ public static partial class StreamingEffects
 
     // chorus 2.0: the frames of the build's ChorusTwo.Core at the frames of the take, rounded as the build rounds its output
     // peq and eq 2.0: the build's bands one frame at a time on the frames of the take; a jump makes the filters again (they start empty)
-    private sealed class PeqTwoStream(string type, Func<PeqRenderer.Live> make, bool stereo) : IStatefulEffect, IFloatStreamingEffect
+    private sealed class PeqTwoStream(string type, Func<PeqRenderer.Live> make, bool stereo) : IStatefulEffect, IFloatStreamingEffect, IInputGatedFloat
     {
         /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the build's core in the 16-bit scale, nothing rounded or clipped.</summary>
         public bool Floats { get; init; }
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
@@ -4805,7 +4830,7 @@ public static partial class StreamingEffects
         }
     }
 
-    private sealed class WidthStream(bool off, int width, int channels) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
+    private sealed class WidthStream(bool off, int width, int channels) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect, IInputGatedFloat
     {
         private readonly bool off = off;
         private readonly int channels = channels;
@@ -4818,7 +4843,10 @@ public static partial class StreamingEffects
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         // the build's float width (Effect.WidthD): double at the 16-bit scale, no rounding and no clip; a mono take passes as it is
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
@@ -4873,7 +4901,7 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The bitcrusher: fewer bits and a held sample every <c>downsample</c> samples counted from the start of the take, blended by mix.</summary>
-    private sealed class CrushStream(bool off, int bits, int hold, int mix, int channels) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
+    private sealed class CrushStream(bool off, int bits, int hold, int mix, int channels) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect, IInputGatedFloat
     {
         private readonly double[] heldF = new double[2];
         private readonly bool off = off;
@@ -4902,7 +4930,10 @@ public static partial class StreamingEffects
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
@@ -5368,7 +5399,8 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The three-band eq: two one-pole low passes split the sound, each band is scaled (Q15), the state of the poles is kept per channel.</summary>
-    private sealed class EqStream(bool off, int low, int mid, int high, long lowCoefficient, long highCoefficient, int channels) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
+    private sealed class EqStream(bool off, int low, int mid, int high, long lowCoefficient, long highCoefficient, int channels)
+        : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect, IInputGatedFloat
     {
         private readonly long[] a = new long[2];
         private readonly double[] af = new double[2], bf = new double[2];
@@ -5385,7 +5417,10 @@ public static partial class StreamingEffects
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {

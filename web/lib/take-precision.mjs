@@ -79,3 +79,25 @@ export function blockMode(song, word) {
   const w = typeof word === 'string' ? word.trim().replace(/^"|"$/g, '') : null;
   return w === '16' ? 'none' : w === 'float' ? 'all' : song;
 }
+
+/** AmpleVersions.FloatByTypeFrom: from this version the effects of FLOAT_BY_INPUT are float by block type alone. */
+export const FLOAT_BY_TYPE_FROM = 4;
+
+/** The effects that in ample 3 make a float take only from a float input (TakePrecision.FloatByInput). */
+export const FLOAT_BY_INPUT = ['eq', 'bitcrusher', 'filter', 'deesser', 'width', 'duck'];
+
+const isAuto = (text) => /^\s*(auto|lfo|env|fadein|fadeout)\(/.test(String(text ?? ''));
+const LFO_RATES = new Set(['1/1', '1/2', '1/4', '1/8', '1/16', '1/32', '1/4t', '1/8t', '1/16t']);
+
+/** Whether a filter with these values takes the moving path (AudioEffects.FilterMoves): the one that keeps the input guard of v0.3.0. */
+export function filterMoves(params) {
+  const text = (name) => String(params?.[name] ?? '').trim().replace(/^"|"$/g, '');
+  const depth = Number.parseFloat(text('lfo_depth')), lfoOn = LFO_RATES.has(text('lfo_rate')) && ((Number.isFinite(depth) && depth > 0) || isAuto(text('lfo_depth')));
+  const resonance = Number.parseFloat(text('resonance').replace('%', ''));
+  return isAuto(text('cutoff')) || lfoOn || (Number.isFinite(resonance) && resonance > 0) || isAuto(text('resonance')) || ['bandpass', 'notch'].includes(text('type'))
+    || ['24', '36', '48'].includes(text('slope'));
+}
+
+/** Whether Build makes the take of a block float only after a float input in a song of this version (TakePrecision.NeedsFloatInput): a 16-bit input gives a 16-bit take. */
+export const needsFloatInput = (type, version, params, hasSections = false) => FLOAT_BY_INPUT.includes(type) && !hasSections
+  && (Number.isInteger(version) ? version : 1) < FLOAT_BY_TYPE_FROM && (type !== 'filter' || filterMoves(params));

@@ -14,7 +14,7 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The mda De-ess as a twin: the samples of Build bit for bit (the floats of the original, its blocks of 64 frames counted on the take).</summary>
-    private sealed class MdaDeEssStream(MdaDeEss core, int channels, bool off) : IStatefulEffect, IRetunableEffect, IFloatStreamingEffect, IFloatable
+    private sealed class MdaDeEssStream(MdaDeEss core, int channels, bool off) : IStatefulEffect, IRetunableEffect, IFloatStreamingEffect, IInputGatedFloat, IFloatable
     {
         private readonly int channels = channels;
         private readonly bool off = off;
@@ -28,7 +28,10 @@ public static partial class StreamingEffects
 
         public bool GivesFloat => Floats;
 
-        public bool TakesFloat(bool inputFloat) => Floats;
+        /// <inheritdoc/>
+        public bool InputGated { get; set; }
+
+        public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {

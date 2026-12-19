@@ -256,7 +256,8 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
             PluginExpression.Of(request, length));
     }
 
-    // the running plugin of the block, shared with its window and with whoever else plays it; a plugin that already ran has its notes cleared and the values of this
+    // the running plugin of the block, shared with its window and with whoever else plays it
+    // (one twin pumps it at a time: the newest, see SessionBlocks); a plugin that already ran has its notes cleared and the values of this
     // twin put on it (a new twin starts a new play)
     private static SessionBlocks Borrow(
         PluginLiveSessions sessions, InstalledPlugin plugin, RenderRequest request, PluginSetup setup, IReadOnlyDictionary<string, double> sent, CancellationToken token)
@@ -268,13 +269,14 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
             made = true;
             return new ProcessBlocks(PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), token).GetAwaiter().GetResult());
         });
+        SessionBlocks blocks = new(session);   // the claim: from here on this twin is the one that pumps the session, an older one ends
         if (!made)
         {
             session.ResetAsync(token).GetAwaiter().GetResult();
             foreach ((string id, double value) in sent) session.SetParam(id, value);
         }
 
-        return new SessionBlocks(session);
+        return blocks;
     }
 
     /// <summary>Gets or sets the frames of one buffer of the output device, when the host knows them (the adaptive lead sizes its blocks from it); 256 until then.</summary>
@@ -542,7 +544,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     private static (IReadOnlyList<float[]> Aux, int Buses) AuxOf(IPluginBlocks running) => running switch
     {
         IPluginEffectBlocks e => (e.LastAux, e.AuxBuses),
-        SessionBlocks s => (s.Session.LastAux, s.Session.AuxBuses),
+        SessionBlocks s => (s.LastAux, s.Session.AuxBuses),
         _ => (Array.Empty<float[]>(), 0),
     };
 
@@ -599,9 +601,11 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
 
     private void Produce(long startAt, CancellationToken token)
     {
+        IPluginBlocks? current = null;
         try
         {
             using IPluginBlocks running = open(token);
+            current = running;
             if (failed)
             {
                 // the plugin is back: the live signal fades in again
@@ -748,9 +752,11 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                 if (seen == Volatile.Read(ref generation)) Volatile.Write(ref produced, Math.Max(0, plugFrame - latency));
             }
         }
-        catch (Exception ex) when (ex is AmpleException or OperationCanceledException or IOException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex)
         {
+            // the known faults and the unexpected ones alike: the twin is failed (its take plays), the thread never ends in an exception nobody catches
             if (token.IsCancellationRequested) return;
+            if (current is SessionBlocks { Retired: true }) return;   // a newer twin pumps the plugin now: this one ends quietly, it did not fail
             Volatile.Write(ref message, ex.Message.StartsWith("plugin stopped:", StringComparison.Ordinal) ? ex.Message : "plugin stopped: " + ex.Message);
             failed = true;
         }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { FLOAT_INSTRUMENTS, SECTION_FLOAT, FLOAT_NATIVE, TAKE_TABLE, blockMode, firstRounding, floatModeOf, makesFloat } from '../take-precision.mjs';
+import { needsFloatInput, FLOAT_INSTRUMENTS, SECTION_FLOAT, FLOAT_NATIVE, TAKE_TABLE, blockMode, firstRounding, floatModeOf, makesFloat } from '../take-precision.mjs';
 
 const root = new URL('../../../', import.meta.url);
 const specTypes = fs.readdirSync(new URL('spec/templates/', root)).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
@@ -57,4 +57,18 @@ test('a block word replaces the mode of the song for that block', () => {
   assert.equal(blockMode('legacy', null), 'legacy');
   assert.equal(blockMode('all', '"16"'), 'none');
   assert.equal(blockMode('all', 'other'), 'all');
+});
+
+test('eq, bitcrusher, deesser, width, duck and a moving filter keep the input guard of v0.3.0 below ample 4', () => {
+  for (const type of ['eq', 'bitcrusher', 'deesser', 'width', 'duck']) {
+    assert.equal(needsFloatInput(type, 3, {}), true, type);
+    assert.equal(needsFloatInput(type, 4, {}), false, type);
+    assert.equal(needsFloatInput(type, 3, {}, true), false, `${type} with sections`);
+  }
+  assert.equal(needsFloatInput('compressor', 3, {}), false);
+  assert.equal(needsFloatInput('filter', 3, { cutoff: '900 Hz' }), false);   // a plain filter is float by type in v0.3.0
+  assert.equal(needsFloatInput('filter', 3, { cutoff: '900 Hz', resonance: '40 %' }), true);
+  assert.equal(needsFloatInput('filter', 3, { cutoff: 'auto(1:200 Hz, 4:2 kHz)' }), true);
+  assert.equal(needsFloatInput('filter', 3, { type: 'notch' }), true);
+  assert.equal(needsFloatInput('filter', 4, { resonance: '40 %' }), false);
 });

@@ -139,6 +139,49 @@ public static class TakePrecision
         return entry.HasFloatPath && (!entry.NeedsSections || sections || (mode == FloatMode.All && entry.AllIgnoresSections));
     }
 
+    /// <summary>
+    /// The effects that in ample 3 (before <see cref="Ample.Language.AmpleVersions.FloatByTypeFrom"/>) make a float take only from a float input; from ample 4
+    /// they are float by type. A filter is one of them only when it moves (<see cref="AudioEffects.FilterMoves"/>): a plain filter is float by type in v0.3.0 already.
+    /// </summary>
+    internal static readonly string[] FloatByInput = ["eq", "bitcrusher", "filter", "deesser", "width", "duck"];
+
+    /// <summary>
+    /// Whether a block type may keep the input guard of v0.3.0 in a song of this version: float only after a float take (a filter: see
+    /// <see cref="NeedsFloatInput(Ample.Language.BlockNode, int)"/>).
+    /// </summary>
+    /// <param name="type">The block type.</param>
+    /// <param name="ampleVersion">The AMPLE version of the song.</param>
+    /// <returns>True when the take is float only after a float input.</returns>
+    public static bool NeedsFloatInput(string type, int ampleVersion) =>
+        ampleVersion < Ample.Language.AmpleVersions.FloatByTypeFrom && Array.IndexOf(FloatByInput, type) >= 0;
+
+    /// <summary>
+    /// Whether Build makes this block's take float only after a float input (v0.3.0): the type is one of <see cref="FloatByInput"/>, it has no sections, and a filter moves.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="ampleVersion">The AMPLE version of the song.</param>
+    /// <returns>True when a 16-bit input gives a 16-bit take.</returns>
+    public static bool NeedsFloatInput(Ample.Language.BlockNode block, int ampleVersion)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Sections.Count > 0 || !NeedsFloatInput(block.Type, ampleVersion)) return false;
+        return block.Type != "filter" || Ample.Language.FilterVersions.IsTwo(block)
+            || AudioEffects.FilterMoves(name => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') ?? string.Empty);
+    }
+
+    /// <summary>
+    /// <see cref="Makes"/> for a block whose input is known: in a song below <see cref="Ample.Language.AmpleVersions.FloatByTypeFrom"/> the types of
+    /// <see cref="FloatByInput"/> are float only after a float input, as v0.3.0 made them; otherwise float by type.
+    /// </summary>
+    /// <param name="type">The block type.</param>
+    /// <param name="sections">Whether the block has sections.</param>
+    /// <param name="mode">The take mode of the block.</param>
+    /// <param name="inputFloat">Whether the input is a float take.</param>
+    /// <param name="ampleVersion">The AMPLE version of the song.</param>
+    /// <returns>True for a float take.</returns>
+    public static bool MakesFrom(string type, bool sections, FloatMode mode, bool inputFloat, int ampleVersion) =>
+        Makes(type, sections, mode) && (inputFloat || !NeedsFloatInput(type, ampleVersion));
+
     /// <summary>The mode of one block: its own <c>takes 16</c> or <c>takes float</c> (ample 3) replaces the mode of the song for that block only.</summary>
     /// <param name="song">The take mode of the song.</param>
     /// <param name="blockTakes">The takes word of the block, or null.</param>

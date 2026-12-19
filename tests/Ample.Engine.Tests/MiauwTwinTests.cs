@@ -269,4 +269,38 @@ public sealed class MiauwTwinTests
         Assert.Contains("control", MiauwStream.TakeReason(Block("gain ctl:x\n")) ?? string.Empty, StringComparison.Ordinal);
         Assert.Contains("miauw", StreamingInstruments.Types);
     }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("0.5", true)]
+    [InlineData("\"0.5\"", true)]
+    [InlineData("saw", true)]
+    [InlineData("auto(1:0, 4:1)", false)]
+    [InlineData("lfo(0.5, 0.2, 0.8)", false)]
+    [InlineData("env(1, 4, 0.2)", false)]
+    public void A_value_with_a_curve_function_is_not_plain_and_a_number_or_a_word_is(string text, bool plain)
+    {
+        Assert.Equal(plain, MiauwStream.IsPlain(text));
+    }
+
+    [Fact]
+    public void Curves_past_the_memory_budget_make_the_live_stream_decline_and_plain_values_do_not()
+    {
+        // 150 bars of 44100 frames: 6.6 million frames, so 4 curves of 8 bytes a frame are over the 192 MB budget; the take (Build) is not touched by this
+        const int LongBars = 150;
+        int[] bars = [.. Enumerable.Range(1, LongBars)];
+        RenderRequest Long(BlockNode block) =>
+            new(block, EngineRig.Spec.Templates["miauw"], Rate, Bar, 1, LongBars, new HashSet<int>(bars),
+                new Dictionary<string, byte[]> { ["notes"] = System.Text.Encoding.UTF8.GetBytes(Melody) }, 7, Path.GetTempPath())
+            {
+                AmpleVersion = 3,
+            };
+
+        BlockNode curved = Block("gain auto(1:0.2, 3:0.9)\nbend auto(1:0, 3:1)\nspeed auto(1:1, 3:2)\nnoise auto(1:0, 3:0.2)\n");
+        BlockNode plain = Block("gain 0.5\nbend 0\nspeed 1\nnoise 0.1\n");
+
+        Assert.NotNull(MiauwStream.Of(Request(curved, floats: false), (long)Bars * Bar));   // the same curves are fine in a short song: only the memory budget refuses them
+        Assert.Null(MiauwStream.Of(Long(curved), (long)LongBars * Bar));
+        Assert.NotNull(MiauwStream.Of(Long(plain), (long)LongBars * Bar));
+    }
 }

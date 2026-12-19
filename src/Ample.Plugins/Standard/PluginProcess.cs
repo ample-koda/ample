@@ -56,7 +56,17 @@ public sealed class PluginProcess : IDisposable
         };
         foreach (string argument in plugin.Arguments) info.ArgumentList.Add(argument);
         CleanEnvironment(info);
-        Process process = Process.Start(info) ?? throw new AmpleException("AMP5270", "The plugin did not start.");
+        Process process;
+        try
+        {
+            process = Process.Start(info) ?? throw new AmpleException("AMP5270", "The plugin did not start.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            // a path that is gone, a file without the exec bit: a plugin that cannot start, like one that ends at once (callers catch AmpleException)
+            throw new AmpleException("AMP5270", "The plugin did not start (" + plugin.Program + "): " + ex.Message, ex);
+        }
+
         System.Text.StringBuilder errors = new();
         try
         {

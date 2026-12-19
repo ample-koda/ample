@@ -223,7 +223,25 @@ public sealed class PulseSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(doc);
         Ample.Audio.Engine.FloatMode mode = Ample.Audio.Engine.TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
-        return [.. doc.Blocks.Where(b => !b.Skipped && b.Name != master && heard.Contains(b.Name) && Ample.Audio.Engine.TakePrecision.MakesFloat(b, mode)).Select(b => b.Name)];
+        int version = Ample.Language.AmpleVersions.Of(doc.Project);
+        Dictionary<string, BlockNode> byName = doc.Blocks.GroupBy(b => b.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        // ample 3: an eq, bitcrusher, filter, deesser, width or duck is a float take only after a float take (Build keeps v0.3.0 here)
+        bool Floats(BlockNode b, int depth)
+        {
+            if (!Ample.Audio.Engine.TakePrecision.MakesFloat(b, mode)) return false;
+            if (!Ample.Audio.Engine.TakePrecision.NeedsFloatInput(b, version)) return true;
+            try
+            {
+                return depth < 64 && byName.TryGetValue(SegmentPlanner.Input(b).Block, out BlockNode? before) && Floats(before, depth + 1);
+            }
+            catch (NotSupportedException)
+            {
+                return false;
+            }
+        }
+
+        return [.. doc.Blocks.Where(b => !b.Skipped && b.Name != master && heard.Contains(b.Name) && Floats(b, 0)).Select(b => b.Name)];
     }
 
     /// <summary>

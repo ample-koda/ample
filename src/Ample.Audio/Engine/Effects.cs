@@ -686,7 +686,7 @@ public static class AudioEffects
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([WidthWithSections(r, input, cancellationToken)]);
             }
 
-            if (input is not null && FloatTake.Makes(blockType, false, r.FloatMode) && Text("enabled") != "off"
+            if (input is not null && FloatTake.Makes(blockType, false, r.FloatMode) && (FloatTake.Is(input) || r.AmpleVersion >= AmpleVersions.FloatByTypeFrom) && Text("enabled") != "off"
                 && ((blockType == "stretch" && Automation.Is(Text("speed")))
                     || (blockType == "pitch" && (Text("method") == "repsycho" || Automation.Is(Text("semitones"))))))
             {
@@ -788,7 +788,7 @@ public static class AudioEffects
             // read before the float path below, which reads its numbers through Number
             bool mixAutomated = blockType is "delay" or "reverb" or "chorus" or "flanger" or "phaser" or "bitcrusher" or "distortion" && Automation.Is(Text("mix"));
             bool thresholdAutomated = blockType == "compressor" && Automation.Is(Text("threshold"));
-            if (blockType == "bitcrusher" && input is not null && FloatTake.Makes("bitcrusher", false, r.FloatMode))
+            if (blockType == "bitcrusher" && input is not null && TakePrecision.MakesFrom("bitcrusher", false, r.FloatMode, FloatTake.Is(input), r.AmpleVersion))
             {
                 if (Text("enabled") == "off") return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", input)]);
                 (float[] fl, float[] fr, bool floatStereo, int floatRate) = FloatTake.Decode(input);
@@ -809,7 +809,7 @@ public static class AudioEffects
                     [new RenderOutput("out", FloatTake.Encode(Back(CrushedRun(Scaled(fl))), floatStereo ? Back(CrushedRun(Scaled(fr))) : null, floatRate))]);
             }
 
-            if (blockType == "eq" && input is not null && FloatTake.Makes("eq", false, r.FloatMode))
+            if (blockType == "eq" && input is not null && TakePrecision.MakesFrom("eq", false, r.FloatMode, FloatTake.Is(input), r.AmpleVersion))
             {
                 if (Text("enabled") == "off") return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", input)]);
                 (float[] fl, float[] fr, bool floatStereo, int floatRate) = FloatTake.Decode(input);
@@ -929,7 +929,7 @@ public static class AudioEffects
                 int filterShape = ResonantFilter.ShapeOf(Text("type"));
                 int passes = ResonantFilter.PassesOf(Text("slope"));
                 // ample 3, filter 2.0: the float take is read as it is; the short buffers below only give the length
-                if (FloatTake.Makes("filter", false, r.FloatMode) || (FloatTake.Is(input) && FilterVersions.IsTwo(r.Block)))
+                if (TakePrecision.MakesFrom("filter", false, r.FloatMode, FloatTake.Is(input), r.AmpleVersion) || (FloatTake.Is(input) && FilterVersions.IsTwo(r.Block)))
                 {
                     (floatLeft, float[] fr, bool isStereo, _) = FloatTake.Decode(input);
                     floatRight = isStereo ? fr : floatLeft;
@@ -1105,7 +1105,7 @@ public static class AudioEffects
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", Wav.Encode([.. keyedMono[0].Select(v => FixedAudio.Clip(v))], r.SampleRate, cancellationToken))]);
             }
 
-            if (blockType == "deesser" && input is not null && FloatTake.Makes("deesser", false, r.FloatMode))
+            if (blockType == "deesser" && input is not null && TakePrecision.MakesFrom("deesser", false, r.FloatMode, FloatTake.Is(input), r.AmpleVersion))
             {
                 if (Text("enabled") == "off") return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", input)]);
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([FloatDeEsser(r, input, Number, Text)]);
@@ -1148,7 +1148,7 @@ public static class AudioEffects
                     : new RenderOutput("out", Wav.Encode(doneLeft, deRate, cancellationToken))]);
             }
 
-            if (blockType == "width" && input is not null && FloatTake.Makes("width", false, r.FloatMode))
+            if (blockType == "width" && input is not null && TakePrecision.MakesFrom("width", false, r.FloatMode, FloatTake.Is(input), r.AmpleVersion))
             {
                 // ample 3: the same mid/side matrix in double at the 16-bit scale (x * 32768), no rounding and no clip; a curve sets the width per sample.
                 // A mono take has no sides: the width leaves it as it is (as the 16-bit path does, sample for sample).
@@ -1454,7 +1454,7 @@ public static class AudioEffects
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
             byte[]? floatInput = r.Inputs.GetValueOrDefault("in");
-            if (floatInput is not null && FloatTake.Makes("duck", false, r.FloatMode))
+            if (floatInput is not null && TakePrecision.MakesFrom("duck", false, r.FloatMode, FloatTake.Is(floatInput), r.AmpleVersion))
             {
                 // ample 3: the same integer gain curve, applied to the float samples (x * gain / 32768), no rounding and no clip
                 (float[] fl, float[] fr, bool floatStereo, int floatRate) = FloatTake.Decode(floatInput);
@@ -3964,6 +3964,26 @@ public static class AudioEffects
     /// <summary>The filter with a cutoff (Hz) per sample: two cascaded one-pole low-pass stages, or the input minus them for a high-pass.</summary>
     /// <summary>Cycles of the filter oscillator in one bar (4/4): 1/4 is four a bar, 1/8 eight, a t after it is a triplet; 0 is off.</summary>
     /// <summary>How many of a note value fit in a whole note (four beats): 1/8 is 8, 1/8t is 12. Times the beats of a bar over four, it is the number per bar.</summary>
+    /// <summary>
+    /// Whether a filter with these values takes the moving path (an automated cutoff, a wobble, a resonance, a band or notch, a slope above 12): the path that
+    /// keeps a float take only after a float input in ample 3.
+    /// </summary>
+    /// <param name="text">The value of a parameter as written.</param>
+    /// <returns>True for the moving path (a 2.0 filter always takes it: <see cref="FilterVersions.IsTwo"/>).</returns>
+    public static bool FilterMoves(Func<string, string> text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        double cycles = FilterLfoCycles(text("lfo_rate"));
+        bool lfoOn = cycles > 0 && (Math.Clamp(Decibels.Hundredths(text("lfo_depth"), 0), 0, 800) > 0 || Automation.Is(text("lfo_depth")));
+        bool resonanceAutomated = Automation.Is(text("resonance"));
+        string resonanceText = text("resonance").Replace("%", string.Empty, StringComparison.Ordinal).Trim();
+        double resonance = !resonanceAutomated && double.TryParse(resonanceText, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            ? Math.Clamp(value, 0, 100)
+            : 0;
+        return Automation.Is(text("cutoff")) || lfoOn || resonance > 0 || resonanceAutomated || text("type") is "bandpass" or "notch"
+            || ResonantFilter.PassesOf(text("slope")) > 1;
+    }
+
     internal static double FilterLfoCycles(string rate) => rate switch
     {
         "1/1" => 1,

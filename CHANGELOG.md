@@ -8,9 +8,11 @@ from an older `ample N` version, see `ample migrate` and the guide.
 
 ### Added
 
-- **Live everything, part 1.** `import-amplet`, `miauw`, `speech` and the
+- **Live everything, part 1.** `import-amplet`, `miauw` and the
   `sequencer` (every channel kind, lanes, 16-bit and float) play live in Fuse
-  and Pulse. A `join` plays its inputs one after the other live.
+  and Pulse. A `join` plays its inputs one after the other live. `speech` in
+  words mode is rendered on a background thread when the song opens and plays
+  as soon as it is ready; until then it is silent.
 - **Plugins live: turn a knob, hear it.** Plugin effects and instruments run
   live in Fuse and Pulse, so a knob change is heard at once. `out2` to `out5`
   of a plugin effect and of a plugin instrument play live from the one running
@@ -39,8 +41,10 @@ from an older `ample N` version, see `ample migrate` and the guide.
 
 - The `variants` block is deprecated: every one gets the warning AMP2117 (it
   builds nothing; use the variants window or `ample variants`).
-- Build: eq, bitcrusher, filter, deesser, width and duck stay float in
-  `ample 3` when their input is 16-bit.
+- Build: eq, bitcrusher, filter, deesser, width and duck keep the take
+  precision of 0.3.0 in `ample 3` songs (float only after a float input; a
+  16-bit input gives a 16-bit take). From ample 4 they are float by type, and
+  the live twins now follow Build.
 - SoundFont voices keep their envelope gain and sum one block at a time.
 - Documentation: every page reads its spec version from `spec/version.json`;
   the examples of the docs, the demo songs of the docs and the Lite demos, the

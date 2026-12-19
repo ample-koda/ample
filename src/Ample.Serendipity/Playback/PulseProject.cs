@@ -727,11 +727,14 @@ public sealed class PulseProject : IFuseProject
         lock (gate)
         {
             if (pass is not null && passText == now && passSong == songPath) return pass;   // the same text in another song is another pass (its samples)
-            if (pass is { IsCompleted: false } && passSong != songPath) passStop?.Cancel();   // the other song is not heard: its notes wait
+            // the other song is not heard: its notes wait. A pass of the same song with another text is left to end on purpose: what it makes goes into the cache the
+            // new pass reads (its early notes are ignored by generation), so only the source of its token is let go, when it ends
+            if (pass is { IsCompleted: false } && passSong != songPath) CancelPass(passStop);
             passText = now;
             passSong = songPath;
-            passStop = new CancellationTokenSource();
-            CancellationToken stop = passStop.Token;
+            CancellationTokenSource source = new();
+            passStop = source;
+            CancellationToken stop = source.Token;
             PassesStarted++;
             askedEarly = false;
             early.Clear();
@@ -742,6 +745,12 @@ public sealed class PulseProject : IFuseProject
                 done =>
                 {
                     PassEnded = DateTime.UtcNow;
+                    lock (gate)
+                    {
+                        if (ReferenceEquals(passStop, source)) passStop = null;   // nobody cancels an ended pass
+                    }
+
+                    source.Dispose();
                     bool early;
                     lock (gate)
                     {
@@ -754,6 +763,19 @@ public sealed class PulseProject : IFuseProject
                 },
                 TaskScheduler.Default);
             return started;
+        }
+    }
+
+    // a source whose pass ended is disposed; a cancel that comes just after is nothing
+    private static void CancelPass(CancellationTokenSource? source)
+    {
+        try
+        {
+            source?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // the pass ended and let its source go
         }
     }
 
@@ -888,7 +910,7 @@ public sealed class PulseProject : IFuseProject
         lock (gate)
         {
             kids = [.. children.Values];
-            passStop?.Cancel();
+            CancelPass(passStop);
             passGeneration++;   // the end and the early notes of the pass before change nothing now
             pass = null;
             passText = string.Empty;

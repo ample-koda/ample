@@ -6,9 +6,9 @@ using Ample.Storage.Takes;
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// One rule for the eq, bitcrusher, filter, deesser and width in ample 3 (plan/findings.md, review of #2891): the take is float for the block type alone, whatever
-/// the input holds. A 16-bit input (a <c>takes 16</c> block before it) is widened (steps divided by 32768), so Build, the precision table, the live twins and the
-/// planner say the same.
+/// The take of the eq, bitcrusher, filter, deesser and width (plan/findings.md, review of #2891). In ample 3 they keep the take of v0.3.0: float only after a float
+/// input, a 16-bit take after a 16-bit input (owner, 2026-12-19: float by type alone is a rule of <see cref="AmpleVersions.FloatByTypeFrom"/>, ample 4). Build, the
+/// precision table, the live twins and the planner say the same; a song forced to ample 4 gets float by type, a 16-bit input widened (steps divided by 32768).
 /// </summary>
 public sealed class FloatByInputEffectsTests
 {
@@ -26,6 +26,7 @@ public sealed class FloatByInputEffectsTests
         + $"{effect} fx {{\n  {settings}\n  from duo.audio -> audio\n}}\n"
         + "master final {\n  from fx.audio -> audio\n}\n";
 
+    // the plain filter (no resonance, wobble, curve or steeper slope) is float by type in v0.3.0 already: the input guard is only on the moving path
     public static TheoryData<string, string> Effects() => new()
     {
         { "eq", "low 6\n  high -9" },
@@ -38,43 +39,102 @@ public sealed class FloatByInputEffectsTests
 
     private static bool OffSteps(float[][] x) => x.SelectMany(c => c).Any(v => Math.Abs((v * 32768f) - MathF.Round(v * 32768f)) > 1e-3f);
 
+    /// <summary>The song as the ample 4 reading of it: the version value is set on the parsed document (the parser does not know ample 4 yet).</summary>
+    private static AmpleDocument AsAmple4(AmpleDocument doc) => doc.WithProject(doc.Project! with { Ample = AmpleVersions.FloatByTypeFrom });
+
+    private static bool Guarded(string type, string settings) => !(type == "filter" && !settings.Contains("resonance", StringComparison.Ordinal));
+
     [Theory]
     [MemberData(nameof(Effects))]
-    public async Task The_take_the_twin_and_the_planner_are_float_after_a_16_bit_input_and_after_a_float_input(string type, string settings)
+    public async Task In_ample_3_the_take_is_16_bit_after_a_16_bit_input_and_float_after_a_float_input_and_the_planner_follows(string type, string settings)
     {
-        float[][]? widened = null;
-        foreach (string sourceTakes in new[] { "takes 16", string.Empty })
+        foreach (bool floatInput in new[] { false, true })
         {
-            string song = Song(type, settings, sourceTakes);
+            string sourceTakes = floatInput ? string.Empty : "takes 16";
+            string label = $"{type} ({(floatInput ? "float input" : sourceTakes)})";
             using EngineRig rig = await EngineRig.CreateAsync();
-            AmpleDocument doc = EngineRig.Parse(song);
+            AmpleDocument doc = EngineRig.Parse(Song(type, settings, sourceTakes));
             BuildReport report = await rig.Engine.BuildAsync(doc);
-            Assert.Equal(sourceTakes.Length == 0, ReadsFloat(rig, report, "duo"));   // the input is what the case says
+            Assert.Equal(floatInput, ReadsFloat(rig, report, "duo"));   // the input is what the case says
             byte[] take = TakeBytes(rig, report, "fx");
-            Assert.True(FloatTake.Is(take), $"{type} ({sourceTakes}): Build wrote a 16-bit take");
-            (float[] tl, float[] tr, _, _) = FloatTake.Decode(take);
-            float[][] build = [tl, tr];
-            Assert.True(OffSteps(build), $"{type} ({sourceTakes}): the float take lies on 16-bit steps");
+            bool expectFloat = floatInput || !Guarded(type, settings);   // as v0.3.0: the guard is the input
+            Assert.Equal(expectFloat, FloatTake.Is(take));
+            float[][] build = FloatTake.Is(take) ? Floats(take) : Steps16(take);
+            Assert.Equal(expectFloat, OffSteps(build));
 
-            Dictionary<string, byte[]> notes = new(StringComparer.Ordinal)
-            {
-                ["low"] = PulseSegmentPlannerTests.NotesOf(rig, report, "low"),
-                ["high"] = PulseSegmentPlannerTests.NotesOf(rig, report, "high"),
-            };
-            Planner planner = new(EngineRig.Spec, doc, notes, Bars, PulseSegmentPlannerTests.FromStart);
-            float[][] got = planner.RangeFloat("fx", Bar, Bar * 2);   // the live twin on the planner's floats of the input
-            double worst = 0;
-            for (int c = 0; c < 2; c++)
-            {
-                for (int i = 0; i < got[c].Length; i++) worst = Math.Max(worst, Math.Abs(got[c][i] - build[c][Bar + i]));
-            }
+            float[][] got = PlannerFloats(rig, doc, report, "fx");
+            double worst = Worst(got, build);
+            Assert.True(worst < 1e-4, $"{label}: the planner differs from Build by {worst}");
+            Assert.Equal(expectFloat, OffSteps(got));   // a 16-bit take is on the steps in the twin too
+        }
+    }
 
-            Assert.True(worst < 1e-4, $"{type} ({sourceTakes}): the planner differs from Build by {worst}");
-            Assert.True(OffSteps(got), $"{type} ({sourceTakes}): the planner gives 16-bit steps");
-            widened = build;
+    [Theory]
+    [MemberData(nameof(Effects))]
+    public async Task From_ample_4_the_take_is_float_by_type_after_a_16_bit_input_and_the_planner_follows(string type, string settings)
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        AmpleDocument doc = AsAmple4(EngineRig.Parse(Song(type, settings, "takes 16")));
+        BuildReport report = await rig.Engine.BuildAsync(doc);
+        Assert.False(ReadsFloat(rig, report, "duo"));
+        byte[] take = TakeBytes(rig, report, "fx");
+        Assert.True(FloatTake.Is(take), $"{type}: Build wrote a 16-bit take");
+        float[][] build = Floats(take);
+        Assert.True(OffSteps(build), $"{type}: the float take lies on 16-bit steps");
+        float[][] got = PlannerFloats(rig, doc, report, "fx");
+        double worst = Worst(got, build);
+        Assert.True(worst < 1e-4, $"{type}: the planner differs from Build by {worst}");
+        Assert.True(OffSteps(got), $"{type}: the planner gives 16-bit steps");
+    }
+
+    [Fact]
+    public void The_input_guard_is_a_rule_of_the_version()
+    {
+        Assert.Equal(4, AmpleVersions.FloatByTypeFrom);
+        Assert.True(AmpleVersions.Current < AmpleVersions.FloatByTypeFrom);   // dormant until ample 4 ships
+        foreach (string type in new[] { "eq", "bitcrusher", "filter", "deesser", "width", "duck" })
+        {
+            Assert.False(TakePrecision.MakesFrom(type, false, FloatMode.All, false, 3), type);
+            Assert.True(TakePrecision.MakesFrom(type, false, FloatMode.All, true, 3), type);
+            Assert.True(TakePrecision.MakesFrom(type, false, FloatMode.All, false, AmpleVersions.FloatByTypeFrom), type);
         }
 
-        Assert.NotNull(widened);
+        Assert.True(TakePrecision.MakesFrom("compressor", false, FloatMode.All, false, 3));   // every other type is float by type already
+    }
+
+    private static float[][] PlannerFloats(EngineRig rig, AmpleDocument doc, BuildReport report, string block)
+    {
+        Dictionary<string, byte[]> notes = new(StringComparer.Ordinal)
+        {
+            ["low"] = PulseSegmentPlannerTests.NotesOf(rig, report, "low"),
+            ["high"] = PulseSegmentPlannerTests.NotesOf(rig, report, "high"),
+        };
+        Planner planner = new(EngineRig.Spec, doc, notes, Bars, PulseSegmentPlannerTests.FromStart);
+        return planner.RangeFloat(block, Bar, Bar * 2);   // the live twin on the planner's input
+    }
+
+    private static double Worst(float[][] got, float[][] build)
+    {
+        double worst = 0;
+        for (int c = 0; c < 2; c++)
+        {
+            for (int i = 0; i < got[c].Length; i++) worst = Math.Max(worst, Math.Abs(got[c][i] - build[c][Bar + i]));
+        }
+
+        return worst;
+    }
+
+    private static float[][] Floats(byte[] take)
+    {
+        (float[] l, float[] r, _, _) = FloatTake.Decode(take);
+        return [l, r];
+    }
+
+    // a 16-bit take as floats (steps divided by 32768)
+    private static float[][] Steps16(byte[] take)
+    {
+        (StereoBuffer both, _) = Ample.Audio.Engine.ChannelAudio.Decode(take);
+        return [[.. both.Left.Select(v => v / 32768f)], [.. both.Right.Select(v => v / 32768f)]];
     }
 
     private static bool ReadsFloat(EngineRig rig, BuildReport report, string block) => FloatTake.Is(TakeBytes(rig, report, block));

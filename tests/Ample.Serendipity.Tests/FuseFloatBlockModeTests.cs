@@ -113,16 +113,17 @@ public sealed class FuseFloatBlockModeTests : IAsyncLifetime
     }
 
     [Theory]
-    // the eq too since #2899: Build keeps it float from a 16-bit input, as its twin does
+    // the eq follows its input in ample 3 (as v0.3.0): its input is the 16-bit mixer of a takes 16 song, so Build writes 16-bit steps although the eq says takes float;
+    // it is float by type only from AmpleVersions.FloatByTypeFrom (ample 4)
     [InlineData("tone")]
     [InlineData("squeeze")]
     public async Task A_block_with_takes_float_in_a_takes_16_song_plays_its_floats_or_its_take(string target)
     {
         string song = Song("takes 16", target == "tone" ? "takes float" : string.Empty, target == "squeeze" ? "takes float" : string.Empty);
         (bool wasFloat, FuseChainVoice? live, string diff) = await Compare(song, target);
-        Assert.True(wasFloat);   // the block's own takes float
-        // no float twin (null): the take plays, as Build wrote it; a twin gives the build's floats (before the fix: 16-bit steps where Build kept floats)
-        Assert.True(live is null || live.GiveFloat());
+        Assert.Equal(target == "squeeze", wasFloat);   // the compressor is float by type; the eq keeps a 16-bit take from a 16-bit input
+        // no float twin (null): the take plays, as Build wrote it; a twin gives the build's floats, or its 16-bit steps for the eq
+        Assert.True(live is null || live.GiveFloat() == wasFloat);
         Assert.True(diff.Length == 0, diff);
     }
 

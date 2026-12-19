@@ -82,6 +82,7 @@ internal sealed class PluginLiveEffectCore : IDisposable
     private string? message;
     private int restarts;
     private int disposed;
+    private int handleVotes;
     private int waitTurns;
     private int misses;
 
@@ -95,7 +96,7 @@ internal sealed class PluginLiveEffectCore : IDisposable
         this.jitterFrames = jitterFrames;
         schedule = new PluginRestartSchedule(clock);
         schedule.Started();
-        pump = new Thread(Pump) { IsBackground = true, Name = "plugin effect " + session.Key.Block };
+        pump = new Thread(PumpGuarded) { IsBackground = true, Name = "plugin effect " + session.Key.Block };
         pump.Start();
     }
 
@@ -122,6 +123,9 @@ internal sealed class PluginLiveEffectCore : IDisposable
     internal int JitterFrames => jitterFrames;
 
     public bool Failed => Volatile.Read(ref failed) != 0;
+
+    /// <summary>Gets whether the source and the event were let go (the pump has ended and Dispose ran).</summary>
+    internal bool HandlesReleased => Volatile.Read(ref handleVotes) >= 2;
 
     /// <summary>Gets the one line that says why the plugin stopped ("plugin stopped: ..."), or null while it runs.</summary>
     public string? Message => Volatile.Read(ref message);
@@ -202,6 +206,14 @@ internal sealed class PluginLiveEffectCore : IDisposable
         stop.Cancel();
         wake.Set();
         pump.Join(2000);
+        // a pump that is still inside a call of a hung plugin owns the source and the event until it ends: it releases them when it leaves (the second of the two to arrive)
+        ReleaseHandles();
+    }
+
+    // the source and the event go when both the pump and Dispose are done with them
+    private void ReleaseHandles()
+    {
+        if (Interlocked.Increment(ref handleVotes) != 2) return;
         stop.Dispose();
         wake.Dispose();
     }
@@ -422,6 +434,33 @@ internal sealed class PluginLiveEffectCore : IDisposable
         }
     }
 
+    // the thread: whatever goes wrong ends in a failed twin (the take or the delayed input plays), never in an exception that nobody catches (that ends the process)
+    private void PumpGuarded()
+    {
+        try
+        {
+            Pump();
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
+        }
+        finally
+        {
+            ReleaseHandles();
+        }
+    }
+
+    // the plugin stopped: the reason, a planned restart, the extra outputs silent, then the flag (a reader of the flag sees the rest)
+    private void Fail(Exception ex)
+    {
+        if (stop.IsCancellationRequested) return;
+        Volatile.Write(ref message, Session.Failure ?? ("plugin stopped: " + ex.Message));
+        if (Session.CanRestart) schedule.Stopped();   // planned before the flag, so a reader of the flag sees a planned restart
+        ClearAux();
+        Volatile.Write(ref failed, 1);
+    }
+
     private void Pump()
     {
         const int Block = PluginLiveEffect.Block;
@@ -436,20 +475,34 @@ internal sealed class PluginLiveEffectCore : IDisposable
                 RunBlocks(ref processed, ref seen, input, keyBlock, token);
                 return;
             }
-            catch (Exception ex) when (ex is AmpleException or OperationCanceledException or IOException or InvalidOperationException or ObjectDisposedException)
+            catch (Exception ex)
             {
+                // the known ones (the plugin ended, did not answer) and the unexpected ones alike: the twin is failed and plays its fallback
                 if (token.IsCancellationRequested) return;
-                Volatile.Write(ref message, Session.Failure ?? ("plugin stopped: " + ex.Message));
-                if (Session.CanRestart) schedule.Stopped();   // planned before the flag, so a reader of the flag sees a planned restart
-                ClearAux();
-                Volatile.Write(ref failed, 1);
+                Fail(ex);
             }
 
             // the plugin stopped: the block plays the delayed input; a new process is tried after a growing pause (never in a loop)
             if (!Session.CanRestart) return;
             while (!token.IsCancellationRequested)
             {
-                if (schedule.Due && Session.TryRestartAsync(token).GetAwaiter().GetResult())
+                bool again = false;
+                bool due = schedule.Due;   // read once: a clock that moves between the reads must not count a pause that no start was tried in
+                if (due)
+                {
+                    try
+                    {
+                        again = Session.TryRestartAsync(token).GetAwaiter().GetResult();
+                    }
+                    catch (Exception ex)
+                    {
+                        // a start that threw something unexpected counts as a start that did not work: the pause grows and the twin stays failed
+                        if (token.IsCancellationRequested) return;
+                        Volatile.Write(ref message, "plugin stopped: it did not start again: " + ex.Message);
+                    }
+                }
+
+                if (again)
                 {
                     long now = Volatile.Read(ref pushed);
                     processed = now / Block * Block;
@@ -464,8 +517,8 @@ internal sealed class PluginLiveEffectCore : IDisposable
                     break;
                 }
 
-                if (schedule.Due) Volatile.Write(ref message, Session.Failure ?? Message);
-                if (schedule.Due) schedule.Stopped();
+                if (due) Volatile.Write(ref message, Session.Failure ?? Message);
+                if (due) schedule.Stopped();
                 Interlocked.Increment(ref waitTurns);
                 Sleep(100, token);
             }
@@ -474,9 +527,8 @@ internal sealed class PluginLiveEffectCore : IDisposable
 
     // copies the extra outputs the session gave for the last block into their rings (made at the first block that has them); an output the plugin
     // did not send this time is zeros
-    private void StoreAux(long processed, int block)
+    private void StoreAux(long processed, int block, IReadOnlyList<float[]> aux)
     {
-        IReadOnlyList<float[]> aux = Session.LastAux;
         for (int bus = 0; bus < Math.Min(PluginProcess.MaxAux, Math.Max(aux.Count, Session.AuxBuses)); bus++)
         {
             float[] ring = auxRing[bus] ?? new float[RingFrames * 2];
@@ -529,7 +581,7 @@ internal sealed class PluginLiveEffectCore : IDisposable
 
                 // the place in the song counts the frames since the pump started or was reset (the chain does not tell a twin where a seek went)
                 JsonArray events = timeline is null ? [] : [timeline.At(PlaceOf(processed))];
-                float[] audio = Session.ProcessAsync(Block, events, input, keyBlock, token).GetAwaiter().GetResult();
+                (float[] audio, IReadOnlyList<float[]> aux) = Session.ProcessWithAuxAsync(Block, events, input, keyBlock, token).GetAwaiter().GetResult();
                 if (now != Volatile.Read(ref generation)) continue;   // a seek came while the block was made: it is not for the new place
                 for (int i = 0; i < Block; i++)
                 {
@@ -539,7 +591,7 @@ internal sealed class PluginLiveEffectCore : IDisposable
                 }
 
                 // the extra outputs of the same block go in the same step, at the same indexes, so each belongs to the same frame range as the main output
-                StoreAux(processed, Block);
+                StoreAux(processed, Block, aux);
                 PublishStamp(processed, PlaceOf(processed));
                 processed += Block;
                 Volatile.Write(ref produced, processed);
@@ -637,6 +689,12 @@ internal sealed class PluginLiveEffect : IKeyedStreamingEffect, IFloatStreamingE
 
     /// <summary>Gets how many frames a reader found no matching frame for (silence).</summary>
     internal int Misses => core.Misses;
+
+    /// <summary>Gets whether the core let go of its source and event (a test seam: not while the pump is still inside the plugin).</summary>
+    internal bool HandlesReleased => core.HandlesReleased;
+
+    /// <summary>Gets whether the core of this twin was ended (a twin of another buffer on the same session replaced it).</summary>
+    internal bool CoreEnded => core.Stopped;
 
     private void Detach(bool join)
     {
@@ -810,14 +868,14 @@ internal sealed class PluginLiveEffect : IKeyedStreamingEffect, IFloatStreamingE
 internal sealed class PluginLiveEffectHub
 {
     private static readonly object Gate = new();
-    private static readonly Dictionary<(PluginLiveSession Session, int Jitter), PluginLiveEffectHub> Open = [];
+    private static readonly Dictionary<PluginLiveSession, PluginLiveEffectHub> Open = [];
     private static long lastId;
 
-    private readonly (PluginLiveSession Session, int Jitter) at;
+    private readonly PluginLiveSession at;
     private int members;
     private long driver;
 
-    private PluginLiveEffectHub((PluginLiveSession Session, int Jitter) at, PluginLiveEffectCore core)
+    private PluginLiveEffectHub(PluginLiveSession at, PluginLiveEffectCore core)
     {
         this.at = at;
         Core = core;
@@ -847,11 +905,12 @@ internal sealed class PluginLiveEffectHub
         lock (Gate)
         {
             id = ++lastId;
-            (PluginLiveSession, int) key = (session, jitterFrames);
-            if (!Open.TryGetValue(key, out PluginLiveEffectHub? hub) || hub.Core.Stopped)
+            // one core per session: a twin with another buffer (Safe mode changed) ends the core of the older one before it makes its own, so two pumps never run one plugin
+            if (!Open.TryGetValue(session, out PluginLiveEffectHub? hub) || hub.Core.Stopped || hub.Core.JitterFrames != jitterFrames)
             {
-                hub = new PluginLiveEffectHub(key, new PluginLiveEffectCore(session, jitterFrames, clock, timeline));
-                Open[key] = hub;
+                hub?.Core.Stop();
+                hub = new PluginLiveEffectHub(session, new PluginLiveEffectCore(session, jitterFrames, clock, timeline));
+                Open[session] = hub;
             }
 
             hub.members++;

@@ -77,6 +77,12 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
     /// <summary>Gets or sets whether the next block's output holds a NaN.</summary>
     public bool BreakNext { get; set; }
 
+    /// <summary>Gets or sets what the next block throws instead of an answer (once), or null.</summary>
+    public Exception? ThrowNext { get; set; }
+
+    /// <summary>Gets or sets a gate: while it is set and not completed, a block waits for it and ignores every cancellation (a plugin that hangs for good).</summary>
+    public TaskCompletionSource? HangUntil { get; set; }
+
     /// <summary>Gets how many resets were asked for.</summary>
     public int Resets => Volatile.Read(ref resets);
 
@@ -125,6 +131,13 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
                 lock (keys) keys.Add((float[])key.Clone());
             }
 
+            if (ThrowNext is { } boom)
+            {
+                ThrowNext = null;
+                throw boom;
+            }
+
+            if (HangUntil is { } gate) await gate.Task;
             await Task.Delay(1, cancellationToken);   // a block takes a moment: two at once would overlap here
             float[] output = new float[frames * 2];
             float[][] aux = [.. Enumerable.Range(0, AuxCount).Select(_ => new float[frames * 2])];
