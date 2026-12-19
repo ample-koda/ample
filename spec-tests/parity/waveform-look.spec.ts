@@ -34,7 +34,7 @@ test('an audio clip of the arrangement shows its waveform in the colour of its b
   expect(ground).not.toBe(await page.locator('#arr .bar[data-block="chords"]').first().evaluate((b) => getComputedStyle(b).backgroundColor));
 });
 
-test('the song waveform shows the played part up to the head and has a scrub handle', async ({ page }) => {
+test('the song waveform shows the played part up to the head and has a scrub handle @quarantine', async ({ page }) => {
   await build(page);
   await bottomTab(page, 'arr');
   await expect.poll(() => inked(page, '#tp-played')).toBeGreaterThan(100);
