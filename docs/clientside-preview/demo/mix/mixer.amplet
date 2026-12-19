@@ -1,4 +1,4 @@
-composition "Mixer preview" { ample 1  tempo 96  master-seed 20261017 }
+composition "Mixer preview" { ample 3  takes 16  tempo 96  master-seed 20261017 }
 
 midi-clip phrase {
   chords C Am F G
@@ -6,12 +6,14 @@ midi-clip phrase {
 }
 
 synth left_part {
+  math ample-legacy-v0.2.2
   wave triangle
   gain -9 dB
   from phrase.notes -> notes
 }
 
 synth right_part {
+  math ample-legacy-v0.2.2
   wave saw
   gain -15 dB
   from phrase.notes -> notes
@@ -25,5 +27,6 @@ mixer blend {
 }
 
 master master {
+  tail off
   from blend.audio -> audio
 }

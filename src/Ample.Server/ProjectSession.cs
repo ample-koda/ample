@@ -659,6 +659,6 @@ public sealed partial class ProjectSession : IAsyncDisposable
         }
 
         (IReadOnlyList<DiscoveredPlugin> plugins, _) = PluginHost.Discover([Path.Combine(AmpleRoot, "plugins"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ample", "plugins")]);
-        return settingHints = PluginHost.SettingHints(plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo")));
+        return settingHints = PluginHost.SettingHints(plugins);
     }
 }

@@ -110,6 +110,24 @@ public sealed class PulseMacroTwinTests(ITestOutputHelper output)
         Assert.Equal(0, P.Differ(Play(twin, 0, P.Bar, 480), built.Take, 0, P.Bar));
     }
 
+    // a far jump plays the voices at once up to a little before the place (StreamingMacro.Ahead): the take bit for bit near the start (no jump ahead), in the
+    // middle and just before the end, with 4 and 8 voices
+    [Theory]
+    [InlineData("  engine chords\n  voices 4\n  mode gate\n")]
+    [InlineData("  engine string-machine\n  voices 8\n  mode drone\n")]
+    public async Task A_far_jump_with_the_voices_at_once_plays_the_take(string macro)
+    {
+        Built built = await BuildAsync(Song(macro));
+        long length = built.Take[0].LongLength;
+        foreach (long at in new[] { 50L, (P.Bar / 7) + 3, (3 * P.Bar) + 4321, length - 900 })
+        {
+            ISeekableInstrument twin = (ISeekableInstrument)(Twin(built) ?? throw new InvalidOperationException("no twin"));
+            Assert.True(twin.SkipTo(at));
+            long to = Math.Min(length, at + P.Bar);
+            Assert.Equal(0, P.Differ(Play(twin, at, to, 777), built.Take, at, to));
+        }
+    }
+
     [Fact]
     public async Task A_cv_input_or_a_user_data_file_plays_the_take()
     {

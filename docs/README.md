@@ -1,12 +1,12 @@
 # AMPLE (Assisted Music Programming Language Experience)
 
-**Status (2026-10-11): this is AMPLE's design and knowledge base, not a statement that every described idea is implemented. Each feature page carries its own built/planned status; use the build plan for chunk status.** The rationale below is historical. Mock examples and proposed CLI sessions are labelled on their pages.
+**Status (2026-12-18): this is AMPLE's design and knowledge base, not a statement that every described idea is implemented. Each feature page carries its own built/planned status.** The rationale below is historical. Mock examples and proposed CLI sessions are labelled on their pages.
 
 **Origin:** two favourite songs, "Always" and "Serendipity", could not be reproduced because their seeds were never stored; AMPLE is built so that this cannot happen again (the "Always rule" in Decisions).
 
 The original goal was a clean, standalone tool (C#) for writing songs as text: instrument tracks (textual MIDI) and AI voices/samples on one timeline, reproducible by default, with a web UI (plain HTML/JS/CSS on a local server, also on Windows). It does not depend on the prompt bridge or prompt-music; those (and the ACE-Step findings in Prompt bridge) are only background knowledge.
 
-**Building it:** the build plan is in `../plan/` (chunks prefixed with their priority, lowest first). The **language specification** is in [`language/`](language/README.md) (normative, kept maintained); the generated `help.html` comes from chunk 12.
+**Building it:** the **language specification** is in [`language/`](language/README.md) (normative, kept maintained); the generated `help.html` is built by `ample docs build`.
 
 ## Pages
 | Page | What it covers |

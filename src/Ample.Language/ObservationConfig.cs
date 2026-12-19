@@ -96,6 +96,9 @@ public sealed class ObservationConfig
     /// <summary>Gets what was wrong in the layers (a bad value or a value over its cap), as messages with the place.</summary>
     public IReadOnlyList<string> Problems { get; }
 
+    /// <summary>Gets a text that is equal for two configurations exactly when every effective value is (a key of a cache).</summary>
+    internal string Signature => string.Join(';', this.values.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => v.Key + "=" + v.Value.Value));
+
     /// <summary>Gets the level of the log view.</summary>
     public LogLevel Level => Enum.Parse<LogLevel>(this.values["logging.level"].Value, ignoreCase: true);
 

@@ -1,11 +1,13 @@
-composition "Stretch preview" { ample 1  tempo 96 master-seed 31 }
+composition "Stretch preview" { ample 3  takes 16  tempo 96  master-seed 31 }
 
 midi-clip phrase {
+  melody-lengths ample-legacy-v0.1.32
   melody C4:1/2 E4:1/2 G4:1/2 C5:1/2
   bars 4
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave triangle
   gain -9 dB
   from phrase.notes -> notes
@@ -17,5 +19,6 @@ stretch faster at 1 for 4 {
 }
 
 master master {
+  tail off
   from faster.audio -> audio
 }

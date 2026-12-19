@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a hazy pad under the keys out. */
 #[DisplayName("Vinyl pad")]
 #[Category("Lo-fi")]
@@ -30,7 +30,7 @@ component koda.lofi.vinylPad version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="600 ms", decay="400 ms", sustain="80", release="1000 ms")
+      |> synth(wave="saw", attack="600 ms", decay="400 ms", sustain="80", release="1000 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> reverb(size=60%, decay=60%, mix=24%)
       |> gain(level)

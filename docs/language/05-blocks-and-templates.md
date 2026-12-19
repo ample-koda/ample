@@ -140,7 +140,7 @@ Adding a template means adding its `example`; the `description` should say in on
 ## Dynamic blocks and plugins
 A template can be `dynamic` (its result can change, for example an AI take) and can require a **plugin**. A block whose plugin is not installed is `AMP5001`, a warning: AMPLE reports it instead of silently skipping the block. Plugins are listed in `../../spec/plugins.json` (opt-in or built in).
 
-## The catalogue (spec 0.1, provisional)
+## The catalogue (provisional)
 `midi-clip`, `midi`, `gm`, `synth` (a small subtractive synth on MIDI notes), `sampler` (one sample played on notes, moved in pitch from a root note), `macro` (Plaits of Mutable Instruments: a macro oscillator with synthesis engines on notes), `physical` (physical models of STK: winds, a bowed string, plucked strings, FM instruments, struck bars, a voice and shakers), `modal` (Elements of Mutable Instruments: bow, blow and strike exciters on a modal or string resonator, or its hidden FM voice; optional audio inputs `blow-in`, `strike-in` and `fm-in`, built only), `import-audio` (plays a WAV file of the project), the MIDI effects `transpose`, `midi-humanize`, `quantize`, `arpeggiator`, `strum`, `chord` and `marbles` (notes in, notes out, between a clip and an instrument; `marbles`, after Marbles of Mutable Instruments, also plays without notes coming in), `send` (a shared effect bus: `through` and `send` outputs), `drums`, `bass`, `piano`, the effects `eq`, `distortion`, `delay`, `reverb`, `compressor`, `filter`, `limiter`, `width`, `pan`, `gate`, `deesser`, `chorus`, `flanger`, `phaser`, `bitcrusher`, `pitch`, `stretch` and `duck` (audio in, audio out, with an `enabled off` bypass), `ai-voice`, `ace-music`, `mood-scene`, `choir`, `lyrics`, `weather`, `import-audio`, `mixer`, `master`, `variants`, `scorer`, `group`. `gm` plays a zero-based General MIDI program and bank from the installed MuseScore General SF2 pack or a project-local `.sf2` file. `ai-voice` is for isolated vocals: its `voice` parameter is a **vocal direction**, not a selected speaker identity, and it requires linked lyrics. Both ACE blocks expose `guidance` (CFG) as a stored generation parameter, visibly resolved to 7 for Base/SFT and 1 for Turbo; changing it changes the requested ACE guidance scale and can change the sound. Keep it fixed when comparing seeds. `ace-music` intentionally allows accompaniment and has optional lyrics, so it can make an instrumental. `mood-scene.style` supplies reusable scene direction to either ACE block. Adding or changing a template is a language change ([99](99-maintenance.md)).
 
 **Delay in time with the song.** A `delay` block takes `sync` (`off` by default, `1/1` through `1/32`, and the triplets `1/4t`, `1/8t`, `1/16t`) to lock the echo time to the tempo: `sync 1/8` puts the echo one eighth note after the sound, in whole samples of the bar, and `time` is not read while `sync` is on. A song without `sync` renders exactly as before (the new parameter is optional, so no `ample` number changes).
@@ -149,7 +149,7 @@ A template can be `dynamic` (its result can change, for example an AI take) and 
 
 ## Example
 ```amplet run
-composition "demo" { ample 1  tempo 92  master-seed 424242 }
+composition "demo" { ample 3  tempo 92  master-seed 424242 }
 midi-clip chords {
   chords Am F C G
 }

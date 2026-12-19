@@ -1,4 +1,4 @@
-> Status (2026-10-02): design sketch from a brainstorm. The syntax below is the MOCK syntax used by the clickable sketch (`sketch/index.html`); it is not a final language design, but it is real enough that the sketch parses, validates and applies it.
+> Status (2026-12-18): the three views (node editor, arrangement, source) are built in the web UI, with a real parser and the Source view on CodeMirror. The syntax shown in section 4 is the mock syntax of the first sketch, not the language: the current syntax is in [language/](language/README.md). Treat sections 4 to 6 as history; sections 1 to 3 and 7 to 11 are what the views are meant to do.
 
 # One song, three views: node editor, arrangement, source
 
@@ -22,7 +22,7 @@ Switch the canvas area from **Blocks** to **Source**.
 ```
 ┌ files ────────────┬ song.amplet                     [Apply] [Revert] [Show block in node editor]   status ┐
 │ ✎ song.amplet  ●  │  1  # song.amplet ...                                                                  │
-│ ✎ lyrics/chorus   │  2  composition "my-song" { ample 1  tempo 92  master-seed 424242 }                                 │
+│ ✎ lyrics/chorus   │  2  composition "my-song" { ample 3  tempo 92  master-seed 424242 }                                 │
 │ ✎ chords/main     │ ... editor with line numbers; ● error and ▲ warning markers in the gutter              │
 │ 🔒 ample.lock      ├────────────────────────────────────────────────────────────────────────────────────────┤
 │                   │ problems: ● line 43: Unknown parameter "patern" for drums. Did you mean "pattern"?     │
@@ -42,7 +42,7 @@ Switch the canvas area from **Blocks** to **Source**.
 
 ## 4. Mock syntax
 ```
-composition "my-song" { ample 1  tempo 92  master-seed 424242 }
+composition "my-song" { ample 3  tempo 92  master-seed 424242 }
 features { quality off  credits off  signing off  secrets on  lyrics on  git-mirror off  assist diff }
 
 drums drums at 1 for 16 as "beat A" {

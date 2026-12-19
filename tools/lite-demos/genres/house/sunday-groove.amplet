@@ -1,4 +1,4 @@
-composition "house" { ample 1  tempo 124  master-seed 124 }
+composition "house" { ample 3  takes 16  tempo 124  master-seed 124 }
 
 # HOUSE: deep house, 72 bars at 124 BPM (2:19), made of custom components.
 #
@@ -145,46 +145,55 @@ koda.house.pump pump {
 
 # ------------------------------------------------------------------ the drums, voice by voice
 drums kick1 at 1 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x...x...x...x...
 }
 
 drums kick2 at 41 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x...x...x...x...
 }
 
 drums snare1 at 9 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:....x.......x...
 }
 
 drums snare2 at 41 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:....x.......x...
 }
 
 drums hat1 at 9 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:..x...x...x...x.
 }
 
 drums hat2 at 41 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:..x...x...x...x.
 }
 
 drums open1 at 17 for 16 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern open:..x...x...x...x.
 }
 
 drums open2 at 41 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern open:..x...x...x...x.
 }
 
 drums tom1 at 41 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern tom:......x.......x.
 }
@@ -238,5 +247,6 @@ koda.house.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> mix
 }

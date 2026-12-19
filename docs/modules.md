@@ -1,4 +1,4 @@
-> Status: the **reusable block modules** (`use`, module files), the **quality checks** and the **credits** are built (see "As built" at the end). The opt-in feature switches, the plugin catalog and the settings screen below are still the earlier design sketch.
+> Status (2026-12-18): the **reusable block modules** (`use`, module files), the **quality checks** and the **credits** are built (see "As built" at the end). The `features { ... }` line is parsed by the language, and plugins have a settings screen and `ample plugins` in the CLI; the opt-in switches as a whole, the plugin catalog and the module settings screen described below are still the earlier design sketch.
 
 # Opt-in modules and plugins
 

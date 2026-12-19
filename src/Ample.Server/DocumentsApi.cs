@@ -528,7 +528,7 @@ internal static class DocumentsApi
     /// <returns>The answer.</returns>
     internal static async Task<IResult> Hover(ProjectSession s, HttpContext c)
     {
-        return Ok(new { text = Queries.HoverAt(s.Parse(await s.DocAsync(c.Request.Query["path"].ToString(), c.RequestAborted)), s.Spec, Pos(c, "line"), Pos(c, "col")) });
+        return Ok(new { text = Queries.HoverAt(s.Parse(await s.DocAsync(c.Request.Query["path"].ToString(), c.RequestAborted)), s.Spec, Pos(c, "line"), Pos(c, "col"), s.SettingHints()) });
     }
 
     /// <summary>The route /api/doc/complete. (GET /api/doc/complete)</summary>

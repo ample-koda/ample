@@ -64,6 +64,17 @@ public sealed class FuseHotSetTests
     }
 
     [Fact]
+    public void A_block_the_PC_was_too_slow_for_plays_its_take_with_all_below_it()
+    {
+        // the setting "When the PC is too slow" is take (owner, 2026-12-17): the eq and the synth under it play the eq's take, the reverb above runs live
+        FusePlan plan = FusePlan.For(Parse(), Spec, "out", policy: new FusePolicy(Pulse: true) { Takes = ["tone"] })!;
+        FusePlan hallBranch = plan.Inputs!["in1"];
+        Assert.Equal("tone", hallBranch.Source);
+        Assert.Equal(["hall"], hallBranch.Live);
+        Assert.Equal("lead", FusePlan.For(Parse(), Spec, "out", policy: new FusePolicy(Pulse: true))!.Inputs!["in1"].Source);
+    }
+
+    [Fact]
     public void A_change_runs_only_the_path_to_it_live()
     {
         AmpleDocument doc = Parse();

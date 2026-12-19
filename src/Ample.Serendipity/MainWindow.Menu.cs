@@ -91,6 +91,7 @@ public partial class MainWindow
             ApplyTabIcons();
             ApplyAudioDevice();
             ApplyPlayerWave();
+            Playback.FuseBranch.BackgroundMs = PlaybackSettings.RingMs(settings.Playback.StartBufferMs);   // from the next Play or jump
             BlockGraphView.LightsOn = settings.Appearance.PlayLights;   // the setting and the button are one
             ShowLabels(settings.Appearance.ShowLabels);
             Lcd.Format = settings.Appearance.PositionFormat;

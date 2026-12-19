@@ -298,7 +298,21 @@ internal static class ImportAmplet
                 {
                     ParseSong = outer.ParseSong,
                     Control = outer.Control,
+                    ReportImports = outer.ReportImports,
                 };
+                if (outer.ReportImports)
+                {
+                    // the blocks of the imported song report under the name of the import block (a nested import: import/import/block)
+                    string prefix = block.Name + "/";
+                    Action<string, string>? done = outer.Progress;
+                    Action<BlockProgress>? detail = outer.Detail;
+                    options = options with
+                    {
+                        Progress = done is null ? null : (b, s) => done(prefix + b, s),
+                        Detail = detail is null ? null : d => detail(d with { Block = prefix + d.Block }),
+                    };
+                }
+
                 report = await engine.BuildAsync(doc, options, cancellationToken).ConfigureAwait(false);
             }
             finally

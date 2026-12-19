@@ -14,6 +14,7 @@ public sealed partial class FuseChainHost
     private readonly Dictionary<string, string> instrumentPrints = new(StringComparer.Ordinal);   // the values each live instrument plays now
     private readonly Dictionary<string, InstrumentDraft> instrumentWanted = new(StringComparer.Ordinal);   // per instrument, the newest values not made yet
     private bool instrumentBusy;
+    private readonly Dictionary<string, BlockNode> pluginHeard = new(StringComparer.Ordinal);   // per plugin-instrument that plays live, the block its running plugin has the values of
 
     private sealed record InstrumentDraft(IFuseProject Current, FuseChainVoice Voice, AmpleDocument Song, BlockNode Node, long Version, bool Written);
 
@@ -22,14 +23,29 @@ public sealed partial class FuseChainHost
     {
         liveInstruments = made.LiveInstruments();
         instrumentPrints.Clear();
+        pluginHeard.Clear();
         foreach (string name in liveInstruments)
         {
-            if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is { } node) instrumentPrints[name] = Fingerprint(node);
+            if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
+            instrumentPrints[name] = Fingerprint(node);
+            if (node.Type == "plugin-instrument") pluginHeard[name] = node;
         }
+    }
+
+    // B2: a change that is only plugin parameters goes to the plugin that runs (a parameter event in its next block); the twin is not made again
+    private bool TurnPlugin(FuseChainVoice v, string block, BlockNode after)
+    {
+        if (!pluginHeard.TryGetValue(block, out BlockNode? before)) return false;
+        if (Ample.Plugins.Standard.PluginCatalog.Find(
+                Ample.Plugins.Standard.StandardHost.Value(after, "plugin"), Ample.Plugins.Standard.StandardHost.Value(after, "version")) is not { } plugin) return false;
+        if (!FusePluginKnobs.Turn(v, plugin, before, after)) return false;
+        pluginHeard[block] = after;
+        return true;
     }
 
     private void ForgetInstruments()
     {
+        pluginHeard.Clear();
         liveInstruments = new HashSet<string>(StringComparer.Ordinal);
         instrumentPrints.Clear();
         instrumentWanted.Clear();
@@ -45,12 +61,12 @@ public sealed partial class FuseChainHost
     /// <param name="template">Its template.</param>
     /// <param name="values">The parameters and their values.</param>
     /// <returns>The copy, or null.</returns>
-    internal static BlockNode? Drafted(BlockNode node, TemplateSpec template, IReadOnlyList<(string Name, string Value)> values)
+    internal static BlockNode? Drafted(BlockNode node, TemplateSpec template, IReadOnlyList<(string Name, string Value)> values, bool plugin = false)
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(values);
-        if (values.Any(v => !SectionDrafts.IsSection(v.Name) && !template.Parameters.ContainsKey(v.Name) && node.Parameters.All(p => p.Name != v.Name))) return null;
+        if (!plugin && values.Any(v => !SectionDrafts.IsSection(v.Name) && !template.Parameters.ContainsKey(v.Name) && node.Parameters.All(p => p.Name != v.Name))) return null;
         List<SectionNode> sections = node.Sections;
         if (values.Any(v => SectionDrafts.IsSection(v.Name)))
         {
@@ -96,6 +112,16 @@ public sealed partial class FuseChainHost
     {
         AmpleDocument song = Heard(current);
         if (song.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || !current.Spec.Templates.TryGetValue(node.Type, out TemplateSpec? template)) return false;
+        if (node.Type == "plugin-instrument" && pluginHeard.TryGetValue(block, out BlockNode? playing))
+        {
+            // the values are plugin lines, which the template does not list: they are laid over the block the running plugin has the values of
+            if (Drafted(playing, template, values, plugin: true) is { } turned && TurnPlugin(v, block, turned))
+            {
+                instrumentPrints[block] = Fingerprint(turned);
+                return true;
+            }
+        }
+
         if (Drafted(node, template, values) is not { } drafted) return false;
         instrumentWanted[block] = new InstrumentDraft(current, v, song, drafted, version, Written: false);
         if (!instrumentBusy) MakeInstrument();
@@ -110,6 +136,12 @@ public sealed partial class FuseChainHost
             if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
             string print = Fingerprint(node);
             if (instrumentPrints.GetValueOrDefault(name) == print) continue;
+            if (node.Type == "plugin-instrument" && TurnPlugin(v, name, node))
+            {
+                instrumentPrints[name] = print;   // only plugin parameters changed: the running plugin has them
+                continue;
+            }
+
             instrumentWanted[name] = new InstrumentDraft(current, v, parsed, node, version, Written: true);
             if (!instrumentBusy) MakeInstrument();
         }
@@ -127,7 +159,7 @@ public sealed partial class FuseChainHost
         // fire-and-forget-ok: the ContinueWith below reads every outcome (a failure too) and hands it to the UI thread, which makes the tree again
         _ = Task.Run(() => want.Voice.RetuneInstrument(block, (place, playing) => FuseInstruments.Create(
                 want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place.Notes, want.Voice.Input.SampleRate,
-                playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : want.Current.Measures, place.Key)))
+                playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : want.Current.Measures, place.Key, output: place.Output)))
             .ContinueWith(
                 t =>
                 {

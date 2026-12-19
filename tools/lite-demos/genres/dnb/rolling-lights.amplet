@@ -1,4 +1,4 @@
-composition "drum and bass" { ample 1  tempo 174  master-seed 174 }
+composition "drum and bass" { ample 3  takes 16  tempo 174  master-seed 174 }
 
 # DRUM AND BASS: liquid drum and bass, 88 bars at 174 BPM (2:01), made of custom components.
 #
@@ -131,46 +131,55 @@ koda.dnb.pump pump {
 
 # ------------------------------------------------------------------ the drums, voice by voice
 drums kick1 at 9 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x.........x.....
 }
 
 drums kick2 at 49 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x.........x.....
 }
 
 drums snare1 at 9 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:....x.......x...
 }
 
 drums snare2 at 49 for 40 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:....x.......x...
 }
 
 drums hat1 at 1 for 40 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:x.x.x.x.x.x.x.xx
 }
 
 drums hat2 at 49 for 40 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:x.x.x.x.x.x.x.xx
 }
 
 drums open1 at 17 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern open:......x.......x.
 }
 
 drums open2 at 49 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern open:......x.......x.
 }
 
 drums tom1 at 49 for 32 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern tom:..............xx
 }
@@ -224,5 +233,6 @@ koda.dnb.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> mix
 }

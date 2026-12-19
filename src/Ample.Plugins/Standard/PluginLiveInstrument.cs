@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
@@ -11,35 +12,175 @@ namespace Ample.Plugins.Standard;
 /// The live twin of a plugin instrument (Pulse and Fuse): a producer thread runs the glue a little ahead of the audio clock and fills a ring; the audio thread only
 /// copies from the ring (and plays silence, counted, when the ring has run dry). It is an audition of the plugin: the take of the block stays the truth.
 /// </summary>
-public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
+public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, IDisposable
 {
     private const int Block = 512;
     private const int LeadFrames = 8192;
     private const int RingFrames = 1 << 16;
 
-    private readonly InstalledPlugin plugin;
-    private readonly PluginSetup setup;
+    private readonly string name;
+    private readonly Func<CancellationToken, IPluginBlocks> open;
+    private readonly PluginParamChanges changes = new();
+    private readonly ManualResetEventSlim wake = new(false);
     private readonly List<(int At, bool On, int Note, int Velocity)> events;
     private readonly long length;
+    private readonly PluginTimeline? timeline;
+    private readonly List<(int At, int Number, int Value)> controllers;
     private readonly float[] ring = new float[RingFrames * 2];
     private readonly ConcurrentQueue<(bool On, int Note, int Velocity)> live = new();
     private readonly CancellationTokenSource stop = new();
+    private int disposed;
     private readonly HashSet<int> sounding = [];
     private long produced;
     private long position;
+    private long noteLatency;
     private int generation;
     private int underruns;
     private volatile bool failed;
+    private PluginRestartSchedule? restartSchedule;
+    private string? message;
+    private int restarts;
+    private int waitTurns;
+    private float fadeGain = 1f;   // the audio thread only: 1 plays the plugin, 0 is the end of the fade-out
     private bool floats;
+    private PluginLead? lead;
+    private readonly float[]?[] auxRing = new float[]?[PluginProcess.MaxAux];   // out2 to out5, made at the first block that has them; same index as ring
+    private int auxBuses = -1;   // -1 until the plugin has run
+    private int auxMisses;
+    private int ownerShares;   // the main twins that hold a share of this driver (a reader made it first: the main twin joins it)
 
-    private PluginLiveInstrument(InstalledPlugin plugin, PluginSetup setup, List<(int At, bool On, int Note, int Velocity)> events, long length)
+    /// <summary>Gets a value indicating whether a main twin owns this driver: only the owner's chain seeks and paces it, a reader never does.</summary>
+    internal bool HasOwner => Volatile.Read(ref ownerShares) > 0;
+
+    /// <summary>Counts a main twin that holds a share of this driver: each <see cref="Dispose"/> of a main twin lets go of one.</summary>
+    internal void TakeOwnerShare() => Interlocked.Increment(ref ownerShares);
+
+    private PluginLiveInstrument(
+        string name, Func<CancellationToken, IPluginBlocks> open, List<(int At, bool On, int Note, int Velocity)> events, long length, PluginLead? adaptive = null,
+        PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null)
     {
-        this.plugin = plugin;
-        this.setup = setup;
+        lead = adaptive;
+        this.timeline = timeline;
+        this.controllers = controllers ?? [];
+        this.name = name;
+        this.open = open;
         this.events = events;
         this.length = length;
-        PluginAside.StartLong(() => Produce(stop.Token), "live plugin " + plugin.Id, stop.Token);
+        PluginAside.StartLong(() => Supervise(stop.Token), "live plugin " + name, stop.Token);
     }
+
+    /// <summary>Gets the changes of parameters that wait for the next block that is sent (see <see cref="SetParam"/>).</summary>
+    internal PluginParamChanges Changes => changes;
+
+    /// <summary>Gets how many extra output buses (out2 and on) the running plugin sends; 0 until the plugin has run (see <see cref="AuxKnown"/>).</summary>
+    internal int AuxBuses => Math.Max(0, Volatile.Read(ref auxBuses));
+
+    /// <summary>Gets a value indicating whether the plugin has run, so that <see cref="AuxBuses"/> is what the plugin has.</summary>
+    internal bool AuxKnown => Volatile.Read(ref auxBuses) >= 0;
+
+    /// <summary>Gets how many frames a reader of an extra output asked for that were not there (a stopped plugin, a place the ring does not hold).</summary>
+    internal int AuxMisses => Volatile.Read(ref auxMisses);
+
+    /// <summary>Gets how many times <see cref="Restart"/> was asked (a test seam).</summary>
+    internal int RestartsAsked => Volatile.Read(ref generation);
+
+    /// <summary>Gets the take frames the pump has made so far (a test waits on it).</summary>
+    internal long ProducedFrames => Volatile.Read(ref produced);
+
+    /// <summary>Gets the length of the block in frames.</summary>
+    internal long Length => length;
+
+    /// <summary>Gets or sets the hub entry that counts the users of this driver (null: nobody shares it).</summary>
+    internal PluginLiveInstrumentHub.Entry? Entry { get; set; }
+
+    /// <summary>
+    /// Reads frames of an extra output at take frames <paramref name="from"/> and on (stereo, interleaved). A frame the ring does not hold, or any frame while the plugin has
+    /// stopped, is silence and counted in <see cref="AuxMisses"/>. The pump alone writes the ring; nothing here runs the plugin or sends notes.
+    /// </summary>
+    /// <param name="interleaved">Gets two floats per frame.</param>
+    /// <param name="frames">How many frames.</param>
+    /// <param name="bus">0 for out2 to 3 for out5.</param>
+    /// <param name="from">The first take frame.</param>
+    internal void ReadAux(Span<float> interleaved, int frames, int bus, long from)
+    {
+        float[]? rings = bus >= 0 && bus < auxRing.Length ? Volatile.Read(ref auxRing[bus]) : null;
+        long have = Volatile.Read(ref produced);
+        int missed = 0;
+        for (int i = 0; i < frames; i++)
+        {
+            long frame = from + i;
+            bool there = rings is not null && !failed && frame < have && frame >= have - RingFrames + Block;
+            if (there)
+            {
+                int at = (int)(frame % RingFrames) * 2;
+                interleaved[i * 2] = rings![at];
+                interleaved[(i * 2) + 1] = rings[at + 1];
+            }
+            else
+            {
+                interleaved[i * 2] = 0;
+                interleaved[(i * 2) + 1] = 0;
+                if (frame < length) missed++;
+            }
+        }
+
+        if (missed > 0) Interlocked.Add(ref auxMisses, missed);
+    }
+
+    /// <summary>Raises the place the pump works ahead of to <paramref name="frame"/> when it is lower, and wakes it: a driver no main twin renders still gets its lead.</summary>
+    /// <param name="frame">The take frame a reader has reached.</param>
+    internal void Follow(long frame)
+    {
+        long seen = Volatile.Read(ref position);
+        while (frame > seen)
+        {
+            long was = Interlocked.CompareExchange(ref position, Math.Min(length, frame), seen);
+            if (was == seen) break;
+            seen = was;
+        }
+
+        Wake();
+    }
+
+    /// <summary>Gets the blocks of lead of the adaptive path, or 0 while the fixed lead is used.</summary>
+    internal int LeadBlocks => lead?.Blocks ?? 0;
+
+    /// <summary>Makes a twin over a given transport (tests).</summary>
+    /// <param name="name">The plugin name.</param>
+    /// <param name="open">Opens the transport on the pump thread.</param>
+    /// <param name="events">The notes.</param>
+    /// <param name="length">The frames of the block.</param>
+    /// <param name="deviceBufferFrames">The frames of the device buffer when the adaptive lead is on from the start, else 0.</param>
+    /// <param name="clock">The clock of the adaptive lead.</param>
+    /// <param name="timeline">The tempo, meter and song position sent with every block, or null for none.</param>
+    /// <param name="controllers">The controller changes of the clip (frame, controller, value), or null.</param>
+    /// <returns>The twin.</returns>
+    internal static PluginLiveInstrument Over(
+        string name, Func<CancellationToken, IPluginBlocks> open, List<(int At, bool On, int Note, int Velocity)> events, long length,
+        int deviceBufferFrames = 0, TimeProvider? clock = null, PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null) =>
+        new(
+            name, open, events, length, deviceBufferFrames > 0 ? new PluginLead(PluginLead.BlockFor(deviceBufferFrames), clock ?? TimeProvider.System) : null,
+            timeline, controllers);
+
+    /// <summary>Queues the new value of a parameter from any thread; the pump sends it as a <c>param</c> event in the next block it sends, in the same plugin process.</summary>
+    /// <param name="key">The key the plugin knows the parameter by (the wire key of <see cref="PluginValues"/>).</param>
+    /// <param name="value">The value.</param>
+    /// <returns>False when the queue was full and the change was dropped (counted in <c>Changes.Dropped</c>).</returns>
+    public bool SetParam(string key, double value)
+    {
+        bool queued = changes.TryWrite(key, value);
+        Wake();
+        return queued;
+    }
+
+    /// <summary>
+    /// Switches to the adaptive lead (B3): blocks of 128 or 256 frames, a lead of two to sixteen blocks that grows
+    /// after an underrun, and a pump that waits for the audio thread instead of sleeping.
+    /// </summary>
+    /// <param name="deviceBufferFrames">The frames of one buffer of the output device.</param>
+    /// <param name="clock">The clock (null: the system clock).</param>
+    public void UseAdaptiveLead(int deviceBufferFrames, TimeProvider? clock = null) =>
+        Volatile.Write(ref lead, new PluginLead(PluginLead.BlockFor(deviceBufferFrames), clock ?? TimeProvider.System));
 
     /// <inheritdoc/>
     public string BlockType => "plugin-instrument";
@@ -62,11 +203,36 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
     /// <summary>Gets a value indicating whether the plugin stopped (it crashed or did not answer): the block is silent live and its take plays.</summary>
     public bool Failed => failed;
 
+    /// <summary>Gets the one line that says why the plugin stopped ("plugin stopped: ..."), or null while it runs.</summary>
+    public string? Message => Volatile.Read(ref message);
+
+    /// <summary>Gets how many times the plugin was started again.</summary>
+    public int Restarts => Volatile.Read(ref restarts);
+
+    /// <summary>Gets or sets the clock of the restart pauses (a test gives its own; read when the plugin first stops).</summary>
+    internal TimeProvider RestartClock { get; set; } = TimeProvider.System;
+
+    /// <summary>Gets how many times the supervisor looked at the clock while the plugin was stopped (a test seam: a test waits for turns, not for time).</summary>
+    internal int WaitTurns => Volatile.Read(ref waitTurns);
+
+    /// <summary>Gets how many restarts were planned (a test seam).</summary>
+    internal int Planned => restartSchedule?.Attempts ?? 0;
+
     /// <summary>Makes the twin of a block, or null when the plugin is not here or has no notes to play.</summary>
     /// <param name="plugin">The installed plugin.</param>
     /// <param name="request">What Build would be asked: the notes input, the timing, the seed and the project.</param>
+    /// <param name="deviceBufferFrames">The frames of one buffer of the output device when the adaptive lead is wanted, else 0 (the fixed lead).</param>
     /// <returns>The twin.</returns>
-    public static PluginLiveInstrument? Create(InstalledPlugin plugin, RenderRequest request)
+    public static PluginLiveInstrument? Create(InstalledPlugin plugin, RenderRequest request, int deviceBufferFrames = 0)
+        => Create(plugin, request, deviceBufferFrames, null);
+
+    /// <summary>Makes the twin of a block that borrows a running plugin of the project.</summary>
+    /// <param name="plugin">The installed plugin.</param>
+    /// <param name="request">What Build would be asked.</param>
+    /// <param name="deviceBufferFrames">The frames of one device buffer, or 0 (the fixed lead).</param>
+    /// <param name="sessions">The running plugins of the project: the twin borrows the one of its block (the window and an effect twin share it), or null to start its own.</param>
+    /// <returns>The twin.</returns>
+    internal static PluginLiveInstrument? Create(InstalledPlugin plugin, RenderRequest request, int deviceBufferFrames, PluginLiveSessions? sessions)
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(request);
@@ -76,9 +242,55 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
         Dictionary<string, double> values = PluginValues.Resolve(plugin, name => StandardHost.Value(request.Block, name), null, written);
         byte[]? state = PluginState.Read(request.ProjectRoot, request.Block);
         double tempo = 60.0 * request.SampleRate * request.BeatsPerBar / request.SamplesPerBar;
-        PluginSetup setup = new(request.SampleRate, Block, tempo, request.Seed & long.MaxValue, PluginValues.Sent(plugin, values, written, state is not null), state);
-        return new PluginLiveInstrument(plugin, setup, NoteEvents.Of(request, length), length);
+        Dictionary<string, double> sent = PluginValues.Sent(plugin, values, written, state is not null);
+        PluginSetup setup = new(request.SampleRate, Block, tempo, request.Seed & long.MaxValue, sent, state);
+        return new PluginLiveInstrument(
+            plugin.Id,
+            sessions is null
+                ? token => new ProcessBlocks(PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), token).GetAwaiter().GetResult())
+                : token => Borrow(sessions, plugin, request, setup, sent, token),
+            NoteEvents.Of(request, length),
+            length,
+            deviceBufferFrames > 0 ? new PluginLead(PluginLead.BlockFor(deviceBufferFrames), TimeProvider.System) : null,
+            PluginTimeline.Of(request),
+            PluginExpression.Of(request, length));
     }
+
+    // the running plugin of the block, shared with its window and with whoever else plays it
+    // (one twin pumps it at a time: the newest, see SessionBlocks); a plugin that already ran has its notes cleared and the values of this
+    // twin put on it (a new twin starts a new play)
+    private static SessionBlocks Borrow(
+        PluginLiveSessions sessions, InstalledPlugin plugin, RenderRequest request, PluginSetup setup, IReadOnlyDictionary<string, double> sent, CancellationToken token)
+    {
+        bool made = false;
+        PluginSessionKey key = new(request.ProjectRoot, request.Block.Name, plugin.Id, plugin.Version, "out:2");
+        PluginLiveSession session = sessions.Acquire(key, () =>
+        {
+            made = true;
+            return new ProcessBlocks(PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), token).GetAwaiter().GetResult());
+        });
+        SessionBlocks blocks = new(session);   // the claim: from here on this twin is the one that pumps the session, an older one ends
+        if (!made)
+        {
+            session.ResetAsync(token).GetAwaiter().GetResult();
+            foreach ((string id, double value) in sent) session.SetParam(id, value);
+        }
+
+        return blocks;
+    }
+
+    /// <summary>Gets or sets the frames of one buffer of the output device, when the host knows them (the adaptive lead sizes its blocks from it); 256 until then.</summary>
+    public static int DeviceBufferFrames { get; set; } = 256;
+
+    /// <summary>
+    /// The device buffer a live twin of a project is made with: the adaptive lead (<see cref="DeviceBufferFrames"/>)
+    /// unless the project is in Safe mode (<c>safePluginMode</c>), which keeps the fixed lead of blocks of 512 and
+    /// 8192 frames ahead. Read once where the twin is made.
+    /// </summary>
+    /// <param name="projectRoot">The project folder of the block.</param>
+    /// <returns>The frames, or 0 for the fixed lead.</returns>
+    internal static int LeadFramesFor(string projectRoot) =>
+        Ample.Engine.Modules.ModuleService.ProjectSafePluginModeAt(projectRoot) ? 0 : Math.Max(1, DeviceBufferFrames);
 
     /// <summary>Installs this twin as the live instrument of plugin blocks in this program.</summary>
     public static void Install()
@@ -88,9 +300,47 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
             ["plugin-instrument"] = "plays through the plugin a little ahead of the clock; an audition, the take of the block is the truth",
         });
         StreamingInstruments.ExtendedTwin = MakeTwin;
+        StreamingInstruments.ExtendedAuxTwin = MakeAuxTwin;
     }
 
+    // the main twin is the owner of the plugin of its block: readers of out2 to out5 share its driver and never run the plugin themselves
     private static PluginLiveInstrument? MakeTwin(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string root)
+    {
+        PluginLiveInstrumentHub.Key? key = KeyOf(block, root, notes);
+        // a reader of an extra output made the driver first (the same notes): the main twin is that driver, so the plugin has one pump
+        if (key is { } wanted && PluginLiveInstrumentHub.JoinAsOwner(wanted) is { } shared) return shared;
+        PluginLiveInstrument? made = MakeDriver(block, template, notes, timing, bars, seed, root);
+        if (made is not null && key is { } own)
+        {
+            made.Entry = PluginLiveInstrumentHub.Register(own, made);
+        }
+
+        return made;
+    }
+
+    // the reader of one extra output: it joins the driver of the block (made like the main twin when none is there yet) and reads its aux ring
+    private static PluginLiveInstrumentAux? MakeAuxTwin(
+        BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string root, string output)
+    {
+        if (PluginLiveEffect.BusOf(output) is not { } bus || bus == 0 || KeyOf(block, root, notes) is not { } key) return null;
+        PluginLiveInstrumentHub.Entry? entry = PluginLiveInstrumentHub.Acquire(key, () => MakeDriver(block, template, notes, timing, bars, seed, root));
+        if (entry is null) return null;
+        if (entry.Driver.AuxKnown && entry.Driver.AuxBuses < bus)
+        {
+            entry.Release();   // the plugin has no such output: its link plays the take
+            return null;
+        }
+
+        return new PluginLiveInstrumentAux(entry, bus - 1);
+    }
+
+    // the notes are part of the key: a driver made for other notes (the song changed) is not shared with a twin of the new ones
+    private static PluginLiveInstrumentHub.Key? KeyOf(BlockNode block, string root, byte[]? notes) =>
+        PluginCatalog.Find(StandardHost.Value(block, "plugin"), StandardHost.Value(block, "version")) is { } plugin
+            ? new PluginLiveInstrumentHub.Key(root, block.Name, plugin.Id, notes is null ? string.Empty : Convert.ToHexString(SHA256.HashData(notes)))
+            : null;
+
+    private static PluginLiveInstrument? MakeDriver(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string root)
     {
         if (Environment.GetEnvironmentVariable("AMPLE_PLUGIN_LIVE") == "0" || notes is null) return null;
         InstalledPlugin? plugin = PluginCatalog.Find(StandardHost.Value(block, "plugin"), StandardHost.Value(block, "version"));
@@ -107,7 +357,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
         };
         try
         {
-            PluginLiveInstrument? made = Create(plugin, request);
+            PluginLiveInstrument? made = Create(plugin, request, LeadFramesFor(root), PluginLiveSessions.For(root));
             if (made is not null) made.floats = TakePrecision.Makes("plugin-instrument", false, timing.FloatMode);
             return made;
         }
@@ -134,6 +384,15 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
                 right = ring[at + 1];
             }
 
+            // a plugin that stopped is faded out over a few milliseconds (the take of the block plays after it), and faded in when it is back
+            if (failed) fadeGain = Math.Max(0f, fadeGain - (1f / PluginLiveEffectCore.CrossfadeFrames));
+            else if (fadeGain < 1f) fadeGain = Math.Min(1f, fadeGain + (1f / PluginLiveEffectCore.CrossfadeFrames));
+            if (fadeGain < 1f)
+            {
+                left *= fadeGain;
+                right *= fadeGain;
+            }
+
             // a float take read as 16 bits is the step FloatTake.Round gives; the 16-bit take has its own x32767 rounding
             int l = floats ? FloatTake.Round(left) : (int)Math.Clamp(Math.Round(left * 32767), -32768, 32767);
             int r = floats ? FloatTake.Round(right) : (int)Math.Clamp(Math.Round(right * 32767), -32768, 32767);
@@ -151,6 +410,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
 
         if (from + frames > have && from < length) Interlocked.Increment(ref underruns);
         Volatile.Write(ref position, Math.Min(length, from + frames));
+        if (Volatile.Read(ref lead) is not null) Wake();
     }
 
     /// <inheritdoc/>
@@ -170,6 +430,15 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
                 right = ring[at + 1];
             }
 
+            // a plugin that stopped is faded out over a few milliseconds (the take of the block plays after it), and faded in when it is back
+            if (failed) fadeGain = Math.Max(0f, fadeGain - (1f / PluginLiveEffectCore.CrossfadeFrames));
+            else if (fadeGain < 1f) fadeGain = Math.Min(1f, fadeGain + (1f / PluginLiveEffectCore.CrossfadeFrames));
+            if (fadeGain < 1f)
+            {
+                left *= fadeGain;
+                right *= fadeGain;
+            }
+
             if (channels == 1)
             {
                 interleaved[i] = (left + right) * 0.5f;
@@ -184,6 +453,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
 
         if (from + frames > have && from < length) Interlocked.Increment(ref underruns);
         Volatile.Write(ref position, Math.Min(length, from + frames));
+        if (Volatile.Read(ref lead) is not null) Wake();
     }
 
     /// <inheritdoc/>
@@ -196,29 +466,186 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
     /// <inheritdoc/>
     public bool NoteOn(int pitch, int velocity)
     {
+        LiveLog.Add(Volatile.Read(ref position), true, pitch, velocity);
         live.Enqueue((true, pitch, velocity));
         return true;
     }
 
     /// <inheritdoc/>
-    public void NoteOff(int pitch) => live.Enqueue((false, pitch, 0));
+    public void NoteOff(int pitch)
+    {
+        LiveLog.Add(Volatile.Read(ref position), false, pitch, 0);
+        live.Enqueue((false, pitch, 0));
+    }
+
+    /// <summary>Gets the notes played on this instrument, kept as a clip while <see cref="LiveNoteLog.Recording"/> is on.</summary>
+    public LiveNoteLog LiveLog { get; } = new();
+
+    /// <summary>Starts or stops keeping the notes played on this instrument; starting forgets an earlier take.</summary>
+    /// <param name="on">True to record.</param>
+    public void RecordLiveNotes(bool on) => LiveLog.SetRecording(on);
+
+    /// <summary>Gets what was played as the text of a notes parameter, with a key that is still down ended at the heard place.</summary>
+    /// <param name="samplesPerBar">The frames of a bar of the song.</param>
+    /// <param name="beatsPerBar">The quarter notes in a bar.</param>
+    /// <returns>The entries (<c>bar:beat:length:pitch:velocity</c>), empty when nothing was kept.</returns>
+    public string LiveClipText(int samplesPerBar, double beatsPerBar) => LiveLog.ClipText(samplesPerBar, beatsPerBar, Volatile.Read(ref position));
+
+    /// <summary>
+    /// Gets how many frames the last note that was played came after the key went down: how far ahead of the audio clock the block that holds it was rendered
+    /// (the plugin renders ahead into the ring; a live note is heard when the audio clock reaches it). 0 until a note was played.
+    /// </summary>
+    public long NoteLatencyFrames => Volatile.Read(ref noteLatency);
 
     /// <summary>Ends the producer and the plugin.</summary>
     public void Dispose()
     {
-        stop.Cancel();
-        stop.Dispose();
+        // the main twin lets go of its share; the pump ends with the last reader when the readers outlive it
+        if (Entry is { } shared)
+        {
+            int n;
+            do
+            {
+                n = Volatile.Read(ref ownerShares);
+                if (n <= 0) return;   // no main share left: a second Dispose is nothing
+            }
+            while (Interlocked.CompareExchange(ref ownerShares, n - 1, n) != n);
+            shared.Release();
+            return;
+        }
+
+        DisposeNow();
     }
 
-    private void Produce(CancellationToken token)
+    /// <summary>Ends the pump and the plugin now (the hub calls it when the last user let go).</summary>
+    internal void DisposeNow()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;   // a second Dispose is nothing
+        stop.Cancel();
+        Wake();
+        stop.Dispose();
+        wake.Dispose();
+    }
+
+    // the audio thread (or a writer) tells the pump that something changed; after Dispose it is nothing
+    private void Wake()
     {
         try
         {
-            using PluginProcess running = PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), token).GetAwaiter().GetResult();
-            int latency = running.Latency, seen = Volatile.Read(ref generation), next = 0;
-            long plugFrame = 0;
+            wake.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+            // the twin ended
+        }
+    }
+
+    // the extra outputs of the last block and how many the plugin has: a process or a borrowed session says so, a plain transport has none
+    private static (IReadOnlyList<float[]> Aux, int Buses) AuxOf(IPluginBlocks running) => running switch
+    {
+        IPluginEffectBlocks e => (e.LastAux, e.AuxBuses),
+        SessionBlocks s => (s.LastAux, s.Session.AuxBuses),
+        _ => (Array.Empty<float[]>(), 0),
+    };
+
+    // runs the plugin; when it stops (a crash, no answer, a value that is not a number) the live signal fades out, the take of the block plays, and the plugin is started
+    // again after a growing pause, from the place the clock has reached
+    private void Supervise(CancellationToken token)
+    {
+        long startAt = 0;
+        while (!token.IsCancellationRequested)
+        {
+            Produce(startAt, token);
+            if (token.IsCancellationRequested || !failed) return;
+            restartSchedule ??= new PluginRestartSchedule(RestartClock);
+            restartSchedule.Stopped();
+            while (!token.IsCancellationRequested && !restartSchedule.Due)
+            {
+                Interlocked.Increment(ref waitTurns);
+                Thread.Sleep(20);
+            }
+
+            startAt = Volatile.Read(ref position);
+        }
+    }
+
+    // what a plugin that starts in the middle of the song must be told first: a note on for every note still held at this frame (it was on before and not yet off)
+    // and the last value of every controller written before it; also the first controller event that is still to come
+    private List<JsonObject> StateAt(long frame, int firstEvent, out int firstController)
+    {
+        Dictionary<int, int> held = [];
+        for (int i = 0; i < firstEvent; i++)
+        {
+            if (events[i].On) held[events[i].Note] = events[i].Velocity;
+            else held.Remove(events[i].Note);
+        }
+
+        firstController = controllers.FindIndex(c => c.At >= frame);
+        if (firstController < 0) firstController = controllers.Count;
+        Dictionary<int, int> values = [];
+        // a poly pressure belongs to one note and is not a state that carries on: only the controllers are put back
+        for (int i = 0; i < firstController; i++)
+        {
+            if (controllers[i].Number < PluginExpression.PolyBase) values[controllers[i].Number] = controllers[i].Value;
+        }
+        List<JsonObject> told = [];
+        foreach ((int number, int value) in values.OrderBy(v => v.Key)) told.Add(PluginExpression.Event(0, number, value));
+        foreach ((int note, int velocity) in held.OrderBy(h => h.Key))
+        {
+            sounding.Add(note);
+            told.Add(new JsonObject { ["at"] = 0, ["type"] = "on", ["note"] = note, ["velocity"] = velocity });
+        }
+
+        return told;
+    }
+
+    private void Produce(long startAt, CancellationToken token)
+    {
+        IPluginBlocks? current = null;
+        try
+        {
+            using IPluginBlocks running = open(token);
+            current = running;
+            if (failed)
+            {
+                // the plugin is back: the live signal fades in again
+                restartSchedule?.Started();
+                Volatile.Write(ref message, null);
+                Interlocked.Increment(ref restarts);
+                failed = false;
+            }
+
+            int latency = running.Latency, seen = Volatile.Read(ref generation), next = 0, heardUnderruns = 0;
+            long plugFrame = startAt / Block * Block;
+            int nextController = 0;
+            List<JsonObject> resend = [];
+            if (plugFrame > 0)
+            {
+                next = events.FindIndex(e => e.At >= plugFrame);
+                if (next < 0) next = events.Count;
+                sounding.Clear();
+                Volatile.Write(ref produced, Math.Max(0, plugFrame - latency));
+                resend = StateAt(plugFrame, next, out nextController);
+            }
+
             while (!token.IsCancellationRequested)
             {
+                // the fixed path (block 512, a lead of 8192 frames, a sleep of 2 ms) until the adaptive lead is switched on
+                PluginLead? adaptive = Volatile.Read(ref lead);
+                int blockNow = adaptive?.BlockFrames ?? Block, ahead = adaptive?.LeadFrames ?? LeadFrames;
+                if (adaptive is not null)
+                {
+                    int now = Underruns;
+                    if (now != heardUnderruns)
+                    {
+                        heardUnderruns = now;
+                        adaptive.Underrun();
+                    }
+
+                    adaptive.Tick();
+                    ahead = adaptive.LeadFrames;
+                }
+
                 bool restart = seen != Volatile.Read(ref generation);
                 JsonArray list = [];
                 if (restart)
@@ -228,25 +655,54 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
                     sounding.Clear();
                     plugFrame = 0;
                     next = 0;
+                    nextController = 0;
+                    resend.Clear();
                     Volatile.Write(ref produced, 0);
                 }
 
                 // keep a lead ahead of the audio clock, and wait when there is enough
-                if (Volatile.Read(ref produced) >= Volatile.Read(ref position) + LeadFrames || plugFrame >= length + latency)
+                if (Volatile.Read(ref produced) >= Volatile.Read(ref position) + ahead || plugFrame >= length + latency)
                 {
-                    Thread.Sleep(2);
+                    if (adaptive is null)
+                    {
+                        Thread.Sleep(2);
+                    }
+                    else
+                    {
+                        // wait for the audio thread (every buffer it takes sets the event); reset first, look again, so a buffer taken in between is not lost
+                        wake.Reset();
+                        if (Volatile.Read(ref produced) >= Volatile.Read(ref position) + ahead || plugFrame >= length + latency) wake.Wait(50, token);
+                    }
+
                     if (list.Count == 0 && live.IsEmpty) continue;
                 }
 
+                // after a restart in the middle of the song: the notes still held at this place and the controllers as they stand are sent first
+                foreach (JsonObject again in resend) list.Add(again);
+                resend.Clear();
                 while (live.TryDequeue(out (bool On, int Note, int Velocity) played))
                 {
                     list.Add(played.On ? new JsonObject { ["at"] = 0, ["type"] = "on", ["note"] = played.Note, ["velocity"] = played.Velocity }
                         : new JsonObject { ["at"] = 0, ["type"] = "off", ["note"] = played.Note });
-                    if (played.On) sounding.Add(played.Note);
-                    else sounding.Remove(played.Note);
+                    if (played.On)
+                    {
+                        sounding.Add(played.Note);
+                        // heard when the audio clock reaches the frame this block makes audible: the distance is the latency of the note
+                        Volatile.Write(ref noteLatency, Math.Max(0, plugFrame - latency - Volatile.Read(ref position)));
+                    }
+                    else
+                    {
+                        sounding.Remove(played.Note);
+                    }
                 }
 
-                for (; next < events.Count && events[next].At < plugFrame + Block; next++)
+                // the changes of parameters that wait go in front of the block that is sent now (at frame 0 of it), in the order they came
+                while (changes.TryRead(out string key, out double value))
+                {
+                    list.Add(new JsonObject { ["at"] = 0, ["type"] = "param", ["id"] = key, ["value"] = value });
+                }
+
+                for (; next < events.Count && events[next].At < plugFrame + blockNow; next++)
                 {
                     (int when, bool on, int note, int velocity) = events[next];
                     JsonObject e = new() { ["at"] = Math.Max(0, (int)(when - plugFrame)), ["type"] = on ? "on" : "off", ["note"] = note };
@@ -263,22 +719,45 @@ public sealed class PluginLiveInstrument : IFloatInstrument, IDisposable
                     list.Add(e);
                 }
 
-                float[] audio = running.ProcessAsync(Block, list, null, null, token).GetAwaiter().GetResult();
-                for (int i = 0; i < Block; i++)
+                for (; nextController < controllers.Count && controllers[nextController].At < plugFrame + blockNow; nextController++)
+                {
+                    (int when, int number, int value) = controllers[nextController];
+                    list.Add(PluginExpression.Event(Math.Max(0, (int)(when - plugFrame)), number, value));
+                }
+
+                if (timeline is not null) list.Insert(0, timeline.At(plugFrame));
+                float[] audio = running.ProcessAsync(blockNow, list, token).GetAwaiter().GetResult();
+                (IReadOnlyList<float[]> aux, int buses) = AuxOf(running);
+                buses = Math.Min(buses, PluginProcess.MaxAux);
+                Volatile.Write(ref auxBuses, buses);
+                for (int bus = 0; bus < buses; bus++) auxRing[bus] ??= new float[RingFrames * 2];
+                for (int i = 0; i < blockNow; i++)
                 {
                     long take = plugFrame + i - latency;
                     if (take < 0) continue;
                     int at = (int)(take % RingFrames) * 2;
                     ring[at] = audio[i * 2];
                     ring[at + 1] = audio[(i * 2) + 1];
+                    // the same index as the main ring; a bus the plugin did not send in this block is zeros
+                    for (int bus = 0; bus < buses; bus++)
+                    {
+                        float[] to = auxRing[bus]!;
+                        bool sent = bus < aux.Count && aux[bus].Length >= (i * 2) + 2;
+                        to[at] = sent ? aux[bus][i * 2] : 0f;
+                        to[at + 1] = sent ? aux[bus][(i * 2) + 1] : 0f;
+                    }
                 }
 
-                plugFrame += Block;
+                plugFrame += blockNow;
                 if (seen == Volatile.Read(ref generation)) Volatile.Write(ref produced, Math.Max(0, plugFrame - latency));
             }
         }
-        catch (Exception ex) when (ex is AmpleException or OperationCanceledException or IOException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex)
         {
+            // the known faults and the unexpected ones alike: the twin is failed (its take plays), the thread never ends in an exception nobody catches
+            if (token.IsCancellationRequested) return;
+            if (current is SessionBlocks { Retired: true }) return;   // a newer twin pumps the plugin now: this one ends quietly, it did not fail
+            Volatile.Write(ref message, ex.Message.StartsWith("plugin stopped:", StringComparison.Ordinal) ? ex.Message : "plugin stopped: " + ex.Message);
             failed = true;
         }
     }

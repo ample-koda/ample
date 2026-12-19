@@ -49,6 +49,9 @@ internal static class AmpleSyntax
     /// <summary>Words of the language that look like a call but are statements (if, for, return ...).</summary>
     private static readonly HashSet<string> StatementWords = new(StringComparer.Ordinal);
 
+    /// <summary>Control words that are also plain names of parameters or functions (max, in, stop, repeat): a keyword only in the code of a helper or process, never in a song block.</summary>
+    private static readonly HashSet<string> AmbiguousWords = new(StringComparer.Ordinal) { "in", "max", "stop", "repeat" };
+
     /// <summary>The functions and methods of the language: the operators and built-in functions of spec/note-ops.json (one source with the web editor).</summary>
     private static readonly HashSet<string> FunctionNames = BuildFunctionNames();
 
@@ -63,6 +66,9 @@ internal static class AmpleSyntax
             else if (b.Kind == "keyword") StatementWords.Add(b.Id);
         }
 
+        // the words of the code language: one list with the web editor (spec/tokens.json codeKeywords)
+        StatementWords.UnionWith(CodeKeywords.Control.Where(w => !AmbiguousWords.Contains(w)));
+        StatementWords.UnionWith(CodeKeywords.Statement);
         return names;
     }
 
@@ -110,6 +116,13 @@ internal static class AmpleSyntax
         if (indent == 0) startDepth = 0;   // a line at column 0 is no continuation: a stray ( cannot colour the rest of the song
         bool expr = startDepth > 0 || HasExpression(text, i);
         int depth = startDepth;
+        string lead = LeadingWord(text, indent, out int leadEnd);
+        // the code of a helper or process: its braces count like parentheses, so the lines of the body are code lines
+        bool braceCode = startDepth > 0 || OpensCodeBlock(text, indent, lead, leadEnd);
+        bool declaration = indent == 0 && IsDeclarationStart(text, lead, leadEnd);
+        bool codeLine = startDepth > 0 || declaration || OpensCodeBlock(text, indent, lead, leadEnd);
+        bool componentHeader = indent == 0 && lead is "component" or "embedded" or "module" && ComponentKeywordsFollow(text, leadEnd);
+        bool propertyLine = IsPropertyLine(text, indent);
         bool afterDot = false;
         bool first = true;
         bool afterNumber = false;
@@ -209,6 +222,12 @@ internal static class AmpleSyntax
 
             if (c == '{' || c == '}')
             {
+                if (braceCode)
+                {
+                    if (c == '{') depth++;
+                    else if (depth > 0) depth--;
+                }
+
                 tokens.Add(new AmpleToken(i, 1, AmpleTokenKind.Brace));
                 i++;
                 first = false;
@@ -265,6 +284,22 @@ internal static class AmpleSyntax
                 {
                     kind = AmpleTokenKind.Parameter;
                 }
+                else if (first && i == indent && !(call && AmbiguousWords.Contains(word)) && CodeLineStart(text, indent, word, j, declaration, startDepth > 0))
+                {
+                    kind = AmpleTokenKind.Keyword;
+                }
+                else if (!first && ((componentHeader && CodeKeywords.Component.Contains(word)) || (propertyLine && word is "private" or "dynamic" or "property")))
+                {
+                    kind = AmpleTokenKind.Keyword;
+                }
+                else if (CodeKeywords.Operator.Contains(word) && !call && (expr || codeLine))
+                {
+                    kind = AmpleTokenKind.Keyword;
+                }
+                else if (AmbiguousWords.Contains(word) && !call && codeLine && (CodeKeywords.Control.Contains(word)))
+                {
+                    kind = AmpleTokenKind.Keyword;
+                }
                 else if (expr && StatementWords.Contains(word))
                 {
                     kind = AmpleTokenKind.Keyword;
@@ -309,6 +344,141 @@ internal static class AmpleSyntax
         }
 
         endDepth = depth; return false;
+    }
+
+    /// <summary>The first word of the line (letters, digits, underscore), empty when the line starts with something else.</summary>
+    private static string LeadingWord(string text, int indent, out int end)
+    {
+        end = indent;
+        while (end < text.Length && IsWordChar(text[end])) end++;
+        return text.Substring(indent, end - indent);
+    }
+
+    /// <summary>The index of the first character after spaces and tabs from <paramref name="at"/>.</summary>
+    private static int SkipSpace(string text, int at)
+    {
+        while (at < text.Length && (text[at] == ' ' || text[at] == '\t')) at++;
+        return at;
+    }
+
+    /// <summary>Whether a name (an identifier) starts at the index.</summary>
+    private static bool NameAt(string text, int at) => at < text.Length && (char.IsLetter(text[at]) || text[at] == '_');
+
+    /// <summary>The end of the name that starts at the index (letters, digits, underscore and dots).</summary>
+    private static int NameEnd(string text, int at)
+    {
+        while (at < text.Length && (IsWordChar(text[at]) || text[at] == '.')) at++;
+        return at;
+    }
+
+    /// <summary>Whether the line is a top-level declaration of the code language: let, var, type, helper, dynamic, import, reexport, error or component, with the shape the parser expects.</summary>
+    private static bool IsDeclarationStart(string text, string word, int end)
+    {
+        if (!CodeKeywords.Definition.Contains(word) && word != "component") return false;
+        int next = SkipSpace(text, end);
+        if (next == end) return false;   // a keyword is followed by a space
+        switch (word)
+        {
+            case "let":
+            case "var":
+                return NameAt(text, next);
+            case "type":
+                return NameAt(text, next) && char.IsUpper(text[next]) && text.IndexOf('=', next) > 0;
+            case "helper":
+                return NameAt(text, next);
+            case "dynamic":
+                return string.CompareOrdinal(text, next, "helper", 0, 6) == 0;
+            case "import":
+            case "reexport":
+                return next < text.Length && text[next] == '"';
+            case "error":
+                return NameAt(text, next) && char.IsUpper(text[next]);
+            case "component":
+                return NameAt(text, next);
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Whether the line opens the code of a helper (helper, dynamic helper) or of the process of a component.</summary>
+    private static bool OpensCodeBlock(string text, int indent, string word, int end)
+    {
+        if (word == "process") return SkipSpace(text, end) < text.Length && text[SkipSpace(text, end)] == '{';
+        if (word == "helper") return indent == 0 && IsDeclarationStart(text, word, end);
+        return word == "dynamic" && indent == 0 && IsDeclarationStart(text, word, end);
+    }
+
+    /// <summary>Whether the rest of a component line (after the word component) holds words of the component list (version 2 current ...).</summary>
+    private static bool ComponentKeywordsFollow(string text, int end) => NameAt(text, SkipSpace(text, end)) && SkipSpace(text, end) > end;
+
+    /// <summary>Whether the line declares a property of a component: [private] [dynamic] property name: Type.</summary>
+    private static bool IsPropertyLine(string text, int indent)
+    {
+        int at = indent;
+        while (true)
+        {
+            string word = LeadingWord(text, at, out int end);
+            if (word is "private" or "dynamic")
+            {
+                at = SkipSpace(text, end);
+                if (at == end) return false;
+                continue;
+            }
+
+            if (word != "property") return false;
+            int next = SkipSpace(text, end);
+            return next > end && NameAt(text, next) && text.IndexOf(':', next) > 0;
+        }
+    }
+
+    /// <summary>
+    /// Whether the first word of a line is a keyword of the code language by the shape of the line: a declaration (let x = 5, type T = A | B, helper f() {, component a.b@1 {, import "x"),
+    /// a statement word in the code of a helper, or a declaration word of a component (input x: Notes, property p: Int, process {, version 2).
+    /// </summary>
+    private static bool CodeLineStart(string text, int indent, string word, int end, bool declaration, bool inCode)
+    {
+        if (declaration) return true;
+        int next = SkipSpace(text, end);
+        if (indent > 0 && !inCode && (word is "let" or "var") && next > end && NameAt(text, next) && text.IndexOf('=', next) > 0) return true;
+        if (inCode && (CodeKeywords.Control.Contains(word) || CodeKeywords.Statement.Contains(word) || CodeKeywords.Definition.Contains(word))) return true;
+        if (word == "dynamic") return IsPropertyLine(text, indent);
+        if (!CodeKeywords.Component.Contains(word)) return false;
+        bool rest = next < text.Length;
+        char first = rest ? text[next] : '\0';
+        switch (word)
+        {
+            case "input":
+            case "output":
+                return next > end && NameAt(text, next) && text.IndexOf(':', next) > 0;
+            case "property":
+            case "private":
+                return IsPropertyLine(text, indent);
+            case "process":
+            case "seal":
+            case "ui":
+            case "deprecated":
+                return first == '{';
+            case "migrate":
+                return char.IsDigit(first) || (next > end && string.CompareOrdinal(text, next, "to", 0, 2) == 0);
+            case "requires":
+                return next > end && NameAt(text, next);
+            case "id":
+                return first == '"';
+            case "version":
+                return char.IsDigit(first) || first == '"';
+            case "current":
+                return !rest || first == '#' || first == '/';
+            case "embedded":
+                return string.CompareOrdinal(text, next, "module", 0, 6) == 0;
+            case "module":
+                return next > end && NameAt(text, next) && text.Contains(" version", StringComparison.Ordinal);
+            case "optional":
+                return !rest || first == '#' || string.CompareOrdinal(text, next, "true", 0, 4) == 0 || string.CompareOrdinal(text, next, "false", 0, 5) == 0;
+            case "fallback":
+                return next > end && NameAt(text, next);
+            default:
+                return false;
+        }
     }
 
     /// <summary>Whether the code of the line (from <paramref name="from"/>; strings and comments skipped) has a ( or a |>.</summary>

@@ -173,8 +173,16 @@ internal static class ProjectSettingsApi
             }
         }
 
+        bool safePlugins = old.SafePluginMode;
+        if (b.TryGetProperty("safePluginMode", out JsonElement safeJson))
+        {
+            if (safeJson.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw new AmpleException("AMP5285", "Safe mode is true or false.");
+            safePlugins = safeJson.ValueKind == JsonValueKind.True;
+        }
+
         ProjectSettings next = old with
         {
+            SafePluginMode = safePlugins,
             BuildParallelism = parallelism,
             BlackBox = bb,
             DefaultEngine = b.TryGetProperty("defaultEngine", out JsonElement e) && e.ValueKind is JsonValueKind.String or JsonValueKind.Null
@@ -254,6 +262,7 @@ internal static class ProjectSettingsApi
             parallelismLimit = Ample.Engine.Engine.BuildParallelism.ServerLimit,
             cores = Ample.Engine.Engine.BuildParallelism.Cores,
             ai = m.Settings.Ai,
+            safePluginMode = m.Settings.SafePluginMode,
             braveSearchKeyStoreAvailable = OperatingSystem.IsWindows(),
             braveSearchKeyConfigured = braveStatus.Source != "none",
             braveSearchProjectKey = braveStatus.Project,

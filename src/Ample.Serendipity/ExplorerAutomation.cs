@@ -41,6 +41,9 @@ public sealed class ExplorerRow(SolutionExplorerPanel owner, string fullPath, st
     /// <summary>Gets whether the row is a folder.</summary>
     public bool IsFolder { get; } = isFolder;
 
+    /// <summary>Gets the parts of the row that UI Automation does not list (the arrow, the icon and the name, which the row's own name already says).</summary>
+    internal HashSet<UIElement> Quiet { get; } = [];
+
     /// <inheritdoc/>
     protected override AutomationPeer OnCreateAutomationPeer() => new ExplorerRowPeer(this);
 }
@@ -106,6 +109,12 @@ internal sealed class ExplorerRowPeer(ExplorerRow row) : FrameworkElementAutomat
 
     /// <inheritdoc/>
     protected override string GetNameCore() => row.RowName;
+
+    // only the parts that say more than the row's name (the length of a sound, the play button): a client that reads the window walks every
+    // peer after a layout, and three texts per row made the Solution Explorer 1374 of the window's 1585 peers (a pass of up to 3.4 s, 2026-12-18)
+    /// <inheritdoc/>
+    protected override List<AutomationPeer>? GetChildrenCore() =>
+        base.GetChildrenCore()?.Where(p => p is not UIElementAutomationPeer { Owner: var owner } || !row.Quiet.Contains(owner)).ToList();
 
     /// <inheritdoc/>
     protected override string GetAutomationIdCore() => "file:" + row.RowId;

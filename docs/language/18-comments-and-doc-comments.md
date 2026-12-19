@@ -1,6 +1,6 @@
 # 18 - Comments, doc comments and the hover
 
-Status: built. What a comment can be, how a helper, a constant or a block says what it is for, and what the editor shows when a name is pointed at.
+Status (2026-12-18): built. What a comment can be, how a helper, a constant or a block says what it is for, and what the editor shows when a name is pointed at.
 
 ## 1. Comments
 

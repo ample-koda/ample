@@ -9,6 +9,20 @@ public sealed class BuildLogTests
     private static readonly DateTimeOffset Noon = new(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void The_blocks_of_a_run_come_in_the_order_they_first_reported_with_their_state()
+    {
+        BuildLog log = new();
+        BuildRun run = log.Begin("song.amplet", "Export", Noon);
+        run.Report("kick", "rendering", 0.5);
+        run.Report("intro/pad", "queued", 0);
+        run.Finish("kick", "rendered");
+        run.Report("intro/pad", "rendering", 0.25);
+        Assert.Equal(
+            [new BuildRun.BlockState("kick", "rendered", 1, true), new BuildRun.BlockState("intro/pad", "rendering", 0.25, false)],
+            run.Blocks());
+    }
+
+    [Fact]
     public void A_build_gives_a_header_a_line_per_block_the_failure_the_slowest_blocks_and_a_summary()
     {
         BuildLog log = new();

@@ -1,4 +1,4 @@
-composition "Client synth preview" { ample 1  tempo 96  master-seed 20261017 }
+composition "Client synth preview" { ample 3  takes 16  tempo 96  master-seed 20261017 }
 
 midi-clip phrase {
   chords C Am F G
@@ -6,6 +6,7 @@ midi-clip phrase {
 }
 
 synth local_synth {
+  math ample-legacy-v0.2.2
   wave triangle
   attack 20 ms
   decay 180 ms
@@ -16,6 +17,7 @@ synth local_synth {
 }
 
 master output {
+  tail off
   limiter -1 dB
   from local_synth.audio -> audio
 }

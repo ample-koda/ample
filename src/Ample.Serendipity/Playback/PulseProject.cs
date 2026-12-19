@@ -25,6 +25,9 @@ public enum PulseTake
 /// </summary>
 public sealed class PulseProject : IFuseProject
 {
+    /// <summary>Why the notes of a block are not there yet: the one notes pass of the song still runs (not a failure: they come in on a bar line).</summary>
+    internal const string NotesPending = "Pulse makes the notes of the song in one pass; it comes in on a bar line";
+
     private readonly IFuseProject inner;
     private readonly object gate = new();
     private readonly Dictionary<string, WaveSource> lastGood = new(StringComparer.Ordinal);   // block + port: the take of before (STALE while a new one builds)
@@ -36,7 +39,10 @@ public sealed class PulseProject : IFuseProject
     private readonly Dictionary<string, WaveSource> ready = new(StringComparer.Ordinal);   // block + port: found or built for the text now
     private Task<PulsePass?>? pass;   // the one pass of the text now (the notes, the takes in the cache)
     private string passText = string.Empty;
+    private string passSong = string.Empty;   // the song of the pass: a pass of another song stops it (a song chosen while the notes of another were made)
+    private CancellationTokenSource? passStop;
     private bool askedEarly;   // a tree asked before the pass was there: it is made again when the pass lands
+    private int passGeneration;   // the pass now: the end and the notes of an older pass (another song, cancelled) never touch it
     private readonly Dictionary<string, byte[]> early = new(StringComparer.Ordinal);   // PULSE2: the notes the pass handed on before it ended
     private static readonly AsyncLocal<HashSet<string>?> Waits = new();   // what the branch being made waits for (PULSE2)
     private static readonly AsyncLocal<HashSet<string>?> RemadeWaits = new();   // what a branch made again still waits for
@@ -66,6 +72,9 @@ public sealed class PulseProject : IFuseProject
     /// next bar of the clip's own clock after the frame the swap plays), or null for <see cref="NextLine"/>.
     /// </summary>
     public Func<long, long>? BranchLine { get; set; }
+
+    /// <summary>Gets or sets the frames a branch that comes in is faded in over (<c>pulse.come-in fade</c>); 0: none.</summary>
+    public int FadeInFrames { get; set; }
 
     /// <summary>Gets the project behind it.</summary>
     public IFuseProject Inner => inner;
@@ -98,6 +107,7 @@ public sealed class PulseProject : IFuseProject
         child.Playhead = () => Math.Max(0, Playhead() - offset);
         child.NextLine = () => Math.Max(0, NextLine() - offset);
         child.BranchLine = BranchLine is { } line ? frame => line(frame + offset) - offset : null;
+        child.FadeInFrames = FadeInFrames;
         return child;
     }
 
@@ -300,7 +310,7 @@ public sealed class PulseProject : IFuseProject
     /// <param name="mono">Whether the branch is mono.</param>
     /// <returns>The voice.</returns>
     public static FuseChainVoice Outer(string source, SwapInput swap, bool mono) =>
-        new(swap, [("pulse " + source, new Pass(), new BlockMeter())]) { MonoOut = mono };
+        new(swap, [(FuseBranch.PulseStage + source, new Pass(), new BlockMeter())]) { MonoOut = mono };
 
     // passes the sound on as it is
     private sealed class Pass : Ample.Audio.Streaming.IStreamingEffect
@@ -467,7 +477,7 @@ public sealed class PulseProject : IFuseProject
         for (int tries = 0; tries < 8; tries++)
         {
             long at = (swap.LineAfter ?? BranchLine) is { } line ? line(swap.Frame) : NextLine();   // H1: a branch on a clock of its own
-            if (!swap.ComeIn(made, at))
+            if (!swap.ComeIn(made, at, FadeInFrames))
             {
                 Thread.Sleep(50);
                 continue;
@@ -503,6 +513,7 @@ public sealed class PulseProject : IFuseProject
             return;
         }
 
+        LastError = source + ": no bar line after the frame it plays could be had; it plays what it played";   // never without a word
         made.RetireAll();
     }
 
@@ -684,7 +695,23 @@ public sealed class PulseProject : IFuseProject
     public AmpleDocument Parse(string text) => inner.Parse(text);
 
     /// <inheritdoc />
-    public AmpleDocument ParseForPlay(string text) => inner.ParseForPlay(text);
+    /// <remarks>One parse per text (the one the order of the background builds keeps): the notes made on open, the options and the tree of Play share it
+    /// (each parse of Transcendence was 1.3 s). Like the pass, it is the parse of the text: a module file changed since is read at the next text.</remarks>
+    public AmpleDocument ParseForPlay(string text) => OrderDoc(text) ?? inner.ParseForPlay(text);   // a song that cannot be parsed throws as before
+
+    /// <inheritdoc />
+    public AmpleDocument ParseForEdit(string text) => OrderDoc(text) ?? inner.ParseForEdit(text);
+
+    /// <summary>The parse for play of a text when it is made already, else null (never parses: the UI thread asks it).</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The song, or null.</returns>
+    internal AmpleDocument? KnownParse(string text)
+    {
+        lock (orderGate)
+        {
+            return orderParse is { } known && string.Equals(known.Text, text, StringComparison.Ordinal) && known.Doc.IsValueCreated ? known.Doc.Value : null;
+        }
+    }
 
     /// <summary>
     /// Starts the one pass of a text (the notes of the note blocks, the takes in the cache: <see cref="IFuseProject.PulsePassAsync"/>), or gives the one
@@ -699,20 +726,37 @@ public sealed class PulseProject : IFuseProject
         Forget(now);
         lock (gate)
         {
-            if (pass is not null && passText == now) return pass;
+            if (pass is not null && passText == now && passSong == songPath) return pass;   // the same text in another song is another pass (its samples)
+            // the other song is not heard: its notes wait. A pass of the same song with another text is left to end on purpose: what it makes goes into the cache the
+            // new pass reads (its early notes are ignored by generation), so only the source of its token is let go, when it ends
+            if (pass is { IsCompleted: false } && passSong != songPath) CancelPass(passStop);
             passText = now;
+            passSong = songPath;
+            CancellationTokenSource source = new();
+            passStop = source;
+            CancellationToken stop = source.Token;
+            PassesStarted++;
             askedEarly = false;
             early.Clear();
-            Task<PulsePass?> started = Task.Run(() => inner.PulsePassAsync(songPath, now, notes, (key, data) => EarlyNotes(now, key, data)));
+            int generation = ++passGeneration;
+            Task<PulsePass?> started = Task.Run(() => inner.PulsePassAsync(songPath, now, notes, (key, data) => EarlyNotes(generation, key, data), stop), stop);
             pass = started;
             _ = started.ContinueWith(
                 done =>
                 {
+                    PassEnded = DateTime.UtcNow;
+                    lock (gate)
+                    {
+                        if (ReferenceEquals(passStop, source)) passStop = null;   // nobody cancels an ended pass
+                    }
+
+                    source.Dispose();
                     bool early;
                     lock (gate)
                     {
-                        early = askedEarly && passText == now;
-                        askedEarly = false;
+                        // only the pass now answers its early asks; an older pass that ends later leaves them for the one that runs
+                        early = askedEarly && passGeneration == generation;
+                        if (passGeneration == generation) askedEarly = false;
                     }
 
                     if (early && done.IsCompletedSuccessfully && done.Result is not null) Tell("the notes and the takes in the cache", FromThePass);
@@ -721,6 +765,28 @@ public sealed class PulseProject : IFuseProject
             return started;
         }
     }
+
+    // a source whose pass ended is disposed; a cancel that comes just after is nothing
+    private static void CancelPass(CancellationTokenSource? source)
+    {
+        try
+        {
+            source?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // the pass ended and let its source go
+        }
+    }
+
+    /// <summary>Gets how many passes were started (a diagnostic).</summary>
+    internal int PassesStarted { get; private set; }
+
+    /// <summary>Gets how many background take builds were queued (a diagnostic).</summary>
+    internal int JobsQueued { get; private set; }
+
+    /// <summary>Gets when the one pass ended (a diagnostic).</summary>
+    internal DateTime? PassEnded { get; private set; }
 
     // whether what a branch waits for is there now (the pass of the text has ended, the notes were handed on, the take was built)
     private bool Answered(string wait)
@@ -764,11 +830,11 @@ public sealed class PulseProject : IFuseProject
     }
 
     // the notes of one block the pass handed on before it ended: the branches that wait for them come in now (PULSE2)
-    private void EarlyNotes(string now, string key, byte[] data)
+    private void EarlyNotes(int generation, string key, byte[] data)
     {
         lock (gate)
         {
-            if (passText != now) return;
+            if (passGeneration != generation) return;   // the notes of an older pass (another song with the same text, too)
             early[key] = data;
         }
 
@@ -776,12 +842,146 @@ public sealed class PulseProject : IFuseProject
     }
 
     // the pass of a text: done (with what it found, or null when the project has none), still running, or not started
-    private (PulsePass? Found, bool Pending) PassOf(string now)
+    private (PulsePass? Found, bool Pending) PassOf(string songPath, string now)
     {
-        if (pass is not { } p || passText != now) return (null, false);
+        if (pass is not { } p || passText != now || passSong != songPath) return (null, false);
         if (!p.IsCompleted) return (null, true);
         return (p.IsCompletedSuccessfully ? p.Result : null, false);
     }
+
+    /// <summary>
+    /// The data of a control's output (a curve, a follow) that a live block reads: built now, beside the pass. A control is not a note block of the pass, so
+    /// waiting for the pass would give nothing; a follow builds the sound it listens to as well.
+    /// </summary>
+    /// <param name="songPath">The song.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="block">The control's block.</param>
+    /// <param name="output">Its output.</param>
+    /// <param name="cancellationToken">Stops this asker's wait; the build is shared and goes on for the others (Stop, <see cref="Cancel"/>, ends it).</param>
+    /// <returns>The data, or null.</returns>
+    public Task<byte[]?> ControlDataAsync(string songPath, string text, string block, string output, CancellationToken cancellationToken = default)
+    {
+        // once per song and text: every tree (a seek makes one, a branch another) asks for the same controls, and each ask was a build of the session;
+        // another song with the same text has other samples, so other controls
+        lock (controlGate)
+        {
+            string identity = songPath + "\n" + text;
+            if (!string.Equals(controlText, identity, StringComparison.Ordinal))
+            {
+                controls.Clear();
+                controlText = identity;
+                controlStop.Cancel();   // the builds of the text before are not needed any more (not disposed: running builds still hold its token)
+                controlStop = new CancellationTokenSource();
+            }
+
+            string key = block + "." + output;
+            if (controls.TryGetValue(key, out Task<byte[]?>? known) && !known.IsFaulted && !known.IsCanceled && !(known.IsCompletedSuccessfully && known.Result is null))
+            {
+                return known.WaitAsync(cancellationToken);
+            }
+
+            CancellationToken stop = controlStop.Token;
+            Task<byte[]?> made = Task.Run(
+                async () =>
+            {
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                // the take of the control from the pass's dry run (it found every take in the cache): read, not built. A build of the session took 8 to 24 s
+                // for each control of Transcendence (each one plans the whole song, one after the other), 2026-12-17
+                byte[]? data = await CachedControlAsync(songPath, text, block, output, stop).ConfigureAwait(false);
+                string how = data is null ? "built" : "from the cache";
+                data ??= (await inner.BuildBlockDataAsync(songPath, text, block, output, stop).ConfigureAwait(false)).Data;
+                stop.ThrowIfCancellationRequested();
+                FuseChainHost.Trace?.Invoke($"control {key} {how}: {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:0} ms");
+                return data;
+            },
+                stop);
+            controls[key] = made;
+            return made.WaitAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Files the songs read changed on the disk (a sample, an imported song): the pass, the controls and the builds of the text are let go, so the
+    /// next ask makes them again; the text is the same, its notes and takes may not be.
+    /// </summary>
+    public void FilesChanged()
+    {
+        PulseProject[] kids;
+        lock (gate)
+        {
+            kids = [.. children.Values];
+            CancelPass(passStop);
+            passGeneration++;   // the end and the early notes of the pass before change nothing now
+            pass = null;
+            passText = string.Empty;
+            passSong = string.Empty;
+            askedEarly = false;
+            early.Clear();
+            text = string.Empty;   // the next text is new to Forget: its queue, states and builds start again
+            queue.Clear();
+            states.Clear();
+            ready.Clear();
+            foreach ((_, CancellationTokenSource stop) in running.Values) stop.Cancel();
+        }
+
+        StopControls();
+        foreach (PulseProject kid in kids) kid.FilesChanged();
+    }
+
+    // ends the shared builds of the controls (Stop): a follow builds the whole sound it listens to, which must not run on after Stop
+    private void StopControls()
+    {
+        lock (controlGate)
+        {
+            controls.Clear();
+            controlText = null;
+            controlStop.Cancel();   // not disposed: the builds still hold its token
+            controlStop = new CancellationTokenSource();
+        }
+    }
+
+    // the data of a control's take that is in the cache (after the pass of this text, which is waited for), or null when it has none
+    private async Task<byte[]?> CachedControlAsync(string songPath, string text, string block, string output, CancellationToken cancellationToken)
+    {
+        Task<PulsePass?>? running;
+        lock (gate)
+        {
+            running = pass is { } p && passText == text && passSong == songPath ? p : null;
+        }
+
+        if (running is not null)
+        {
+            try
+            {
+                // the pass builds the controls too (FuseChainHost.PassOf) and holds their bytes
+                if (await running.WaitAsync(cancellationToken).ConfigureAwait(false) is { } done && done.Notes.TryGetValue(block + "." + output, out byte[]? held)
+                    && Ample.Audio.Engine.ControlCurve.IsControl(held))
+                {
+                    return held;
+                }
+            }
+#pragma warning disable CA1031 // a pass that failed: the control is built instead
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+#pragma warning restore CA1031
+            {
+                return null;
+            }
+        }
+
+        WaveSource? cached = await CachedBlockAsync(songPath, text, block, output, cancellationToken).ConfigureAwait(false);
+        if (cached is null || FuseChainHost.IsStandIn(cached) || !inner.HasSound(cached)) return null;
+
+        await using Stream stream = inner.OpenBlockSound(cached, cancellationToken);
+        using MemoryStream bytes = new();
+        await stream.CopyToAsync(bytes, cancellationToken).ConfigureAwait(false);
+        byte[] data = bytes.ToArray();
+        return Ample.Audio.Engine.ControlCurve.IsControl(data) ? data : null;
+    }
+
+    private readonly object controlGate = new();
+    private readonly Dictionary<string, Task<byte[]?>> controls = new(StringComparer.Ordinal);
+    private string? controlText;   // the song and text of the controls held
+    private CancellationTokenSource controlStop = new();   // ends the shared control builds (Stop, another song or text)
 
     /// <inheritdoc/>
     public Task<(byte[]? Data, int Bars, string Message)> BuildBlockDataAsync(
@@ -789,7 +989,7 @@ public sealed class PulseProject : IFuseProject
     {
         lock (gate)
         {
-            (PulsePass? found, bool pending) = PassOf(text);
+            (PulsePass? found, bool pending) = PassOf(songPath, text);
             if (found is not null && found.Notes.TryGetValue(block + "." + output, out byte[]? data)) return Task.FromResult<(byte[]?, int, string)>((data, found.Bars, string.Empty));
             if (pending && passText == text && early.TryGetValue(block + "." + output, out byte[]? handed))
             {
@@ -800,7 +1000,7 @@ public sealed class PulseProject : IFuseProject
             {
                 askedEarly = true;
                 Wait("notes:" + block + "." + output);
-                return Task.FromResult<(byte[]?, int, string)>((null, 0, "Pulse makes the notes of the song in one pass; it comes in on a bar line"));
+                return Task.FromResult<(byte[]?, int, string)>((null, 0, NotesPending));
             }
         }
 
@@ -823,7 +1023,7 @@ public sealed class PulseProject : IFuseProject
         lock (gate)
         {
             if (text == this.text && ready.TryGetValue(Key(block, port), out WaveSource? built) && Usable(built) is not null) return built;
-            (PulsePass? found, bool pending) = PassOf(text);
+            (PulsePass? found, bool pending) = PassOf(songPath, text);
             if (found is not null) return Usable(found.Sound(block, port));
             if (pending)
             {
@@ -857,7 +1057,7 @@ public sealed class PulseProject : IFuseProject
         bool known = false, pending = false;
         lock (gate)
         {
-            (PulsePass? found, pending) = PassOf(text);
+            (PulsePass? found, pending) = PassOf(songPath, text);
             // a take whose data is gone (cleared, moved away) is no take: it is found or built again, never opened
             if (ready.TryGetValue(key, out WaveSource? built) && Usable(built) is not null) (cached, known) = (built, true);
             else if (found is not null) (cached, known) = (Usable(found.Sound(block, port)), true);
@@ -887,15 +1087,21 @@ public sealed class PulseProject : IFuseProject
             bool before = lastGood.TryGetValue(key, out WaveSource? old) && Usable(old) is not null;
             heard = before ? old! : new WaveSource(block, SilentPrefix + key);
             states[StateName(block)] = before ? PulseTake.Stale : PulseTake.Rendering;
-            if (!pending && !running.ContainsKey(key)) queue[key] = new Job(songPath, text, block, port, order);
+            if (!pending && !running.ContainsKey(key))
+            {
+                queue[key] = new Job(songPath, text, block, port, order);
+                JobsQueued++;
+            }
         }
 
         if (!pending) Wait("take:" + key);
 
-        run?.Note("info", $"Pulse: {block} has no take yet: it is built in the background (its own run) and comes in on a bar line.", block);
+        // while the pass runs nothing is queued for it: the block waits for the pass (notes, takes in the cache) and comes in on a bar line
+        string said = pending ? $"{block} waits for the pass over the song and comes in on a bar line." : $"{block} has no take yet: it is built in the background and comes in on a bar line.";
+        run?.Note("info", "Pulse: " + (pending ? said : $"{block} has no take yet: it is built in the background (its own run) and comes in on a bar line."), block);
         run?.Close();
         Next();
-        return (heard, $"{block} has no take yet: it is built in the background and comes in on a bar line.");
+        return (heard, said);
     }
 
     // the sound when its data is there (a silent stand-in has none), else null
@@ -934,6 +1140,7 @@ public sealed class PulseProject : IFuseProject
         }
 
         foreach (PulseProject kid in kids) kid.Cancel();   // P8: the imported songs end with it
+        StopControls();
 
         RunAside(
             async () =>
@@ -1054,7 +1261,7 @@ public sealed class PulseProject : IFuseProject
         Job job;
         CancellationTokenSource stop;
         string key;
-        int jobs = BackgroundJobs;
+        int jobs = FuseWorkers.Pressed ? 1 : BackgroundJobs;   // the live tree is behind: one build at a time makes room for it
         lock (gate)
         {
             if (holds > 0 || running.Count >= jobs || queue.Count == 0) return false;
@@ -1065,7 +1272,7 @@ public sealed class PulseProject : IFuseProject
             running[key] = (job, stop);
         }
 
-        int share = Math.Max(1, BackgroundParallelism / jobs);
+        int share = FuseWorkers.Pressed ? 1 : Math.Max(1, BackgroundParallelism / jobs);
         RunAside(async () =>
         {
             WaveSource? built = null;

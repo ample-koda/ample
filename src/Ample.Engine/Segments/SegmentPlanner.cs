@@ -124,7 +124,8 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         PlannerCheckpoints? checkpoints, SegmentStore? segments, StateLedger? ledger, PlannerShared? shared)
     {
         this.spec = spec;
-        this.doc = AmpleVersions.ForBuild(doc);   // the blocks of an older song as the build reads them, so the keys and the sound are the build's
+        // the blocks of an older song as the build reads them, so the keys and the sound are the build's; a send with two outputs read is two blocks
+        this.doc = SplitSends(AmpleVersions.ForBuild(doc));
         this.notes = notes;
         this.songBars = songBars;
         this.warm = warm;
@@ -230,7 +231,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     private string ChainIdentityOf(string name)
     {
         BlockNode block = Block(name);
-        if (StreamingInstruments.Types.Contains(block.Type)) return Identity(block);
+        if (InstrumentLike(block)) return Identity(block);
         Func<string, string> text = Text(block);
         StringBuilder key = new(block.Type);
         // its state is of its input from another bar
@@ -431,11 +432,22 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     {
         // bar 1 as the live chain (FusePlan.TimingOf), not the placement
         // a sampler 2.0 whose cuts the planner cannot give (the hits of a drum block are in its take) has no twin: Create would leave the cuts of its group out
+        if (StreamingInstruments.RendersOnOpen(block.Type) && Takes is not null && Takes.TryGetValue(block.Name, out short[][]? rendered)) return StreamingInstruments.FromTake(block.Type, rendered);
         Dictionary<string, byte[]>? cuts = ChokeInputs(block);
         bool cutsMissing = cuts is null && StreamingInstruments.ChokeFeeds(block, doc.Blocks).Count > 0;
+        // a sequencer read on two outputs is two blocks first (SplitSends: seq~lane1): its twin gives that output and makes its sound (its seed) as the block of the song does
+        string? sequencerOutput = null;
+        BlockNode seedBlock = block;
+        if (block.Type == "sequencer")
+        {
+            int mark = block.Name.IndexOf(OutputMark, StringComparison.Ordinal);
+            sequencerOutput = mark >= 0 ? block.Name[(mark + OutputMark.Length)..] : ReadOutputs(doc, block.Name).FirstOrDefault();
+            if (mark >= 0) seedBlock = doc.Blocks.FirstOrDefault(b => b.Name == block.Name[..mark]) ?? block;
+        }
+
         IStreamingInstrument? twin = cutsMissing ? null : StreamingInstruments.Create(block, spec.Templates[block.Type], NotesBytes(block),
-            Timing(1, songBars), BuildEngine.EffectiveBars(block, doc, string.Empty, spec), BuildEngine.RenderSeed(doc, block), ProjectRoot, measures: measures,
-            voiceBlocks: Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks), chokeInputs: cuts);
+            Timing(1, songBars), BuildEngine.EffectiveBars(block, doc, string.Empty, spec), BuildEngine.RenderSeed(doc, seedBlock), ProjectRoot, measures: measures,
+            voiceBlocks: Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks), chokeInputs: cuts, output: sequencerOutput);
         if (twin is not null) return twin;
         // a block with no live twin plays the take Build made of it (PulseSession builds it when the song opens)
         if (Takes is not null && Takes.TryGetValue(block.Name, out short[][]? take)) return StreamingInstruments.FromTake(block.Type, take);
@@ -451,7 +463,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         if (from >= to) return y;
         // an instrument that cannot start inside its take (its voices, its random stream and its echo lines build up from frame 0): a quick start plays it from its own
         // start, once, and takes the asked frames from that, which are Build's
-        if (ctx.Adaptive is not null && (block.Type == "delay-llama" || StreamingInstruments.Mda.Contains(block.Type))) return FromStartOfTake(ctx, block, a, b, to);
+        if (ctx.Adaptive is not null && (block.Type is "delay-llama" or "miauw" || StreamingInstruments.Mda.Contains(block.Type))) return FromStartOfTake(ctx, block, a, b, to);
         long first = from;
         bool adaptive = ctx.Adaptive is not null;   // Adaptive Live: no restore point (an exact one is never mixed in), the state starts fresh where the range starts
         // playing goes forward a segment at a time: the instrument that was left standing exactly here goes on, with no new twin, no skip and no state to restore
@@ -630,7 +642,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     public long Length(string name)
     {
         BlockNode block = Block(name);
-        if (StreamingInstruments.Types.Contains(block.Type)) return TakeFrames(block);
+        if (InstrumentLike(block)) return TakeFrames(block);
         if (Cropped(block)) return (long)BlockTiming.Bars(block, doc, []) * Bar;   // Build cuts its input to its own bars
         if (block.Type == "vocoder") return VocoderLength(block);
         if (block.Type == "crossfade")
@@ -640,6 +652,8 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             return Math.Max(inputs, CrossfadeBars(block) * (long)Bar);
         }
 
+        if (block.Type == "send") return SendBars(block) * (long)Bar;   // the longest of its inputs (Build's BlockTiming, Z79)
+        if (block.Type == "join") return JoinLength(block);   // every part and the gaps between them
         return block.Type is "master" or "mixer" or "bus" ? (long)songBars * Bar : Length(Input(block).Block);
     }
 
@@ -660,15 +674,15 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     private short[][] RangeFresh(PlanContext ctx, string name, long a, long b)
     {
         BlockNode block = Block(name);
-        if (ledger is not null && StreamingInstruments.Types.Contains(block.Type) && a >= 0 && b <= Length(name)) Provide(ctx, name, a);   // step 2: the state at the bar line before a
-        if (segments is null || (ledger is null && StreamingInstruments.Types.Contains(block.Type)) || a < 0 || b > Length(name)) return Compute(ctx, name, a, b);
+        if (ledger is not null && InstrumentLike(block) && a >= 0 && b <= Length(name)) Provide(ctx, name, a);   // step 2: the state at the bar line before a
+        if (segments is null || (ledger is null && InstrumentLike(block)) || a < 0 || b > Length(name)) return Compute(ctx, name, a, b);
         return Cached(ctx, name, a, b);
     }
 
     private short[][] ComputeCore(PlanContext ctx, string name, long a, long b)
     {
         BlockNode block = Block(name);
-        if (StreamingInstruments.Types.Contains(block.Type) && a >= 0 && b > 0)
+        if (InstrumentLike(block) && a >= 0 && b > 0)
         {
             return instrumentStart == PlannerStart.Sequential && ctx.Adaptive is null ? Slice(Play(ctx, block, b), a, b) : Jump(ctx, block, a, b);
         }
@@ -706,6 +720,8 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
 
         if (block.Type is "mixer" or "bus") return Mix(ctx, block, a, b);
         if (block.Type == "crossfade") return Crossfade(ctx, block, a, b);
+        if (block.Type == "send") return Send(ctx, block, a, b);
+        if (block.Type == "join") return Join(ctx, block, a, b);
         if (block.Type == "vocoder")
         {
             // the vocoder's scale is the whole song's (its pre-scale segments are exact state of the planner): no pre-roll can stand in for it
@@ -731,7 +747,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         // block) or starts where the effect starts
         long shift = Shift(block);
 
-        IStreamingEffect twin = Twin(block, keyFrom is not null)
+        IStreamingEffect twin = Twin(block, keyFrom is not null, ctx)
             ?? throw new InvalidOperationException("no twin for " + block.Type);
         if (keyFrom is not null) ((IKeyedStreamingEffect)twin).KeyFrames = Length(keyFrom.Block);   // Build: the key is 0 after its own end
         int latency = twin.LatencyFrames;

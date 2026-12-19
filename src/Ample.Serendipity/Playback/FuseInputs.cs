@@ -188,6 +188,9 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
     /// <summary>Gets the take on the key input the instrument follows (a synth 2.0 with the follow source), or null: a knob makes its twin again with it.</summary>
     public byte[]? Key { get; init; }
 
+    /// <summary>Gets the output of the block this place plays (a sequencer's lane), or null for its main sound; a retuned twin is made for the same output.</summary>
+    public string? Output { get; init; }
+
     /// <summary>
     /// Gets the blocks the <see cref="Key"/> take is made from (the key's block and every block before it), or null: a live block among them that changes while
     /// it plays would leave this twin following the old key, so the tree is made again instead (<see cref="FuseChainVoice.RetuneInstrument"/>, Renote).
@@ -218,6 +221,12 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
 
     /// <summary>Gets the instrument (for live notes, W36).</summary>
     public Ample.Audio.Streaming.IStreamingInstrument Instrument => instrument;
+
+    /// <summary>Hands a changed parameter to the twin that plays when it takes parameters while it plays (a plugin; any thread but the audio thread).</summary>
+    /// <param name="key">The key the plugin knows the parameter by.</param>
+    /// <param name="value">The value.</param>
+    /// <returns>False when the twin does not take it (it is not a plugin, or the change was dropped).</returns>
+    public bool SetParam(string key, double value) => Volatile.Read(ref instrument) is Ample.Audio.Streaming.ILiveParameters twin && twin.SetParam(key, value);
 
     private Ample.Audio.Streaming.ISeekableInstrument? next;   // new notes that wait for the audio thread
 
@@ -355,9 +364,12 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
     {
         // the voices play up to the frame without being heard, so the place is exact (a note that began before it sounds on as it would)
         fadingOut = null;
+        long target = instrument.LengthFrames > 0 ? ((frame % instrument.LengthFrames) + instrument.LengthFrames) % instrument.LengthFrames : 0;   // Z67
+        // a twin that finds its place itself (its voices from the notes and their age) does so exactly; only one that says it cannot plays from the start up to
+        // it (a seek of Transcendence to 3:00 played every instrument from bar 1 here: 7.7 s of silence, 2026-12-16)
+        if (instrument is Ample.Audio.Streaming.ISeekableInstrument seekable && seekable.SkipTo(target)) return;
         instrument.Restart();
         int[] scratch = new int[4096 * channels];
-        long target = instrument.LengthFrames > 0 ? ((frame % instrument.LengthFrames) + instrument.LengthFrames) % instrument.LengthFrames : 0;   // Z67
         while (instrument.Position < target) instrument.Render(scratch, (int)Math.Min(4096, target - instrument.Position), channels);
     }
 
@@ -406,6 +418,11 @@ public sealed class SendSource : IFuseInput
     private readonly int[] levels;
     private readonly int[] scratch;
     private readonly int[] sum;
+    private readonly bool floats;
+    private readonly bool[] inputFloats = [];
+    private readonly float[] floatLevels = [];
+    private readonly float[] floatSum = [];
+    private bool givesFloat;
 
     /// <summary>Initializes a new instance of the <see cref="SendSource"/> class.</summary>
     /// <param name="send">The send block.</param>
@@ -413,7 +430,11 @@ public sealed class SendSource : IFuseInput
     /// <param name="sendOutput">True for the send output, false for through.</param>
     /// <param name="maxFrames">The largest pull.</param>
     /// <param name="workers">The pool that renders the heavy inputs ahead (W10), or null: every input is pulled here.</param>
-    public SendSource(BlockNode send, IReadOnlyDictionary<string, FuseChainVoice> inputs, bool sendOutput, int maxFrames = 16384, FuseWorkers? workers = null)
+    /// <param name="floats">
+    /// The build writes a float take for this send (ample 3, <see cref="TakePrecision.MakesFloat(BlockNode, FloatMode)"/>): the sums are float, as <c>SendRenderer.RenderFloat</c>.
+    /// </param>
+    public SendSource(
+        BlockNode send, IReadOnlyDictionary<string, FuseChainVoice> inputs, bool sendOutput, int maxFrames = 16384, FuseWorkers? workers = null, bool floats = false)
     {
         ArgumentNullException.ThrowIfNull(send);
         ArgumentNullException.ThrowIfNull(inputs);
@@ -428,11 +449,19 @@ public sealed class SendSource : IFuseInput
         }
 
         this.inputs = [.. list.Select(l => l.Item1)];
+        this.floats = floats;
+        if (floats)
+        {
+            inputFloats = [.. this.inputs.Select(v => v.GiveFloat())];   // before the rings fill: a ring carries what its chain gives
+            floatLevels = [.. list.Select(l => l.Item2 < 0 ? -1f : l.Item2 / 32768f)];
+        }
+
         rings = [.. this.inputs.Select(v => FuseBranch.For(v, workers))];
         levels = [.. list.Select(l => l.Item2)];
         Channels = this.inputs.Length > 0 ? this.inputs[0].Channels : 2;
         scratch = new int[maxFrames * Channels];
         sum = new int[maxFrames * Channels];
+        if (floats) floatSum = new float[maxFrames * Channels];
     }
 
     /// <inheritdoc/>
@@ -468,8 +497,45 @@ public sealed class SendSource : IFuseInput
     }
 
     /// <inheritdoc/>
+    public bool GiveFloat() => givesFloat = floats;
+
+    // ample 3: the build's float sums (SendRenderer.RenderFloat): each input as the floats the build decodes (16 bits / 32768), added in float in the order of
+    // the ports; send: the input times its level (Q15 / 32768, as one float) first; through: the plain sum. Nothing is clipped, a reader of 16 bits rounds once.
+    private int PullFloat(Span<int> into, int frames)
+    {
+        int n = Math.Min(frames, scratch.Length / Channels), c = Channels;
+        Span<float> acc = floatSum.AsSpan(0, n * c);
+        acc.Clear();
+        for (int k = 0; k < inputs.Length; k++)
+        {
+            Span<int> s = scratch.AsSpan(0, n * c);
+            s.Clear();
+            if (rings[k] is { } ring) ring.Read(s, n);
+            else inputs[k].Pull(s, n);
+            Span<float> asFloat = FloatBits.As(s);
+            bool isFloat = inputFloats[k];
+            float level = floatLevels[k];
+            for (int i = 0; i < n * c; i++)
+            {
+                float x = isFloat ? asFloat[i] : s[i] / 32768f;
+                acc[i] += level < 0 ? x : x * level;
+            }
+        }
+
+        Span<float> output = FloatBits.As(into);
+        for (int i = 0; i < n * c; i++)
+        {
+            if (givesFloat) output[i] = acc[i];
+            else into[i] = FloatTake.Round(acc[i]);
+        }
+
+        return n;
+    }
+
+    /// <inheritdoc/>
     public int Pull(Span<int> into, int frames)
     {
+        if (floats) return PullFloat(into, frames);
         int n = Math.Min(frames, scratch.Length / Channels);
         Span<int> acc = sum.AsSpan(0, n * Channels);
         acc.Clear();

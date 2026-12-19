@@ -1,4 +1,4 @@
-composition "Compressor preview" { ample 1  tempo 96  master-seed 17 }
+composition "Compressor preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 midi-clip phrase {
   chords C Am F G
@@ -6,12 +6,14 @@ midi-clip phrase {
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave saw
   gain -9 dB
   from phrase.notes -> notes
 }
 
 synth key-source {
+  math ample-legacy-v0.2.2
   wave sine
   gain -6 dB
   from phrase.notes -> notes
@@ -27,5 +29,6 @@ compressor duck {
 }
 
 master master {
+  tail off
   from duck.audio -> audio
 }

@@ -47,19 +47,54 @@ public sealed class SoundFontSeekTests
         return new Setup(rig, doc, doc.Blocks.Single(b => b.Name == "lead"), ms.ToArray());
     }
 
-    private static int[] Render(IStreamingInstrument instrument, int frames)
+    private static int[] Render(IStreamingInstrument instrument, int frames, int size = 512)
     {
         int[] all = new int[frames * 2];
-        int[] buffer = new int[512 * 2];
+        int[] buffer = new int[size * 2];
         for (int at = 0; at < frames;)
         {
-            int n = Math.Min(512, frames - at);
+            int n = Math.Min(size, frames - at);
             instrument.Render(buffer.AsSpan(0, n * 2), n, 2);
             Array.Copy(buffer, 0, all, at * 2, n * 2);
             at += n;
         }
 
         return all;
+    }
+
+    [Fact]
+    public async Task The_voices_summed_a_block_at_a_time_are_the_frames_summed_one_at_a_time()
+    {
+        // the live twin sums its voices one voice at a time over a buffer (up to 1024 frames, then frame by frame); one frame at a time is the old order
+        using Setup s = await NewAsync();
+        int frames = (Bar * 3) + 4321;
+        int[] single = Render(s.Make(), frames, size: 1);
+        Assert.Contains(single, v => v != 0);
+        Assert.Equal(single, Render(s.Make(), frames, size: 700));
+        Assert.Equal(single, Render(s.Make(), frames, size: 3000));
+    }
+
+    [Fact]
+    public async Task The_voices_split_over_threads_are_the_voices_summed_on_one()
+    {
+        // a heavy part sums the voices of a block in groups on several threads (plan/pulse/heavy-branches.md A); here from 2 voices on
+        using Setup s = await NewAsync();
+        int frames = (Bar * 3) + 4321;
+        int[] one = Render(s.Make(), frames, size: 700);
+        int at = VoiceSplit.At;
+        long splits = VoiceSplit.Splits;
+        VoiceSplit.MayOnThisThread = true;
+        VoiceSplit.At = 2;
+        try
+        {
+            Assert.Equal(one, Render(s.Make(), frames, size: 700));
+            Assert.True(VoiceSplit.Splits > splits, "no block was split");
+        }
+        finally
+        {
+            VoiceSplit.MayOnThisThread = false;
+            VoiceSplit.At = at;
+        }
     }
 
     [Theory]

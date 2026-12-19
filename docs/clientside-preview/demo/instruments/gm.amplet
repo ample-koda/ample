@@ -1,4 +1,4 @@
-composition "General MIDI preview" { ample 1  tempo 108  master-seed 20261017 }
+composition "General MIDI preview" { ample 3  takes 16  tempo 108  master-seed 20261017 }
 
 midi-clip melody {
   notes "1:0:1:60:92 1:1:1:64:78 1:2:1:67:100 1:3:1:72:110"
@@ -6,11 +6,13 @@ midi-clip melody {
 }
 
 gm piano at 1 for 2 {
+  math ample-legacy-v0.2.2
   file pack:musescore-general
   program 0
   from melody.notes -> notes
 }
 
 master output {
+  tail off
   from piano.audio -> audio
 }

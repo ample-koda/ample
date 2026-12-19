@@ -11,7 +11,7 @@ public static partial class StreamingEffects
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         string[] names = ["drive", "voicing", "bass", "sub"];
         if (names.Any(n => Automation.Is(T(n)))) return null;
-        if (off) return new PassStream("basskit");
+        if (off) return new PassStream("basskit") { Floats = floats };
         if (channels is < 1 or > 2) return null;
         return new BassKitStream(BassKitRenderer.CoreOf(T, sampleRate), channels) { Floats = floats };
     }

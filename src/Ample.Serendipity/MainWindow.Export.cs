@@ -9,6 +9,20 @@ public partial class MainWindow
 {
     private void ExportSongClick(object sender, RoutedEventArgs e) => _ = ExportSongAsync(ActiveSong ?? lastSong);
 
+    // the import-amplet blocks of a song and the songs they import (the export window shows each imported song with its own blocks)
+    private static Dictionary<string, string> ImportsOf(SongDocument song)
+    {
+        Dictionary<string, string> imports = new(StringComparer.Ordinal);
+        foreach (Ample.Language.BlockNode b in song.Parsed?.Blocks ?? [])
+        {
+            if (b.Type != "import-amplet") continue;
+            string file = b.Parameters.FirstOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"') ?? b.Name;
+            imports[b.Name] = file;
+        }
+
+        return imports;
+    }
+
     private async Task ExportSongAsync(SongDocument? song)
     {
         if (session is null) return;
@@ -40,8 +54,11 @@ public partial class MainWindow
         ShowBuildBusy();
         Status.Text = "Exporting " + Path.GetFileName(path) + "…";
         BuildRun run = BeginBuildLog(song, Path.GetFileName(path), "Export");
-        using BusyGate.BusyWork work = busy.BeginWork("Exporting " + Path.GetFileName(path) + "…", ticket.Cancel);
+        using BusyGate.BusyWork work = busy.BeginWork("Exporting " + Path.GetFileName(path) + "…", ticket.Cancel, ownWindow: !PictureRun);
         ShowBusyAfterDelay();
+        ExportProgressWindow? window = PictureRun ? null : new(Path.GetFileName(path), run, song.Groups, ImportsOf(song), ticket.Cancel) { Owner = this };
+        window?.Show();
+        string written = format.ToString().ToLowerInvariant();
         Stream? audioStream = null;
         try
         {
@@ -59,7 +76,11 @@ public partial class MainWindow
                 audioStream = real;
             }
 
-            string note = await SongExport.RunAsync(target, format, options, audioStream, p => Dispatcher.InvokeAsync(() => work.Report(p)), ticket.Token);
+            string note = await SongExport.RunAsync(target, format, options, audioStream, p => Dispatcher.InvokeAsync(() =>
+            {
+                work.Report(p);
+                window?.Encoding(p, written);
+            }), ticket.Token);
             if (current != session) return;
             if (current.InProject(target) is not null) Explorer.Reveal(target);   // a file inside the project shows in the Solution Explorer
             Say("Exported to " + target + "." + note);
@@ -80,6 +101,7 @@ public partial class MainWindow
             finally
             {
                 builds.Finish(ticket);
+                window?.Finish();
                 if (!windowClosed) ShowBuildBusy();
             }
         }

@@ -50,6 +50,7 @@ public sealed class ObservationSink
     private readonly long[] classCount = new long[3];
     private readonly long[] classStored = new long[3];
     private long seq;
+    private long touches;
     private long observationFuel;
     private TimeSpan observationTime;
     private bool observationTimeExceeded;
@@ -104,6 +105,7 @@ public sealed class ObservationSink
     internal EventDecision Begin(EventLevel level, string siteKey, bool evaluate, ObservationConfig? config)
     {
         ArgumentNullException.ThrowIfNull(siteKey);
+        Interlocked.Increment(ref touches);
         if (!Allows(level, config?.Level ?? Level)) return default;
         lock (gate)
         {
@@ -139,6 +141,9 @@ public sealed class ObservationSink
         }
     }
 
+    /// <summary>Gets how often a statement asked this sink for anything (a log, an assertion, a charge). A cache of an evaluation is allowed only when this did not move while it ran.</summary>
+    internal long Touches => Interlocked.Read(ref touches);
+
     internal (long Fuel, TimeSpan Time) RemainingObservationBudget(ObservationConfig? config)
     {
         lock (gate)
@@ -152,6 +157,7 @@ public sealed class ObservationSink
 
     internal void ChargeObservation(long fuel, TimeSpan time, bool timedOut, SourceSite site, ObservationConfig? config)
     {
+        Interlocked.Increment(ref touches);
         lock (gate)
         {
             observationFuel += fuel;

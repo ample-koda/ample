@@ -1,8 +1,8 @@
 # 14. Helpers, types, bounded control flow and dynamic code
 
-**Status: built.** Helpers, types, effects (pure / dynamic), capabilities and limits, property expressions, `bake EXPR as VALUE` (all, per block, per call), the static checks of helper bodies (AMP2082 to AMP2087) and `# ample-ignore` are implemented in the language, the editors and the server (C# and the browser twin share the corpora `spec-tests/note-lang/core.json` and `static.json`); the diagnostics are in `08-diagnostics.md` and the changes in `CHANGELOG.md`. What is **not** built is named in section 13 (imports/export, lambdas, user records and generics, overloads, mutable globals, string manipulation and I/O, user-defined operators, cross-block property writes, reading audio values in expressions, transcendental functions) and in the text where it says so. The design reasoning below stays as it was written (2026-10-26). It builds on `12-note-pipelines.md` (pipelines, note bake) and `13-randomness.md` (seeds). The syntax below is what was designed; where the built language differs, `03-syntax.md`, `08-diagnostics.md` and the examples in `spec-tests/note-lang/` are the truth. Section 14 lists what the owner decided.
+**Status (2026-12-18): built.** Helpers, types, effects (pure / dynamic), capabilities and limits, property expressions, `bake EXPR as VALUE` (all, per block, per call), the static checks of helper bodies (AMP2082 to AMP2087) and `# ample-ignore` are implemented in the language, the editors and the server (C# and the browser twin share the corpora `spec-tests/note-lang/core.json` and `static.json`); the diagnostics are in `08-diagnostics.md` and the changes in `CHANGELOG.md`. What is **not** built is named in section 13 (imports/export, lambdas, user records and generics, overloads, mutable globals, string manipulation and I/O, user-defined operators, cross-block property writes, reading audio values in expressions, transcendental functions) and in the text where it says so. The page was first written on 2026-10-26 and is kept as the specification of these features. It builds on `12-note-pipelines.md` (pipelines, note bake) and `13-randomness.md` (seeds). Where this page and the built language differ, `03-syntax.md`, `08-diagnostics.md` and the examples in `spec-tests/note-lang/` are the truth. Section 14 lists the design decisions.
 
-## 1. The shape of the proposal in one page
+## 1. The design in one page
 
 1. **One expression language, one function table.** A pipeline operator from the catalog (`transpose`, `shift`, `merge` ...) is a built-in helper whose first parameter is the receiver: `x |> f(a)` is exactly `f(x, a)`. User helpers go into the same table. Completion, hover, signature help, rename and the cost model therefore have one source, not two.
 2. **A small bounded, resource-safe language.** `let`/`var`, `if`, `repeat`, `for`, bounded `while`, `return`, `emit` (only to build `Notes`). No lambdas, no overloads, no user-defined records, no user-defined generics (the built-in structured types `Note`, `List<T>` and `Range<T>` exist), no I/O, no mutable globals. Every potentially unbounded construct has a finite *effective* limit, set locally or inherited from the song, the project or the server; tooling shows it. Evaluation always ends: with a value or with a diagnosed failure (the language is *terminating*, not *total*: a limit being reached is a failure result).
@@ -13,15 +13,15 @@
 7. **A fix is only automatic when it cannot change the music.** Rule of thumb: *if the resolved output hash stays the same, it may be applied by "Fix all"; otherwise the user chooses.*
 8. **Tooling is the type checker.** `typeAt(position)` and `expectedTypeAt(position)` drive completion, hover, signature help and fixes. The parser must give a typed AST for incomplete code (`theme.notes |>` with nothing behind it).
 
-My opinion on the biggest decisions is in section 13. The rest of this page works it out.
+The tradeoffs and what stays out are in section 13. The rest of this page works the design out.
 
 ## 2. Names, scope and declaration collection
 
 * Helpers are file-wide: **pass 1** collects every `helper`/`dynamic helper`/`type` declaration of the file into a *module table* (name, parameter list, declared effect, declared return type, source range); **pass 2** resolves every use; **pass 3** infers types and effects in call-graph order (strongly connected components; see 6).
 * Declaration order never matters. A helper may sit at the bottom of the file.
 * **Imports later without redesign:** the module table is keyed by `(module, name)`; today the only module is the file itself. A later `import "canon.amplet" { canonVoice }` adds a second module to the lookup; a helper hash is its normalized body plus the hashes of the callees and constants it actually references (transitively); the module is provenance only, so an unrelated change in the same module never makes other consumers stale. Declarations are private by default and a later `export` keyword costs nothing now.
-* **Case:** names resolve ignoring case. Two declarations that differ only in case are an error. A use with other casing than the declaration resolves, with warning `AMP2051` ("Helper `CanonVoice` found, but casing differs") and the fix *Change to `CanonVoice`* (safe, S0). Built-ins resolve case-insensitively and are rewritten to their canonical casing by the formatter.
-* **Spelling convention:** AMPLE names are kebab-case (`random-seed()`, `canonVoice`), types and conversions are TitleCase (`Int`, `Round`). The volatile built-ins are camelCase (owner decision): `currentTime()`, `currentDate()`, `osRandom()`, `environment()`. Hyphens in identifiers need one lexer rule: a hyphen belongs to an identifier only between a letter and a letter or digit, `i-1` is `i`, `-`, `1`, and `a-b` is one name (lint AMP2057 asks for spaces around subtraction).
+* **Case:** names resolve ignoring case. Two declarations that differ only in case are an error. A use with other casing than the declaration resolves, with warning `AMP2062` ("Helper `CanonVoice` found, but casing differs") and the fix *Change to `CanonVoice`* (safe, S0). Built-ins resolve case-insensitively and are rewritten to their canonical casing by the formatter.
+* **Spelling convention:** helpers, functions and built-ins are lowerCamelCase (`canonVoice`, `randomSeed()`, `currentTime()`, `currentDate()`, `osRandom()`, `environment()`); types and conversions are TitleCase (`Int`, `Round`); blocks and resources keep their kebab-case. `random-seed()` is the old spelling of `randomSeed()` and gets `AMP2079`. Hyphens in identifiers need one lexer rule: a hyphen belongs to an identifier only between a letter and a letter or digit, `i-1` is `i`, `-`, `1`, and `a-b` is one name (a name that was meant as a subtraction is the error `AMP2074`; write spaces around the minus).
 * Helper names, block names and stable names are different namespaces (a call has parentheses, a block reference has a dot, a stable name is a string), so a helper and a block may share a name; a lint warns because it reads badly.
 
 ## 3. Types
@@ -29,7 +29,7 @@ My opinion on the biggest decisions is in section 13. The rest of this page work
 | Type | Notes |
 | --- | --- |
 | `Int`, `Float`, `Bool`, `String` | `Number = Int \| Float` is built in. Float is IEEE-754 double, only `+ - * /`, comparison and the defined conversions (no `sin`/`exp`: they differ between C# and JS); a transcendental set can come later as deterministic software implementations. |
-| `Length`, `Time`, `Duration` | `Length` = bars/beats/ticks (the musical domain, stored in beats), `Time` = s/ms (the absolute domain, stored in seconds): two dimensions of their own. Converting between them needs the tempo; the *recipe* records the tempo exactly when a time in seconds is converted into the beat domain of notes (as in doc 12), not otherwise, `Duration = Length \| Time` (what `Duration delay` in the brief means). Exact rational micro-beat maths, never floats. |
+| `Length`, `Time`, `Duration` | `Length` = bars/beats/ticks (the musical domain, stored in beats), `Time` = s/ms (the absolute domain, stored in seconds): two dimensions of their own. Converting between them needs the tempo; the *recipe* records the tempo exactly when a time in seconds is converted into the beat domain of notes (as in doc 12), not otherwise, `Duration = Length \| Time`. Exact rational micro-beat maths, never floats. |
 | `Gain` (dB), `Percent`, `Pitch`, `Velocity` | Quantity types with units; `Percent * Number` is `Percent`, `Number * Gain` is `Gain`. |
 | `Notes`, `Note` | `Note` has fields `at`, `len`, `pitch`, `vel` (read-only record, built-in). |
 | `Seed`, `StableSeed`, `RandomStream`, `RandomSource = Seed \| StableSeed \| RandomStream` | From doc 13. |
@@ -50,7 +50,7 @@ helper canonVoice(Notes source, Number interval, Duration delay) -> Notes {
 ```
 
 * `helper name(params) -> Type { body }`; `dynamic helper` marks the volatile effect; parameters may have defaults (`Int voices = 4`), and a call may use named arguments (`buildCanon(theme.notes, voices=3, interval=+7, delay=2bars)`).
-* The body is a block. The value is the last expression or `return x`. `var` is a mutable local that never escapes the helper; `let` is immutable. (The brief uses `var` everywhere: I recommend `let` as the default, and `var` only where a loop accumulates.)
+* The body is a block. The value is the last expression or `return x`. `var` is a mutable local that never escapes the helper; `let` is immutable. `let` is the default; `var` only where a loop accumulates.
 * **`emit`** is allowed only in a helper that returns `Notes`: each `emit x` merges `x` into an implicit accumulator (exactly `merge`: the span is the longest, nothing is de-duplicated, the canonical text sorts by position and pitch, and only notes at the same position and pitch keep their emit order; the accumulator's recipe is order-sensitive, so emit order can only cause a conservative re-bake, never a different sound). A bare `return` ends the helper early with what was emitted; `return value` together with `emit` is an error (`AMP2054`) because the helper would have two candidate results. Emit of anything but notes is a type error.
 * **Seeds and helpers:** `stable("hat")` inside a helper is the same namespace on every call, so two calls would draw the same humanization. That is correct but surprising, so lint `AMP2055` says "this stable name is shared by N calls" with the fix *make the seed a parameter* (S2) and the idiom `seed.fork("voice", i)` inside loops.
 * **Cost summary per helper:** every helper gets an inferred interval of fuel and events, computed per call-graph component; hover shows it (section 11).
@@ -64,20 +64,20 @@ for note in source { ... }
 while condition max 128 { ... }
 ```
 
-* `repeat N` and `for i in a..b` need a bound that is a constant or an `Int` expression; `..` is half-open and `..=` inclusive exactly as in doc 12 (so the brief's `0..7` is seven iterations, `0..=7` eight; a lint hints when the loop variable is later used as a count).
+* `repeat N` and `for i in a..b` need a bound that is a constant or an `Int` expression; `..` is half-open and `..=` inclusive exactly as in doc 12 (so `0..7` is seven iterations, `0..=7` eight; a lint hints when the loop variable is later used as a count).
 * `for x in <finite>`: ranges, `List<T>`, `Notes` (each `Note`). Never over an unbounded value.
-* **`while cond max N`**: the guard is always present. Without `max` the effective **while-default** is used and shown (hover and an inline hint `max 256 (default)`); fix *Add explicit `max 256`* is S1 (output preserving). **Reaching the max is an error by default** (`AMP2056`: silently truncated output is a change of meaning), with the loop's partial result kept for inspection; `max 128 stop` says "stopping here is intended". The latter spelling is a proposal.
+* **`while cond max N`**: the guard is always present. Without `max` the effective **while-default** is used and shown (hover and an inline hint `max 256 (default)`); fix *Add explicit `max 256`* is S1 (output preserving). **Reaching the max is an error by default** (`AMP2056`: silently truncated output is a change of meaning), with the loop's partial result kept for inspection; `max 128 stop` says "stopping here is intended".
 * **Static cost:** a loop multiplies the cost of its body by its upper bound (the constant bound, else the effective limit); nested loops multiply; the estimate is shown live and warns above 50% of the effective limit (extends AMP2037).
-* Prefer operators: `for note in notes` with `emit` is O(events) interpreted; lint `AMP2058` suggests the operator when one exists (`|> transpose`).
+* Prefer operators: `for note in notes` with `emit` is O(events) interpreted; an operator is the better form when one exists (`|> transpose`); no lint suggests it yet.
 
 ## 6. Recursion, fuel and limits
 
 * Recursion is allowed. Evaluation is bounded by **stack-depth**, **fuel** and **event/memory caps**, and by a guard on the real stack: a recursion that would run the native stack out ends with the stack-depth error (AMP5712). The C# evaluator runs every evaluation on its own thread with a fixed 32 MB stack, so a song inside its limits gives the same result on every OS and from every calling thread and the guard is only a last backstop. Going past any of them stops the evaluation with a diagnostic. The browser twin has a smaller stack, so a very deep recursion that Build evaluates can stop there with the same error.
-* Calls form a graph; strongly connected components are found once. A recursive component with no visible base case (no `if ... return` before the self call) gets lint `AMP2059`. Tail calls are not optimized (v1).
+* Calls form a graph; strongly connected components are found once. A recursive component with no visible base case (no `if ... return` before the self call) would get a lint; that lint is not built. Tail calls are not optimized (v1).
 * **Fuel** is an abstract, deterministic unit (one per evaluated node, N per operator step, events weighted). Because it is abstract, C# and JS run out at the same instruction, so "fuel exhausted" is a reproducible language result. **Wall time is not deterministic**: it only ever produces an *environment failure* ("took too long on this machine"), never part of a take's identity.
-* Hierarchy: **server cap** (fixed, configuration only) > **project** policy (default) > **song** (`settings { limits { ... } }`, may raise or lower, never above the server cap, a raise is shown with a badge) > **local** annotation on a helper or loop (`@limits(stack-depth 8)`, may only tighten). `@limits { }` at song level from the brief is accepted as sugar for the `settings` block so there is one place.
+* Hierarchy: **server cap** (fixed, configuration only) > **project** policy (default) > **song** (`settings { limits { ... } }`, may raise or lower, never above the server cap, a raise is shown with a badge) > **local** annotation on a helper or loop (`@limits(stack-depth 8)`, may only tighten). `@limits { }` at song level is accepted as sugar for the `settings` block, so there is one place.
 
-| Limit | Meaning | Proposed default / server cap (to be measured) | User-settable |
+| Limit | Meaning | Default / server cap (a starting point, not yet measured) | User-settable |
 | --- | --- | --- | --- |
 | `loop-iterations` | iterations of one loop | 10,000 / 1,000,000 | yes |
 | `while-default` | max when `while` has none | 256 / 10,000 | yes |
@@ -107,9 +107,9 @@ while condition max 128 { ... }
 
 ## 8. Bake scopes: one construct
 
-I collapse the brief's four scopes into **two spellings of one idea**:
+The scopes of a bake are **two spellings of one idea**:
 
-| Scope in the brief | Spelling here | Notes |
+| Scope | Spelling | Notes |
 | --- | --- | --- |
 | call-site, inline, expression/subtree | `bake EXPR as VALUE` | `EXPR` is whatever follows `bake`: a call, or a parenthesized subtree `bake (a + b) as 7`. Same syntax at every position. |
 | helper-level | `dynamic helper f() -> Int bake as 5 { ... }` | Only for helpers **without parameters** (a parameterized helper has no single value). For others the action *Bake helper* means "bake each call site" (preview, multi-edit) or, better, *Bake the dynamic dependency inside* (`bake currentTime() as ...` in the body). |
@@ -205,19 +205,19 @@ The verifier is mechanical: a fix declares `preserves: true` and the tool *prove
 | helper/property cycle | shows the chain; Go to source | none |
 | readonly baked value edited | Unlock and detach / Override | S2 |
 
-Codes proposed: AMP2044–AMP2070 (types, helpers, loops, effects, bake-as, property states), runtime AMP5710+ (fuel, stack, loop guard, dynamic taint), to be allocated in `spec/diagnostics.json` with invalid-corpus cases.
+Diagnostics: the codes are in `spec/diagnostics.json`. Types and conversions AMP2044 to AMP2053, `emit` and `return` AMP2054, shared stable name AMP2055, `while` AMP2056, code after `return` AMP2058, effects AMP2060, names and declarations AMP2061 to AMP2067, bakes AMP2069 to AMP2072 and AMP2096, volatile property AMP2073, hyphen names AMP2074, capabilities AMP2075 to AMP2077, helper naming AMP2078 and AMP2079, static checks AMP2082 to AMP2087, and at run time AMP5710 to AMP5713 (loop limit, fuel, stack depth, memory). Not built from the design: a lint for a recursion without a base case, a lint that asks for spaces around a subtraction (`AMP2074` is an error instead) and a lint that suggests an operator for a loop.
 
 ## 12. Evaluation, parity, hashing, safety
 
-* **Evaluators:** the existing decision stays (C# authoritative, JS live) but the helper language is far bigger than the operator set. My recommendation: **phase 1 evaluates helper code only in C#** and the browser asks the resolver endpoint (as it already does for non-literal notes); the language core gets a **JS twin once semantics settled**, driven by the same golden corpus (programs → values, hashes, fuel counts), which makes the twin mechanical. The corpus is written with the language, not after.
+* **Evaluators:** C# is authoritative and the browser has a JS twin of the language core. Both are driven by the same golden corpus (programs → values, hashes, fuel counts), which is written with the language, not after it.
 * **Hashing:** values have a canonical type-tagged encoding (SHA-256); helper hash = normalized body + the hashes of the callees and constants it references (component-sorted for recursion), no module hash; recipe hash is Merkle as in doc 12; early cut-off stays: a re-bake that gives equal output keeps downstream hashes.
 * **Atomicity and cancellation:** every evaluation writes into a temporary result and commits through one `CommandBus` write; progress events carry the current helper/stage and fuel/event counts; a Stop button is always visible; cancel or failure leaves the previous state untouched. OOM is avoided by design (static estimate, fuel, event and memory caps, stack depth, lazy streaming of notes, no unbounded containers).
 
-## 13. My opinion, tradeoffs, and what stays out of v1
+## 13. Tradeoffs and what stays out of v1
 
-* **Right:** one function table, effects instead of a `dynamic` type, resolved-value plan ids, explicit `override`, a server-side guard on property writes, and the mechanical "hash unchanged ⇒ safe" rule for fixes.
-* **I would change from the brief:** `let` over `var` as default; `currentTime()` kebab-case; `bake EXPR as V` as the single value-bake spelling (call-site, inline and subtree are the same thing); helper-level bake only for parameterless helpers; hitting a `while` max is an error unless you say `stop`; `emit` only for `Notes`; no `Float → Int` silently except exact values; `0..7` is half-open like the rest of AMPLE.
-* **Biggest risks:** (1) scope creep into a general language (stay total, no lambdas); (2) JS/C# divergence (corpus first, JS later); (3) fix authors weakening the safety rule (the mechanical proof guards it); (4) helper-local stable names being shared (lint plus parameter idiom); (5) hyphenated names versus subtraction (lexer rule, lint).
+* **Kept:** one function table, effects instead of a `dynamic` type, resolved-value plan ids, explicit `override`, a server-side guard on property writes, and the mechanical "hash unchanged ⇒ safe" rule for fixes.
+* **Chosen over the first draft:** `let` over `var` as default; `currentTime()` kebab-case; `bake EXPR as V` as the single value-bake spelling (call-site, inline and subtree are the same thing); helper-level bake only for parameterless helpers; hitting a `while` max is an error unless you say `stop`; `emit` only for `Notes`; no `Float → Int` silently except exact values; `0..7` is half-open like the rest of AMPLE.
+* **Biggest risks:** (1) scope creep into a general language (stay bounded, no lambdas); (2) JS/C# divergence (corpus first, JS later); (3) fix authors weakening the safety rule (the mechanical proof guards it); (4) helper-local stable names being shared (lint plus parameter idiom); (5) hyphenated names versus subtraction (lexer rule, lint).
 * **Unsupported on purpose in v1:** imports/export (designed for, not built), lambdas and first-class helpers, user records and generics, overloads, mutable globals, string manipulation and I/O, user-defined operators, cross-block property writes, reading build-phase (audio) values in expressions, transcendental float functions, recursion without declared return type, `at`/`for` as block-reading expressions.
 
 ## 14. Design decisions
@@ -232,9 +232,11 @@ Codes proposed: AMP2044–AMP2070 (types, helpers, loops, effects, bake-as, prop
 
 The musical vocabulary (pitch classes, modes, intervals, chords) is page 15.
 
-## 15. Phased plan
+## 15. Build order
 
-| Phase | Content | Done when |
+These phases were the order of work. The status line at the top says what is built; what stays out is in section 13.
+
+| Phase | Content | Done when (the criterion of the phase) |
 | --- | --- | --- |
 | H0 | This page, grammar, `types.json`, diagnostics allocation, golden corpus of programs (C#) | spec lint green, corpus written before code |
 | H1 | Module table, declaration collection, type inference, effects, call graph; `let`/`var`/`if`/`return`; C# evaluator with fuel and explicit stack; `helper` in `notes` and property expressions (pure only) | helpers work in pipelines, hash/cost stable, tests green |
@@ -334,7 +336,7 @@ reverb tail2 {
 
 ```
 # 31. the canon demo rebuilt with helpers and control flow
-composition "canon" { ample 1  tempo 100 master-seed 424242 }
+composition "canon" { ample 3  tempo 100 master-seed 424242 }
 
 helper voice(Notes theme, Int n, Number interval, Duration delay) -> Notes {
   theme |> transpose(interval * n) |> shift(delay * n)
@@ -383,7 +385,7 @@ midi-clip canon at 1 for auto { notes buildCanon(theme.notes, voices=4) |> human
 
 ## 17. Design decisions and the naming rules
 
-Decided after a critical read of the draft; each point says what was kept and why.
+Each point says what was decided and why.
 
 1. **"Total" is the wrong word.** With bounded loops, recursion guarded by stack depth and fuel, and limits that end an evaluation with an error, the language *terminates* (always a value or a diagnosed failure), but it is not *total* in the technical sense. The word is now "bounded, resource-safe".
 2. **Effects.** The effect axis is `pure`/`dynamic` only. Seeded randomness is reproducible, so it is a dependency (with `master-seed`, `tempo`, `clock`, `os-random`), not an effect. `seed=7` and `stable("x")` both "use randomness"; only the second depends on the master-seed. Dependencies are inferred transitively per helper and exposed to tooling (`HelperInfo.Dependencies`). Effects are always inferred; the declaration is a required permission (point 6).
@@ -391,7 +393,7 @@ Decided after a critical read of the draft; each point says what was kept and wh
 4. **Float to Int is an error** (page section 3). There was no compatibility reason for the implicit rounding; it contradicted "a fix never changes the music silently".
 5. **Identity.** Build identity is content-addressed (resolved values), bake identity is dependency-addressed (recipe). Not one or the other: they answer different questions (section 8 and the two-identities note).
 6. **Dynamic helpers are explicit.** A helper whose body (or callee) is dynamic and that is not declared `dynamic` is an error with the fix *Mark helper dynamic*. `dynamic` over-declaration (declared dynamic, nothing dynamic inside) is allowed: it is an upper-bound assertion, useful while a helper is being written. The status of a song never trusts the declaration: it uses the inferred effect.
-7. **Names.** Helpers, functions and built-ins are `lowerCamelCase` (`canonVoice`, `randomSeed`, `currentTime`); types, conversions and constructors are `TitleCase` (`Notes`, `Int`, `Round`, `Note`); blocks and resources keep their kebab-case. A kebab-case helper name is a lint (`AMP2076` family: *helper-naming*, fix: the camelCase spelling); `random-seed()` stays as a deprecated alias of `randomSeed()` with a warning.
+7. **Names.** Helpers, functions and built-ins are `lowerCamelCase` (`canonVoice`, `randomSeed`, `currentTime`); types, conversions and constructors are `TitleCase` (`Notes`, `Int`, `Round`, `Note`); blocks and resources keep their kebab-case. A kebab-case helper name is the warning `AMP2078` (fix: the camelCase spelling); `random-seed()` stays as an old alias of `randomSeed()` with the warning `AMP2079`.
 8. **Hyphens in expressions.** In an expression, `a-b` is never silently one name and never silently a subtraction. Resolution: if only the symbol `a-b` exists (a block, a constant ...) it is that symbol; if only `a` and `b` exist it is an error with the fix `a - b`; if both exist it is ambiguous (`AMP2074`) with the fixes `a - b` and `[a-b]`; if neither exists it is unknown. `[name-with-hyphens]` is the escaped symbol (it is also how a block with a hyphen is referenced when ambiguity exists: `[lead-main].notes`). It collides with the list literal only for a one-element list of an unspaced subtraction: `[a-b]` is always the symbol; write `[a - b]` or `[a-b,]` for the list. Name positions (block headers, `from` lines) keep working without brackets.
 9. **Records and generics.** Wording fixed: no *user-defined* records or generics; `Note`, `List<T>`, `Range<T>` are built in.
 10. **`emit` and `return`.** Kept the rule (a bare `return` is the early exit); the merge semantics are written down in section 4. `build { }` was a leftover of an earlier draft and is not part of the language.

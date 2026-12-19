@@ -1,4 +1,4 @@
-composition "Distortion preview" { ample 1  tempo 96  master-seed 17 }
+composition "Distortion preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 midi-clip phrase {
   melody C3:1/4 G3:1/4 C4:1/4 G3:1/4
@@ -6,12 +6,14 @@ midi-clip phrase {
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave saw
   gain -12 dB
   from phrase.notes -> notes
 }
 
 distortion drive {
+  oversample ample-legacy-v0.2.2
   drive 18
   mode soft
   tone 7000 Hz
@@ -21,5 +23,6 @@ distortion drive {
 }
 
 master master {
+  tail off
   from drive.audio -> audio
 }

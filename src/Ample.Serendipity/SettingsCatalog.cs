@@ -171,6 +171,26 @@ public sealed class PlaybackSettings
     /// <summary>Gets or sets how many background builds of Pulse run at once; 0 is automatic (a quarter of the cores).</summary>
     public int BackgroundBuildThreads { get; set; }
 
+    /// <summary>Gets or sets what a live part does when the PC cannot keep up with it (<see cref="SlowChoices"/>; stutter by default, owner 2026-12-17).</summary>
+    public string WhenTooSlow { get; set; } = SlowChoices.Stutter;
+
+    /// <summary>The default of <see cref="StartBufferMs"/>: one second (owner, 2026-12-17).</summary>
+    public const int DefaultStartBufferMs = 1000;
+
+    /// <summary>The most milliseconds the start buffer may be.</summary>
+    public const int MaxStartBufferMs = 5000;
+
+    /// <summary>
+    /// Gets or sets how far ahead every heavy branch of a live Pulse tree renders, in milliseconds: Pulse starts after Play or a jump once that much is ready,
+    /// and keeps that much in reserve while it plays, so a heavy song does not stutter. 200 is the old ring.
+    /// </summary>
+    public int StartBufferMs { get; set; } = DefaultStartBufferMs;
+
+    /// <summary>Gives the depth of a background ring of the live tree for a start buffer (at least the old 200 ms ring).</summary>
+    /// <param name="startBufferMs">The setting.</param>
+    /// <returns>Milliseconds.</returns>
+    public static int RingMs(int startBufferMs) => Math.Clamp(startBufferMs, 200, MaxStartBufferMs);
+
     /// <summary>The default for the memory the engine keeps for its scratch arrays between blocks, in MB.</summary>
     public const int DefaultBuildMemoryMb = 512;
 
@@ -192,6 +212,8 @@ public sealed class PlaybackSettings
     {
         ListenVolume = double.IsFinite(ListenVolume) ? Math.Clamp(ListenVolume, 0, 1) : 1;
         BackgroundBuildThreads = Math.Clamp(BackgroundBuildThreads, 0, MaxBackgroundThreads);
+        WhenTooSlow = SlowChoices.Known(WhenTooSlow);
+        StartBufferMs = Math.Clamp(StartBufferMs, 0, MaxStartBufferMs);
         BackgroundBuildMemoryMb = Math.Clamp(BackgroundBuildMemoryMb, 0, 16_384);
     }
 }
@@ -532,6 +554,16 @@ public static partial class SettingsCatalog
                 s.Playback.BackgroundBuildThreads = (int)Math.Round(Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture));
                 s.Playback.Normalize();
             }),
+        new("Audio & playback", "Pulse start buffer (ms)",
+            "How far ahead Pulse renders every heavy part of the song before it plays, after Play or a jump, and keeps in reserve while it plays. "
+            + "More plays later after a jump but does not stutter on a heavy song. 200 to 5000; 1000 by default. Applies from the next Play or jump.",
+            SettingKind.Number, 200, PlaybackSettings.MaxStartBufferMs,
+            s => (double)s.Playback.StartBufferMs,
+            (s, v) =>
+            {
+                s.Playback.StartBufferMs = (int)Math.Round(Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture));
+                s.Playback.Normalize();
+            }),
         new("Audio & playback", "Background build memory (MB)",
             "How many MB of scratch arrays the engine keeps for the next block while it builds (the buffers of a limiter, a reverb, a delay, a filter), so the collector has less to clean up. "
             + "0 turns this off. A build that needs more still runs, and the Build Log says by how much. A change applies at the next start.",
@@ -574,6 +606,12 @@ public static partial class SettingsCatalog
             SettingKind.Choice, 0, 0, s => s.Appearance.PositionFormat, (s, v) => s.Appearance.PositionFormat = (string)v)
         {
             Choices = () => PositionFormats.Choices,
+        },
+        new("Audio & playback", "When the PC is too slow",
+            "What a live part does when the PC cannot keep up with it: stutter (a short gap, then in time again) or play its take from there on.",
+            SettingKind.Choice, 0, 0, s => s.Playback.WhenTooSlow, (s, v) => s.Playback.WhenTooSlow = SlowChoices.Known((string)v))
+        {
+            Choices = () => SlowChoices.Choices,
         },
         new("Audio & playback", "Live rebuild", "Build the song again while it plays, after every change (the Live button).", SettingKind.Toggle, 0, 0,
             s => s.Playback.LiveRebuild, (s, v) => s.Playback.LiveRebuild = (bool)v),

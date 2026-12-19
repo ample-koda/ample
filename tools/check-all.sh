@@ -55,6 +55,11 @@ if [[ -f "$repository_root/tools/fetch-gm-soundfont.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/fetch-gm-soundfont.test.mjs"
 fi
 # #2523: the skip report of the CI test runs
+for pack_test in pack-tips check-pack-mirror; do
+  if [[ -f "$repository_root/tools/$pack_test.test.mjs" ]]; then
+    node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/$pack_test.test.mjs"
+  fi
+done
 if [[ -f "$repository_root/tools/test-skips.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/test-skips.test.mjs"
 fi

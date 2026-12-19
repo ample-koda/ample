@@ -1,4 +1,4 @@
-composition "mix routing" { ample 1  tempo 100  master-seed 41 }
+composition "mix routing" { ample 3  takes 16  tempo 100  master-seed 41 }
 
 # MIX ROUTING: a 24-bar song at 100 BPM that is mostly about how the sound is wired, not about the notes (three short riffs of about sixty notes, repeated by a loop component).
 #
@@ -47,6 +47,8 @@ koda.demo.loop leadLoop at 9 for 16 {
 
 # ------------------------------------------------------------------ the instruments
 synth keys at 1 for 24 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave triangle
   attack 20 ms
   release 500 ms
@@ -57,6 +59,8 @@ synth keys at 1 for 24 {
 }
 
 synth pad at 9 for 16 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave saw
   attack 600 ms
   release 900 ms
@@ -73,6 +77,8 @@ filter padSweep at 9 for 16 {
 }
 
 synth bass at 5 for 20 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave sine
   attack 5 ms
   release 120 ms
@@ -81,6 +87,8 @@ synth bass at 5 for 20 {
 }
 
 synth lead at 9 for 16 {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave square
   attack 8 ms
   release 260 ms
@@ -91,17 +99,20 @@ synth lead at 9 for 16 {
 
 # ------------------------------------------------------------------ the drums, one block per voice so each one can be routed and mixed by itself
 drums kick at 9 for 16 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x...x...x...x..x
 }
 
 drums snare at 9 for 16 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:....x.......x...
   swing 8
 }
 
 drums hats at 1 for 24 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern hat:x.x.x.x.x.x.x.x. open:..............x.
   swing 12
@@ -203,5 +214,6 @@ meter level {
 }
 
 master out {
+  tail off
   from level.audio -> audio
 }

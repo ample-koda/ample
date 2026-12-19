@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, offbeat piano chords out with a touch of room. */
 #[DisplayName("House keys")]
 #[Category("House")]
@@ -25,7 +25,7 @@ component koda.house.houseKeys version 1.0.0 current {
 
   process {
     emit notes
-      |> piano()
+      |> piano(ties=restrike, math="ample-legacy-v0.2.2")
       |> reverb(size=45%, decay=40%, mix=18%)
       |> gain(level)
   }

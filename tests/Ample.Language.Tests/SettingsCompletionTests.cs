@@ -5,12 +5,16 @@ public sealed class SettingsCompletionTests
     private static readonly SettingHint[] Hints =
     [
         new("acestep.backend", "How the sound is made.", ["server", "cli"], "server"),
-        new("acestep.synthModel", "Which model.", ["turbo", "sft"], "default"),
+        new("acestep.synthModel", "Which model.", ["turbo", "sft"], "default")
+        {
+            Text = "Which model. The turbo model is the fastest.",
+            OptionTexts = new Dictionary<string, string> { ["turbo"] = "Fast, eight steps." },
+        },
         new("acestep.endpoint", "The server address.", [], "http://127.0.0.1:8085"),
     ];
 
     // the language's own settings of live play come after the plugins'
-    private static readonly string[] Pulse = ["pulse.mode", "pulse.reverb", "pulse.lead", "pulse.tail", "pulse.buffer", "pulse.parallel", "pulse.keep"];
+    private static readonly string[] Pulse = ["pulse.mode", "pulse.reverb", "pulse.come-in", "pulse.lead", "pulse.tail", "pulse.buffer", "pulse.parallel", "pulse.keep"];
 
     private static string[] Labels(string line)
     {
@@ -54,6 +58,65 @@ public sealed class SettingsCompletionTests
         Assert.Empty(Labels("settings { acestep.endpoint \"a b"));
         Assert.Empty(Labels("settings { acestep.backend cli } "));
         Assert.Empty(Labels("settings { acestep.backend cli }"));
+    }
+
+    private static string? Hover(string line, string word, int into = 1)
+    {
+        string text = "composition \"demo\" { ample 1  tempo 120 }\n" + line;
+        int col = line.IndexOf(word, StringComparison.Ordinal) + into;
+        return Queries.HoverAt(Parser.Parse(text, Corpus.Spec), Corpus.Spec, 2, col, Hints);
+    }
+
+    private static string? CompositionHover(string word)
+    {
+        const string Line = "composition \"demo\" { ample 1  takes float  strict on  tempo 120 }";
+        return Queries.HoverAt(Parser.Parse(Line + "\n", Corpus.Spec), Corpus.Spec, 1, Line.IndexOf(word, StringComparison.Ordinal) + 1);
+    }
+
+    [Fact]
+    public void Hovering_a_plugin_setting_gives_its_whole_text_its_values_and_its_default()
+    {
+        string help = Hover("settings { acestep.synthModel sft }", "acestep.synthModel")!;
+        Assert.Equal("`acestep.synthModel`\n\nWhich model. The turbo model is the fastest.\n\n- `turbo`: Fast, eight steps.\n- `sft`\n\nDefault: `default`.", help);
+        Assert.Equal("`acestep.synthModel turbo`\n\nFast, eight steps.", Hover("settings { acestep.synthModel turbo }", "turbo"));
+        Assert.Equal(help, Hover("settings { acestep.synthModel sft }", "sft"));   // a value without a text of its own: the setting's
+        Assert.Equal("`acestep.backend`\n\nHow the sound is made.\n\n- `server`\n- `cli`\n\nDefault: `server`.", Hover("settings { acestep.backend cli }", "backend"));
+        Assert.Null(Hover("settings { nope.thing 3 }", "nope.thing"));
+    }
+
+    [Fact]
+    public void Hovering_a_setting_finds_its_value_after_a_quoted_value_with_a_space()
+    {
+        Assert.Equal("`acestep.synthModel turbo`\n\nFast, eight steps.", Hover("settings { acestep.endpoint \"a b\" acestep.synthModel turbo }", "turbo"));
+        Assert.StartsWith("`acestep.endpoint`", Hover("settings { acestep.endpoint \"a b\" acestep.synthModel turbo }", "\"a b\"", 2), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Hovering_a_pulse_setting_or_its_value_still_says_what_it_does()
+    {
+        Assert.Equal(PulseOptions.Help("pulse.come-in"), Hover("settings { pulse.come-in fade }", "pulse.come-in"));
+        Assert.Equal(PulseOptions.Help("pulse.come-in", "fade"), Hover("settings { pulse.come-in fade }", "fade"));
+    }
+
+    [Fact]
+    public void Hovering_a_setting_of_the_composition_line_says_what_it_and_its_value_do()
+    {
+        Assert.Equal("`takes float`\n\n32-bit float takes between blocks (needs ample 2)", CompositionHover("float"));
+        Assert.Equal("`strict on`\n\nEvery warning counts as an error", CompositionHover("on  tempo"));
+        Assert.StartsWith("`strict`\n\nstrict on: every warning counts as an error", CompositionHover("strict"), StringComparison.Ordinal);
+        Assert.Contains("- `off`: Warnings stay warnings", CompositionHover("strict"), StringComparison.Ordinal);
+        Assert.Equal("`tempo`\n\nBeats per minute: tempo 120", CompositionHover("120"));   // a number: the setting's text
+        Assert.StartsWith("`ample`\n\nThe AMPLE version", CompositionHover("ample"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_completion_of_a_value_gives_the_text_of_that_value()
+    {
+        string text = "composition \"demo\" { ample 1  tempo 120 }\nsettings { acestep.synthModel ";
+        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(Parser.Parse(text, Corpus.Spec), Corpus.Spec, 2, 32, Hints);
+        Assert.Equal(["Fast, eight steps.", "Which model."], items.Select(i => i.Detail));
+        string strict = "composition \"demo\" { ample 1  strict ";
+        Assert.Equal(["on", "off"], Queries.CompletionAt(Parser.Parse(strict, Corpus.Spec), Corpus.Spec, 1, strict.Length + 1).Select(i => i.Label));
     }
 
     [Fact]

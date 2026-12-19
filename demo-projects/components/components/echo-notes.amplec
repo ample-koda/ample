@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Plays the notes again and again, each time later and a few semitones higher. */
 #[DisplayName("Rising echo")]
 #[Category("Notes")]

@@ -52,7 +52,36 @@ public static class NoteMarks
     /// <param name="ext">The text.</param>
     /// <param name="key">The mark.</param>
     /// <returns>The value, or null.</returns>
-    public static string? Get(string ext, string key) => Pairs(ext).Where(p => p.Key == key).Select(p => p.Value).FirstOrDefault();
+    public static string? Get(string ext, string key) => Find(ext, key, out int start, out int length) ? ext.Substring(start, length) : null;
+
+    // where the value of the first mark with a key stands in an extension text, read as Pairs reads it (an entry without '=' has an empty value),
+    // without making the pairs: a note step asks the chord of every note, and the lists made per ask were half of all memory a rebuild made
+    private static bool Find(string ext, string key, out int start, out int length)
+    {
+        int at = 0;
+        while (at < ext.Length)
+        {
+            int end = ext.IndexOf(';', at);
+            if (end < 0) end = ext.Length;
+            if (end > at)
+            {
+                int eq = ext.IndexOf('=', at, end - at);
+                int keyEnd = eq < 0 ? end : eq;
+                if (ext.AsSpan(at, keyEnd - at).SequenceEqual(key))
+                {
+                    start = eq < 0 ? end : eq + 1;
+                    length = end - start;
+                    return true;
+                }
+            }
+
+            at = end + 1;
+        }
+
+        start = 0;
+        length = 0;
+        return false;
+    }
 
     /// <summary>Sets or removes a mark. The other marks stay as they were; a new one goes to its place in the written order.</summary>
     /// <param name="ext">The text.</param>
@@ -86,7 +115,8 @@ public static class NoteMarks
     /// <param name="note">The note.</param>
     /// <returns>The chord number.</returns>
     public static int ChordOf(PipeNote note) =>
-        int.TryParse(Get(note.Ext, "chord"), NumberStyles.None, CultureInfo.InvariantCulture, out int id) && id > 0 ? id : 0;
+        Find(note.Ext, "chord", out int start, out int length)
+        && int.TryParse(note.Ext.AsSpan(start, length), NumberStyles.None, CultureInfo.InvariantCulture, out int id) && id > 0 ? id : 0;
 
     /// <summary>The key that says which notes belong together for a step that works on chords: the chord mark, or the start when there is none.</summary>
     /// <param name="note">The note.</param>

@@ -67,6 +67,21 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
     /// </summary>
     private static IReadOnlyList<RenderOutput>? FloatOf(RenderRequest r)
     {
+        if (FloatPlaced(r) is not { } placed) return null;
+        int length = r.BarCount * r.SamplesPerBar;
+        byte[] audio = FloatTake.Encode(placed.Left, placed.Right, r.SampleRate);
+        byte[] silent = FloatTake.Encode(new float[length], placed.Right is null ? null : new float[length], r.SampleRate);
+        return [new RenderOutput("audio", audio), new RenderOutput("body", audio), new RenderOutput("loop-region", silent)];
+    }
+
+    /// <summary>
+    /// The placed floats of the float path (<see cref="FloatOf"/>): what Build encodes as the float take, and what the live twin plays. Null when the file takes the 16-bit way.
+    /// The file is read here, so a twin makes it off the audio thread.
+    /// </summary>
+    /// <param name="r">The request.</param>
+    /// <returns>The left (or only) channel and the right one of a stereo file, or null.</returns>
+    internal static (float[] Left, float[]? Right)? FloatPlaced(RenderRequest r)
+    {
         string Param(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
         if (Param("loop") == "on" || (AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.SamplesPerBar, r.BeatsPerBar) ?? 0) > 0) return null;
         string? path = FileOf(r.ProjectRoot, r.Block);
@@ -102,9 +117,25 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
 
         float[] left = Place(read.Left);
         float[]? right = read.Right is null ? null : Place(read.Right);
-        byte[] audio = FloatTake.Encode(left, right, r.SampleRate);
-        byte[] silent = FloatTake.Encode(new float[length], right is null ? null : new float[length], r.SampleRate);
-        return [new RenderOutput("audio", audio), new RenderOutput("body", audio), new RenderOutput("loop-region", silent)];
+        return (left, right);
+    }
+
+    /// <summary>The float take of an import-audio block as a function of the place (ample 3): the floats of <see cref="FloatPlaced"/>, read once.</summary>
+    /// <param name="Left">The left (or only) channel.</param>
+    /// <param name="Right">The right channel, or null for a mono file.</param>
+    internal sealed record FloatImportTake(float[] Left, float[]? Right) : IFloatFrameSource
+    {
+        /// <inheritdoc />
+        public int Channels => Right is null ? 1 : 2;
+
+        /// <inheritdoc />
+        public long Length => Left.Length;
+
+        /// <inheritdoc />
+        public short At(long frame, int channel) => FloatTake.Round(FloatAt(frame, channel));
+
+        /// <inheritdoc />
+        public float FloatAt(long frame, int channel) => (channel == 0 || Right is null ? Left : Right)[frame];
     }
 
     // Build's way of writing a placed channel: every place through the function the twin asks (W23)

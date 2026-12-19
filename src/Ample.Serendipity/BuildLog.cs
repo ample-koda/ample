@@ -270,6 +270,30 @@ public sealed class BuildRun
         }
     }
 
+    /// <summary>One block of the run as it stands.</summary>
+    /// <param name="Block">The block (<c>import/block</c> for a block of an imported song).</param>
+    /// <param name="State">"queued", "rendering", or its status when done.</param>
+    /// <param name="Fraction">How far it is, 0 to 1.</param>
+    /// <param name="Done">Whether it is done.</param>
+    public sealed record BlockState(string Block, string State, double Fraction, bool Done);
+
+    /// <summary>Every block the run heard of, in the order they first reported.</summary>
+    /// <returns>A copy.</returns>
+    public IReadOnlyList<BlockState> Blocks()
+    {
+        lock (log.Gate)
+        {
+            List<BlockState> all = new(order.Count);
+            foreach (string block in order)
+            {
+                var (state, fraction, done) = blocks[block];
+                all.Add(new BlockState(block, state, fraction, done));
+            }
+
+            return all;
+        }
+    }
+
     internal BuildProgress ProgressLocked()
     {
         int done = 0;

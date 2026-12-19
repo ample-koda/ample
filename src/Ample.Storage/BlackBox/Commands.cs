@@ -244,6 +244,7 @@ public sealed class SetSettingsCommand(ProjectSettings settings, ProjectSettings
             Ai = Equals(settings.Ai, was.Ai) ? current.Ai : settings.Ai,
             BuildParallelism = settings.BuildParallelism == was.BuildParallelism ? current.BuildParallelism : settings.BuildParallelism,
             Pulse = Equals(settings.Pulse, was.Pulse) ? current.Pulse : settings.Pulse,
+            SafePluginMode = settings.SafePluginMode == was.SafePluginMode ? current.SafePluginMode : settings.SafePluginMode,
         };
     }
 

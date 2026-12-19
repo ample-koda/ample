@@ -353,6 +353,9 @@ public sealed class UiNamesTests
                 CheckNames(session, "PluginWindowUiTests.cs", "notes-a", null, "Plugin editor…", "Plugin editor · surge", "Plugin editor · lama", "Search",
                     "Search parameters");
                 // these play their song through the menus and read the status line and the board: they look up no name of a panel (said, and checked)
+                // the piano roll window, its strip and the write-out question open from Ctrl+Alt+P and a click: their names come after those actions
+                CheckNames(session, "RollFromCodeUiTests.cs", "melody", null, "Source editor", "written with melody", "Write as notes", "Write 4 notes",
+                    "Write the clip as notes?");
                 NoPanelNames("CardMeterUiTests.cs");
                 NoPanelNames("PulseQuickPlayUiTests.cs");
                 // a UI test file with a Song constant needs a CheckNames call above (its block, editor and names after an action differ per file, so

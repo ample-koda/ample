@@ -7,6 +7,56 @@ public sealed class LcdStateTests
         new(mode, starting, playing, total, built, rec);
 
     [Fact]
+    public void In_Pulse_the_digits_show_live_when_only_a_normalize_still_measures_and_the_count_stays()
+    {
+        // Forever Electric, 2026-12-17: 108 of 109 blocks live, the one left a normalize that only measures; the owner: show it as live
+        LcdInfo measuring = new(PlayMode.Pulse, Starting: false, Playing: true, Total: 109, Built: 108, Recording: false, OnlyMeasures: true);
+        LcdVisual asLive = LcdStateRules.Map(measuring);
+        Assert.False(asLive.DigitsAmber);   // only a normalize still measures: as live as it gets
+        Assert.Equal("Plays 108/109", asLive.Words);
+        Assert.Contains("Live; a normalize still measures its input", LcdStateRules.Hint(measuring, asLive, "0:12.000"), StringComparison.Ordinal);
+        Assert.True(LcdStateRules.Map(measuring with { OnlyMeasures = false }).DigitsAmber);
+        Assert.True(LcdStateRules.Map(measuring with { Mode = PlayMode.Fuse }).DigitsAmber);
+    }
+
+    [Fact]
+    public void A_live_branch_behind_turns_the_digits_red_while_it_plays_and_says_why()
+    {
+        LcdInfo behind = Info(PlayMode.Pulse) with { Behind = true };
+        LcdVisual v = LcdStateRules.Map(behind);
+        Assert.True(v.DigitsRed);
+        Assert.Contains("Behind: the PC is too slow", LcdStateRules.Hint(behind, v, "0:12.000"), StringComparison.Ordinal);
+        Assert.False(LcdStateRules.Map(behind with { Playing = false }).DigitsRed);
+        Assert.False(LcdStateRules.Map(Info(PlayMode.Pulse)).DigitsRed);
+    }
+
+    [Fact]
+    public void The_red_comes_with_a_new_miss_and_stays_two_seconds()
+    {
+        BehindLight light = new();
+        Assert.False(light.Update(40, TimeSpan.FromSeconds(10)));   // the misses of earlier playbacks are no miss now
+        Assert.False(light.Update(40, TimeSpan.FromSeconds(11)));
+        Assert.True(light.Update(41, TimeSpan.FromSeconds(12)));
+        Assert.True(light.Update(41, TimeSpan.FromSeconds(13.9)));
+        Assert.False(light.Update(41, TimeSpan.FromSeconds(14)));
+        Assert.True(light.Update(45, TimeSpan.FromSeconds(15)));
+    }
+
+    [Fact]
+    public void Red_digits_take_the_red_of_the_bar()
+    {
+        WpfThread.Run(() =>
+        {
+            TransportLcd lcd = new();
+            System.Windows.Controls.TextBlock digits = (System.Windows.Controls.TextBlock)lcd.DigitsBox;
+            lcd.ShowState(LcdStateRules.Map(Info(PlayMode.Pulse) with { Behind = true }), []);
+            Assert.Same(lcd.FindResource("BarRecDot"), digits.Foreground);
+            lcd.ShowState(LcdStateRules.Map(Info(PlayMode.Pulse)), []);
+            Assert.Same(lcd.FindResource("BarDigits"), digits.Foreground);
+        });
+    }
+
+    [Fact]
     public void Playing_with_every_block_built_shows_nothing_special()
     {
         LcdVisual v = LcdStateRules.Map(Info());

@@ -1,5 +1,5 @@
 # Schema/routing example only: the bundled ACE-Step plugin does not currently declare a choir renderer.
-composition "Choir preview boundary" { ample 1  tempo 96  master-seed 20261017 }
+composition "Choir preview boundary" { ample 3  takes 16  tempo 96  master-seed 20261017 }
 
 settings { acestep.backend server }
 
@@ -24,5 +24,6 @@ chorus local_width {
 }
 
 master output {
+  tail off
   from local_width.audio -> audio
 }

@@ -374,7 +374,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
 
         (int line, int col) = Pos(p);
         AmpleDocument parsed = d.Parse(spec);
-        string? text = Queries.HoverAt(parsed, spec, line, col);
+        string? text = Queries.HoverAt(parsed, spec, line, col, settingHints);
         if (text is null) return null;
         // the details of a value for the editors of AMPLE (web, Remix): an extra field that other clients ignore
         ValueDetail? detail = Queries.ValueDetailAt(parsed, spec, line, col);

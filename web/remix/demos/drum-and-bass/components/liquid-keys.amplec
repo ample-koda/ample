@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, airy electric piano chords out. */
 #[DisplayName("Liquid keys")]
 #[Category("Drum and bass")]
@@ -25,7 +25,7 @@ component koda.dnb.liquidKeys version 1.0.0 current {
 
   process {
     emit notes
-      |> piano()
+      |> piano(ties=restrike, math="ample-legacy-v0.2.2")
       |> chorus(depth=4ms, period=2400ms, mix=40)
       |> reverb(size=60%, decay=55%, mix=24%)
       |> gain(level)

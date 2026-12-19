@@ -382,6 +382,12 @@ internal sealed class PlannerShared
     /// <summary>Gets the gain a talkbox with level matched gives its whole voice (the take of its modulator), per block, or null for a silent voice.</summary>
     public Memo<string, float?> TalkBoxGains { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the analysis of the whole input of a normalize (its peak and loudness), per block.</summary>
+    public Memo<string, Ample.Audio.Streaming.NormalizeAnalysis> Analyses { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the input a denoise learns its noise floor from (the whole take of its input), per block.</summary>
+    public Memo<string, Ample.Audio.Streaming.DenoiseInput> Floors { get; } = new(StringComparer.Ordinal);
+
     public Memo<string, bool> Stateful { get; } = new(StringComparer.Ordinal);
 
     public Memo<string, bool> StateFree { get; } = new(StringComparer.Ordinal);

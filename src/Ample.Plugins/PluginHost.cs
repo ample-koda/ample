@@ -242,10 +242,11 @@ public sealed class PluginHost(ISecretProvider? secrets = null, long maxMessageB
 
     /// <summary>What the plugins accept in a song's <c>settings</c> line, read from their settings schemas (name, description, list of values, default).</summary>
     /// <param name="plugins">The plugins found.</param>
+    /// <remarks>The test plugins of the repository (echo, flaky) are left out.</remarks>
     public static IReadOnlyList<Ample.Language.SettingHint> SettingHints(IEnumerable<DiscoveredPlugin> plugins)
     {
         List<Ample.Language.SettingHint> hints = [];
-        foreach (DiscoveredPlugin plugin in plugins)
+        foreach (DiscoveredPlugin plugin in plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo")))
         {
             try
             {
@@ -260,9 +261,9 @@ public sealed class PluginHost(ISecretProvider? secrets = null, long maxMessageB
                     if (MachineSettings.Names(plugin.Manifest).Contains(property.Name)) continue;   // never a song's to set
 
                     JsonElement p = property.Value;
-                    string detail = p.TryGetProperty("description", out JsonElement d) && d.ValueKind == JsonValueKind.String ? d.GetString()! : property.Name;
-                    int stop = detail.IndexOf(". ", StringComparison.Ordinal);
-                    detail = stop > 0 ? detail[..(stop + 1)] : detail;
+                    string whole = p.TryGetProperty("description", out JsonElement d) && d.ValueKind == JsonValueKind.String ? d.GetString()! : property.Name;
+                    int stop = whole.IndexOf(". ", StringComparison.Ordinal);
+                    string detail = stop > 0 ? whole[..(stop + 1)] : whole;
                     List<string> options = p.TryGetProperty("enum", out JsonElement e) && e.ValueKind == JsonValueKind.Array ? [.. e.EnumerateArray().Select(x => x.ToString())] : [];
                     if (options.Count == 0 && p.TryGetProperty("type", out JsonElement t) && t.GetString() == "boolean")
                     {
@@ -270,7 +271,11 @@ public sealed class PluginHost(ISecretProvider? secrets = null, long maxMessageB
                     }
 
                     string def = p.TryGetProperty("default", out JsonElement v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : string.Empty;
-                    hints.Add(new Ample.Language.SettingHint(plugin.Manifest.Id + "." + property.Name, detail, options, def));
+                    hints.Add(new Ample.Language.SettingHint(plugin.Manifest.Id + "." + property.Name, detail, options, def)
+                    {
+                        Text = whole,
+                        OptionTexts = OptionTexts(p, options),
+                    });
                 }
             }
             catch (JsonException)
@@ -280,6 +285,21 @@ public sealed class PluginHost(ISecretProvider? secrets = null, long maxMessageB
         }
 
         return hints;
+    }
+
+    // what each value does: "enumDescriptions" next to "enum" (as editors read a settings schema), one text per value in the same order
+    private static Dictionary<string, string>? OptionTexts(JsonElement property, List<string> options)
+    {
+        if (!property.TryGetProperty("enumDescriptions", out JsonElement texts) || texts.ValueKind != JsonValueKind.Array) return null;
+        Dictionary<string, string> said = new(StringComparer.Ordinal);
+        int i = 0;
+        foreach (JsonElement text in texts.EnumerateArray())
+        {
+            if (i < options.Count && text.ValueKind == JsonValueKind.String && text.GetString() is { Length: > 0 } s) said[options[i]] = s;
+            i++;
+        }
+
+        return said.Count == 0 ? null : said;
     }
 
     /// <summary>Finds plugins in the folders (each plugin is a subfolder with a <c>plugin.json</c>); problems are returned, not thrown.</summary>

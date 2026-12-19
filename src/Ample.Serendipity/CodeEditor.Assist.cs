@@ -54,6 +54,15 @@ public sealed partial class CodeEditor
     /// <summary>The person asks Koda about the text that is selected (or the line the caret is on).</summary>
     public event Action? AskKodaRequested;
 
+    /// <summary>Gets or sets what the document offers for a line (1 first) among the quick actions: making the computed notes of a clip editable.</summary>
+    public Func<int, IReadOnlyList<(string Title, Action Run)>>? ClipNoteActions { get; set; }
+
+    /// <summary>Raised when the person asks for the piano roll of the block at a line (1 first).</summary>
+    public event Action<int>? OpenRollRequested;
+
+    /// <summary>Gets or sets the menu item that opens the notes of the block at a line (1 first): Open in Piano Roll, Open in Patterns View for drums, or null (none).</summary>
+    public Func<int, string?>? NotesEditorAt { get; set; }
+
     /// <summary>Gets or sets how many problems are ignored for this session (the menu shows "Show ignored (n)").</summary>
     public int IgnoredCount { get; set; }
 
@@ -90,6 +99,7 @@ public sealed partial class CodeEditor
             case "quick-actions" or "quick-actions-alt": ShowActions(); return true;
             case "format": FormatDocument(); return true;
             case "show-on-board": FollowLink(editor.CaretOffset); return true;
+            case "roll-at-caret": OpenRollRequested?.Invoke(Caret().Line); return true;
             case "suppress-here" or "ignore-session":
                 {
                     (int line, _) = Caret();
@@ -324,6 +334,11 @@ public sealed partial class CodeEditor
         Item("Go to Definition", "go-definition", GoToDefinition, language);
         Item("Find All References", "find-references", FindReferences, language);
         Item("Show Block on the Board", "show-on-board", () => FollowLink(editor.CaretOffset), language);
+        if ((NotesEditorAt is null ? "Open in Piano Roll" : NotesEditorAt(Caret().Line)) is { } notesEditor)
+        {
+            Item(notesEditor, "roll-at-caret", () => OpenRollRequested?.Invoke(Caret().Line), language);
+        }
+
         Item("Rename…", "rename", StartRename, language && !IsReadOnly);
         if (quick.Count == 0) Item("Quick Actions…", "quick-actions", ShowActions, language && !IsReadOnly);
         Item("Show Suggestions", "complete", () => OpenCompletion(explicitly: true), language && !IsReadOnly);
@@ -714,6 +729,7 @@ public sealed partial class CodeEditor
         }
 
         foreach ((string title, Action run) in NoteViewActions(line)) items.Add(new QuickItem(title, run, false, false));
+        foreach ((string title, Action run) in ClipNoteActions?.Invoke(line) ?? []) items.Add(new QuickItem(title, run, false, false));
         quiet = QuietProblems(first, last);
         return items;
     }
@@ -755,7 +771,44 @@ public sealed partial class CodeEditor
     private void RunAction(CodeAction action)
     {
         if (!MayRun(action.Items, action.Question, editor.TextArea.Caret.Line)) return;
+        if (action.Check is { } check)
+        {
+            RunChecked(action.Title, check);
+            return;
+        }
+
         TextReplaced?.Invoke(action.NewText, action.Title + ".");
+    }
+
+    // a migration is checked when it is chosen (the parse of the migrated song is left out while typing): off the UI thread, then made only when the check
+    // passed and the text is still the one it was checked for
+    private async void RunChecked(string title, Func<(Fix? Fix, string? Reason)> check)
+    {
+        string before = editor.Text;
+        AssistStatus?.Invoke("Checking the migration\u2026");
+        (Fix? Fix, string? Reason) found;
+        try
+        {
+            found = await Task.Run(check);
+        }
+        catch (InvalidOperationException e)
+        {
+            found = (null, e.Message);
+        }
+
+        if (!string.Equals(editor.Text, before, StringComparison.Ordinal))
+        {
+            AssistStatus?.Invoke("The text changed during the check: nothing was migrated.");
+            return;
+        }
+
+        if (found.Fix is not { } fix || SongLanguage.ApplyFix(before, fix) is not { } fixedText)
+        {
+            AssistStatus?.Invoke(found.Reason ?? "No migration for this text.");
+            return;
+        }
+
+        TextReplaced?.Invoke(fixedText, title + ".");
     }
 
     private void ShowActions()
@@ -1071,6 +1124,13 @@ public sealed partial class CodeEditor
         List<Fix> fixes = IsReadOnly ? [] : [.. new[] { d.Fix }.OfType<Fix>().Concat(d.Alternatives ?? [])];
         void ApplyOne(Fix chosen)
         {
+            if (chosen.Unchecked && Assist?.MigrationFix is { } migrate)
+            {
+                string text = editor.Text;
+                RunChecked(chosen.Label, () => migrate(text));
+                return;
+            }
+
             if (SongLanguage.ApplyFix(editor.Text, chosen) is { } fixedText) TextReplaced?.Invoke(fixedText, chosen.Label + ".");
             else AssistStatus?.Invoke("The fix no longer fits the text: the problem is checked again.");
         }

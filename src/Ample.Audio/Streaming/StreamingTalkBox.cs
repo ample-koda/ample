@@ -15,7 +15,7 @@ public static partial class StreamingEffects
     private static IStreamingEffect? TalkBoxTwin(Func<string, string> text, int sampleRate, int channels, bool keyed, bool approximate, bool off, StreamTiming? timing = null)
     {
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
-        if (off) return new PassStream("talkbox");
+        if (off) return Pass("talkbox", timing);
         if (!keyed || TalkBoxAutomated(T)) return null;
         bool raw = T("level") == "raw";
         if (!raw && !approximate) return null;
@@ -38,16 +38,17 @@ public static partial class StreamingEffects
     /// <param name="sampleRate">The rate.</param>
     /// <param name="channels">The channels.</param>
     /// <param name="voiceGain">The measured gain, or null for a silent voice (it stays as it is).</param>
+    /// <param name="timing">Where the take sits in the song (its take mode: ample 3 reads and gives floats), or null.</param>
     /// <returns>The effect, or null.</returns>
-    public static IStreamingEffect? TalkBoxMeasured(Func<string, string> text, int sampleRate, int channels, float? voiceGain)
+    public static IStreamingEffect? TalkBoxMeasured(Func<string, string> text, int sampleRate, int channels, float? voiceGain, StreamTiming? timing = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         if (Automation.Is(T("enabled"))) return null;
-        if (T("enabled") == "off") return new PassStream("talkbox");
+        if (T("enabled") == "off") return Pass("talkbox", timing);
         if (TalkBoxAutomated(T)) return null;
         float gain = T("level") == "raw" ? 1f : voiceGain ?? 1f;
-        return new TalkBoxStream(TalkBox.Settings.Of(T), sampleRate, Math.Clamp(channels, 1, 2), Ceiling(T), gain);
+        return new TalkBoxStream(TalkBox.Settings.Of(T), sampleRate, Math.Clamp(channels, 1, 2), Ceiling(T), gain) { Floats = FloatsOf("talkbox", timing) };
     }
 
     /// <summary>

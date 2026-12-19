@@ -1,4 +1,4 @@
-> Status (2026-10-02): design sketch from a brainstorm. Nothing here is built or tested.
+> Status (2026-12-18): partly built. Built: lines (`ample fork`, `ample go`), `ample checkpoint`, locked tags (`ample tag`), `ample peek`, `ample promote`, `ample drop`, `ample cleanup`, `ample history` and the history and branch screens of the web UI. Details below that `ample --help` and [the web UI](web-ui.md) do not show (for example the credentials timeline, studio and garage, and the Git mirror details) are design until a page of the CHANGELOG says otherwise.
 
 # History v1: branches and promote (mock)
 

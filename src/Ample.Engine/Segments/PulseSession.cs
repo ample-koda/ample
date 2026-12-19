@@ -223,13 +223,31 @@ public sealed class PulseSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(doc);
         Ample.Audio.Engine.FloatMode mode = Ample.Audio.Engine.TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
-        return [.. doc.Blocks.Where(b => !b.Skipped && b.Name != master && heard.Contains(b.Name) && Ample.Audio.Engine.TakePrecision.MakesFloat(b, mode)).Select(b => b.Name)];
+        int version = Ample.Language.AmpleVersions.Of(doc.Project);
+        Dictionary<string, BlockNode> byName = doc.Blocks.GroupBy(b => b.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        // ample 3: an eq, bitcrusher, filter, deesser, width or duck is a float take only after a float take (Build keeps v0.3.0 here)
+        bool Floats(BlockNode b, int depth)
+        {
+            if (!Ample.Audio.Engine.TakePrecision.MakesFloat(b, mode)) return false;
+            if (!Ample.Audio.Engine.TakePrecision.NeedsFloatInput(b, version)) return true;
+            try
+            {
+                return depth < 64 && byName.TryGetValue(SegmentPlanner.Input(b).Block, out BlockNode? before) && Floats(before, depth + 1);
+            }
+            catch (NotSupportedException)
+            {
+                return false;
+            }
+        }
+
+        return [.. doc.Blocks.Where(b => !b.Skipped && b.Name != master && heard.Contains(b.Name) && Floats(b, 0)).Select(b => b.Name)];
     }
 
     /// <summary>
-    /// Why the segment modes cannot play a song with a normalize or denoise the master hears, or null: both need their whole input, and the planner has no
-    /// twin for them (<see cref="Ample.Audio.Streaming.StreamingEffects.Create"/> gives none), so Exact never had a
-    /// frame and Dynamic and Quick played an approximation without them. A normalize with <c>enabled off</c> passes its input on live and is played.
+    /// Why the segment modes cannot play a song with a normalize the master hears, or null. A normalize and a denoise are played from a measurement of their whole input
+    /// (<see cref="SegmentPlanner"/>, SegmentPlanner.Measured.cs); only a normalize with <c>limit on</c> has no live form (a look-ahead limiter over its whole input), so Exact
+    /// never had a frame of it and Dynamic and Quick played an approximation without it. A normalize with <c>enabled off</c> passes its input on and is played.
     /// </summary>
     /// <param name="doc">The song as the build reads it (<see cref="Ample.Language.AmpleVersions.ForBuild"/>).</param>
     /// <returns>The reason, naming the first such block the master hears, or null.</returns>
@@ -239,9 +257,13 @@ public sealed class PulseSession : IDisposable
         string? master = doc.Blocks.FirstOrDefault(b => b.Type == "master" && !b.Skipped)?.Name;
         if (master is null) return null;
         HashSet<string> heard = HeardFrom(doc, master);
-        BlockNode? measured = doc.Blocks.FirstOrDefault(b => !b.Skipped && heard.Contains(b.Name) && b.Type is "normalize" or "denoise"
-            && Ample.Audio.Streaming.StreamingEffects.Create(b.Type, name => b.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty, 44100, 2) is null);
-        return measured is null ? null : $"no normalize or denoise in Pulse ({measured.Name})";
+        foreach (BlockNode block in doc.Blocks.Where(b => !b.Skipped && heard.Contains(b.Name) && b.Type == "normalize"))
+        {
+            string Value(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
+            if (Ample.Audio.Streaming.StreamingEffects.MeasuredReason(block.Type, Value, false, 44100) is not null) return $"no normalize with limit on in Pulse ({block.Name})";
+        }
+
+        return null;
     }
 
     /// <summary>The name of the master whose tail the build makes (the last master that is not skipped, with <c>tail on</c>), or null.</summary>

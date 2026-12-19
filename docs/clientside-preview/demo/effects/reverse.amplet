@@ -1,4 +1,4 @@
-composition "Reverse preview" { ample 1  tempo 96  master-seed 17 }
+composition "Reverse preview" { ample 3  takes 16  tempo 96  master-seed 17 }
 
 midi-clip phrase {
   chords C Am F G
@@ -6,6 +6,7 @@ midi-clip phrase {
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave triangle
   gain -9 dB
   from phrase.notes -> notes
@@ -16,5 +17,6 @@ reverse swell {
 }
 
 master master {
+  tail off
   from swell.audio -> audio
 }

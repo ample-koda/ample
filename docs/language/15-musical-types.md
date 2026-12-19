@@ -1,6 +1,6 @@
 # 15. The musical type model (design, with the first part being built)
 
-**Status:** the parts M1-M4 below (typed catalogue, static checker, spans, typed completion) are built; the helper language of page 14 builds on them. Page 14 section 3 is the general type system, this page is the *musical vocabulary* on top of it.
+**Status (2026-12-18):** the parts M1-M4 below (typed catalogue, static checker, spans, typed completion) are built, and M5 (`Scale` value, named intervals, microtonal pitch bend) is not; the helper language of page 14 builds on them. Page 14 section 3 is the general type system, this page is the *musical vocabulary* on top of it.
 
 ## 1. Goal and non-goals
 

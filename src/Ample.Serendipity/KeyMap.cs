@@ -90,6 +90,7 @@ public static class KeyMap
         new("quick-actions-alt", "Quick actions and fixes (second keys)", "Alt+Enter", InText: false, EditorOnly: true),
         new("format", "Format document", "Shift+Alt+F", InText: false, EditorOnly: true),
         new("show-on-board", "Show the block on the board (Ctrl+click on its name)", string.Empty, InText: false, EditorOnly: true),
+        new("roll-at-caret", "Open the notes of the block at the caret: the piano roll window, or the patterns view of drums", "Ctrl+Alt+P", InText: false, EditorOnly: true),
         new("board-copy", "Copy blocks", "Ctrl+C", InText: false, InEditor: false, BoardOnly: true),
         new("board-cut", "Cut blocks", "Ctrl+X", InText: false, InEditor: false, BoardOnly: true),
         new("board-paste", "Paste blocks", "Ctrl+V", InText: false, InEditor: false, BoardOnly: true),

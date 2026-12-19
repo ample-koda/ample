@@ -441,10 +441,30 @@ public partial class MainWindow
     {
         if (Dock.ActiveContent is not IStudioDocument doc || ReferenceEquals(doc, activeDocument)) return;
         activeDocument?.FlushRedux();   // leaving a document ends what was typed in it
+        (activeDocument as SongDocument)?.StopRollPreview();   // and the Play of its roll
         activeDocument = doc;
         activation.Touch(doc.Path);   // the list of open files shows the one used last first (H3)
         ShowActive();
+        WarmNotesWhenIdle(doc);
     }
+
+    // the notes of the song that is chosen are made in the background once the window is idle, so Play in Pulse does not wait for them
+    private void WarmNotesWhenIdle(IStudioDocument doc)
+    {
+        if (doc is SongDocument song) WarmNotesWhenIdle(song);
+    }
+
+    private readonly WarmGate warmGate = new();
+
+    private void WarmNotesWhenIdle(SongDocument song) => Dispatcher.BeginInvoke(
+        System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+        () =>
+        {
+            if (!ReferenceEquals(activeDocument, song)) return;   // another song was chosen meanwhile
+            if (!warmGate.Ask(song, song.Text)) return;   // the same song and text again (a layout reset): its pass ran, and its status line must stay
+            // fire-and-forget-ok: WarmNotes catches and traces every failure itself; Play makes the notes when this did not
+            _ = FuseChainHost.Shared?.WarmNotes(song);
+        });
 
     /// <summary>Shows or hides the icons in the tabs of the open files, as the settings say.</summary>
     private void ApplyTabIcons()
@@ -613,6 +633,7 @@ public partial class MainWindow
         activeDocument = doc;
         activation.Touch(doc.Path);
         ShowActive();
+        WarmNotesWhenIdle(doc);   // the tab-change event that follows sees this document active already and does nothing
     }
 
     private LayoutDocument NewItem(IStudioDocument doc)
@@ -656,6 +677,7 @@ public partial class MainWindow
             item.IsSelected = true;
             item.IsActive = true;
             activeDocument = active;
+            WarmNotesWhenIdle(active);
         }
     }
 
@@ -669,6 +691,7 @@ public partial class MainWindow
             item.IsSelected = true;
             item.IsActive = true;
             activeDocument = doc;
+            WarmNotesWhenIdle(doc);
             return doc;
         }
 

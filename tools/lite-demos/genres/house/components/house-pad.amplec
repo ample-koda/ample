@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a warm slow pad out. */
 #[DisplayName("House pad")]
 #[Category("House")]
@@ -30,7 +30,7 @@ component koda.house.housePad version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="600 ms", decay="400 ms", sustain="80", release="900 ms")
+      |> synth(wave="saw", attack="600 ms", decay="400 ms", sustain="80", release="900 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> chorus(depth=5ms, period=2600ms, mix=45)
       |> reverb(size=70%, decay=65%, mix=30%)

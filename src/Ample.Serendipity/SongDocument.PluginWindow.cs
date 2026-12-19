@@ -15,7 +15,7 @@ namespace Ample.Serendipity;
 /// </summary>
 public sealed partial class SongDocument
 {
-    private readonly Dictionary<string, PluginWindowSession> pluginWindows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PluginEditorHandle> pluginWindows = new(StringComparer.Ordinal);
 
     private IEnumerable<(string Header, string Gesture, Action Run)> PluginWindowItems(BlockNode block)
     {
@@ -78,11 +78,25 @@ public sealed partial class SongDocument
                 owner = (long)await frame.ShowAndGetHandleAsync().ConfigureAwait(true);
             }
 
-            PluginWindowSession session;
+            PluginEditorHandle session;
             try
             {
-                session = await Task.Run(() => PluginWindowSession.OpenAsync(plugin, setup, title, owner, frame is not null, CancellationToken.None))
-                    .ConfigureAwait(true);
+                // the window opens in the process that plays the block when that plugin can (its edits then reach the sound there); else in a process of its own
+                PluginLiveSession? shared = await PluginEditorChoice.TryShareAsync(
+                    PluginLiveSessions.FindFor(ProjectRoot, block), title, owner, frame is not null, CancellationToken.None).ConfigureAwait(true);
+                if (shared is not null)
+                {
+                    session = PluginEditorHandle.OfShared(shared);
+                }
+                else
+                {
+                    PluginWindowSession window = await Task.Run(
+                        () => PluginWindowSession.OpenAsync(plugin, setup, title, owner, frame is not null, CancellationToken.None)).ConfigureAwait(true);
+                    window.FollowBlock(ProjectRoot, block);
+                    session = PluginEditorHandle.OfWindow(window);
+                }
+
+                StatusChanged?.Invoke(PluginEditorChoice.Words(shared is not null));
             }
             catch
             {
@@ -198,7 +212,7 @@ public sealed partial class SongDocument
         }
     }
 
-    private async Task KeepStateAsync(string block, PluginWindowSession session)
+    private async Task KeepStateAsync(string block, PluginEditorHandle session)
     {
         try
         {

@@ -9,6 +9,48 @@ namespace Ample.Audio.Engine;
 /// </summary>
 public static class NoteEvents
 {
+    /// <summary>The pressure written on single notes (0 through 100 percent, 0 = not written) at the frame each note starts, by the same rules as <see cref="Of"/>.</summary>
+    /// <param name="r">The request.</param>
+    /// <param name="length">The frames of the block.</param>
+    /// <returns>The frame of the note start, the pitch and the pressure in percent; a tied piece that continues a note has none.</returns>
+    public static List<(int At, int Note, int Pressure)> Pressures(RenderRequest r, int length)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        return r.Inputs.TryGetValue("notes", out byte[]? data) ? Pressures(data, r.ActiveBars, r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBar, length) : [];
+    }
+
+    /// <summary>The same as <see cref="Pressures(RenderRequest, int)"/> from the pieces of a request (so it can be tested without a whole request).</summary>
+    /// <param name="data">The JSON of the notes input.</param>
+    /// <param name="activeBars">The bars of the block that sound.</param>
+    /// <param name="firstBar">The first bar of the block.</param>
+    /// <param name="barCount">The bars of the block.</param>
+    /// <param name="samplesPerBar">The frames of a bar.</param>
+    /// <param name="beatsPerBar">The quarter notes in a bar.</param>
+    /// <param name="length">The frames of the block.</param>
+    /// <returns>The frame of the note start, the pitch and the pressure in percent.</returns>
+    public static List<(int At, int Note, int Pressure)> Pressures(
+        byte[] data, IReadOnlySet<int> activeBars, int firstBar, int barCount, int samplesPerBar, double beatsPerBar, int length)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(activeBars);
+        List<(int At, int Note, int Pressure)> found = [];
+        using JsonDocument doc = JsonDocument.Parse(data);
+        double perBeat = samplesPerBar / beatsPerBar;
+        foreach (JsonElement n in doc.RootElement.GetProperty("notes").EnumerateArray().Take(200_000))
+        {
+            int bar = n.GetProperty("bar").GetInt32();
+            if (!activeBars.Contains(bar) || bar < firstBar || bar >= firstBar + barCount) continue;
+            if (n.TryGetProperty("tie", out JsonElement t) && t.ValueKind == JsonValueKind.True) continue;
+            if (!n.TryGetProperty("pressure", out JsonElement p) || !p.TryGetInt32(out int percent) || percent <= 0) continue;
+            double beat = n.TryGetProperty("beat", out JsonElement b) ? b.GetDouble() : 0;
+            long start = ((long)(bar - firstBar) * samplesPerBar) + (long)Math.Round(beat * perBeat);
+            if (start < 0 || start >= length) continue;
+            found.Add(((int)start, Math.Clamp(n.GetProperty("pitch").GetInt32(), 0, 127), Math.Min(percent, 100)));
+        }
+
+        return found;
+    }
+
     /// <summary>The events of the notes input of <paramref name="r"/>, inside a block of <paramref name="length"/> frames.</summary>
     public static List<(int At, bool On, int Note, int Velocity)> Of(RenderRequest r, int length)
     {

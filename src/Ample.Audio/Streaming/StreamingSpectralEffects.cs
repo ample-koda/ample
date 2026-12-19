@@ -180,7 +180,7 @@ public static partial class StreamingEffects
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(impulse);
-        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off" || impulse.Passes) return new PassStream("convolution");
+        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off" || impulse.Passes) return Pass("convolution", timing);
         int partition = (int)Math.Clamp(ExtraEffect.NumberOf((text(ConvolutionPartition) ?? string.Empty).Trim(), 0), 0, MaxConvolutionBlock);
         IStreamingEffect made;
         if (partition > 0) made = new PartitionedConvolutionStream(impulse, Math.Clamp(channels, 1, 2), partition, FloatsOf("convolution", timing));
@@ -203,7 +203,7 @@ public static partial class StreamingEffects
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(input);
-        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off") return new PassStream("vocoder");
+        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off") return Pass("vocoder", timing);
         if (Engine.Vocoder.Settings.Of(text) != input.Settings) return null;   // the scales belong to other settings: measure again
         VocoderStream made = new(input, Math.Clamp(channels, 1, 2), timing, later is not null) { Floats = FloatsOf("vocoder", timing) };
         later?.When(measured =>
@@ -219,16 +219,16 @@ public static partial class StreamingEffects
         string start = T("start"), span = T("length"), shape = T("shape");
         LiveCurve? outCurve = LiveCurve.Of(Fades.Expression(false, start, span, shape), timing, v => v, fades: true);
         LiveCurve? inCurve = LiveCurve.Of(Fades.Expression(true, start, span, shape), timing, v => v, fades: true);
-        return outCurve is null || inCurve is null ? null : new CrossfadeStream(outCurve, inCurve, timing!, c);
+        return outCurve is null || inCurve is null ? null : new CrossfadeStream(outCurve, inCurve, timing!, c) { Floats = FloatsOf("crossfade", timing) };
     }
 
     // the cut without a loop: the stretch from its start plays from frame 0, so the twin reads its input that far ahead (a look-ahead of the start); a loop,
     // or the last seconds (which need the input's length), play from the take
-    private static CutStream? Cut(Func<string, string> T, int sampleRate, int c)
+    private static CutStream? Cut(Func<string, string> T, int sampleRate, int c, StreamTiming? timing)
     {
         if (T("loop") == "on" || AudioCut.Seconds(T("last")) is > 0) return null;
         (int from, int to) = AudioCut.Range(int.MaxValue, sampleRate, T("start"), T("end"), T("first"), T("last"));
-        return new CutStream(from, to, c);
+        return new CutStream(from, to, c) { Floats = FloatsOf("cut", timing) };
     }
 
     // the pitch curve as the delay-line approximation of a constant shift (W34) whose speed follows the curve; null past two octaves either way
@@ -252,9 +252,34 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The crossfade (W24): two inputs at the same take frames, each times its amount, summed and clipped as Build does.</summary>
-    private sealed class CrossfadeStream(LiveCurve outCurve, LiveCurve inCurve, StreamTiming timing, int channels) : IKeyedStreamingEffect
+    private sealed class CrossfadeStream(LiveCurve outCurve, LiveCurve inCurve, StreamTiming timing, int channels) : IFloatKeyedStreamingEffect
     {
         private long take;
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the build's float steps, nothing rounded or clipped.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame) => ProcessFloat(interleaved, [], frames, takeFrame);
+
+        // ample 3: a faded out and b faded in by the same amounts, summed in float as the build does
+        public void ProcessFloat(Span<float> interleaved, ReadOnlySpan<float> key, int frames, long takeFrame)
+        {
+            take = takeFrame + frames;
+            for (int f = 0; f < frames; f++)
+            {
+                long song = timing.SongSample(takeFrame + f);
+                float fadeOut = outCurve.At(song) / 32768f, fadeIn = inCurve.At(song) / 32768f;
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    int i = (f * channels) + ch;
+                    interleaved[i] = (interleaved[i] * fadeOut) + ((key.Length > i ? key[i] : 0f) * fadeIn);
+                }
+            }
+        }
 
         public string BlockType => "crossfade";
 
@@ -285,9 +310,28 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The cut without a loop (W24): output frame o is input frame o + start while that lies in the stretch, else silence; no state, so a seek is exact.</summary>
-    private sealed class CutStream(int from, int to, int channels) : IStreamingEffect
+    private sealed class CutStream(int from, int to, int channels) : IStreamingEffect, IFloatStreamingEffect
     {
         private long take;
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the build's float steps, nothing rounded or clipped.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame < 0) takeFrame = take;
+            take = takeFrame + frames;
+            for (int f = 0; f < frames; f++)
+            {
+                long at = takeFrame + f;
+                if (at >= from && at < to) continue;
+                for (int ch = 0; ch < channels; ch++) interleaved[(f * channels) + ch] = 0f;
+            }
+        }
 
         public string BlockType => "cut";
 

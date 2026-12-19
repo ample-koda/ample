@@ -1,6 +1,6 @@
 # 19 - Components
 
-Status: **being built**. A component is a reusable, typed block made of Notes code. It looks like a native block in the editor and the palette, and it stays transparent: its code is readable, its contract is typed, its versions are explicit, and a song always knows exactly which version of which code it used.
+Status (2026-12-18): **built**, except what section 11 ("Not in this version") lists. A component is a reusable, typed block made of Notes code. It looks like a native block in the editor and the palette, and it stays transparent: its code is readable, its contract is typed, its versions are explicit, and a song always knows exactly which version of which code it used.
 
 Two requirements shape the design:
 

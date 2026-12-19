@@ -279,7 +279,8 @@ public static class ModuleExpander
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(resolve);
-        AmpleDocument doc = Parser.Parse(songText, spec);
+        // only the uses and the links of the song are read here: its note pipelines and its migration are for the parse of the expanded song
+        AmpleDocument doc = Parser.Parse(songText, spec, new ParseOptions { Outline = true });
         string[] lines = songText.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         if (doc.Uses.Count == 0)
         {

@@ -74,6 +74,9 @@ public partial class MainWindow : Window
         AddPluginMenuItem();
         playTimer = new PlayClock(frameLoop, Environment.GetEnvironmentVariable("AMPLE_STUDIO_UI_LEGACY") == "1" ? ShowPosition : null);   // the old timer only to measure the difference
         using IDisposable? ctorRest = StartupTrace.Phase("constructor after InitializeComponent");
+#if DEBUG
+        AddSlowDownMenu();
+#endif
         AddEditorMenuItems();   // agent FI: templates, beats, samples and the editors of the chosen block (MainWindow.Editors.cs)
         // the docking panels' own colours, by the keys of their theme
         using (StartupTrace.Phase("retint the dock theme")) StudioTheme.RetintKeys(Dock, typeof(AvalonDock.Themes.VS2013.Themes.ResourceKeys));
@@ -111,6 +114,7 @@ public partial class MainWindow : Window
         };
 
         Ample.Audio.Engine.ScratchPool.BudgetBytes = settings.Playback.BackgroundBuildMemoryMb * 1024L * 1024;   // the pool of scratch arrays of the engine
+        Playback.FuseBranch.BackgroundMs = PlaybackSettings.RingMs(settings.Playback.StartBufferMs);   // the start buffer of Pulse: how far ahead a heavy branch renders
         Playback.PulseProject.BackgroundParallelism = settings.Playback.EffectiveBackgroundThreads();   // the setting; changed in Settings it applies at the next start
         Lcd.SeekMoved += target => { if (SeekPolicy.ScrubsLive(playModeNow, built is not null && !builds.ManualBusy)) SeekTo(target); };
         Lcd.SeekCommitted += SeekTo;
@@ -177,6 +181,7 @@ public partial class MainWindow : Window
             fileOpens.Next();
             foreach (IStudioDocument doc in OpenDocuments()) doc.Close();
             StopSolo();
+            Ample.Plugins.Standard.PluginLiveSessions.CloseAll();   // the plugin processes of every project end with the program
             soloAudio.Dispose();
             audio.Dispose();
             built?.Dispose();
@@ -937,6 +942,7 @@ public partial class MainWindow : Window
             CloseRedux();   // it reads the black box of the project that is closed
             sampleCheck?.Dispose();
             session?.RecordProject("Closed the project");
+            if (session is { } closing) Ample.Plugins.Standard.PluginLiveSessions.Forget(closing.ProjectRoot);   // the plugin processes of the closed project end
             session?.Dispose();   // Redux writes what is queued in the background (a project switch must not wait for it)
             session = next;
             NewSampleCheck(next);   // a song's sample files are checked when the person goes to it (MainWindow.SampleCheck.cs)
@@ -1393,18 +1399,40 @@ public partial class MainWindow : Window
     }
 
     // what the display says of the playback: the blocks Fuse and Pulse still make, a recording, live (LcdStateRules)
+    private readonly BehindLight behindLight = new();
+    private readonly SlowTakeWatch slowWatch = new();
+
+    // the setting "When the PC is too slow" is take: a ring that stuttered makes the heaviest block play its take from here on
+    private void TakeSlowRings()
+    {
+        FuseChainHost? host = FuseChainHost.Shared;
+        FuseWorkers? workers = FuseWorkers.ForStudio;
+        bool on = settings.Playback.WhenTooSlow == SlowChoices.Take && playModeNow == PlayMode.Pulse && host is { Playing: true } && workers is not null;
+        if (!slowWatch.Check(on, workers?.Stutters ?? 0)) return;
+        if (SlowPick.Heaviest([.. workers!.All.Select(r => (r.Block, r.CostPerSecond, r.Leaf))]) is { } block && host!.TakeSlow(block)) slowWatch.Restart();
+    }
+
+    private readonly System.Diagnostics.Stopwatch behindClock = System.Diagnostics.Stopwatch.StartNew();
+
     private void ShowLcdState(bool playing, bool starting)
     {
         List<BlockCell> cells = [];
+        bool onlyMeasures = false;
         if (FuseChainHost.Shared is { Playing: true } or { SegmentOpening: true })
         {
-            foreach (FuseKind kind in FuseChainHost.Shared!.States.Values)
+            IReadOnlyDictionary<string, string> measuring = FuseChainHost.Shared!.Measuring;
+            onlyMeasures = measuring.Count > 0;
+            foreach ((string block, FuseKind kind) in FuseChainHost.Shared!.States)
             {
                 cells.Add(kind == FuseKind.Rendering ? BlockCell.Building : kind == FuseKind.Stale ? BlockCell.Pending : BlockCell.Built);
+                if (kind is FuseKind.Rendering or FuseKind.Stale && !measuring.ContainsKey(block)) onlyMeasures = false;
             }
         }
 
-        LcdInfo info = new(playModeNow, starting, playing, cells.Count, cells.Count(c => c == BlockCell.Built), FuseChainHost.Shared is { Recording: true });
+        bool behind = behindLight.Update(FuseWorkers.ForStudio?.Misses ?? 0, behindClock.Elapsed);
+        FuseWorkers.Pressed = behind && playing;   // the background builds make room while the time is red
+        TakeSlowRings();
+        LcdInfo info = new(playModeNow, starting, playing, cells.Count, cells.Count(c => c == BlockCell.Built), FuseChainHost.Shared is { Recording: true }, behind, onlyMeasures);
         LcdVisual visual = LcdStateRules.Map(info);
         Lcd.ShowState(visual, cells);
         Hint.SetText(LcdFace(), LcdStateRules.Hint(info, visual, Lcd.PositionText));
@@ -1746,7 +1774,7 @@ public partial class MainWindow : Window
     /// <param name="seconds">The place.</param>
     private void SeekTo(double seconds)
     {
-        switch (SeekPolicy.RouteOf(FuseChainHost.Shared is { Playing: true }, audio.Playing, built is not null))
+        switch (SeekPolicy.RouteOf(FuseChainHost.Shared is { Playing: true } or { Making: true }, audio.Playing, built is not null))
         {
             case SeekPolicy.Route.Fuse:
                 FuseChainHost.Shared?.SeekSeconds(seconds);   // W13: plays on from there
@@ -1797,6 +1825,7 @@ public partial class MainWindow : Window
         sampleWatcher.Changed += paths =>
         {
             if (!ReferenceEquals(session, next)) return;
+            FuseChainHost.Shared?.FilesChanged();   // Pulse keeps a pass and controls per text: a changed file under the same text needs them again
             int stale = 0;
             foreach (SongDocument song in OpenDocuments().OfType<SongDocument>()) stale += song.FilesChanged(paths);
             if (stale > 0) Status.Text = $"{paths[0]}{(paths.Count > 1 ? $" and {paths.Count - 1} more" : "")} changed: {stale} block{(stale == 1 ? "" : "s")} out of date.";
@@ -2458,6 +2487,11 @@ public partial class MainWindow : Window
         // Escape during a mixer drag takes the drag back, not the global stop
         if (DragEscape.Route(e.Key, Mouse.Captured, () => Shortcut(e))) e.Handled = true;
     }
+
+    /// <summary>Runs the shortcut of a key pressed in a window of a song (the piano roll window): Ctrl+Z, Ctrl+Y and the others work there as in this window.</summary>
+    /// <param name="e">The key.</param>
+    /// <returns>True when a shortcut ran.</returns>
+    internal bool ShortcutFrom(KeyEventArgs e) => Shortcut(e);
 
     private bool Shortcut(KeyEventArgs e)
     {

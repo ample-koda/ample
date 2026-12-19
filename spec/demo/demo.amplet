@@ -1,4 +1,4 @@
-composition "Welcome to AMPLE" { ample 2  tempo 175  master-seed 175175 }
+composition "Welcome to AMPLE" { ample 3  takes 16  tempo 175  master-seed 175175 }
 
 # WELCOME TO AMPLE: the demo song every project starts with. 60 bars at 175 BPM (about 1:22).
 # Play it, change it, break it: this file can be edited as much as you like. For now it cannot be deleted (a project always has a song to open).
@@ -30,6 +30,7 @@ midi-clip piano_notes at 1 for 60 {
 }
 
 gm piano at 1 for 60 {
+  math ample-legacy-v0.2.2
   ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
@@ -48,6 +49,7 @@ midi-clip pad_notes at 1 for 60 {
 }
 
 synth pad at 1 for 60 {
+  math ample-legacy-v0.2.2
   ties ample-legacy-v0.1.32
   wave triangle
   attack 120 ms
@@ -68,6 +70,7 @@ midi-clip stab_notes at 1 for 60 {
 }
 
 synth stab at 1 for 60 {
+  math ample-legacy-v0.2.2
   tail 4bars
   ties ample-legacy-v0.1.32
   wave saw
@@ -92,6 +95,7 @@ midi-clip bass_notes at 1 for 60 {
 }
 
 synth bass at 1 for 60 {
+  math ample-legacy-v0.2.2
   tail 4bars
   ties ample-legacy-v0.1.32
   wave saw
@@ -125,6 +129,7 @@ midi-clip lead_notes at 1 for 60 {
 }
 
 synth lead at 1 for 60 {
+  math ample-legacy-v0.2.2
   tail 4bars
   ties ample-legacy-v0.1.32
   wave square
@@ -162,6 +167,7 @@ midi-clip drum_notes at 1 for 60 {
 }
 
 gm drums at 1 for 60 {
+  math ample-legacy-v0.2.2
   tail 4bars
   ties ample-legacy-v0.1.32
   file pack:musescore-general

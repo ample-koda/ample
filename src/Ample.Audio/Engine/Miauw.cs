@@ -34,8 +34,13 @@ internal sealed class Miauw
         ["say"] = 0,
     };
 
-    private readonly List<Voice> voices = [];
-    private readonly List<(int Note, int Velocity)> held = [];
+    private static readonly double[] VibratoCycles = [4, 3, 2, 1.5, 1];   // vibrato cycles per quarter note
+
+    // the voices are made up front and handed back when a note is gone: a note makes no garbage, so a live twin can start one on the audio thread
+    private readonly Voice[] spare = new Voice[MaxVoices + 2];
+    private int spares;
+    private readonly List<Voice> voices = new(MaxVoices + 1);
+    private readonly List<(int Note, int Velocity)> held = new(64);
     private readonly float[] delay = new float[1 << 14];
     private readonly int rate;
     private readonly double tempo;
@@ -51,6 +56,135 @@ internal sealed class Miauw
         rate = sampleRate;
         this.tempo = Math.Clamp(tempo, 20, 400);
         random = (uint)(seed * 2654435761u) | 1;
+        for (int i = 0; i < spare.Length; i++) spare[spares++] = new Voice();
+    }
+
+    private Dictionary<string, double>? initial;
+    private uint initialRandom;
+
+    /// <summary>Gets whether the two sides can differ: the chorus is on (a value or a curve).</summary>
+    internal bool IsStereo => p["chorus"] > 0 || sampleCurves.ContainsKey("chorus");
+
+    /// <summary>Remembers the values and the random stream as they are now (after <see cref="Set"/> and <see cref="Follow"/>), the state <see cref="Rewind"/> goes back to.</summary>
+    internal void Freeze()
+    {
+        initial = new Dictionary<string, double>(p, StringComparer.Ordinal);
+        stateKeys = [.. p.Keys];
+        initialRandom = random;
+    }
+
+    /// <summary>Back to the state of a new cat at its first frame (after <see cref="Freeze"/>): no voice, an empty chorus line, the first values and random number. Allocates nothing.</summary>
+    internal void Rewind()
+    {
+        foreach (Voice v in voices) Give(v);
+        voices.Clear();
+        held.Clear();
+        Array.Clear(delay);
+        write = 0;
+        chorusPhase = 0;
+        frame = 0;
+        random = initialRandom;
+        if (initial is null) return;
+        foreach (KeyValuePair<string, double> kv in initial) p[kv.Key] = kv.Value;
+    }
+
+    // every field of the cat, and what Rewind does with it:
+    //   p (the values)            back to the values of Freeze            voices, held       emptied (the voices go back to the pool)
+    //   delay, write              cleared, 0                              chorusPhase        0
+    //   frame                     0                                       random             the stream of Freeze
+    //   spare, spares             pool bookkeeping: every voice is back   rate, tempo        constants of the cat, not state
+    //   sampleCurves, noteCurves  the configuration (read only), kept     initial, initialRandom  what Rewind goes back to
+    // A State holds every field that changes while it renders: p, voices, held, the part of delay a read can reach, write, chorusPhase, frame and random.
+    private static readonly int TapFrames = 2200;   // the chorus taps read at most 0.021 s back (2,020 frames at 96 kHz) and one more for the interpolation
+    private string[]? stateKeys;
+
+    /// <summary>The whole state of a cat that renders (see the list above), in memory made once: <see cref="Save"/> and <see cref="Restore"/> allocate nothing.</summary>
+    internal sealed class State
+    {
+        internal readonly double[] Values = new double[16];
+        internal readonly Voice[] Voices = new Voice[MaxVoices + 1];
+        internal readonly (int Note, int Velocity)[] Held = new (int, int)[64];
+        internal readonly float[] Delay = new float[TapFrames];
+        internal int VoiceCount, HeldCount, Write, Frame;
+        internal double ChorusPhase;
+        internal uint Random;
+
+        internal State()
+        {
+            for (int i = 0; i < Voices.Length; i++) Voices[i] = new Voice();
+        }
+    }
+
+    /// <summary>Copies the state into <paramref name="into"/> (after <see cref="Freeze"/>); false when it does not fit (more held notes than the state keeps).</summary>
+    internal bool Save(State into)
+    {
+        if (held.Count > into.Held.Length || stateKeys is null || (rate * 0.021) + 3 > TapFrames) return false;
+        for (int i = 0; i < stateKeys.Length; i++) into.Values[i] = p[stateKeys[i]];
+        into.VoiceCount = voices.Count;
+        for (int i = 0; i < voices.Count; i++) into.Voices[i].CopyFrom(voices[i]);
+        into.HeldCount = held.Count;
+        for (int i = 0; i < held.Count; i++) into.Held[i] = held[i];
+        for (int i = 0; i < TapFrames; i++) into.Delay[i] = delay[(write - 1 - i) & (delay.Length - 1)];   // the newest frame first
+        into.Write = write;
+        into.Frame = frame;
+        into.ChorusPhase = chorusPhase;
+        into.Random = random;
+        return true;
+    }
+
+    /// <summary>Puts a saved state back: from here the cat renders as the cat that was saved did.</summary>
+    internal void Restore(State from)
+    {
+        foreach (Voice v in voices) Give(v);
+        voices.Clear();
+        held.Clear();
+        for (int i = 0; i < stateKeys!.Length; i++) p[stateKeys[i]] = from.Values[i];
+        for (int i = 0; i < from.VoiceCount; i++)
+        {
+            Voice v = Take(0, 1);
+            v.CopyFrom(from.Voices[i]);
+            voices.Add(v);
+        }
+
+        for (int i = 0; i < from.HeldCount; i++) held.Add(from.Held[i]);
+        Array.Clear(delay);
+        for (int i = 0; i < TapFrames; i++) delay[(from.Write - 1 - i) & (delay.Length - 1)] = from.Delay[i];
+        write = from.Write;
+        frame = from.Frame;
+        chorusPhase = from.ChorusPhase;
+        random = from.Random;
+    }
+
+    /// <summary>A second cat with the same values, curves (shared, read only) and random stream, for a thread that replays the take beside the one that plays.</summary>
+    internal Miauw Replica()
+    {
+        Miauw other = new(rate, tempo, 1);
+        foreach (KeyValuePair<string, double> kv in initial ?? p) other.p[kv.Key] = kv.Value;
+        foreach (KeyValuePair<string, double[]> kv in sampleCurves) other.sampleCurves[kv.Key] = kv.Value;
+        foreach (KeyValuePair<string, double[]> kv in noteCurves) other.noteCurves[kv.Key] = kv.Value;
+        other.random = initialRandom;
+        other.Freeze();
+        return other;
+    }
+
+    private Voice Take(int note, int velocity)
+    {
+        Voice v = spares > 0 ? spare[--spares] : new Voice();
+        v.Start(note, velocity);
+        return v;
+    }
+
+    private void Give(Voice v)
+    {
+        if (spares < spare.Length) spare[spares++] = v;
+    }
+
+    private void ForgetHeld(int note)
+    {
+        for (int i = held.Count - 1; i >= 0; i--)
+        {
+            if (held[i].Note == note) held.RemoveAt(i);
+        }
     }
 
     /// <summary>The parameters that exist, each with its default.</summary>
@@ -112,11 +246,16 @@ internal sealed class Miauw
             p[id] = curve[Math.Clamp(frame, 0, curve.Length - 1)];   // attack, decay and glide change from note to note, not inside a note
         }
 
-        held.RemoveAll(h => h.Note == note);
+        ForgetHeld(note);
         held.Add((note, velocity));
         if (p["poly"] < 0.5)
         {
-            Voice? sounding = voices.FirstOrDefault(v => !v.Released);
+            Voice? sounding = null;
+            for (int i = 0; i < voices.Count && sounding is null; i++)
+            {
+                if (!voices[i].Released) sounding = voices[i];
+            }
+
             if (sounding is not null)
             {
                 sounding.Target = note;   // legato: the pitch glides, the meow goes on
@@ -127,15 +266,22 @@ internal sealed class Miauw
             foreach (Voice v in voices) v.Released = true;
         }
 
-        if (voices.Count >= MaxVoices) voices.RemoveAt(0);
-        voices.Add(new Voice { Note = note, Target = note, Pitch = note, Velocity = Math.Clamp(velocity, 1, 127) / 127.0 });
+        if (voices.Count >= MaxVoices)
+        {
+            Give(voices[0]);
+            voices.RemoveAt(0);
+        }
+
+        voices.Add(Take(note, velocity));
     }
 
     internal void NoteOff(int note)
     {
-        held.RemoveAll(h => h.Note == note);
-        foreach (Voice v in voices.Where(v => v.Note == note && !v.Released))
+        ForgetHeld(note);
+        for (int k = 0; k < voices.Count; k++)
         {
+            Voice v = voices[k];
+            if (v.Note != note || v.Released) continue;
             if (p["poly"] < 0.5 && held.Count > 0)
             {
                 v.Note = held[^1].Note;
@@ -148,10 +294,16 @@ internal sealed class Miauw
     }
 
     /// <summary>Writes the next frames into <paramref name="left"/> and <paramref name="right"/> from <paramref name="from"/> up to (not including) <paramref name="to"/>.</summary>
-    internal void Render(double[] left, double[] right, int from, int to)
+    internal void Render(double[] left, double[] right, int from, int to) => Render(left, right, from, to, 0);
+
+    /// <summary>
+    /// The same as <see cref="Render(double[], double[], int, int)"/>, with the output written <paramref name="offset"/> frames earlier (frame <c>i</c> goes to
+    /// <c>left[i - offset]</c>); the curves are still read at the frame of the take. A live twin renders a small buffer at a time with it, chunk by chunk,
+    /// and gets the very values the whole render gives.
+    /// </summary>
+    internal void Render(double[] left, double[] right, int from, int to, int offset)
     {
-        double[] cycles = [4, 3, 2, 1.5, 1];   // vibrato cycles per quarter note
-        double vibratoHz = tempo / 60.0 * cycles[(int)Math.Round(p["speed"])];
+        double vibratoHz = tempo / 60.0 * VibratoCycles[(int)Math.Round(p["speed"])];
         double glide = p["glide"] <= 0 ? 1 : 1 - EngineMath.Exp(-1.0 / (p["glide"] * 0.12 * rate));
         for (int i = from; i < to; i++)
         {
@@ -165,7 +317,11 @@ internal sealed class Miauw
             {
                 Voice v = voices[k];
                 sum += Step(v, vibratoHz, glide);
-                if (v.Released && v.Level < 0.0002) voices.RemoveAt(k);
+                if (v.Released && v.Level < 0.0002)
+                {
+                    voices.RemoveAt(k);
+                    Give(v);
+                }
             }
 
             sum *= p["gain"] * 0.55;
@@ -174,8 +330,8 @@ internal sealed class Miauw
             double l = Tap(0.012 + (0.004 * EngineMath.Sin(2 * Math.PI * chorusPhase)));
             double r = Tap(0.017 + (0.004 * EngineMath.Sin(2 * Math.PI * (chorusPhase + 0.25))));
             double wet = p["chorus"] * 0.7;
-            left[i] = (float)EngineMath.Tanh(sum + (wet * (l - (sum * 0.3))));
-            right[i] = (float)EngineMath.Tanh(sum + (wet * (r - (sum * 0.3))));
+            left[i - offset] = (float)EngineMath.Tanh(sum + (wet * (l - (sum * 0.3))));
+            right[i - offset] = (float)EngineMath.Tanh(sum + (wet * (r - (sum * 0.3))));
             write = (write + 1) & (delay.Length - 1);
         }
     }
@@ -291,15 +447,18 @@ internal sealed class Miauw
         return (random / (double)uint.MaxValue * 2) - 1;
     }
 
+    private static readonly double[] PathAt = [0, 0.14, 0.42, 0.72, 1];
+
     private static double Path(double t, double a, double b, double c, double d, double e)
     {
-        ReadOnlySpan<double> at = [0, 0.14, 0.42, 0.72, 1];
-        ReadOnlySpan<double> value = [a, b, c, d, e];
+        // no array made here: this runs per voice and per frame on the audio thread (a collection expression of doubles is a new array on every call)
+        double[] at = PathAt;
         int i = 1;
         while (i < 4 && t > at[i]) i++;
         double x = Math.Clamp((t - at[i - 1]) / (at[i] - at[i - 1]), 0, 1);
         x = x * x * (3 - (2 * x));
-        return value[i - 1] + ((value[i] - value[i - 1]) * x);
+        double from = i switch { 1 => a, 2 => b, 3 => c, _ => d }, to = i switch { 1 => b, 2 => c, 3 => d, _ => e };
+        return from + ((to - from) * x);
     }
 
     private static double Blep(double phase, double step)
@@ -356,16 +515,56 @@ internal sealed class Miauw
         }
     }
 
-    private sealed class Voice
+    internal sealed class Voice
     {
         public int Note;
         public double Target, Pitch, Velocity, Phase, Level, Age, VibratoPhase, Fall, Sub;
         public bool Released;
         public Filter One, Two, Low, High;
+
+        /// <summary>Copies every field of another voice (a saved state).</summary>
+        public void CopyFrom(Voice o)
+        {
+            Note = o.Note;
+            Target = o.Target;
+            Pitch = o.Pitch;
+            Velocity = o.Velocity;
+            Phase = o.Phase;
+            Level = o.Level;
+            Age = o.Age;
+            VibratoPhase = o.VibratoPhase;
+            Fall = o.Fall;
+            Sub = o.Sub;
+            Released = o.Released;
+            One = o.One;
+            Two = o.Two;
+            Low = o.Low;
+            High = o.High;
+        }
+
+        /// <summary>Puts the voice in the state of a new one (a voice is reused: a note makes no garbage).</summary>
+        public void Start(int note, int velocity)
+        {
+            Note = note;
+            Target = note;
+            Pitch = note;
+            Velocity = Math.Clamp(velocity, 1, 127) / 127.0;
+            Phase = 0;
+            Level = 0;
+            Age = 0;
+            VibratoPhase = 0;
+            Fall = 0;
+            Sub = 0;
+            Released = false;
+            One = default;
+            Two = default;
+            Low = default;
+            High = default;
+        }
     }
 
     /// <summary>A state variable filter that stays stable up to a high cutoff (trapezoidal).</summary>
-    private struct Filter
+    internal struct Filter
     {
         private double s1, s2;
 
@@ -397,29 +596,47 @@ internal sealed class MiauwRenderer : IBlockRenderer
 
     public string Determinism => "machine-exact";
 
-    public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
-    {
-        string Text(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value is { Length: > 0 } v ? v : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
-        int length = checked(r.BarCount * r.SamplesPerBar);
-        if (Text("enabled").Trim().Trim('"') == "off")
-        {
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Silence(length, r.SampleRate, InstrumentOut.Floats("miauw", r), cancellationToken))]);
-        }
+    /// <summary>The text of a parameter of the block: its own line, else the template's default.</summary>
+    internal static string Text(RenderRequest r, string name) =>
+        r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value is { Length: > 0 } v ? v : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
 
+    /// <summary>The names of the parameters that can follow a curve; one list for the build and the live twin.</summary>
+    internal static readonly string[] CurveParameters = ["resonance", "vibrato", "gain", "meow", "bend", "speed", "chorus", "noise", "glide", "attack", "decay"];
+
+    /// <summary>
+    /// The cat of a block with its values and curves set, as the build plays it: one function for the build and the live twin (a curve per sample for the sound,
+    /// read at each note start for attack, decay and glide).
+    /// </summary>
+    /// <param name="r">The block.</param>
+    /// <param name="length">The frames of the take.</param>
+    /// <returns>The cat.</returns>
+    internal static Miauw MakeCat(RenderRequest r, int length)
+    {
         double tempo = 60.0 * r.SampleRate * r.BeatsPerBar / r.SamplesPerBar;
         Miauw cat = new(r.SampleRate, tempo, r.Seed & long.MaxValue);
-        foreach (string id in Miauw.Parameters) cat.Set(id, Text(id));
-        // a curve (auto, lfo or env) on a number parameter: per sample for the sound, at each note start for attack, decay and glide
-        foreach (string id in new[] { "resonance", "vibrato", "gain", "meow", "bend", "speed", "chorus", "noise", "glide", "attack", "decay" })
+        foreach (string id in Miauw.Parameters) cat.Set(id, Text(r, id));
+        foreach (string id in CurveParameters)
         {
             (double min, double max) = Miauw.RangeOf(id);
-            double[]? curve = CurveReader.PerSample(Text(id), r.SamplesPerBar, r.SampleRate, r.FirstBar, length, min, max);
+            double[]? curve = CurveReader.PerSample(Text(r, id), r.SamplesPerBar, r.SampleRate, r.FirstBar, length, min, max);
             if (curve is not null)
             {
                 cat.Follow(id, curve, perSample: id is not ("glide" or "attack" or "decay"));
             }
         }
 
+        return cat;
+    }
+
+    public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
+    {
+        int length = checked(r.BarCount * r.SamplesPerBar);
+        if (Text(r, "enabled").Trim().Trim('"') == "off")
+        {
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Silence(length, r.SampleRate, InstrumentOut.Floats("miauw", r), cancellationToken))]);
+        }
+
+        Miauw cat = MakeCat(r, length);
         double[] left = new double[length], right = new double[length];
         int done = 0;
         foreach ((int at, bool on, int note, int velocity) in NoteEvents.Of(r, length))

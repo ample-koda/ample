@@ -45,7 +45,7 @@ public sealed record StepEditorContext(
 /// value over the row), a velocity lane under each voice, the level, pan, swing, length, tune, Listen and choke of every voice, M, S and ✕; the kit's voices to add,
 /// presets, Clear and the loop; and the strum rows of the guitar with its patterns and sections. Every change writes the text parameters as one change of the song.
 /// </summary>
-public static class StepEditors
+public static partial class StepEditors
 {
     /// <summary>The voices offered to add when the kit's own list is not known.</summary>
     public static readonly IReadOnlyList<string> CommonVoices = ["kick", "snare", "hat", "hat-open", "clap", "rim", "tom-low", "tom-mid", "tom-high", "crash", "ride", "perc"];

@@ -106,7 +106,8 @@ public static class PlaybackCapabilities
             true,
             "Voices from compiled notes, exact; a gain curve, a choke group or a missing kit plays from its take. "
             + "A knob while it plays (P2): the next notes; the synth also glides gain and cutoff into the sounding notes."));
-        Add(2, "drum-voice sequencer", Stream(false, "Voices from compiled notes (plan/pulse-live P3); today the take plays."));
+        Add(2, "drum-voice", Stream(true, "Voices from compiled notes, exact."));
+        Add(2, "sequencer", Stream(true, FuseCapabilities.SequencerNote));
         Add(2, "modal", Stream(true, "Elements stepped a module block at a time from compiled notes, machine-exact as Build; an audio input plays its take."));
         Add(2, "macro", Stream(true, "The Plaits voices of the sequence and the build's resampler, exact; an audio or CV input or a user data file plays its take."));
         Add(2, "mda-piano", Stream(true, "The mda Piano stepped a frame at a time from compiled notes, exact as Build; a knob reaches the next notes."));

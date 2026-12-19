@@ -117,7 +117,19 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
     internal static void AddNotes(
         RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, double[] into, double[]? also = null)
     {
-        double[] sum = new double[into.Length];
+        double[] sum = WideNoteSum(r, noteData, map, sounds, into.Length);
+        for (int at = 0; at < sum.Length; at++)
+        {
+            if (sum[at] == 0) continue;
+            into[at] += sum[at];
+            if (also is not null) also[at] += sum[at];
+        }
+    }
+
+    // the notes of a float song summed in double, one value per frame of the take (the twin plays this very sum)
+    internal static double[] WideNoteSum(RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, int length)
+    {
+        double[] sum = new double[length];
         using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(noteData);
         double samplesPerBeat = r.SamplesPerBar / r.BeatsPerBar;
         foreach (System.Text.Json.JsonElement n in doc.RootElement.GetProperty("notes").EnumerateArray())
@@ -130,17 +142,12 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
             for (int i = 0; i < sound.Length; i++)
             {
                 long at = start + i;
-                if (at < 0 || at >= into.Length) continue;
+                if (at < 0 || at >= sum.Length) continue;
                 sum[at] += sound[i] * velocity;
             }
         }
 
-        for (int at = 0; at < sum.Length; at++)
-        {
-            if (sum[at] == 0) continue;
-            into[at] += sum[at];
-            if (also is not null) also[at] += sum[at];
-        }
+        return sum;
     }
 
     internal static async ValueTask<IReadOnlyList<RenderOutput>> WithWarnings(ValueTask<IReadOnlyList<RenderOutput>> played, IReadOnlyList<string> warnings)
@@ -170,7 +177,19 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
     internal static void AddNotes(
         RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, short[] into, short[]? also = null)
     {
-        int[] sum = new int[into.Length];
+        int[] sum = NoteSum(r, noteData, map, sounds, into.Length);
+        for (int at = 0; at < sum.Length; at++)
+        {
+            if (sum[at] == 0) continue;
+            into[at] = FixedAudio.Clip(into[at] + sum[at]);
+            if (also is not null) also[at] = FixedAudio.Clip(also[at] + sum[at]);
+        }
+    }
+
+    // the notes summed as integers (each hit rounded), one value per frame of the take (the twin plays this very sum)
+    internal static int[] NoteSum(RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, int length)
+    {
+        int[] sum = new int[length];
         using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(noteData);
         double samplesPerBeat = r.SamplesPerBar / r.BeatsPerBar;
         foreach (System.Text.Json.JsonElement n in doc.RootElement.GetProperty("notes").EnumerateArray())
@@ -183,17 +202,12 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
             for (int i = 0; i < sound.Length; i++)
             {
                 long at = start + i;
-                if (at < 0 || at >= into.Length) continue;
+                if (at < 0 || at >= sum.Length) continue;
                 sum[at] += (int)Math.Round(sound[i] * velocity);
             }
         }
 
-        for (int at = 0; at < sum.Length; at++)
-        {
-            if (sum[at] == 0) continue;
-            into[at] = FixedAudio.Clip(into[at] + sum[at]);
-            if (also is not null) also[at] = FixedAudio.Clip(also[at] + sum[at]);
-        }
+        return sum;
     }
 
     /// <summary>The kit of a <c>.ampledrum</c> file used as the <c>kit</c> of a drums block: the voices of the file, made with the seeds a drum-voice block gives the same voices.</summary>

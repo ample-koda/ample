@@ -64,7 +64,7 @@ public sealed partial class BlockGraphView
         double rest = Room - nameWidth - sep.WidthIncludingTrailingWhitespace;
         if (block.Length == 0 || rest < 14)
         {
-            dc.DrawText(main, new Point(input ? edge : edge - nameWidth, y));
+            DrawText(dc, main, new Point(input ? edge : edge - nameWidth, y));
             return;
         }
 
@@ -79,16 +79,16 @@ public sealed partial class BlockGraphView
         double low = main.Baseline - dim.Baseline;   // the smaller text sits on the same baseline
         if (input)
         {
-            dc.DrawText(main, new Point(edge, y));
-            dc.DrawText(sep, new Point(edge + nameWidth, y + low));
-            dc.DrawText(dim, new Point(edge + nameWidth + sep.WidthIncludingTrailingWhitespace, y + low));
+            DrawText(dc, main, new Point(edge, y));
+            DrawText(dc, sep, new Point(edge + nameWidth, y + low));
+            DrawText(dc, dim, new Point(edge + nameWidth + sep.WidthIncludingTrailingWhitespace, y + low));
             return;
         }
 
         double start = edge - nameWidth - sep.WidthIncludingTrailingWhitespace - dim.WidthIncludingTrailingWhitespace;
-        dc.DrawText(dim, new Point(start, y + low));
-        dc.DrawText(sep, new Point(start + dim.WidthIncludingTrailingWhitespace, y + low));
-        dc.DrawText(main, new Point(edge - nameWidth, y));
+        DrawText(dc, dim, new Point(start, y + low));
+        DrawText(dc, sep, new Point(start + dim.WidthIncludingTrailingWhitespace, y + low));
+        DrawText(dc, main, new Point(edge - nameWidth, y));
     }
 
     /// <summary>Raised when the arrow of a group card is clicked: the group, and whether its contents are to show.</summary>
@@ -117,25 +117,25 @@ public sealed partial class BlockGraphView
             FormattedText arrow = Text(node.Expanded ? "▾" : "▸", ButtonStyle, 20, dpi);
             Rect toggle = PowerRect(p);
             if (hoverButton2 == (node.Name, "contents")) dc.DrawRoundedRectangle(ButtonHover, null, toggle, 4, 4);
-            dc.DrawText(arrow, new Point(toggle.X + ((toggle.Width - arrow.WidthIncludingTrailingWhitespace) / 2), toggle.Y + ((toggle.Height - arrow.Height) / 2)));
+            DrawText(dc, arrow, new Point(toggle.X + ((toggle.Width - arrow.WidthIncludingTrailingWhitespace) / 2), toggle.Y + ((toggle.Height - arrow.Height) / 2)));
         }
 
         FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, card ? TitleStyle : TypeStyle, w - 60, dpi);
-        dc.DrawText(title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
+        DrawText(dc, title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
         if (!card) return;
         double ty = p.Y + BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2);
         int members = node.GroupMembers.Count;
         (int ins, int outs) = PortCounts(node);
         FormattedText count = Text($"{members} block{(members == 1 ? string.Empty : "s")} · {ins} in, {outs} out", TypeStyle, w - 96, dpi);
-        dc.DrawText(count, new Point(p.X + 10, ty - (count.Height / 2)));
+        DrawText(dc, count, new Point(p.X + 10, ty - (count.Height / 2)));
         Rect ports = PortsRect(p);
         dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "ports") ? ButtonHover : ButtonFill, WellPen, ports, 4, 4);
         FormattedText portsGlyph = Text(node.PortsCollapsed ? "⊞" : "⊟", ButtonStyle, 30, dpi);
-        dc.DrawText(portsGlyph, new Point(ports.X + ((ports.Width - portsGlyph.WidthIncludingTrailingWhitespace) / 2), ports.Y + ((ports.Height - portsGlyph.Height) / 2)));
+        DrawText(dc, portsGlyph, new Point(ports.X + ((ports.Width - portsGlyph.WidthIncludingTrailingWhitespace) / 2), ports.Y + ((ports.Height - portsGlyph.Height) / 2)));
         Rect open = SourceRect(p);
         dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "open") ? ButtonHover : ButtonFill, WellPen, open, 4, 4);
         FormattedText glyph = Text("⤢", ButtonStyle, 40, dpi);
-        dc.DrawText(glyph, new Point(open.X + ((open.Width - glyph.WidthIncludingTrailingWhitespace) / 2), open.Y + ((open.Height - glyph.Height) / 2)));
+        DrawText(dc, glyph, new Point(open.X + ((open.Width - glyph.WidthIncludingTrailingWhitespace) / 2), open.Y + ((open.Height - glyph.Height) / 2)));
         if (node.Expanded && node.PreviewBoxes.Count > 0)
         {
             Rect area = new(p.X + 8, box.Bottom - BlockGroups.PreviewHeight + 2, w - 16, BlockGroups.PreviewHeight - 10);
@@ -242,11 +242,15 @@ public sealed partial class BlockGraphView
         return FormattableString.Invariant($"{size}; {frame}; {perFrame / 1024.0:0} KB made per frame; managed heap {heap / 1048576.0:0.0} MB");
     }
 
-    private void DrawOnce()
+    private void DrawOnce() => DrawToDrawing();
+
+    /// <summary>Draws the board once into a drawing, as a frame on the screen draws it (measurements and tests).</summary>
+    /// <returns>The drawing.</returns>
+    internal DrawingGroup DrawToDrawing()
     {
-        DrawingVisual visual = new();
-        using DrawingContext dc = visual.RenderOpen();
-        RenderBoard(dc);
+        DrawingGroup drawing = new();
+        using (DrawingContext dc = drawing.Open()) RenderBoard(dc);
+        return drawing;
     }
 }
 

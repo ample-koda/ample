@@ -1,5 +1,5 @@
 # ACE voice synthesis stays on the configured server; this demo makes the vocal-only and local post-effect path explicit.
-composition "AI voice hybrid preview" { ample 1  tempo 96  master-seed 20261017 }
+composition "AI voice hybrid preview" { ample 3  takes 16  tempo 96  master-seed 20261017 }
 
 settings { acestep.backend server }
 
@@ -10,7 +10,7 @@ lyrics words {
 }
 
 mood-scene scene {
-  direction Intimate, warm, reassuring; a quiet close-mic lead that grows gently in the chorus.
+  direction "Intimate, warm, reassuring; a quiet close-mic lead that grows gently in the chorus."
 }
 
 midi-clip melody {
@@ -19,6 +19,7 @@ midi-clip melody {
 }
 
 ai-voice vocal at 1 for 8 {
+  math ample-legacy-v0.2.2
   voice Warm intimate lead vocal, clear English diction, restrained phrasing and no backing music.
   fit stretch
   steps 50
@@ -43,5 +44,6 @@ reverb local_space {
 }
 
 master output {
+  tail off
   from local_space.audio -> audio
 }

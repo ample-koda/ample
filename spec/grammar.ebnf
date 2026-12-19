@@ -1,9 +1,9 @@
-(* AMPLE source grammar, spec version 1.0 (provisional). One statement per line; blocks span lines.
+(* AMPLE source grammar, spec version 1.1 (provisional). One statement per line; blocks span lines.
    Notation: ISO-style EBNF; "..." terminals; [ ] optional; { } repetition; ( | ) choice; (* *) comment.
    The prose in docs/language/03-syntax.md contains the same grammar; validate-spec checks they are equal. *)
 
 file        = { line } ;
-line        = blank | comment | composition | features | settings | lint | layout | view | use | block ;
+line        = blank | comment | composition | features | settings | lint | layout | view | use | helper-decl | type-decl | const-decl | error-declaration | component | import-line | block ;   (* the declarations after use: at the start of a line, see below *)
 blank       = eol ;
 comment     = "#" , { any-char } , eol ;
 ignore      = "#" , "ample-ignore" , rule-code , { [ "," ] , rule-code } , eol ;
@@ -38,7 +38,8 @@ use-line    = blank | comment | parameter | from ;
 
 block       = block-header , "{" , eol , { block-line } , "}" , eol ;
 block-header = block-type , name , [ pinned-version ] , [ placement ] , { flag } , [ freeze ] ;
-block-type  = identifier ;
+block-type  = identifier | component-ref ;   (* a component instance is a block whose type is a component name: alex.notes.up@1.2 name { ... } *)
+component-ref = identifier , { "." , identifier } , [ "@" , [ "^" ] , version ] ;
 pinned-version = "pinned" , "@" , version ;
 version     = digit-run , { "." , digit-run } ;
 placement   = "at" , part , { "," , part } ;
@@ -47,9 +48,8 @@ flag        = "bake" | "lock" | "refresh" | "disabled" ;
 freeze      = "freeze" , ( "seeds" | "plan" ) ;
 block-line  = blank | comment | parameter | from | expanded-midi-notes | notes-expression | random-stream | embedded-sequence | drum-pattern ;
 expanded-midi-notes = "notes" , "{" , eol , { comment | midi-note | note-line } , "}" , eol ;
-notes-expression = "notes" , expression-text , eol , { { blank | comment } , "|>" , expression-text , eol } ;   (* a note pipeline: docs/language/12-note-pipelines.md; a pipe line continues the expression, so do braces and parentheses that are still open *)
-expression-text = { any-char-except-eol } ;
-random-stream = "random-stream" , whitespace , identifier , whitespace , expression-text , eol ;   (* a named random cursor of a clip: docs/language/13-randomness.md *)
+notes-expression = "notes" , expression , eol , { { blank | comment } , "|>" , pipe-stage , eol } ;   (* a note pipeline: docs/language/12-note-pipelines.md; a pipe line continues the expression, so do braces and parentheses that are still open; the expression may also be a plain list of note entries, 1:0:1:60:100 1:1:1:62:100 *)
+random-stream = "random-stream" , whitespace , identifier , whitespace , expression , eol ;   (* a named random cursor of a clip: docs/language/13-randomness.md *)
 embedded-sequence = "sequence" , "{" , eol , { sequence-line } , "}" , eol ;
 sequence-line = { any-char-except-eol } , eol ;
 drum-pattern = "pattern" , "{" , eol , { blank | comment | pattern-line } , "}" , eol ;   (* a drums block, ample 2: DrumPatternBlock *)
@@ -88,7 +88,7 @@ conditional   = if-head , body , { else-if-head , body } , [ else-head , body ] 
 if-head       = "if" , condition , "{" ;
 else-if-head  = "}" , "else" , "if" , condition , "{" ;
 else-head     = "}" , "else" , "{" ;
-condition     = "(" , expression , ")" | expression ;
+condition     = "(" , expression , ")" | binary ;
 
 (* A record literal: an immutable value with named fields, in the order written; a field is read with a dot (r.steps, r.inner.a). The type is Record. A record is never a recipe input: an operator cannot take one. *)
 record-literal = "{" , [ record-field , { "," , record-field } , [ "," ] ] , "}" ;
@@ -106,8 +106,8 @@ require-args      = expression , [ "," , expression ] , [ "," , "hint" , "=" , e
 
 (* throw raises an error: a message, an Error(...) or an error that was caught. try handles it; a try has a catch or a finally. A finally block cannot return, emit or throw. *)
 throw-statement = "throw" , ( "(" , expression , ")" | expression ) ;
-try-statement   = "try" , block , { catch-clause } , [ "finally" , block ] ;
-catch-clause    = "catch" , "(" , [ type-name ] , identifier , ")" , block ;
+try-statement   = "try" , code-block , { catch-clause } , [ "finally" , code-block ] ;
+catch-clause    = "catch" , "(" , [ type-name ] , identifier , ")" , code-block ;
 
 (* An error declaration: a kind of error with typed fields; one parent (Error by default); a field may be marked dynamic. It is made with the message first and the fields as named arguments. *)
 error-declaration = "error" , identifier , [ "extends" , identifier ] , "{" , [ error-field , { [ "," ] , error-field } ] , "}" ;
@@ -116,3 +116,72 @@ error-field       = [ "dynamic" ] , type-name , identifier ;
 (* assert is an observation: it never changes the music. With assertions off nothing of it is evaluated. *)
 assert-statement = "assert" , ( "(" , assert-args , ")" | assert-args ) ;
 assert-args      = expression , [ "," , expression ] ;
+
+(* Helpers, types and constants, from docs/language/14-helpers-types-and-dynamic.md. They stand at the start of a line, in a song or in a .amplec file; the order in the file never matters.
+   A declaration may run over several lines: it goes on while a brace or a parenthesis is open, or while the next line starts with "|>". *)
+helper-decl   = [ "dynamic" ] , "helper" , identifier , "(" , [ param , { "," , param } ] , ")" , [ "->" , type-name ] , [ "bake" , "as" , argument ] , code-block , eol ;   (* "bake as" only on a helper without parameters *)
+param         = type-name , identifier , [ "=" , argument ] ;
+type-decl     = "type" , identifier , "=" , type-name , { ( "|" | "or" ) , type-name } , eol ;   (* a closed union, file-local *)
+const-decl    = "let" , [ type-name ] , identifier , "=" , expression , eol ;   (* a file-wide constant *)
+type-name     = identifier , [ "<" , type-arg , ">" ] ;   (* Notes, Int, List<Int>, Range<Note>; a port or property type may also be Control<Hz> or end with ? *)
+type-arg      = type-name | unit ;
+
+(* The code of a helper and of a component process: statements in braces, one to a line or separated by ";". Two statements on one line need the ";" (a statement that ends with a block, like if or for, ends there by itself). *)
+code-block    = "{" , body , "}" ;
+body          = { blank | comment | statement , ( eol | ";" ) } ;
+statement     = let-statement | assign-statement | conditional | for-statement | repeat-statement | while-statement | return-statement | emit-statement | try-statement
+              | observe-statement | fail-statement | require-statement | throw-statement | assert-statement | expression-statement ;
+let-statement = ( ( "let" | "var" ) , [ type-name ] | type-name ) , identifier , "=" , expression ;   (* let is immutable, var is a mutable local; "Notes theme = x" without the word is a let *)
+assign-statement = identifier , "=" , expression ;   (* only a var changes *)
+for-statement = "for" , identifier , "in" , binary , [ ( ".." | "..=" ) , binary ] , code-block ;   (* a range, or a list or notes to walk over; ".." leaves the end out, "..=" counts it *)
+repeat-statement = "repeat" , binary , code-block ;
+while-statement = "while" , binary , [ "max" , binary , [ "stop" ] ] , code-block ;   (* the loop is bounded: without max the default limit holds; reaching it is an error unless "stop" is written *)
+return-statement = "return" , [ expression ] ;
+emit-statement = "emit" , expression , [ "->" , identifier ] ;   (* emit adds notes to the result of a helper that returns Notes; "-> output" names the output in the process of an audio component *)
+expression-statement = expression ;
+
+(* Expressions. Lowest binding first: the pipeline, then the conditional, then the binary operators, then the unary ones. *)
+expression    = ternary , { "|>" , pipe-stage } ;   (* x |> f(a) is f(x, a) *)
+ternary       = binary , [ "?" , expression , ":" , expression ] ;   (* right associative *)
+binary        = or-expr ;
+or-expr       = and-expr , { "||" , and-expr } ;
+and-expr      = compare-expr , { "&&" , compare-expr } ;
+compare-expr  = add-expr , { ( "==" | "!=" | "<" | ">" | "<=" | ">=" | "is" ) , add-expr } ;   (* after "is" comes a type name *)
+add-expr      = mul-expr , { ( "+" | "-" ) , mul-expr } ;
+mul-expr      = unary , { ( "*" | "/" | "%" ) , unary } ;
+unary         = ( "!" | "-" ) , unary | atom ;
+atom          = quantity | string | "true" | "false" | list | record-literal | bake-value | editable | reference | call | identifier | "(" , expression , ")" ;
+postfix       = { "." , identifier , [ "(" , [ argument , { "," , argument } ] , ")" ] } ;   (* a field, r.inner.a, or a method; it follows a reference, a record, a bool or a parenthesised expression *)
+quantity      = [ "+" ] , number , [ unit ] ;   (* 3, 0.5beat, 2bars, -4dB, 500ms, 25%; a signed number after a value is read as an addition or subtraction *)
+unit          = letter , { letter } | "%" ;
+list          = "[" , [ argument , { "," , argument } , [ "," ] ] , "]" | "[" , identifier , "]" ;   (* [name] is the symbol itself, used where a hyphenated name is ambiguous *)
+reference     = identifier , "." , identifier ;   (* block.output, as in theme.notes *)
+call          = identifier , "(" , [ argument , { "," , argument } ] , ")" ;
+argument      = identifier , "=" , argument | range | expression ;   (* interval=+7, a named argument *)
+range         = binary , ( ".." | "..=" ) , binary ;   (* ".." is half-open, "..=" includes the end *)
+pipe-stage    = call | bake-stage | audio-stage ;
+bake-stage    = "bake" , name , [ "{" , { any-char } , "}" ] ;   (* the note bake stage, see docs/language/12-note-pipelines.md *)
+bake-value    = "bake" , binary , "as" , binary , [ "#" , hash-text ] , [ "override" ] ;   (* a value bake, see docs/language/14-helpers-types-and-dynamic.md section 8 *)
+editable      = "editable" , "{" , { any-char } , "}" ;   (* notes the author edits by hand inside a derived value, see docs/language/12-note-pipelines.md *)
+
+(* A component file, docs/language/19-components.md. Its first line states the version; the rest is declarations. A song may hold the same declarations. *)
+component-file = { blank | comment } , ample-line , { blank | comment | component | helper-decl | type-decl | const-decl | error-declaration | import-line } ;
+ample-line    = "ample" , integer , eol ;   (* required, without it the error is AMP1118; a module file states it the same way *)
+import-line   = ( "import" | "reexport" ) , string , [ "as" , identifier ] , eol ;   (* see 19 section 5 *)
+component     = { doc-comment | attribute-line } , "component" , component-ref , { "version" , ( version | string ) | "current" | "id" , string } , "{" , eol , { component-line } , "}" , eol ;   (* the header may run over lines; version may also stand in the body *)
+doc-comment   = "/**" , { any-char } , "*/" ;   (* see 18 *)
+attribute-line = "#[" , attribute , { "," , attribute } , "]" , eol ;   (* only the built-in attributes exist, see 19 section 2 *)
+attribute     = identifier , [ "(" , [ value-text ] , ")" ] ;
+component-line = blank | comment | doc-comment | attribute-line | "id" , string , eol | "version" , ( version | string ) , eol | "current" , eol | "requires" , identifier , { [ "," ] , identifier } , eol
+              | port-decl | property-decl | process-decl | ui-decl | deprecated-decl | migrate-decl | seal-decl ;
+port-decl     = ( "input" | "output" ) , identifier , ":" , type-name , [ "?" ] , [ "{" , eol , { blank | comment | port-option } , "}" ] , eol ;   (* in this version a port is Notes, Audio or Control *)
+port-option   = ( "optional" , [ "true" | "false" ] | "fallback" , identifier ) , eol ;
+property-decl = [ "private" ] , [ "dynamic" ] , "property" , identifier , ":" , type-name , [ "=" , value-text ] , [ "{" , "editor" , identifier , "}" ] , eol ;   (* a default is required except for Notes *)
+process-decl  = "process" , code-block , eol ;   (* the body of a helper: the inputs and properties are its parameters; emit, return or the last expression give the output *)
+ui-decl       = "ui" , "{" , eol , { any-char-except-eol , eol } , "}" , eol ;   (* see 19 section 10 *)
+deprecated-decl = "deprecated" , "{" , eol , { ( "message" , string | "replacement" , name ) , eol } , "}" , eol ;
+migrate-decl  = "migrate" , ( [ version , "->" ] , version | "to" , version ) , "{" , eol , { any-char-except-eol , eol } , "}" , eol ;   (* see 19 section 6 *)
+seal-decl     = "seal" , "{" , eol , { any-char-except-eol , eol } , "}" , eol ;   (* written by the engine, never by hand; see 19 section 4 *)
+
+(* The process of an audio component is read by the grammar of a helper body, with two forms of its own: emit may name the output (emit-statement above), and a stage may be a processor or a nested component. *)
+audio-stage   = identifier , { "." , identifier } , [ "@" , version ] , "(" , [ argument , { "," , argument } ] , ")" ;   (* a processor, or a nested component like koda.fx.echo@1.0.0(...) *)

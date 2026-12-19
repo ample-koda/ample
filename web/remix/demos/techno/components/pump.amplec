@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** The sidechain pump: everything that goes through it ducks on every kick, so the music breathes with the beat. */
 #[DisplayName("Kick pump")]
 #[Category("Techno")]

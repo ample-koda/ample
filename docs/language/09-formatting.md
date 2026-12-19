@@ -2,7 +2,7 @@
 
 The output of the formatter is **the canonical form**. `ample fmt` rewrites a file to it; the language server's formatting does the same; the corpus (`../../spec-tests/format/` pairs and `roundtrip/` files) defines it by example.
 
-## Rules (spec 0.1)
+## Rules
 1. UTF-8, `\n` line endings, **no trailing whitespace**, exactly one final newline; a BOM is removed.
 2. **Indentation** is two spaces inside blocks; tabs are replaced.
 3. **Blank lines:** a run of blank lines collapses to one; blank lines inside a block are kept as one.

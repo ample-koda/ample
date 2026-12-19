@@ -36,6 +36,12 @@ public sealed record CodeAction(string Title, string NewText, bool Preferred)
     /// <summary>Gets whether it is an autofix: a safe fix of a problem (not a suggestion that changes what the song means, not "fix all" or a refactor).
     /// The menus list more than one autofix under "Auto fixes available (N)".</summary>
     public bool AutoFix { get; init; }
+
+    /// <summary>
+    /// Gets the check a migration needs before it is made (the parse of the migrated song, left out while typing): it gives the fix to apply to the text as it is
+    /// then, or why there is none. Null: <see cref="NewText"/> is the change.
+    /// </summary>
+    public Func<(Fix? Fix, string? Reason)>? Check { get; init; }
 }
 
 /// <summary>
@@ -97,7 +103,7 @@ public sealed class SongLanguage(
 
         while (start > 0 && IsWordChar(raw[start - 1])) start--;
         BlockNode? around = doc.Blocks.LastOrDefault(b => b.Line <= line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1));
-        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(doc, StudioPlugins.SpecFor(spec, around), line, col, null, projectFiles?.Invoke());
+        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(doc, StudioPlugins.SpecFor(spec, around), line, col, SettingHints?.Invoke(), projectFiles?.Invoke());
         List<CodeCompletion> result = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (CompletionItem item in items)
@@ -121,7 +127,13 @@ public sealed class SongLanguage(
     /// <param name="line">The line.</param>
     /// <param name="col">The column.</param>
     /// <returns>The markdown, or null.</returns>
-    public string? HoverMarkdown(string text, int line, int col) => Queries.HoverAt(Model(text), spec, line, col);
+    public string? HoverMarkdown(string text, int line, int col) => Queries.HoverAt(Model(text), spec, line, col, SettingHints?.Invoke());
+
+    /// <summary>Gets or sets what the installed plugins accept in a <c>settings</c> line (completion and tooltip); null: none known.</summary>
+    public Func<IReadOnlyList<SettingHint>>? SettingHints { get; init; }
+
+    /// <summary>Gets the check of a migration fix that a parse made without it (<see cref="Fix.Unchecked"/>), or null when every fix is checked already.</summary>
+    public Func<string, (Fix? Fix, string? Reason)>? MigrationFix { get; init; }
 
     /// <summary>Gives the help for the word at a place as a tooltip: a block type or block gets a title, a badge and rows for its ports and parameters.</summary>
     /// <param name="text">The text.</param>
@@ -131,7 +143,7 @@ public sealed class SongLanguage(
     public DocTipContent? HoverTip(string text, int line, int col)
     {
         AmpleDocument doc = Model(text);
-        if (Queries.HoverAt(doc, spec, line, col) is not { } markdown) return null;
+        if (Queries.HoverAt(doc, spec, line, col, SettingHints?.Invoke()) is not { } markdown) return null;
         return DocTip.ForBlockType(markdown, (doc.Spec ?? spec).Templates) ?? DocTip.Read(markdown);
     }
 
@@ -275,18 +287,24 @@ public sealed class SongLanguage(
         string[] lines = LineDiff.Lines(text);
         List<CodeAction> actions = [];
         List<LangDiagnostic> fixable = [.. doc.Diagnostics.Where(d => d.Fix is not null)];
+        // a migration that was made without its check is checked when it is chosen
+        Func<(Fix? Fix, string? Reason)>? CheckOf(Fix fix) => fix.Unchecked && MigrationFix is { } migrate ? () => migrate(text) : null;
         foreach (LangDiagnostic d in fixable.Where(d => d.Line >= firstLine && d.Line <= lastLine))
         {
-            if (Apply(text, lines, [d.Fix!]) is { } fixedText) actions.Add(new CodeAction(d.Fix!.Label, fixedText, !d.Fix.Risky) { AutoFix = !d.Fix.Risky });
+            if (Apply(text, lines, [d.Fix!]) is { } fixedText)
+            {
+                actions.Add(new CodeAction(d.Fix!.Label, fixedText, !d.Fix.Risky) { AutoFix = !d.Fix.Risky, Check = CheckOf(d.Fix) });
+            }
 
             // the other fixes of the same problem, each with its own edit (the language server lists them the same way)
             foreach (Fix other in d.Alternatives ?? [])
             {
-                if (Apply(text, lines, [other]) is { } otherText) actions.Add(new CodeAction(other.Label, otherText, false) { AutoFix = !other.Risky });
+                if (Apply(text, lines, [other]) is { } otherText) actions.Add(new CodeAction(other.Label, otherText, false) { AutoFix = !other.Risky, Check = CheckOf(other) });
             }
         }
 
-        List<Fix> safe = [.. fixable.Where(d => !d.Fix!.Risky).Select(d => d.Fix!).OrderBy(f => f.Line).ThenBy(f => f.Col)];
+        // "Fix all" leaves an unchecked migration out: it is chosen on its own, where it is checked
+        List<Fix> safe = [.. fixable.Where(d => !d.Fix!.Risky && !d.Fix.Unchecked).Select(d => d.Fix!).OrderBy(f => f.Line).ThenBy(f => f.Col)];
         List<Fix> chosen = [];
         foreach (Fix f in safe.Where(f => !chosen.Any(c => c.Line == f.Line && f.Col < c.EndCol && c.Col < f.EndCol))) chosen.Add(f);
         if (chosen.Count > 1 && Apply(text, lines, chosen) is { } all) actions.Add(new CodeAction($"Fix all ({chosen.Count})", all, false));

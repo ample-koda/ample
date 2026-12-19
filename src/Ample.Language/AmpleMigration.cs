@@ -298,8 +298,35 @@ public static partial class AmpleMigration
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
     /// <param name="quietFolders">Leaves the project folders out of the tuning step (to see whether the song has another audible change).</param>
     public static Fix? MigrateFix(IReadOnlyList<string> lines, ProjectInfo project, IReadOnlyList<BlockNode> blocks, SpecData? spec = null, AmpleDocument? read = null,
-        Func<string, int>? setShift = null, bool quietFolders = false)
+        Func<string, int>? setShift = null, bool quietFolders = false) => MigrateFix(lines, project, blocks, spec, read, setShift, quietFolders, verify: true, out _);
+
+    /// <summary>
+    /// The migration fix of a song with its check (the check of <c>ample migrate</c>: one more parse, of the migrated song), for a host whose parses leave the
+    /// check out (<see cref="ParseOptions.MigrationCheck"/>) and check the fix when it is chosen.
+    /// </summary>
+    /// <param name="text">The song.</param>
+    /// <param name="spec">The language data.</param>
+    /// <param name="options">The options of the host's parse of the song (its components, its project settings); the check of that parse is turned off here.</param>
+    /// <returns>The fix, or null and why there is none.</returns>
+    public static (Fix? Fix, string? Reason) CheckFix(string text, SpecData spec, ParseOptions? options = null)
     {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(spec);
+        options ??= new ParseOptions();
+        options.MigrationCheck = false;   // the check is made once, below
+        AmpleDocument read = Parser.Parse(text, spec, options);
+        if (read.Project is not { } song) return (null, "No composition line: nothing to migrate.");
+        if (AmpleVersions.Of(song) >= AmpleVersions.Current) return (null, $"Already ample {AmpleVersions.Current}: nothing to migrate.");
+        ParseWork.MigrationCheck();
+        Fix? fix = MigrateFix(read.Lines, song, read.Blocks, spec, read, options.SetShift, quietFolders: false, verify: true, out string? reason);
+        return fix is null ? (null, reason ?? "No migration for this text.") : (fix, null);
+    }
+
+    // verify: whether the migrated song is parsed and checked; without it the fix is marked Unchecked. reason: why there is no fix
+    internal static Fix? MigrateFix(IReadOnlyList<string> lines, ProjectInfo project, IReadOnlyList<BlockNode> blocks, SpecData? spec, AmpleDocument? read,
+        Func<string, int>? setShift, bool quietFolders, bool verify, out string? reason)
+    {
+        reason = null;
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(blocks);
@@ -314,21 +341,24 @@ public static partial class AmpleMigration
             migrated = Stamp(spec is null ? migrated : RenameReserved(migrated, spec, from));
             if (from < AmpleVersions.FloatAllFrom) migrated = KeepThreeReading(migrated, NeedsPluginsOff(read?.Features ?? new Dictionary<string, bool>(), blocks));
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException e)
         {
-            return null;   // a value the steps cannot write back (it spans lines): `ample migrate` says why
+            reason = e.Message;
+            return null;   // a value the steps cannot write back (it spans lines)
         }
 
         // the same contract as `ample migrate`: the quick fix is offered only when the migrated song reads as the build reads the old one
-        if (spec is not null && !verifying && !quietFolders)
+        bool marked = spec is not null && !quietFolders && !verify;
+        if (spec is not null && verify && !verifying && !quietFolders)
         {
             verifying = true;   // the parses below offer a migration of their own, which is not checked again
             try
             {
                 Verify(Renamed(read ?? Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false }), text, spec, from), migrated, spec, null, setShift);
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException e)
             {
+                reason = e.Message;
                 return null;
             }
             finally
@@ -342,7 +372,7 @@ public static partial class AmpleMigration
         if (after.Length == lines.Count && Enumerable.Range(0, lines.Count).All(i => i == project.Line || after[i] == lines[i]))
         {
             string line = lines[project.Line];
-            return new Fix(label, "replace", after[project.Line], project.Line + 1, 1, CodePoints(line) + 1, false);
+            return new Fix(label, "replace", after[project.Line], project.Line + 1, 1, CodePoints(line) + 1, false) { Unchecked = marked };
         }
 
         // from the composition line to the end: one replacement that the editors apply as it is. A migration that only adds math lines (#2515: the platform's maths
@@ -352,7 +382,7 @@ public static partial class AmpleMigration
         bool hadMath = lines.Any(IsMathLine);
         string[] heard = hadMath ? after : [.. after.Where(line => !IsMathLine(line))];
         bool risky = !(heard.Length == lines.Count && Enumerable.Range(0, lines.Count).All(i => i == project.Line || heard[i] == lines[i]));
-        return new Fix(label, "replace", tail, project.Line + 1, 1, CodePoints(lines[last]) + 1, risky, last + 1);
+        return new Fix(label, "replace", tail, project.Line + 1, 1, CodePoints(lines[last]) + 1, risky, last + 1) { Unchecked = marked };
     }
 
     // a line "math ample-legacy-v0.2.2" (when the song had one already, every change counts: the plain comparison above decides)

@@ -1,8 +1,8 @@
 # The AMPLE language specification
 
-**Spec version 1.0, status: provisional.** This is the description of the AMPLE source language (`.amplet`) and of the data files around it. The machine-readable half lives in `spec/`; when a page here and the data disagree, the data is the one the tools follow and the page is fixed.
+This is the description of the AMPLE source language (`.amplet`) and of the data files around it. The machine-readable half lives in `spec/`; when a page here and the data disagree, the data is the one the tools follow and the page is fixed. The spec version and its status (`provisional` or `settled`) are in `spec/version.json`.
 
-**Which syntax?** A song is a list of blocks. A block has a type, a name, a place on the timeline and a body: `drums beats at 1 for 16 {`. Lines inside say what the block does (`pattern ...`) and what feeds it (`from keys.audio -> audio`). The first line is the composition line: `composition "name" { ample 1  tempo 100  master-seed 7 }`.
+**Which syntax?** A song is a list of blocks. A block has a type, a name, a place on the timeline and a body: `drums beats at 1 for 16 {`. Lines inside say what the block does (`pattern ...`) and what feeds it (`from keys.audio -> audio`). The first line is the composition line: `composition "name" { ample 3  tempo 100  master-seed 7 }`.
 
 ## Reading order
 | Page | What it defines |

@@ -186,9 +186,29 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
         // the voices carry what they played: they play again from their start up to the frame (nothing is heard), so the frames after it are the take's
         Reset();
         long to = Math.Min(frame, length);
-        if (!silent && to > 0) Fill(Math.Min(moduleLength, ((to * MacroRenderer.ModuleRate) / rate) + MutableResampler.HalfWidth + 1));
+        if (!silent && to > 0)
+        {
+            long target = Math.Min(moduleLength, ((to * MacroRenderer.ModuleRate) / rate) + MutableResampler.HalfWidth + 1);
+            Ahead(target - (Ring / 2));
+            Fill(target);
+        }
+
         Position = frame;
         return true;
+    }
+
+    // a jump far into the take: every voice plays on its own up to a little before the place, the voices at once (they share nothing; the build plays them one
+    // after the other), so a seek of 30 s with 4 voices costs a quarter of the time; nothing before the place is summed (it is never read: the kernel reaches
+    // back HalfWidth), the samples from there on are summed in the build's order by Fill (Transcendence: string at 3:00 took 4.0 s, 2026-12-16)
+    private void Ahead(long start)
+    {
+        if (start <= 0) return;
+        Parallel.For(0, runs.Length, v =>
+        {
+            if (runs[v] is not { } run) return;
+            while (run.Pos < start && run.Pos < moduleLength) run.Step();   // unheard: Fill writes and sums every sample the kernel reads
+        });
+        summed = Math.Min(start, moduleLength);
     }
 
     /// <inheritdoc/>

@@ -46,6 +46,9 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
     /// <summary>Gets the project's <c>threads-max</c>, or null: the logical processors.</summary>
     public int? Most { get; init; }
 
+    /// <summary>Gets how a live branch that becomes ready comes in (<c>pulse.come-in</c>): on a bar line, at once, or at once with a short fade in.</summary>
+    public PulseComeIn ComeIn { get; init; }
+
     /// <summary>Gets whether blocks are rendered on several cores for this mode: what is said, else only in <c>exact</c>.</summary>
     public bool RendersInParallel => Parallel ?? Mode == PulseMode.Exact;
 
@@ -75,6 +78,12 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
         [
             new("direct", "The reverb is there from the start. It differs slightly from Build, and a big song starts a few seconds later."),
             new("delayed", "The song starts soonest. The reverb joins once it has been built."),
+        ], ["jam"]),
+        new("come-in", "When a part that was not ready yet joins the music (after Play, a jump or a change).", "bar",
+        [
+            new("bar", "On the next bar line."),
+            new("direct", "At once. A note can come in without its attack, and with a click."),
+            new("fade", "At once, faded in over 15 ms: no click."),
         ], ["jam"]),
         new("lead", "How many bars are played in before the place you start from, 0 to 16.", "1", [], ["dynamic", "quick"]),
         new("tail", "How many bars earlier an echo or reverb may begin, so it is already ringing when you arrive, 0 to 16.", "4", [], ["dynamic", "quick"]),
@@ -125,7 +134,8 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
         "threads" or "threads-max" => Count(value) is not null ? null : $"pulse.{key} is a number of threads from 1 to {MostThreads}.",
         "cache" => Megabytes(value) is not null ? null : $"pulse.cache is a number of MiB from {LeastCacheMb} to {MostCacheMb}.",
         "reverb" => value is "direct" or "delayed" ? null : "pulse.reverb is direct or delayed.",
-        _ => "The settings of pulse are pulse.mode, pulse.lead, pulse.tail, pulse.keep, pulse.buffer, pulse.parallel and pulse.reverb "
+        "come-in" => value is "bar" or "direct" or "fade" ? null : "pulse.come-in is bar, direct or fade.",
+        _ => "The settings of pulse are pulse.mode, pulse.lead, pulse.tail, pulse.keep, pulse.buffer, pulse.parallel, pulse.reverb and pulse.come-in "
             + "(and, in a project only, pulse.threads, pulse.threads-max and pulse.cache).",
     };
 
@@ -167,6 +177,7 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
             Goal = OfProject("threads"),
             Most = OfProject("threads-max"),
             Cache = project is not null && project.TryGetValue("cache", out string? cache) ? Megabytes(cache) : null,
+            ComeIn = Said("come-in") switch { "direct" => PulseComeIn.Direct, "fade" => PulseComeIn.Fade, _ => PulseComeIn.Bar },
         };
 
         int? OfProject(string key) => project is not null && project.TryGetValue(key, out string? given) ? Count(given) : null;
@@ -190,6 +201,19 @@ public enum PulseMode
 
     /// <summary>Approximate sound all the way.</summary>
     Quick,
+}
+
+/// <summary>How a live branch that becomes ready comes in.</summary>
+public enum PulseComeIn
+{
+    /// <summary>On the next bar line (the default).</summary>
+    Bar,
+
+    /// <summary>At once.</summary>
+    Direct,
+
+    /// <summary>At once, with a short fade in.</summary>
+    Fade,
 }
 
 /// <summary>A setting of live play.</summary>

@@ -13,12 +13,21 @@ const blockHeader = /^[\t ]*([A-Za-z0-9_-]+)\s+(?:"(?:[^"\\]|\\.)*"|[A-Za-z0-9_-
 const namePattern = /^[A-Za-z0-9_-]+/;
 
 // The language layer (docs/language/14): helpers, types, constants and the expressions of note pipelines and property formulas.
-const DEFINITION_WORDS = new Set(['helper', 'dynamic', 'type', 'let', 'var']);
+// The words of the code language come from spec/tokens.json "codeKeywords" (one list with Windows Studio; a guard test compares it with spec/grammar.ebnf).
+const DEFINITION_WORDS = new Set(tokens.codeKeywords.definition);
 /** The declaration words of a component file (.amplec): a line that starts like a declaration of a component, its ports, its properties, its process, a migration or its seal. */
-const COMPONENT_LINE = /^\s*(?:component\s+[\w.]+|embedded\s+module|input\s+\w+\s*:|output\s+\w+\s*:|property\s+\w+\s*:|process\s*\{|migrate\s+\d|seal\s*\{)/;
-const COMPONENT_WORDS = new Set(['component', 'embedded', 'module', 'input', 'output', 'property', 'process', 'migrate', 'seal', 'version', 'current', 'deprecated']);
-const CONTROL_WORDS = new Set(['if', 'else', 'for', 'in', 'while', 'repeat', 'return', 'emit', 'max', 'stop']);
-const OPERATOR_WORDS = new Set(['is', 'and', 'or', 'not', 'as', 'bake', 'override']);
+const COMPONENT_LINE = /^\s*(?:component\s+[\w.]+|embedded\s+module|module\s+[\w.]+\s+version|id\s+"|version\s+[\d"]|current\s*(?:#.*)?$|requires\s+\w|input\s+\w+\s*:|output\s+\w+\s*:|optional(?:\s+(?:true|false))?\s*(?:#.*)?$|fallback\s+\w+\s*$|(?:private\s+)?(?:dynamic\s+)?property\s+\w+\s*:|process\s*\{|ui\s*\{|deprecated\s*\{|migrate\s+(?:\d|to\b)|seal\s*\{)/;
+/** The line of a property declaration: its modifiers (private, dynamic) are component words too. */
+const PROPERTY_MODIFIERS = new Set(['private', 'dynamic', 'property']);
+const PROPERTY_LINE = /^\s*(?:private\s+)?(?:dynamic\s+)?property\s+\w+\s*:/;
+const COMPONENT_WORDS = new Set(tokens.codeKeywords.component);
+const CONTROL_WORDS = new Set(tokens.codeKeywords.control);
+/** throw, fail, require, assert and the observations (log, debug, trace, warn): statements, the call form and the word form are one statement. */
+const STATEMENT_WORDS = new Set(tokens.codeKeywords.statement);
+const OPERATOR_WORDS = new Set(tokens.codeKeywords.operator);
+const LITERAL_WORDS = new Set(tokens.codeKeywords.literal);
+/** Lines of code outside a block: a declaration of the code language, or the head of the process of a component (its body is code). */
+const CODE_LINE = /^\s*(?:\|>|(?:dynamic\s+)?helper\b|type\s+[A-Z]|(?:let|var)\s|(?:import|reexport)\s+"|error\s+[A-Z]|process\s*\{)/;
 const TYPE_NAMES = new Set([...Object.keys(NOTE_TYPES), 'Bool', 'String', 'Float', 'Gain', 'Percent', 'Seed', 'StableSeed', 'RandomStream', 'Note', 'Notes']);
 const SCALE_NAMES = new Set(NOTE_TYPES.ScaleMode?.values || []);
 const BUILTIN_FUNCTIONS = new Set([...Object.keys(NOTE_SIGNATURES), 'Int', 'Float', 'Round', 'Floor', 'Ceil', 'Truncate', 'count', 'span', 'min', 'max', 'abs', 'at', 'len', 'Note', 'currentTime', 'currentDate', 'osRandom', 'environment', 'random', 'choose', 'chance', 'stable', 'randomSeed', 'random-seed']);
@@ -61,11 +70,18 @@ function expressionToken(stream, state) {
     state.prev = 'operand';
     if (state.afterDot) { state.afterDot = false; return call ? 'variableName.function' : 'propertyName'; }
     if (state.declName) { const kind = state.declName; state.declName = false; return kind === 'type' ? 'typeName' : call ? 'variableName.definition.function' : 'variableName.definition'; }
+    const lineStart = /^\s*$/.test(stream.string.slice(0, stream.start));
     if (OPERATOR_WORDS.has(word) && !call) { state.prev = 'op'; return 'operatorKeyword'; }
+    // process {  and the other declaration lines of a component, in a process body or a helper: the words of the component list are keywords on their own line only
+    if (lineStart && COMPONENT_WORDS.has(word) && state.componentLine) { state.prev = 'op'; return 'keyword'; }
+    if (PROPERTY_MODIFIERS.has(word) && PROPERTY_LINE.test(stream.string)) { state.prev = 'op'; return 'keyword'; }
+    // if (x) { ... } is written with parentheses by the formatter: a control or statement word is a keyword with them too, only max(a, b) is a function
+    if (!piped && (CONTROL_WORDS.has(word) || STATEMENT_WORDS.has(word)) && !(call && word === 'max') && !(state.depth > 0 && stream.match(/^\s*=(?!=)/, false))) { state.prev = 'op'; return STATEMENT_WORDS.has(word) ? 'keyword' : 'controlKeyword'; }
     if (piped || (call && BUILTIN_FUNCTIONS.has(word))) return 'variableName.function.standard';
-    if (DEFINITION_WORDS.has(word)) { state.declName = word === 'dynamic' ? false : word === 'type' ? 'type' : true; state.prev = 'op'; return 'definitionKeyword'; }
-    if (CONTROL_WORDS.has(word) && !call) { state.prev = 'op'; return 'controlKeyword'; }
-    if (word === 'true' || word === 'false' || SCALE_NAMES.has(word)) return 'atom';
+    // import, reexport and error are words of a line start only (a name `error` elsewhere is a name)
+    if (DEFINITION_WORDS.has(word) && (lineStart || !['import', 'reexport', 'error'].includes(word))) { state.declName = ['dynamic', 'import', 'reexport'].includes(word) ? false : word === 'type' || word === 'error' ? 'type' : true; state.prev = 'op'; return 'definitionKeyword'; }
+    if (LITERAL_WORDS.has(word)) return 'bool';
+    if (SCALE_NAMES.has(word)) return 'atom';
     if (call) return 'variableName.function';
     if (/^[A-G]$/.test(word)) return 'atom';   // a pitch class
     if (TYPE_NAMES.has(word) || /^[A-Z]/.test(word)) return 'typeName';
@@ -99,12 +115,13 @@ const ampleWordTag = Tag.define();
 const ampleMode = StreamLanguage.define({
   name: 'ample',
   tokenTable: { 'ample-word': ampleWordTag },
-  startState: () => ({ inComment: false, depth: 0, exprLine: false, prev: 'op', afterDot: false, afterPipe: false, pendingUnit: false, declName: false, inBlock: false, blockDepth: 0, header: false, expectName: false, lineStart: true, lineHasToken: false, patternLine: false, expectValue: false, connectionStage: '' }),
+  startState: () => ({ componentLine: false, inComment: false, depth: 0, exprLine: false, prev: 'op', afterDot: false, afterPipe: false, pendingUnit: false, declName: false, inBlock: false, blockDepth: 0, header: false, expectName: false, lineStart: true, lineHasToken: false, patternLine: false, expectValue: false, connectionStage: '' }),
   blankLine: (state) => { state.lineStart = true; state.lineHasToken = false; state.patternLine = false; state.expectValue = false; state.connectionStage = ''; },
   token(stream, state) {
     if (state.inComment) return blockComment(stream, state);
     if (stream.sol()) {
-      state.exprLine = state.depth > 0 || /^\s*(?:\|>|(?:dynamic\s+)?helper\b|type\s+[A-Z]|let\s)/.test(stream.string);
+      state.exprLine = state.depth > 0 || CODE_LINE.test(stream.string);
+      state.componentLine = COMPONENT_LINE.test(stream.string);
       state.prev = 'op'; state.afterDot = false; state.afterPipe = false; state.pendingUnit = false; state.declName = false;
     }
     if (stream.sol()) { state.inAttr = null; state.lineStart = true; state.lineHasToken = false; state.header = false; state.expectName = false; state.patternLine = false; state.expectValue = false; state.connectionStage = ''; }
@@ -153,8 +170,8 @@ const ampleMode = StreamLanguage.define({
       if (word === 'settings' && state.lineStart && !state.blockDepth) state.inSettings = true;
       if (word === 'ample' && !state.lineStart && /^\s*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{\s*$/.test(stream.string.slice(0, stream.start))) style = 'ample-word';
       else if (stream.match(/^\s*=/, false)) { style = 'propertyName'; state.expectValue = true; }
-      else if (state.lineStart && COMPONENT_WORDS.has(word) && COMPONENT_LINE.test(stream.string)) { style = 'keyword'; }
-      else if (!state.lineStart && COMPONENT_WORDS.has(word) && /^\s*component\s/.test(stream.string)) style = 'keyword';   // version, current, deprecated after the name
+      else if (state.lineStart && (COMPONENT_WORDS.has(word) || word === 'dynamic') && COMPONENT_LINE.test(stream.string)) { style = 'keyword'; }
+      else if (!state.lineStart && ((COMPONENT_WORDS.has(word) && /^\s*(?:component|embedded|module)\s/.test(stream.string)) || (PROPERTY_MODIFIERS.has(word) && PROPERTY_LINE.test(stream.string)))) style = 'keyword';   // version, current, deprecated after the name
       else if (state.lineStart) {
         if (!state.blockDepth && blockHeader.exec(stream.string)?.[1] === word) { style = 'typeName'; state.header = true; state.expectName = true; }
         else if (keywordSet.has(word)) { style = 'keyword'; if (word === 'from') state.connectionStage = 'source'; }
@@ -192,6 +209,7 @@ const ampleColors = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.operator, color: 'var(--acc)' },
   { tag: tags.punctuation, color: 'var(--dim)' },
   { tag: tags.atom, color: 'var(--warn)' },
+  { tag: tags.bool, color: 'var(--warn)' },
   { tag: tags.definitionKeyword, color: 'var(--data)', fontWeight: '700' },
   { tag: tags.controlKeyword, color: 'color-mix(in srgb,var(--data) 35%,#f0607f)', fontWeight: '700' },
   { tag: tags.operatorKeyword, color: 'var(--acc)' },

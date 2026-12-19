@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Ample.Audio.Instruments;
 using Ample.Audio.Midi;
+using Ample.Audio.Streaming;
 using Ample.Core.Abstractions;
 using Ample.Language;
 
@@ -73,7 +74,7 @@ public static class SequencerFiles
 /// The <c>sequencer</c> block (plan fl-block FL02, FL03): channels (drum steps, loops, notes with a built-in tone or a sample set), patterns and a playlist, mixed
 /// into <c>mix</c> and into up to eight <c>lane</c> outputs that name the channels they carry. All arithmetic is integer.
 /// </summary>
-internal sealed class SequencerRenderer : IBlockRenderer
+internal sealed partial class SequencerRenderer : IBlockRenderer
 {
     public string BlockType => "sequencer";
     public string Id => "builtin.sequencer";
@@ -215,9 +216,11 @@ internal sealed class SequencerRenderer : IBlockRenderer
         }
     }
 
-    private static ChannelBuf RenderChannel(RenderRequest r, SequenceFile seq, SeqChannel channel, int length, Dictionary<string, short[]> cache, bool wide, CancellationToken cancellationToken)
+    private static ChannelBuf RenderChannel(RenderRequest r, SequenceFile seq, SeqChannel channel, int length, Dictionary<string, short[]> cache, bool wide, CancellationToken cancellationToken,
+        ChannelPlan? plan = null)
     {
-        ChannelBuf buf = new(length, wide);
+        // with a plan the channel is only gathered (its hits, its gm notes, its llama notes) for the streaming twin: nothing is mixed here
+        ChannelBuf buf = plan is null ? new(length, wide) : ChannelBuf.Collecting(length);
         int spb = r.SamplesPerBar;
         short[]? drum = channel.Type == "drum" ? Load(r, "sample", channel.Get("sample"), cache) : null;
         short[]? loop = channel.Type == "loop" ? Load(r, "file", channel.Get("file"), cache) : null;
@@ -383,6 +386,24 @@ internal sealed class SequencerRenderer : IBlockRenderer
         }
 
         if (channel.Type == "guitar" && instrument is not null) PlayStrums(buf, instrument, shifted, strums, stagger, r);
+        if (plan is not null)
+        {
+            plan.Hits.AddRange(buf.Collected!.Hits);
+            plan.GmNotes = gmNotes;
+            plan.GmDrumNotes = gmDrumNotes;
+            plan.Performance = performance;
+            plan.WindowBars = windowBars;
+            plan.Bent = bends.Count > 0;
+            if (channel.Type == "llama")
+            {
+                plan.LlamaNotes = llamaNotes;
+                plan.LlamaSettings = LlamaSettingsOf(r, channel, length);
+                plan.LlamaBend = BendCurve(bends, length);
+            }
+
+            return buf;
+        }
+
         if (channel.Type == "gm" && gmNotes.Count > 0) PlayGm(buf, r, channel, gmNotes, windowBars, drum: false, mix: false, performance, cancellationToken);
         if (channel.Type == "gm" && gmDrumNotes.Count > 0) PlayGm(buf, r, channel, gmDrumNotes, windowBars, drum: true, mix: gmNotes.Count > 0, performance, cancellationToken);
         if (channel.Type == "llama")
@@ -398,29 +419,38 @@ internal sealed class SequencerRenderer : IBlockRenderer
     private static ChannelBuf SingLlama(RenderRequest r, SeqChannel channel, List<DelayLlama.Note> notes, List<(int Start, int Length, int Bend)> bends, int length, bool wide,
         CancellationToken cancellationToken)
     {
-        DelayLlama.Settings defaults = new();
-        DelayLlama.Settings settings = DelayLlama.Read(name => channel.Get(name)) with
-        {
-            Vowel = DelayLlama.Shape(channel.Get("vowel"), defaults.Vowel, r, length, vowel: true).Value,
-            Voice = DelayLlama.Shape(channel.Get("voice"), defaults.Voice, r, length).Value,
-            Mouth = DelayLlama.Shape(channel.Get("mouth"), defaults.Mouth, r, length).Value,
-            // a channel lives in a sequence file the migration does not write, so it keeps the knee of ample 2 in every version until it says limit=clean
-            Knee = Ample.Language.LlamaLimit.IsLegacy(channel.Get("limit", Ample.Language.LlamaLimit.Legacy), Ample.Language.AmpleVersions.Current),
-        };
-        double[]? bend = null;
-        if (bends.Count > 0)
-        {
-            bend = new double[length];
-            foreach ((int start, int span, int cents) in bends)
-            {
-                for (int i = Math.Max(0, start); i < Math.Min(length, start + span); i++) bend[i] += cents / 100.0 * (i - start) / Math.Max(1, span);
-            }
-        }
-
+        DelayLlama.Settings settings = LlamaSettingsOf(r, channel, length);
+        double[]? bend = BendCurve(bends, length);
         (double[] left, double[] right) = DelayLlama.Render(notes, settings, r.SampleRate, length, r.Seed ^ LlamaSeed(channel.Name), bend: bend, cancellationToken: cancellationToken);
         // ample 3: the mono mix at the 16-bit scale of a float take (x 32768, no round, no clamp)
         if (wide) return new ChannelBuf(left.Select((v, i) => (v + right[i]) / 2 * 32768).ToArray());
         return new ChannelBuf(left.Select((v, i) => (short)Math.Clamp(Math.Round((v + right[i]) / 2 * 32767), short.MinValue, short.MaxValue)).ToArray());
+    }
+
+    // the settings of a llama channel: the words of the channel (a channel lives in a sequence file the migration does not write, so it keeps the knee of ample 2 until it says limit=clean)
+    private static DelayLlama.Settings LlamaSettingsOf(RenderRequest r, SeqChannel channel, int length)
+    {
+        DelayLlama.Settings defaults = new();
+        return DelayLlama.Read(name => channel.Get(name)) with
+        {
+            Vowel = DelayLlama.Shape(channel.Get("vowel"), defaults.Vowel, r, length, vowel: true).Value,
+            Voice = DelayLlama.Shape(channel.Get("voice"), defaults.Voice, r, length).Value,
+            Mouth = DelayLlama.Shape(channel.Get("mouth"), defaults.Mouth, r, length).Value,
+            Knee = Ample.Language.LlamaLimit.IsLegacy(channel.Get("limit", Ample.Language.LlamaLimit.Legacy), Ample.Language.AmpleVersions.Current),
+        };
+    }
+
+    // the bend of the notes of a llama channel in semitones at every sample, or null when nothing bends
+    private static double[]? BendCurve(List<(int Start, int Length, int Bend)> bends, int length)
+    {
+        if (bends.Count == 0) return null;
+        double[] bend = new double[length];
+        foreach ((int start, int span, int cents) in bends)
+        {
+            for (int i = Math.Max(0, start); i < Math.Min(length, start + span); i++) bend[i] += cents / 100.0 * (i - start) / Math.Max(1, span);
+        }
+
+        return bend;
     }
 
     /// <summary>The seed part of a llama channel: a stable hash of its name (string.GetHashCode differs per process, so a take would sound different after a restart).</summary>
@@ -471,9 +501,9 @@ internal sealed class SequencerRenderer : IBlockRenderer
         }
     }
 
-    // the notes go to the General MIDI renderer of the gm block, with the soundfont, program and bank of the channel
-    private static void PlayGm(ChannelBuf buf, RenderRequest r, SeqChannel channel, List<object> notes, HashSet<int> windowBars, bool drum, bool mix,
-        List<MidiPerformanceEvent> performance, CancellationToken cancellationToken)
+
+    // the gm block a channel's notes are played by (the soundfont, program and bank of the channel)
+    internal static BlockNode GmBlockOf(SeqChannel channel, bool drum)
     {
         BlockNode block = new() { Type = "gm", Name = channel.Name };
         void Add(string name, string value) => block.Parameters.Add(new Parameter(name, value, 0));
@@ -483,8 +513,19 @@ internal sealed class SequencerRenderer : IBlockRenderer
         if (drum) Add("channel", "9");   // the renderer takes channel 10 with bank 0 as the drum kit (bank 128)
         Add("gain", "0");
         Add("limiter", "soft");
-        // the controllers and bends go along in the text too (the renderer reads only the notes of it), so a channel whose events changed is not taken from the cache
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new { notes, events = performance.Select(e => new[] { e.Sample, (int)e.Kind, e.Data1, e.Data2 }) });
+        return block;
+    }
+
+    // the controllers and bends go along in the text too (the renderer reads only the notes of it), so a channel whose events changed is not taken from the cache
+    internal static byte[] GmNotesJson(List<object> notes, List<MidiPerformanceEvent> performance) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { notes, events = performance.Select(e => new[] { e.Sample, (int)e.Kind, e.Data1, e.Data2 }) });
+
+    // the notes go to the General MIDI renderer of the gm block, with the soundfont, program and bank of the channel
+    private static void PlayGm(ChannelBuf buf, RenderRequest r, SeqChannel channel, List<object> notes, HashSet<int> windowBars, bool drum, bool mix,
+        List<MidiPerformanceEvent> performance, CancellationToken cancellationToken)
+    {
+        BlockNode block = GmBlockOf(channel, drum);
+        byte[] json = GmNotesJson(notes, performance);
         // the General MIDI render is exact: the same notes, soundfont, program, bank and timing always give the same audio, so a channel that did not change is not rendered again
         // the cache holds the whole gm take (both sides), so the right pass of a stereo sequencer (SampledInstruments.Stereo) reads the take the left
         // pass made instead of rendering the channel again; a wide channel (ample 3) is kept as its float take
@@ -537,6 +578,12 @@ internal sealed class SequencerRenderer : IBlockRenderer
 
     private static void MixSample(ChannelBuf buf, short[] sample, int start, int gain, int maxLength)
     {
+        if (buf.Collected is not null)
+        {
+            buf.Collected.Add(new MixHit(start, sample, gain, maxLength, 0, 0));
+            return;
+        }
+
         int count = Math.Min(Math.Min(sample.Length, maxLength), buf.Length - start);
         for (int i = 0; i < count; i++)
         {
@@ -560,7 +607,20 @@ internal sealed class SequencerRenderer : IBlockRenderer
             else Narrow = new short[length];
         }
 
+        private ChannelBuf(int length)
+        {
+            Collected = new SampledInstruments.HitSink(null);
+            collectedLength = length;
+        }
+
         public ChannelBuf(short[] narrow) => Narrow = narrow;
+
+        private readonly int collectedLength;
+
+        /// <summary>Gets the hits kept instead of mixed (a channel gathered for the streaming twin), or null.</summary>
+        public SampledInstruments.HitSink? Collected { get; }
+
+        public static ChannelBuf Collecting(int length) => new(length);
 
         public ChannelBuf(double[] wide) => Floats = wide;
 
@@ -570,9 +630,9 @@ internal sealed class SequencerRenderer : IBlockRenderer
 
         public double[]? Floats { get; }
 
-        public int Length => Narrow?.Length ?? Wide?.Length ?? Floats!.Length;
+        public int Length => Collected is not null ? collectedLength : Narrow?.Length ?? Wide?.Length ?? Floats!.Length;
 
-        public SampledInstruments.HitSink Sink => new(Narrow, Wide);
+        public SampledInstruments.HitSink Sink => Collected ?? new(Narrow, Wide);
 
         public double At(int i) => Floats is not null ? Floats[i] : Wide is not null ? Wide[i] : Narrow![i];
 
@@ -585,6 +645,12 @@ internal sealed class SequencerRenderer : IBlockRenderer
 
     private static void PlayTone(ChannelBuf buf, string wave, int midi, int velocity, int start, int length, int rate)
     {
+        if (buf.Collected is not null)
+        {
+            buf.Collected.Add(new SequenceToneHit(wave, midi, velocity, start, length, rate));
+            return;
+        }
+
         uint inc = FixedAudio.Increment(midi, rate), phase = 0;
         int attack = Math.Max(1, rate * 4 / 1000), release = Math.Max(1, rate * 50 / 1000), total = length + release;
         long amp = Math.Clamp(velocity, 1, 127) * 90L;

@@ -17,6 +17,11 @@ public sealed class CcLanes
     /// <summary>Gets the controllers that have a lane.</summary>
     public IReadOnlyCollection<int> Numbers => lanes.Keys;
 
+    /// <summary>Gets every change of every controller: the frame it starts at, the controller and the value (0 to 127), in the order of the lanes.</summary>
+    /// <returns>The changes.</returns>
+    public IEnumerable<(int Frame, int Number, int Value)> Events() =>
+        lanes.SelectMany(l => l.Value.Changes().Select(c => (c.Frame, l.Key, c.Value)));
+
     /// <summary>Reads the controllers of a note input.</summary>
     /// <param name="notes">The JSON of the note input, or null.</param>
     /// <param name="firstBar">The first bar of the take.</param>
@@ -89,6 +94,10 @@ public sealed class CcLanes
         private int last;   // the index the last question found: the voices ask frame after frame
 
         public byte[] Values { get; } = values;
+
+        /// <summary>The events of the lane: where each starts and its value.</summary>
+        /// <returns>The events.</returns>
+        public IEnumerable<(int Frame, int Value)> Changes() => starts.Select((s, i) => (s, (int)Values[i]));
 
         public int Length { get; } = length;
 

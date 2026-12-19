@@ -1,4 +1,4 @@
-> Status (2026-10-02): design sketch from a brainstorm. Nothing here is built or tested. [History v1](history.md) holds the decisions (lines, studio and garage, promote, tags, checkpoints, drop and cleanup); this page works them out into a data model, operations, screens and scenarios. The clickable sketch in `sketch/` shows the screens.
+> Status (2026-12-18): partly built. The operations behind `ample history`, `checkpoint`, `tag`, `fork`, `go`, `peek`, `promote`, `drop` and `cleanup` and the history views of the web UI are built; this page works the design out into a data model, operations, screens and scenarios, and not every screen or operation below exists. [History v1](history.md) holds the decisions (lines, studio and garage, promote, tags, checkpoints, drop and cleanup).
 
 # History management (detail)
 

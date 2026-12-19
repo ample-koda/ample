@@ -61,6 +61,11 @@ public sealed class FuseKnobPathTests(Xunit.Abstractions.ITestOutputHelper outpu
             Assert.True(before > 100, "silent before the turn");
             AmpleDocument turned = s.ParseForPlay(Song.Replace("gain -2", "gain -30", StringComparison.Ordinal));
             BlockNode node = turned.Blocks.First(b => b.Name == "level");
+            // one turn with the values that play now first: the first step of a session pays the JIT of the whole path once (a cold code path in a VM costs tens of ms),
+            // the step the user drags is the one after it
+            BlockNode same = s.ParseForPlay(Song).Blocks.First(b => b.Name == "level");
+            Func<string, string> current = FuseParameters.Of(same, s.Spec, songVersion: AmpleVersions.Of(turned));
+            Assert.True(voice.Turn(same, current, Ample.Audio.Engine.ChannelMode.Of(same, turned)), "the block does not take a turn live");
             watch.Restart();
             bool ok = voice.Turn(node, FuseParameters.Of(node, s.Spec, songVersion: AmpleVersions.Of(turned)), Ample.Audio.Engine.ChannelMode.Of(node, turned));
             double turnMs = watch.Elapsed.TotalMilliseconds;   // the UI thread's part of one knob step (Preview without the parse of Heard)

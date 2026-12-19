@@ -38,6 +38,11 @@ public interface IFuseProject
     /// <returns>The expanded document.</returns>
     AmpleDocument ParseForPlay(string text) => AmpleVersions.ForBuild(Parse(text));
 
+    /// <summary>The song as it plays, read after an edit while it plays: a project may share the parse with the check of the same text.</summary>
+    /// <param name="text">The song text.</param>
+    /// <returns>The expanded document.</returns>
+    AmpleDocument ParseForEdit(string text) => ParseForPlay(text);
+
     /// <summary>Builds one block and what feeds it, and gives its sound (one output port when <paramref name="port"/> is given).</summary>
     /// <param name="songPath">The song.</param>
     /// <param name="text">The text as it is now.</param>

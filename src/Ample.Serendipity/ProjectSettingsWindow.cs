@@ -19,6 +19,16 @@ public sealed record ProjectSettingsForm(string BudgetGb, string FullDetailDays,
 
     /// <summary>Gets the look of the editors' buttons (<see cref="ProjectLooks.All"/>); null leaves what there is.</summary>
     public string? Look { get; init; }
+
+    /// <summary>Gets whether live plugins play in Safe mode (a check box, so there is no invalid value); null leaves what there is.</summary>
+    public bool? SafePluginMode { get; init; }
+}
+
+/// <summary>The words under the Safe mode option; the web page shows the same text (<c>web/app/projects.js</c>).</summary>
+public static class PluginSafeModeText
+{
+    /// <summary>Gets the note under the check box.</summary>
+    public const string Note = "Safe mode keeps a fixed, longer buffer for live plugins. Without it the buffer is short and grows after a dropout.";
 }
 
 /// <summary>M2: the rules of the project settings (no window): the same limits as the server (<c>POST /api/project/settings</c>).</summary>
@@ -41,6 +51,7 @@ public static class ProjectSettingsRules
         {
             Pulse = settings.Pulse,
             Look = settings.Look,
+            SafePluginMode = settings.SafePluginMode,
         };
     }
 
@@ -75,6 +86,7 @@ public static class ProjectSettingsRules
             made = made with { Look = look };
         }
 
+        if (form.SafePluginMode is { } safe) made = made with { SafePluginMode = safe };
         if (form.Pulse is null) return (made, null);
         Dictionary<string, string> pulse = old.Pulse.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);   // a key this window does not ask stays
         foreach (Ample.Language.PulseSetting setting in Ample.Language.PulseOptions.Settings)
@@ -104,6 +116,7 @@ public sealed class ProjectSettingsWindow : Window
     private readonly Dictionary<string, Action<string>> pulseShow = new(StringComparer.Ordinal);
     private readonly ComboBox samples = new() { Width = 200 };
     private readonly ComboBox look = new() { Width = 200, ItemsSource = ProjectLooks.All };
+    private readonly CheckBox safePlugins = new() { Content = "Safe mode", VerticalAlignment = VerticalAlignment.Center };
     private ProjectSettings? current;
 
     internal ProjectSettingsWindow(StudioSession session)
@@ -131,6 +144,7 @@ public sealed class ProjectSettingsWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(look, "Look of the editor buttons");
         root.Children.Add(lookRow);
         PulseRows(root);
+        PluginRow(root);
         SampleRow(root);
         root.Children.Add(problem);
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
@@ -204,6 +218,23 @@ public sealed class ProjectSettingsWindow : Window
         }
     }
 
+    // live plugins: Safe mode keeps the fixed buffer (the setting of the project, safePluginMode)
+    private void PluginRow(StackPanel root)
+    {
+        root.Children.Add(new TextBlock { Text = "Plugin playback", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(0, 0, 0, 2) });
+        System.Windows.Automation.AutomationProperties.SetName(safePlugins, "Safe mode");
+        root.Children.Add(safePlugins);
+        root.Children.Add(new TextBlock
+        {
+            Text = PluginSafeModeText.Note,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 540,
+            Opacity = 0.75,
+            Margin = new Thickness(0, 2, 0, 6),
+            Padding = new Thickness(0, 0, 0, 2),
+        });
+    }
+
     // how the sample files are checked when a song opens: kept on this computer, not in the project
     private void SampleRow(StackPanel root)
     {
@@ -257,6 +288,7 @@ public sealed class ProjectSettingsWindow : Window
         leaf.Text = form.ArchivedLeafDays;
         engine.Text = form.DefaultEngine;
         look.SelectedItem = form.Look ?? ProjectLooks.Default;
+        safePlugins.IsChecked = form.SafePluginMode ?? false;
         foreach ((string name, Action<string> show) in pulseShow) show(settings.Pulse.GetValueOrDefault(name, string.Empty));
     }
 
@@ -273,6 +305,7 @@ public sealed class ProjectSettingsWindow : Window
         {
             Pulse = pulseSaid.ToDictionary(p => p.Key, p => p.Value(), StringComparer.Ordinal),
             Look = look.SelectedItem as string,
+            SafePluginMode = safePlugins.IsChecked == true,
         });
         if (next is null) { problem.Text = error ?? "That cannot be saved."; return; }
         try

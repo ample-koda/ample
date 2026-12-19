@@ -1,6 +1,6 @@
 # 16. Capabilities and the policy chain (design, with the first part being built)
 
-**Status:** the effective-policy resolver, the settings syntax, the gating of the volatile built-ins and the diagnostics are built; network, filesystem, external-process and external-plugin are *reserved names*: the policy knows them, nothing in the language uses them yet (every future feature that touches the outside world must ask the policy first).
+**Status (2026-12-18):** the effective-policy resolver, the settings syntax, the gating of the volatile built-ins and the diagnostics are built; network, filesystem, external-process and external-plugin are *reserved names*: the policy knows them, nothing in the language uses them yet (every future feature that touches the outside world must ask the policy first).
 
 ## 1. Why
 

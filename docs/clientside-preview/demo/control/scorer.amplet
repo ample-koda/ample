@@ -1,4 +1,4 @@
-composition "Local playback with server score" { ample 1  tempo 96  master-seed 20261017 }
+composition "Local playback with server score" { ample 3  takes 16  tempo 96  master-seed 20261017 }
 
 midi-clip phrase {
   chords C Am F G
@@ -6,6 +6,7 @@ midi-clip phrase {
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave triangle
   gain -12 dB
   from phrase.notes -> notes
@@ -17,5 +18,6 @@ scorer timing {
 }
 
 master output {
+  tail off
   from source.audio -> audio
 }

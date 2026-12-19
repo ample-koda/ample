@@ -20,9 +20,9 @@ public sealed class SongSummaryTests
         Assert.Contains(("Master seed", "5"), rows);
         Assert.Contains(("Blocks", "4"), rows);
         Assert.Contains(rows, r => r.Label == "Of which" && r.Value.Contains("1 sequencer", StringComparison.Ordinal) && r.Value.Contains("1 master", StringComparison.Ordinal));
-        // the sample is written for AMPLE 1, so the parser warns once (AMP1133, #2367) that migrating to AMPLE 2 is possible
-        Assert.Equal("AMP1133", Assert.Single(song.Diagnostics).Code);
-        Assert.Equal("1 warning", rows.Single(r => r.Label == "Problems").Value);
+        // the sample is written for the current AMPLE version, so the parser has nothing to say (the counts of each kind are the theory below)
+        Assert.Empty(song.Diagnostics);
+        Assert.Equal("none", rows.Single(r => r.Label == "Problems").Value);
     }
 
     [Fact]

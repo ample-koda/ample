@@ -17,6 +17,19 @@ public sealed class PulseOptionsTests(ITestOutputHelper output)
         + "master master {\n  from fx.audio -> audio\n}\n";
 
     [Fact]
+    public void A_late_part_comes_in_on_the_bar_unless_the_project_or_the_song_says_direct_or_fade()
+    {
+        Assert.Equal(PulseComeIn.Bar, PulseOptions.Resolve(null, null).ComeIn);
+        Dictionary<string, string> project = new() { ["come-in"] = "fade" };
+        Assert.Equal(PulseComeIn.Fade, PulseOptions.Resolve(project, null).ComeIn);
+        Assert.Equal(PulseComeIn.Direct, PulseOptions.Resolve(project, new Dictionary<string, string> { ["pulse.come-in"] = "direct" }).ComeIn);   // the song first
+        Assert.Equal(PulseComeIn.Bar, PulseOptions.Resolve(project, new Dictionary<string, string> { ["pulse.come-in"] = "bar" }).ComeIn);
+        Assert.Equal(PulseComeIn.Fade, PulseOptions.Resolve(project, new Dictionary<string, string> { ["pulse.come-in"] = "soon" }).ComeIn);   // not a value
+        Assert.Equal("pulse.come-in is bar, direct or fade.", PulseOptions.Problem("come-in", "soon"));
+        Assert.Null(PulseOptions.SongProblem("come-in", "fade"));   // a song may say it
+    }
+
+    [Fact]
     public void The_song_goes_before_the_project_key_by_key_and_jam_holds_when_nothing_is_said()
     {
         Assert.Equal(PulseOptions.Default, PulseOptions.Resolve(null, null));

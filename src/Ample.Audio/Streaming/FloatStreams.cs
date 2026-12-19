@@ -24,6 +24,16 @@ public interface IFloatStreamingEffect : IStreamingEffect
 }
 
 /// <summary>
+/// A live effect whose build keeps a float take only after a float input in ample 3 (<see cref="TakePrecision.NeedsFloatInput(string, int)"/>): when <see cref="InputGated"/>,
+/// <see cref="IFloatStreamingEffect.TakesFloat"/> is true only for a float input, and a 16-bit input runs the 16-bit path that makes the take of v0.3.0.
+/// </summary>
+public interface IInputGatedFloat
+{
+    /// <summary>Gets or sets a value indicating whether the effect reads floats only from a float input.</summary>
+    bool InputGated { get; set; }
+}
+
+/// <summary>
 /// A live instrument whose build writes a float take (ample 2, <see cref="FloatTake.Makes(string, bool, FloatMode)"/>: a synth 2.0 with takes float): it gives the build's float samples
 /// to a reader of floats, and to <see cref="IStreamingInstrument.Render"/> the 16-bit steps a 16-bit block reads from that take (<see cref="FloatTake.Round"/>).
 /// </summary>

@@ -286,6 +286,12 @@ public sealed class PianoRollView : FrameworkElement
         base.OnMouseLeave(e);
     }
 
+    /// <summary>Gets every note of the roll, in beats from the start of the clip (the roll's own Play).</summary>
+    public IReadOnlyList<ToolNote> AllNotes => [.. notes.Select(n => new ToolNote(n.Start, n.Length, n.Pitch, n.Velocity))];
+
+    /// <summary>Gets the length the roll shows, in beats (its bars).</summary>
+    public double LengthBeats => bars * beatsPerBar;
+
     /// <summary>Gets the places of the selected notes in the order of the shown text (NT18: the steps of a pipeline are in that order).</summary>
     public IReadOnlyList<int> SelectedIndexes => [.. notes.Select((n, i) => (n, i)).Where(x => x.n.Selected).Select(x => x.i)];
 

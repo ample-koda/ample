@@ -191,6 +191,12 @@ public sealed partial class StudioSession
     }
 
     /// <summary>The plugins of this machine (never one from inside a project) and the problems with them.</summary>
+    /// <summary>What the installed plugins accept in a song's <c>settings</c> line (read once: the plugins do not change while the Studio runs).</summary>
+    /// <returns>The hints.</returns>
+    public IReadOnlyList<Ample.Language.SettingHint> SettingHints() => settingHints ??= PluginHost.SettingHints(InstalledPlugins().Plugins);
+
+    private IReadOnlyList<Ample.Language.SettingHint>? settingHints;
+
     public (IReadOnlyList<DiscoveredPlugin> Plugins, IReadOnlyList<string> Problems) InstalledPlugins() =>
         PluginHost.Discover(Ample.Plugins.Analysis.AudioTranscriptionJob.InstalledPluginFolders(FindAmpleRoot()));
 

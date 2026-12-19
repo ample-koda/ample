@@ -1,4 +1,4 @@
-> Status (2026-10-02): design sketch from a brainstorm. Nothing here is built or tested.
+> Status (2026-12-18): partly built. Built: `ample bake <song> <block>` (renders a block at full quality and marks it baked in the song), `ample bake-notes` and the note bake stage of [page 12](language/12-note-pipelines.md), `bake EXPR as VALUE` for values ([page 14](language/14-helpers-types-and-dynamic.md)), the `lock` and `refresh` block flags and the take bank. Not built as written here: `ample unbake`, `ample rederive`, `ample bake --all-dynamic` and `ample bake --list`, the `bake sha256:...` line in a voice block, and the recipe-exact / data-exact statement of a release. The rest of the page is the design.
 
 # Bake: dynamic results that become data
 

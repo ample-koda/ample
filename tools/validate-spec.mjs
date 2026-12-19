@@ -57,6 +57,17 @@ if (fs.existsSync(syntaxPage) && fs.existsSync(ebnfFile)) {
   if (!m) fail(rel(syntaxPage), 'no ebnf block'); else if (norm(m[1]) !== norm(fs.readFileSync(ebnfFile, 'utf8'))) fail(rel(syntaxPage), 'ebnf block differs from spec/grammar.ebnf');
 } else fail('docs/language', '03-syntax.md or spec/grammar.ebnf missing');
 
+// 2b. "spec version X.Y" in a page of docs/language or in the grammar header names the version of spec/version.json.
+// A history note says "the first spec" or "since spec 1.1" instead.
+if (version?.specVersion) {
+  const pages = walk(docs).filter(x => x.endsWith('.md') && path.basename(x) !== 'CHANGELOG.md');
+  for (const f of [...pages, ebnfFile].filter(x => fs.existsSync(x))) {
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/spec version (\d+\.\d+)/gi)) {
+      if (m[1] !== version.specVersion) fail(rel(f), `says spec version ${m[1]}, but spec/version.json says ${version.specVersion}`);
+    }
+  }
+}
+
 // 3. links in docs/language resolve
 for (const f of walk(docs).filter(x => x.endsWith('.md'))) {
   for (const m of fs.readFileSync(f, 'utf8').matchAll(/\]\(([^)\s#]+)(#[^)]*)?\)/g)) {

@@ -143,6 +143,19 @@ public sealed class BoardLightsLayer : FrameworkElement
     /// <inheritdoc/>
     protected override void OnRender(DrawingContext dc)
     {
+        long start = Stopwatch.GetTimestamp();
+        try
+        {
+            RenderLights(dc);
+        }
+        finally
+        {
+            RenderTrace.Note("lights", start);
+        }
+    }
+
+    private void RenderLights(DrawingContext dc)
+    {
         if (board is null || glows.Count + lines.Count == 0) return;
         long now = Stopwatch.GetTimestamp();
         Refresh();

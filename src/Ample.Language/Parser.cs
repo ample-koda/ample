@@ -61,6 +61,9 @@ public sealed partial class ParseOptions
     /// <summary>Gets or sets the clock that currentTime() and currentDate() read, or null for the system clock (tests give a fixed one).</summary>
     public Func<DateTime>? Clock { get; set; }
 
+    /// <summary>Gets or sets what earlier parses of this document made of its note pipelines, or null to work every pipeline out (the host makes one per document and never shares it).</summary>
+    public NoteFlowCache? NoteFlowCache { get; set; }
+
     /// <summary>Gets or sets the observation sink used during Notes analysis, or null for no observation output.</summary>
     public ObservationSink? Observations { get; set; }
 
@@ -89,6 +92,23 @@ public sealed partial class ParseOptions
 
     /// <summary>Gets or sets whether the notes of a note pipeline replace the expression in the parsed blocks (what the build needs; the editors keep the text).</summary>
     public bool ApplyNoteFlow { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether only the shape of the text is read: its blocks, links, uses, imports and settings. The note pipelines and the value expressions are not
+    /// worked out and the migration is not checked, so the problems are not complete: for a caller that reads no problems (the uses of a song, the options of Pulse,
+    /// the imports of the Toolbox). Not with <see cref="ApplyNoteFlow"/>: the blocks would differ, so the pipelines are worked out then.
+    /// </summary>
+    public bool Outline { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the migration that the version problems offer as their fix is checked: one more parse, of the migrated song. Off for a host that checks
+    /// the fix when it is chosen (the Studio while typing): the problems and the fixes are the same, the migration is marked <see cref="Fix.Unchecked"/> and
+    /// <see cref="AmpleMigration.CheckFix"/> makes the check; a migration that the check would refuse is offered too, and refused when it is chosen.
+    /// </summary>
+    public bool MigrationCheck { get; set; } = true;
+
+    // what the parse leaves out
+    internal bool Outlined => Outline && !ApplyNoteFlow;
 
     /// <summary>Gets the options of the editors (source editor, node editor): a song that uses the ACE-Step plugin must say how the sound is made (acestep.backend), with a quick fix that writes the project default (server).</summary>
     public static ParseOptions Editor => new() { ModelRules = true, SongRequirements = new Dictionary<string, IReadOnlyDictionary<string, string>> { ["acestep"] = new Dictionary<string, string> { ["backend"] = "server" } } };
@@ -171,7 +191,7 @@ public static partial class Parser
                 Settings = run.Settings,
                 Diagnostics = run.Sorted(),
             };
-            run.AddExternal(VersionOffer(original, song, read, effective, options.SetShift));
+            run.AddExternal(VersionOffer(original, song, read, effective, options.SetShift, options.MigrationCheck && !options.Outlined));
         }
 
         if (options.ComponentFile && run.Project is null) run.AddExternal(FileVersion(original, effective));
@@ -246,13 +266,14 @@ public static partial class Parser
             keep, null, unstated == current ? [] : [now])];
     }
 
-    private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec, Func<string, int>? setShift)
+    private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec, Func<string, int>? setShift, bool check)
     {
         if (song.Line < 0 || song.Line >= lines.Length || AmpleVersions.Of(song) >= AmpleVersions.Current) return [];
         // a song that gets only a note: without a block type a later step touches, the migration (a second full parse) cannot change a line
         if (song.Ample >= AmpleVersions.NotesOnlyFrom && !NamesAny(lines, AmpleVersions.TouchedTypes(song.Ample.Value), spec)) return [];
         string line = lines[song.Line];
-        Fix? migrate = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read, setShift);
+        if (check) ParseWork.MigrationCheck();
+        Fix? migrate = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read, setShift, quietFolders: false, verify: check, out _);
         string current = AmpleVersions.Current.ToString(CultureInfo.InvariantCulture);
         int braceAt = line.IndexOf('{', StringComparison.Ordinal);
         bool stated = braceAt >= 0 && Tokenize(line[(braceAt + 1)..]).Contains("ample", StringComparer.Ordinal);   // a number it does not know is AMP1119
@@ -2486,7 +2507,8 @@ public static partial class Parser
                 observations: sink,
                 observationOptions: sink is null ? null : ResolveObservation,
                 observationHelperSites: options.ObservationHelperSites,
-                version: AmpleVersions.Of(Project));
+                version: AmpleVersions.Of(Project),
+                cache: options.NoteFlowCache);
         }
 
         private ObservationConfig ResolveObservation(BlockNode? block)
@@ -2529,11 +2551,13 @@ public static partial class Parser
             int limit = options.NoteLimit;
             if (settings.TryGetValue("notes.maxEvents", out string? raw) && int.TryParse(raw.Trim('"'), NumberStyles.None, CultureInfo.InvariantCulture, out int fromSong) && fromSong > 0) limit = fromSong;
             limit = Math.Min(limit, NotePipeline.HardCap);
+            ParseWork.NoteFlow();
             IReadOnlyDictionary<string, FlowEntry> flow = flowResults = AnalyzeNotes(tempo, limit, LangLimits.From(settings));
             foreach ((FlowEntry owner, PipeIssue typo) in NoteFlow.SeedLint([.. flow.Values])) ReportFlow(owner.Parameter, typo);
             foreach (FlowEntry entry in flow.Values.Where(x => x.IsExpression))
             {
-                IReadOnlyList<PipeIssue> typed = NotePipeline.CheckTypes(entry.Parameter.Value, helperTable);
+                IReadOnlyList<PipeIssue> typed = options.NoteFlowCache is { } kept
+                    ? kept.CheckTypes(entry.Parameter.Value, helperTable) : NotePipeline.CheckTypes(entry.Parameter.Value, helperTable);
                 foreach (PipeIssue issue in typed) ReportFlow(entry.Parameter, issue);
                 bool Explained(PipeIssue i) => typed.Any(t => i.Start < t.End && t.Start < i.End && t.Id != "quoted-word");
                 if (entry.Estimate > limit) ReportFlow(entry.Parameter, new PipeIssue("cost-estimate", $"This pipeline may make up to {entry.Estimate} notes; the limit is {limit}", 0, entry.Parameter.Value.Length));
@@ -3075,8 +3099,12 @@ public static partial class Parser
             HelperDiagnostics();
             ComponentDiagnostics();
             DocDiagnostics();
-            NoteFlowDiagnostics();
-            PropertyFlow();
+            if (!options.Outlined)
+            {
+                NoteFlowDiagnostics();
+                PropertyFlow();
+            }
+
             Stability();
             MasterTarget();
             Dictionary<string, int> seen = [];
@@ -3116,6 +3144,13 @@ public static partial class Parser
                 // a block type this build extends reads its own parameters (it may change the template, or leave unknown lines alone)
                 bool looseParameters = false;
                 ExtendBlock(b, ref t, ref looseParameters);
+
+                // the variants block has no renderer in a build (AMP5251 for its pick): it is deprecated and goes away with ample 4 (plan/open-followups.md V1)
+                if (b.Type == "variants" && !b.Skipped && (b.AmpleVersion ?? AmpleVersions.Of(Project)) < 4)
+                {
+                    Add(b.Line, "AMP2117", Severity.Warning, "The variants block is deprecated: it builds nothing. Use the variants window (ample variants). "
+                        + "It goes away with ample 4.", new Opts { Needle = "variants", Hint = "Use the variants window, or `ample variants`." });
+                }
 
                 if (b.Type == "eq") CheckEqFlatAndSection(b);
                 foreach (Parameter p in b.Parameters)

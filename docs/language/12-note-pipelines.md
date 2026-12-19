@@ -1,6 +1,6 @@
 # 12 - Note pipelines and note bake
 
-Status: built (2026-10-28; spec 0.5): the pipelines, `for auto`, the bake stage and the live diagnostics are implemented in C# and in the browser. Nothing in this page changes the meaning of a file that parses today: a plain `notes` literal stays a literal.
+Status: built (2026-10-28; added in spec 0.5): the pipelines, `for auto`, the bake stage and the live diagnostics are implemented in C# and in the browser. Nothing in this page changes the meaning of a file that parses today: a plain `notes` literal stays a literal.
 The page is the contract for two evaluators (JavaScript in the browser, C# on the server) that must agree byte for byte; the shared test corpus is `spec-tests/note-pipelines/`, the operator catalog is `spec/note-ops.json`.
 
 ## 1. Idea

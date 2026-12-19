@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Puts up to six pieces on the timeline: every piece starts at its own bar, so the arrangement is text. */
 #[DisplayName("Arrange")]
 #[Category("Generative ambient")]

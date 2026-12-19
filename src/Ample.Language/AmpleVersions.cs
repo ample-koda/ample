@@ -35,6 +35,13 @@ public static class AmpleVersions
     /// </summary>
     public const int FloatAllFrom = 3;
 
+    /// <summary>
+    /// The first version whose eq, bitcrusher, filter, deesser, width and duck (and the automated stretch and pitch) are float by block type alone (ample 4). In
+    /// ample 3 (v0.3.0) they make a float take only when their input is a float take, and a 16-bit input gives a 16-bit take; <c>TakePrecision.MakesFrom</c>
+    /// asks this. Ample 3 songs keep their v0.3.0 Build output; the rule is dormant until ample 4 ships (<see cref="Current"/> stays 3).
+    /// </summary>
+    public const int FloatByTypeFrom = 4;
+
     /// <summary>The word after takes float that keeps the float takes of ample 2 (four blocks) in an ample 3 song; the last release that had them is v0.2.2.</summary>
     public const string LegacyFloat = "ample-legacy-v0.2.2";
 

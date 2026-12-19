@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, an uplifting melody out. */
 #[DisplayName("Anthem lead")]
 #[Category("Trance")]
@@ -30,7 +30,7 @@ component koda.trance.tranceLead version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="8 ms", decay="200 ms", sustain="80", release="300 ms")
+      |> synth(wave="saw", attack="8 ms", decay="200 ms", sustain="80", release="300 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> delay(time=0.75beat, feedback=42%, mix=26%)
       |> reverb(size=70%, decay=60%, mix=25%)

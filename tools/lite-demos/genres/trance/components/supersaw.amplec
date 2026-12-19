@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a wide supersaw chord stab out. */
 #[DisplayName("Supersaw")]
 #[Category("Trance")]
@@ -30,7 +30,7 @@ component koda.trance.supersaw version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="saw", attack="10 ms", decay="300 ms", sustain="70", release="400 ms")
+      |> synth(wave="saw", attack="10 ms", decay="300 ms", sustain="70", release="400 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> chorus(depth=8ms, period=2400ms, mix=60)
       |> reverb(size=60%, decay=55%, mix=24%)

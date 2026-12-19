@@ -1,4 +1,4 @@
-composition "MIDI file preview" { ample 1  tempo 120  master-seed 20261017 }
+composition "MIDI file preview" { ample 3  takes 16  tempo 120  master-seed 20261017 }
 
 midi performance {
   file midi/input.mid
@@ -7,11 +7,14 @@ midi performance {
 }
 
 synth local {
+  math ample-legacy-v0.2.2
+  ties ample-legacy-v0.1.32
   wave triangle
   gain -12 dB
   from performance.notes -> notes
 }
 
 master master {
+  tail off
   from local.audio -> audio
 }

@@ -9,4 +9,8 @@
     <ProjectReference Include="../../src/Ample.Engine/Ample.Engine.csproj" />
     <ProjectReference Include="../../src/Ample.Language/Ample.Language.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the event kinds and the transport of the glue are plain code in Model.cs: compiled here to test them without starting a plugin -->
+    <Compile Include="../../src/Ample.Plugins.Glue/Model.cs" Link="Glue/Model.cs" />
+  </ItemGroup>
 </Project>

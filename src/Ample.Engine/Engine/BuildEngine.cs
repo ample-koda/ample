@@ -44,6 +44,9 @@ public sealed record BuildOptions(string Intent = "bake", BarRange? Range = null
     /// <summary>Gets host-enforced renderer settings, keyed by renderer settings prefix and name.</summary>
     public IReadOnlyDictionary<string, string>? RendererSettings { get; init; }
 
+    /// <summary>Gets whether the blocks of a song an import-amplet block builds report their progress too, named <c>import/block</c> (the export window shows them per song).</summary>
+    public bool ReportImports { get; init; }
+
     /// <summary>Gets whether to only work out the plan of every block and look for its take (a dry run): nothing is rendered or stored, a block without a take is <c>stale</c>.</summary>
     public bool PlanOnly { get; init; }
 

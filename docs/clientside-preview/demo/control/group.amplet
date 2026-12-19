@@ -1,4 +1,4 @@
-composition "Group pass-through preview" { ample 1  tempo 96  master-seed 20261017 }
+composition "Group pass-through preview" { ample 3  takes 16  tempo 96  master-seed 20261017 }
 
 midi-clip phrase {
   chords C Am F G
@@ -6,6 +6,7 @@ midi-clip phrase {
 }
 
 synth source {
+  math ample-legacy-v0.2.2
   wave triangle
   from phrase.notes -> notes
 }
@@ -20,5 +21,6 @@ reverb space {
 }
 
 master output {
+  tail off
   from space.audio -> audio
 }

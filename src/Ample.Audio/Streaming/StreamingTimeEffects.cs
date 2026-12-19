@@ -98,11 +98,11 @@ public static partial class StreamingEffects
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(input);
-        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off") return new PassStream("denoise");
+        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off") return Pass("denoise", timing);
         DenoiseSettings s = DenoiseRenderer.SettingsOf(text, input.Rate);
         bool floats = input.IsFloat && FloatsOf("denoise", timing);
         DenoiseProfile?[] profiles = input.Profiles(s, floats);
-        if (profiles.Length == 0 || profiles.Any(p => p is null)) return new PassStream("denoise");   // shorter than a frame: the build passes it on
+        if (profiles.Length == 0 || profiles.Any(p => p is null)) return Pass("denoise", timing);   // shorter than a frame: the build passes it on
         IStreamingEffect made = new DenoiseStream(profiles!, Dsp.DbToLinear(-s.Reduction, s.Maths), s.Alpha, Math.Clamp(channels, 1, 2), s.Exact)
         {
             Floats = floats,
@@ -136,8 +136,8 @@ public static partial class StreamingEffects
         double beats = Signed(T("beats"));
         double barFrames = timing.DeviceRate == timing.SongRate ? timing.SamplesPerBar : (double)timing.SamplesPerBar * timing.DeviceRate / timing.SongRate;
         long shift = (long)Math.Round((Signed(T("seconds")) * sampleRate) + (beats * barFrames / timing.BeatsPerBar));
-        if (shift == 0) return new PassStream("shift");
-        return shift < 0 || shift > MaxShiftSeconds * sampleRate ? null : new ShiftStream((int)shift, c);
+        if (shift == 0) return Pass("shift", timing);
+        return shift < 0 || shift > MaxShiftSeconds * sampleRate ? null : new ShiftStream((int)shift, c) { Floats = FloatsOf("shift", timing) };
     }
 
     // the frames the scratch reads ahead of the frame it makes: a spin back (r) starts at four times the depth, a pull back (b) at the depth, and a push and
@@ -368,10 +368,34 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The shift later (Z63): a delay line of the shift's frames, silent until the input reaches it, as the engine's moved copy.</summary>
-    private sealed class ShiftStream(int shift, int channels) : IStreamingEffect
+    private sealed class ShiftStream(int shift, int channels) : IStreamingEffect, IFloatStreamingEffect
     {
         private readonly int[] ring = new int[shift * channels];
+        private float[]? floatRing;
         private int at;
+
+        /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the build's float steps, nothing rounded or clipped.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        // ample 3: the same delay line on floats (silent until the input reaches it)
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            float[] line = floatRing ??= new float[shift * channels];
+            for (int f = 0; f < frames; f++)
+            {
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    int i = (at * channels) + ch;
+                    (line[i], interleaved[(f * channels) + ch]) = (interleaved[(f * channels) + ch], line[i]);
+                }
+
+                at = at + 1 == shift ? 0 : at + 1;
+            }
+        }
 
         public string BlockType => "shift";
 
@@ -396,6 +420,7 @@ public static partial class StreamingEffects
         public void Reset()
         {
             Array.Clear(ring);
+            if (floatRing is not null) Array.Clear(floatRing);
             at = 0;
         }
     }

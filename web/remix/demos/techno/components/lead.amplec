@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a plucky square lead out: a phaser, a dotted echo and a bit of room. */
 #[DisplayName("Pluck lead")]
 #[Category("Techno")]
@@ -33,7 +33,7 @@ component koda.techno.lead version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="square", attack="4 ms", decay="230 ms", sustain="35", release="220 ms", cutoff=brightness * 1Hz, detune="8")
+      |> synth(wave="square", attack="4 ms", decay="230 ms", sustain="35", release="220 ms", cutoff=brightness * 1Hz, detune="8", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> phaser(stages=4, period=3000ms, mix=30)
       |> delay(time=0.75beat, feedback=45%, mix=echo)
       |> reverb(size=60%, decay=55%, mix=24%)

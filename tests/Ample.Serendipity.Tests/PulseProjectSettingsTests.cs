@@ -16,7 +16,7 @@ public sealed class PulseProjectSettingsTests
 {
     private static readonly string[] Modes = ["jam", "exact", "dynamic", "quick"];
     private static readonly bool[] Themes = [true, false];
-    private static readonly string[] IconNames = ["Jam mode", "Jam mode", "Dynamic mode", "Quick mode", "Dynamic mode", "Quick mode", "Exact mode", "Dynamic mode", "Quick mode", "Exact mode", "Dynamic mode", "Quick mode", "Exact mode", "Dynamic mode", "Quick mode"];
+    private static readonly string[] IconNames = ["Jam mode", "Jam mode", "Jam mode", "Dynamic mode", "Quick mode", "Dynamic mode", "Quick mode", "Exact mode", "Dynamic mode", "Quick mode", "Exact mode", "Dynamic mode", "Quick mode", "Exact mode", "Dynamic mode", "Quick mode"];
 
     [Fact]
     public async Task What_is_chosen_is_saved_with_the_project_and_a_wrong_number_is_told()

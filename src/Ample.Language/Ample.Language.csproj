@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ample.Language.Tests" />
     <InternalsVisibleTo Include="Ample.Engine.Tests" />
+    <InternalsVisibleTo Include="Ample.Serendipity.Tests" />
     <ProjectReference Include="../Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
   </ItemGroup>
 </Project>

@@ -30,6 +30,9 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         ProjectRoot = projectRoot;
         FirstSong = firstSong;
         Spec = spec;
+        // the levels the SoundFont twins learned stay with the project: the next start of the Studio does not run their dry passes again
+        Playback.TwinMeasureFile kept = new(Path.Combine(projectRoot, ProjectLayout.AmpleFolder, Playback.TwinMeasureFile.Name));
+        Measures.Persist(kept.Read, kept.Write);
     }
 
     /// <summary>Gets the project folder.</summary>
@@ -239,11 +242,18 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     partial void ExtendParse(Ample.Engine.Modules.ModuleService modules, ParseOptions options);
 
-    // the module service of this project with the session layer of the observation options (every check and build reads them)
-    private Ample.Engine.Modules.ModuleService Modules()
+    /// <summary>Gets what the checks of this session made of the note pipelines, kept from one check to the next (one per session, so one per project and never shared).</summary>
+    internal NoteFlowCache NoteFlow { get; } = new();
+
+    // the module service of this project with the session layer of the observation options (every check and build reads them). noteCache: a parse while the
+    // song is edited (the checks and the models for the views and for play): it takes the note pipelines of earlier parses of this session and leaves the check
+    // of a migration fix to the moment it is chosen (MigrationFix); a build does neither
+    private Ample.Engine.Modules.ModuleService Modules(bool noteCache = false)
     {
         Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(ProjectRoot, Clock);
         modules.ObservationSession = ObservationSession;
+        modules.NoteFlowCache = noteCache ? NoteFlow : null;
+        modules.MigrationCheck = !noteCache;
         ExtendModules(modules);
         return modules;
     }
@@ -251,8 +261,87 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <inheritdoc />
     public AmpleDocument ParseForPlay(string text)
     {
-        using Ample.Engine.Modules.ModuleService modules = Modules();
+        using Ample.Engine.Modules.ModuleService modules = Modules(noteCache: true);
         return AmpleVersions.ForBuild(modules.ParseExpanded(text, Spec));   // an older song plays as the build reads it
+    }
+
+    /// <inheritdoc />
+    public AmpleDocument ParseForEdit(string text) => AmpleVersions.ForBuild(SharedExpanded(text));   // the check of the same text made it, or makes it for both
+
+    /// <summary>Gets or sets how long a finished expanded parse is shared by the check and the read of an edit (tests shorten it).</summary>
+    internal TimeSpan ExpandedShare { get; set; } = TimeSpan.FromSeconds(2);
+
+    // the expanded parse of the newest text, shared by the check (the Error List) and the read of an edit while the song plays: both parse the same text after an
+    // edit, a moment apart. Shared while it runs and for ExpandedShare after it ended, so a play of the same text after another file changed parses again
+    private readonly object expandedGate = new();
+    private SharedParse? expanded;
+
+    private AmpleDocument SharedExpanded(string text)
+    {
+        SharedParse mine;
+        lock (expandedGate)
+        {
+            if (expanded is { } e && string.Equals(e.Text, text, StringComparison.Ordinal) && ReferenceEquals(e.Session, ObservationSession) && e.Fresh(ExpandedShare))
+            {
+                mine = e;
+            }
+            else
+            {
+                expanded = mine = new SharedParse(text, ObservationSession, () =>
+                {
+                    using Ample.Engine.Modules.ModuleService modules = Modules(noteCache: true);
+                    return modules.ParseExpanded(text, Spec);
+                });
+            }
+        }
+
+        return mine.Doc.Value;
+    }
+
+    private sealed class SharedParse
+    {
+        private long ended;   // when the parse ended (a Stopwatch timestamp), 0 while it runs
+
+        internal SharedParse(string text, IReadOnlyDictionary<string, string> session, Func<AmpleDocument> make)
+        {
+            Text = text;
+            Session = session;
+            Doc = new Lazy<AmpleDocument>(
+                () =>
+                {
+                    try
+                    {
+                        return make();
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref ended, System.Diagnostics.Stopwatch.GetTimestamp());
+                    }
+                },
+                LazyThreadSafetyMode.ExecutionAndPublication);
+        }
+
+        internal string Text { get; }
+
+        internal IReadOnlyDictionary<string, string> Session { get; }
+
+        internal Lazy<AmpleDocument> Doc { get; }
+
+        // still running, or ended less than the share time ago
+        internal bool Fresh(TimeSpan share)
+        {
+            long end = Interlocked.Read(ref ended);
+            return end == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(end) < share;
+        }
+    }
+
+    /// <summary>The shape of the song (blocks, links, imports, settings) without its problems: no note pipelines and no migration check.</summary>
+    /// <param name="text">The song text.</param>
+    /// <returns>The document.</returns>
+    internal AmpleDocument Outline(string text)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return Parser.Parse(text, Spec, new ParseOptions { Experimental = modules.ProjectExperimental, Outline = true });
     }
 
     /// <summary>The song as written (no component expansion): the board shows these blocks and a move edits this text.</summary>
@@ -262,12 +351,30 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     {
         // the components the song can see (its own, imported files, built-in ones it names) are block types too, so the board, the properties and an added
         // instance know them
-        using Ample.Engine.Modules.ModuleService modules = Modules();
+        using Ample.Engine.Modules.ModuleService modules = Modules(noteCache: true);
         (IReadOnlyList<ComponentDefinition> components, _) = modules.ComponentsForEditors(text, Spec);
         ParseOptions options = new() { Experimental = modules.ProjectExperimental, ProjectStrict = modules.ProjectStrict };   // the project settings, as in the CLI and the server
         if (components.Count > 0) options.Components = components;
+        options.NoteFlowCache = NoteFlow;
+        options.MigrationCheck = false;   // checked when it is chosen (MigrationFix)
         ExtendParse(modules, options);
         return Parser.Parse(text, Spec, options);
+    }
+
+    /// <summary>
+    /// The migration fix of a song, checked as `ample migrate` checks it (one more parse, of the migrated song): the parses while typing leave that check out,
+    /// so the editor asks for it when the fix is chosen.
+    /// </summary>
+    /// <param name="text">The song text.</param>
+    /// <returns>The fix, or null and why there is none.</returns>
+    public (Fix? Fix, string? Reason) MigrationFix(string text)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        (IReadOnlyList<ComponentDefinition> components, _) = modules.ComponentsForEditors(text, Spec);
+        ParseOptions options = new() { Experimental = modules.ProjectExperimental, ProjectStrict = modules.ProjectStrict };   // as the model for the views reads it
+        if (components.Count > 0) options.Components = components;
+        ExtendParse(modules, options);
+        return AmpleMigration.CheckFix(text, Spec, options);
     }
 
     /// <summary>The versions of a component instance and the one it uses, or null for a block that is no instance (the component menus of the board).</summary>
@@ -355,7 +462,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             if (seen.Add(f.Path)) all.AddRange(Entries(f, "In this song", null, builtIn: false));
         }
 
-        AmpleDocument song = Parser.Parse(songText, Spec, new ParseOptions { RequireProjectLine = false });
+        AmpleDocument song = Parser.Parse(songText, Spec, new ParseOptions { RequireProjectLine = false, Outline = true });   // only its imports are read
         HashSet<string> imported = new(song.ComponentImports.Select(i => i.Target.Replace(Path.DirectorySeparatorChar, '/')), StringComparer.OrdinalIgnoreCase);
         foreach (string full in ComponentFiles(ProjectRoot))
         {
@@ -423,8 +530,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <param name="text">The song text.</param>
     public IReadOnlyList<Diagnostic> Check(string text)
     {
-        using Ample.Engine.Modules.ModuleService modules = Modules();
-        AmpleDocument doc = modules.ParseExpanded(text, Spec);
+        AmpleDocument doc = SharedExpanded(text);
         return [.. doc.Diagnostics.Concat(SampleSetWarnings.For(doc, ProjectRoot)).OrderBy(d => d.Severity).ThenBy(d => d.Line)];
     }
 
@@ -473,14 +579,15 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
                         null,
                         Progress: (block, status) =>
                         {
-                            states?.Finish(block, status);
+                            if (!block.Contains('/', StringComparison.Ordinal)) states?.Finish(block, status);   // a block of an imported song has no card
                             run?.Finish(block, status);
                         },
                         Detail: progress =>
                         {
-                            states?.Report(progress.Block, progress.State, progress.Fraction);
+                            if (!progress.Block.Contains('/', StringComparison.Ordinal)) states?.Report(progress.Block, progress.State, progress.Fraction);
                             run?.Report(progress.Block, progress.State, progress.Fraction);
-                        }),
+                        })
+                    { ReportImports = run is not null },
                     cancellationToken).ConfigureAwait(false);
             PoolWarning(run);
             run?.End(report);

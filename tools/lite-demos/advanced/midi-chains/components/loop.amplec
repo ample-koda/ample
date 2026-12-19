@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Repeats a pattern again and again: a four-bar riff becomes a whole section without writing its notes twice. */
 #[DisplayName("Loop")]
 #[Category("Demo")]

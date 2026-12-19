@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a singing lead with echo out. */
 #[DisplayName("Sky lead")]
 #[Category("Drum and bass")]
@@ -30,7 +30,7 @@ component koda.dnb.dnbLead version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="triangle", attack="10 ms", decay="200 ms", sustain="70", release="200 ms")
+      |> synth(wave="triangle", attack="10 ms", decay="200 ms", sustain="70", release="200 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> delay(time=0.75beat, feedback=45%, mix=28%)
       |> gain(level)

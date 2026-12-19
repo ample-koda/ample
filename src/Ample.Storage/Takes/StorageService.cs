@@ -616,6 +616,9 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     public Task<StorageProgress> RunSongAsync(StorageCleanPlan plan, IReadOnlySet<string> songBlocks, IProgress<StorageProgress>? progress, CancellationToken cancellationToken) =>
         RunAsync(plan, progress, songBlocks ?? throw new ArgumentNullException(nameof(songBlocks)), cancellationToken);
 
+    // how many takes or files one transaction of a clean-up handles; a stop lands between batches
+    private const int CleanBatch = 100;
+
     private async Task<StorageProgress> RunAsync(StorageCleanPlan plan, IProgress<StorageProgress>? progress, IReadOnlySet<string>? songBlocks, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -626,33 +629,43 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         List<StorageTake> fresh = Classify(map);
         HashSet<string> allowed = [.. fresh.Where(t => songBlocks is null ? !t.Protected : ClearableForSong(t, songBlocks)).Select(t => t.TakeId)];
         List<string> takeIds = [.. plan.TakeIds.Where(allowed.Contains)];
-        HashSet<string> keep = [.. fresh.Where(t => !takeIds.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId))];
-        List<string> blobs = [.. plan.DataIds.Where(d => !keep.Contains(d) && bank.DataExists(d))];
-        long total = blobs.Sum(bank.DiskSizeOfData);
+        HashSet<string> dropping = [.. takeIds];
+        HashSet<string> keep = [.. fresh.Where(t => !dropping.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId))];
+        // a blob a Pulse segment owns too stays (the cache frees it): it is not counted in what the clean-up frees
+        List<string> blobs = [.. plan.DataIds.Where(d => !keep.Contains(d) && bank.DataExists(d) && !bank.IsOwnedBySegment(d))];
+        Dictionary<string, long> sizes = blobs.Distinct().ToDictionary(d => d, bank.DiskSizeOfData);   // read once, before the files go
+        long total = sizes.Values.Sum();
         int done = 0;
         long freed = 0;
         int steps = takeIds.Count + blobs.Count;
-        foreach (string id in takeIds)
+        // in batches on one connection each: one connection and one commit per take made a big song's clean-up take minutes (2026-12-17)
+        foreach (string[] batch in takeIds.Chunk(CleanBatch))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            bank.Tombstone(id, "storage clean-up");
-            done++;
+            bank.TombstoneMany(batch, "storage clean-up");
+            done += batch.Length;
             progress?.Report(new StorageProgress(done, steps, freed, total));
             await Task.Yield();
         }
 
-        foreach (string blob in blobs)
+        foreach (string[] batch in blobs.Chunk(CleanBatch))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            long size = bank.DiskSizeOfData(blob);
-            bank.RemoveDataOfDroppedTakes(blob, archive);
-            freed += size;
-            done++;
-            progress?.Report(new StorageProgress(done, steps, freed, total));
-            if (done % 20 == 0)
+            // freed counts the files that left, also when the archive refuses one halfway or a segment took one meanwhile
+            List<string> removed = [];
+            try
             {
-                await Task.Yield();
+                bank.RemoveDataOfDroppedTakesMany(batch, archive, removed);
             }
+            finally
+            {
+                freed += removed.Sum(d => sizes[d]);
+                done += removed.Count;
+                progress?.Report(new StorageProgress(done, steps, freed, total));
+            }
+
+            done += batch.Length - removed.Count;
+            await Task.Yield();
         }
 
         return new StorageProgress(done, steps, freed, total);

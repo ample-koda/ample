@@ -1271,6 +1271,22 @@ public sealed class StreamingTwinTests : IAsyncLifetime
     }
 
     [Fact]
+    public void A_drum_voice_block_plays_live_from_its_own_text_and_from_its_notes()
+    {
+        const string voices = "  voice kick { preset 808-kick }\n  pattern \"kick:x...x...\"\n";
+        string song = "composition \"t\" { ample 2  tempo 120 }\n\nmidi-clip tune at 1 for 2 {\n  notes \"1:0:0.5:36:127\"\n}\n\n"
+            + $"drum-voice own at 1 for 2 {{\n{voices}}}\n\ndrum-voice played at 1 for 2 {{\n{voices}  from tune.notes -> notes\n}}\n\n"
+            + "mixer mix {\n  from own.audio -> audio1\n  from played.audio -> audio2\n}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
+        AmpleDocument parsed = session!.ParseForPlay(song);
+        FusePlan own = FusePlan.For(parsed, session.Spec, "own")!;
+        Assert.True(own.PlaysOwn, own.Why);
+        Assert.Empty(own.Why);
+        FusePlan played = FusePlan.For(parsed, session.Spec, "played")!;
+        Assert.Equal(("tune", "notes"), played.NotesFrom);
+        Assert.Empty(played.Why);
+    }
+
+    [Fact]
     public async Task A_live_synth_is_as_long_as_its_take_when_the_song_is_longer()
     {
         // Z56: one rule for the bars of an instrument's take: the synth that plays its clip's notes is as long as the clip, not as the song

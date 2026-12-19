@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Notes in, a low sine foundation out. */
 #[DisplayName("Garden sub")]
 #[Category("Generative ambient")]
@@ -30,7 +30,7 @@ component koda.genambient.gardenSub version 1.0.0 current {
 
   process {
     emit notes
-      |> synth(wave="sine", attack="3000 ms", decay="500 ms", sustain="95", release="3500 ms")
+      |> synth(wave="sine", attack="3000 ms", decay="500 ms", sustain="95", release="3500 ms", ties="ample-legacy-v0.1.32", math="ample-legacy-v0.2.2")
       |> filter(type="lowpass", cutoff=brightness * 1Hz)
       |> gain(level)
   }

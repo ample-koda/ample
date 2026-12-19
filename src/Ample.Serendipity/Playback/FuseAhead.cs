@@ -21,6 +21,7 @@ public sealed class FuseWorkers : IDisposable
     private readonly AutoResetEvent wake = new(false);
     private readonly AutoResetEvent wakeInteractive = new(false);
     private readonly List<Thread> threads = [];
+    private int turn;   // where the workers start to look for the emptiest ring, one further each turn
     private FuseBranch[] branches = [];
     private int stopped;
     private long fills;
@@ -70,6 +71,42 @@ public sealed class FuseWorkers : IDisposable
         Interlocked.Exchange(ref waits, 0);
         Interlocked.Exchange(ref spins, 0);
         Interlocked.Exchange(ref waitTicks, 0);
+    }
+
+    private static int pressed;
+
+    /// <summary>Gets or sets whether a ring of a live tree missed its reader a moment ago: Pulse's background builds make room (one at a time, on one core)
+    /// while it is set (owner, 2026-12-17). The main window sets it with the red of the time display.</summary>
+    public static bool Pressed
+    {
+        get => Volatile.Read(ref pressed) == 1;
+        set => Volatile.Write(ref pressed, value ? 1 : 0);
+    }
+
+    /// <summary>Gets how often the rings of the pool missed their reader so far (underruns and stutters, all rings): a count that grows while the PC is too slow
+    /// for the live tree. It walks the array the pool holds (no allocation), for a display that reads it on a timer.</summary>
+    public long Misses
+    {
+        get
+        {
+            long sum = 0;
+            foreach (FuseBranch branch in Volatile.Read(ref branches)) sum += branch.Underruns + branch.Resyncs;
+            return sum;
+        }
+    }
+
+    /// <summary>Gets the rings the pool fills now, every tree and every branch that came in later (the live rings window, the take setting).</summary>
+    public IReadOnlyList<FuseBranch> All => Volatile.Read(ref branches);
+
+    /// <summary>Gets how often the rings of the pool stuttered so far (no allocation; read on a timer).</summary>
+    public long Stutters
+    {
+        get
+        {
+            long sum = 0;
+            foreach (FuseBranch branch in Volatile.Read(ref branches)) sum += branch.Resyncs;
+            return sum;
+        }
     }
 
     /// <summary>Gets the branches the pool fills now.</summary>
@@ -132,6 +169,7 @@ public sealed class FuseWorkers : IDisposable
     private void Loop(bool interactive)
     {
         mayWait = true;
+        Ample.Audio.Streaming.VoiceSplit.MayOnThisThread = true;   // a worker may wait for helpers: a heavy SoundFont part sums its voices on several threads
         AutoResetEvent signal = interactive ? wakeInteractive : wake;
         using PreciseWait pause = new(signal);
         while (Volatile.Read(ref stopped) == 0)
@@ -139,9 +177,12 @@ public sealed class FuseWorkers : IDisposable
             FuseBranch[] now = Volatile.Read(ref branches);
             FuseBranch? best = null;
             double least = double.MaxValue;
-            for (int i = 0; i < now.Length; i++)
+            // the first of equals moves on every turn: an empty ring that cannot fill yet (its takes not read) is not taken again and again before one
+            // that can (found while the music bus of Forever Electric went silent under load, 2026-12-17)
+            int from = now.Length > 0 ? (int)((uint)Interlocked.Increment(ref turn) % (uint)now.Length) : 0;
+            for (int j = 0; j < now.Length; j++)
             {
-                FuseBranch b = now[i];
+                FuseBranch b = now[(from + j) % now.Length];
                 // Z106: the interactive worker serves only the short rings; the others serve every ring, the one with the least time left first
                 if ((interactive && !b.Interactive) || !b.Wants()) continue;
                 double share = b.HeldFrames;
@@ -217,7 +258,11 @@ public sealed class FuseBranch
     private int busy;
     private int retired;
     private long underruns;
+    private long resyncs;
+    private long heardAt = -1;   // the take frame the reader hears next, -1 when not known (the reader)
+    private bool align;   // a resync is on its way: its first chunk is put at the reader's frame (the reader)
     private long costTicks;
+    private string? blockName;   // Block, kept (the worker: SlowOnPurpose)
     private long costFrames;
     private long lowest = long.MaxValue;   // the fewest frames the reader found in the ring (the reader; a measurement, Z104)
     private long shortPulls;   // pulls the chain gave fewer frames for than asked (a take not read ahead far enough)
@@ -272,12 +317,33 @@ public sealed class FuseBranch
     public int CapacityFrames => Interactive ? shortFrames : capacity;
 
     /// <summary>Gets the frames that are rendered ahead now.</summary>
-    public long HeldFrames => Volatile.Read(ref written) - Volatile.Read(ref read);
+    public long HeldFrames
+    {
+        get
+        {
+            // read first: written only grows, so the frames are never below 0 however long another thread waits between the two (a worker picks the
+            // emptiest ring by them; the other order read -163 % on a ring that stuttered, 2026-12-17)
+            long taken = Volatile.Read(ref read);
+            BetweenHeldReads?.Invoke();
+            return Volatile.Read(ref written) - taken;
+        }
+    }
+
+    /// <summary>Gets or sets a test seam that runs between the two reads of <see cref="HeldFrames"/> (another thread moving the ring in between).</summary>
+    internal Action? BetweenHeldReads { get; set; }
 
     /// <summary>
     /// Gets whether the ring is filling (Z106): a seek it has not done yet, or less than half of its depth rendered ahead (after Play, a seek, an underrun),
     /// so what is under it is not heard as it should be yet; the board says RENDER for its blocks.
     /// </summary>
+    // the block of the branch, or the blocks under it (a sum), for the trace of a slow seek
+    private string BranchName() =>
+        voice.SourceBlock ?? string.Join(" ", voice.Tree().Select(v => v.SourceBlock).Where(b => b is not null).Distinct().Take(12));
+
+    /// <summary>Gets whether a seek that was asked is not done yet (the worker still moves the chain to the place).</summary>
+    public bool Seeking => Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen);
+
+    /// <summary>Gets whether the ring is being filled: a seek is on its way or it holds less than half.</summary>
     public bool Filling => Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || FreshFrames() * 2 < CapacityFrames;
 
     // Z111: the frames rendered ahead for the place asked for last; the chunks of before a seek that the reader has not dropped yet do not count
@@ -324,6 +390,45 @@ public sealed class FuseBranch
     /// <summary>Gets how many times the reader found the ring empty (each is a deadline miss of the branch).</summary>
     public long Underruns => Interlocked.Read(ref underruns);
 
+    /// <summary>Gets or sets a block whose ring is made slow on purpose, and how slow (seconds of work per second of audio): a slow PC, to hear and test what
+    /// Pulse does then (debug; null: none).</summary>
+    public static (string Block, double SecondsPerSecond)? SlowOnPurpose { get; set; }
+
+    // the worker spins until the chunk took as long as SlowOnPurpose says
+    private static void WasteUntil(long began, int frames, int rate, double secondsPerSecond)
+    {
+        long until = began + (long)(frames * secondsPerSecond * Stopwatch.Frequency / Math.Max(1, rate));
+        while (Stopwatch.GetTimestamp() < until) Thread.SpinWait(64);
+    }
+
+    /// <summary>Gets the block the ring renders: the block at the bottom of its chain, or else the last block of the chain (the live rings window).</summary>
+    public string Block => voice.SourceBlock ?? (voice.AllMeters() is { Count: > 0 } meters ? BlockOf(meters[^1].Block) : string.Empty);
+
+    /// <summary>The stage Pulse puts on a branch it swaps (<c>pulse lead</c>).</summary>
+    public const string PulseStage = "pulse ";
+
+    /// <summary>The stage of a tap of a branch Pulse shares (<c>pulse share stab_reverb</c>).</summary>
+    public const string ShareStage = "pulse share ";
+
+    /// <summary>The block a stage stands for: the name of a Pulse stage without its prefix, any other stage as it is.</summary>
+    /// <param name="stage">The stage name.</param>
+    /// <returns>The block.</returns>
+    public static string BlockOf(string stage)
+    {
+        ArgumentNullException.ThrowIfNull(stage);
+        if (stage.StartsWith(ShareStage, StringComparison.Ordinal)) return stage[ShareStage.Length..];
+        return stage.StartsWith(PulseStage, StringComparison.Ordinal) ? stage[PulseStage.Length..] : stage;
+    }
+
+    /// <summary>Gets whether no ring fills below this one, so its cost is its own work and not a wait for another ring.</summary>
+    public bool Leaf => voice.Branches(throughSwaps: true).Count == 0;
+
+    /// <summary>Gets the time the worker took per second of the branch's audio, in seconds (above 1 it cannot keep real time on one thread).</summary>
+    public double CostPerSecond => SecondsPerFrame * voice.Input.SampleRate;
+
+    /// <summary>Gets how often the branch fell so far behind its reader that it was moved to the reader's frame (a stutter).</summary>
+    public long Resyncs => Interlocked.Read(ref resyncs);
+
     /// <summary>Gets the time the worker took per frame of the branch, in seconds (its cost, measured while it plays).</summary>
     public double SecondsPerFrame => Interlocked.Read(ref costFrames) is var f and > 0 ? Interlocked.Read(ref costTicks) / (double)Stopwatch.Frequency / f : 0;
 
@@ -349,7 +454,7 @@ public sealed class FuseBranch
     /// <summary>Gets whether a ring should be made for a chain: one with live blocks or a live sum under it (a bare take is only copied).</summary>
     /// <param name="voice">The chain.</param>
     /// <returns>True when it is worth a worker.</returns>
-    public static bool Heavy(FuseChainVoice voice) => voice is not null && (voice.StageCount > 0 || voice.Input is MixSource or SendSource);
+    public static bool Heavy(FuseChainVoice voice) => voice is not null && (voice.StageCount > 0 || voice.Input is MixSource or SendSource or JoinSource);
 
     /// <summary>Makes the ring of a heavy branch, or null for a light one or without a pool.</summary>
     /// <param name="voice">The chain.</param>
@@ -404,8 +509,28 @@ public sealed class FuseBranch
             {
                 int slot = (int)(segRead % capacity);
                 int left = segCounts[slot] - segOffset;
+                long at = segFrames[slot] >= 0 ? segFrames[slot] + segOffset : -1;
+                if (align && at >= 0 && heardAt >= 0)
+                {
+                    // the first chunk after a resync: silence up to it when it is ahead of the reader, else its frames before the reader are dropped
+                    if (at > heardAt)
+                    {
+                        int gap = (int)Math.Min(at - heardAt, frames - done);
+                        into.Slice(done * channels, gap * channels).Clear();
+                        done += gap;
+                        heardAt += gap;
+                        continue;
+                    }
+
+                    debt = heardAt - at;
+                    align = false;
+                    continue;
+                }
+
+                align = false;
                 if (debt > 0)
                 {
+                    if (heardAt < 0 && at >= 0) heardAt = at + debt;
                     int skip = (int)Math.Min(debt, left);
                     Advance(slot, skip);
                     debt -= skip;
@@ -414,6 +539,7 @@ public sealed class FuseBranch
 
                 int k = Math.Min(left, frames - done);
                 CopyOut(into.Slice(done * channels, k * channels), k);
+                heardAt = at >= 0 ? at + k : -1;
                 Advance(slot, k);
                 done += k;
                 continue;
@@ -432,15 +558,20 @@ public sealed class FuseBranch
             }
 
             into[(done * channels)..(frames * channels)].Clear();
-            if (Volatile.Read(ref doneGen) == wantedGen)
+            if (Volatile.Read(ref doneGen) == wantedGen && !align)
             {
                 debt += frames - done;   // a seek still on its way is silence by design; an empty ring is a miss
                 Interlocked.Increment(ref underruns);
             }
 
             if (expect >= 0) expect += frames - done;
+            if (heardAt >= 0) heardAt += frames - done;
             done = frames;
         }
+
+        // a branch that fell behind by more than twice its ring and fills at real time would pay the debt with every chunk for good (a silent bus, Forever
+        // Electric 2026-12-17): it stutters instead (the owner's default): it moves to a ring ahead of the reader, a short gap, and is heard in time again
+        if (debt > 2L * CapacityFrames && heardAt >= 0 && !align) Resync();
 
         if (FillShare < 1 - ((double)ChunkFrames / CapacityFrames) + 1e-9) workers.Wake(Interactive);
         return frames;
@@ -453,6 +584,20 @@ public sealed class FuseBranch
         Interlocked.Exchange(ref seekFrame, frame);
         debt = 0;
         expect = -1;
+        heardAt = -1;
+        align = false;
+        Interlocked.Increment(ref wantedGen);
+        DropStale();
+        workers.Wake(Interactive);
+    }
+
+    // the reader: the branch moves to a ring ahead of what the reader hears; the silence until it is there is no debt
+    private void Resync()
+    {
+        Interlocked.Exchange(ref seekFrame, heardAt + CapacityFrames);
+        debt = 0;
+        align = true;
+        Interlocked.Increment(ref resyncs);
         Interlocked.Increment(ref wantedGen);
         DropStale();
         workers.Wake(Interactive);
@@ -513,7 +658,10 @@ public sealed class FuseBranch
             bool sought = false;
             if (gen != doneGen)
             {
+                long seekStart = Stopwatch.GetTimestamp();
                 voice.SeekTo(Interlocked.Read(ref seekFrame));
+                double seekMs = Stopwatch.GetElapsedTime(seekStart).TotalMilliseconds;
+                if (seekMs > 50 && FuseChainHost.Trace is { } trace) trace($"seek of the branch of {BranchName()}: {seekMs:0} ms");
                 Volatile.Write(ref doneGen, gen);
                 sought = true;
             }
@@ -537,6 +685,7 @@ public sealed class FuseBranch
             // only the frames the chain gave go into the ring (Z104): a take that was read ahead less far than the run gives fewer, and padding them with
             // silence would put this branch behind the others by as many frames for good (a stutter, then the parts out of time); the rest comes next time
             int got = Math.Min(n, voice.Pull(s, n));
+            if (SlowOnPurpose is { } slow && got > 0 && slow.Block == (blockName ??= Block)) WasteUntil(began, got, voice.Input.SampleRate, slow.SecondsPerSecond);
             Interlocked.Add(ref costTicks, Stopwatch.GetTimestamp() - began);
             if (got < n) Interlocked.Increment(ref shortPulls);
             if (got <= 0) return sought;

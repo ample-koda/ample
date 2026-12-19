@@ -248,7 +248,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
         editor.Text = text;
         editor.TextChanged += EditorTextChanged;
-        editor.Assist = new SongLanguage(session.Spec, session.Parse);   // IntelliSense and the rest, answered in-process by the language library
+        // IntelliSense and the rest, answered in-process by the language lib; a migration fix is checked when it is chosen
+        editor.Assist = new SongLanguage(session.Spec, session.Parse) { SettingHints = session.SettingHints, MigrationFix = session.MigrationFix };
         editor.TextReplaced += (next, description) => ApplyEdit((_, _) => (next, null), description);   // a rename, fix or format is one change that can be undone
         editor.AssistStatus += line => StatusChanged?.Invoke(line);
         editor.NoteLineEditRequested += OpenMelodyEditorAt;
@@ -281,6 +282,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             StatusChanged?.Invoke("The ignored warnings and notes show again.");
         };
         editor.AskKodaRequested += () => AskKodaRequested?.Invoke();
+        editor.OpenRollRequested += line => OpenRollAt(line);
+        editor.NotesEditorAt = line => PatternsAt(line) is not null ? "Open in Patterns View" : RollableAt(line) is not null ? "Open in Piano Roll" : null;
+        editor.ClipNoteActions = NotesActionsAt;
         board.AskKodaRequested += () => AskKodaRequested?.Invoke();
         editor.CheckOutputRequested += () => new TextDialog(
             "ample check",
@@ -1453,6 +1457,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         FlushRedux();
         closed = true;
         UnwirePluginRescan();
+        StopRollPreview();   // a Play from the tab roll has a timer and listens to the output: both end with the song
         rollWindow?.Close();
         checks.Next();
         checkTimer.Stop();
@@ -1742,6 +1747,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         rollTools.Click += (_, _) => OpenRollTools();
         DockPanel.SetDock(rollTools, Dock.Right);
         bar.Children.Add(rollTools);
+        Button tabPlay = PreviewButton();
+        DockPanel.SetDock(tabPlay, Dock.Right);
+        bar.Children.Add(tabPlay);
         DockPanel.SetDock(rollTitle, Dock.Left);
         bar.Children.Add(rollTitle);
         bar.Children.Add(rollNote);
@@ -1782,6 +1790,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         DockPanel host = new() { LastChildFill = true };
         DockPanel.SetDock(bar, Dock.Top);
         host.Children.Add(bar);
+        rollBake = BakeBar();   // computed notes (a pipeline, a melody, chords): where they come from and the buttons that make them editable
+        DockPanel.SetDock(rollBake, Dock.Top);
+        host.Children.Add(rollBake);
         DockPanel.SetDock(rollLanesHost, Dock.Bottom);
         host.Children.Add(rollLanesHost);
         host.Children.Add(roll);
@@ -1789,6 +1800,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     }
 
     private Window? rollWindow;
+    private static Rect? rollPlace;   // where the roll window was last, for the session (it opens there again, also on a second monitor)
 
     /// <summary>Gets the piano roll window when it is open, or null.</summary>
     public Window? RollWindow => rollWindow;
@@ -1801,9 +1813,17 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="owner">The main window, which the roll window stays above.</param>
     public void OpenRollWindow(Window owner)
     {
+        OpenRollWindow(owner, activate: true);
+    }
+
+    /// <summary>Opens the piano roll window; a test opens it without taking the focus of the desktop.</summary>
+    /// <param name="owner">The main window.</param>
+    /// <param name="activate">Whether the window takes the focus.</param>
+    internal void OpenRollWindow(Window owner, bool activate)
+    {
         if (rollWindow is not null)
         {
-            rollWindow.Activate();
+            if (activate) rollWindow.Activate();
             return;
         }
 
@@ -1815,20 +1835,94 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         floatRoll.NotePreviewRequested += pitch => _ = PreviewNoteAsync(pitch);
         rollWindow = new Window
         {
-            Width = 900,
-            Height = 520,
+            Width = rollPlace is { } place ? place.Width : 900,
+            Height = rollPlace?.Height ?? 520,
+            MinWidth = 420,
+            MinHeight = 240,
             Owner = owner,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = floatRoll,
+            ShowInTaskbar = false,
+            ResizeMode = ResizeMode.CanResizeWithGrip,
+            WindowStartupLocation = rollPlace is null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.Manual,
+            Content = FloatRollHost(floatRoll),
+            ShowActivated = activate,
             Background = new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)),
         };
+        if (rollPlace is { } last)
+        {
+            rollWindow.Left = last.Left;
+            rollWindow.Top = last.Top;
+        }
+
+        rollWindow.PreviewKeyDown += (_, e) => RollWindowKeys(owner, e);
+        rollWindow.Closing += (_, _) => rollPlace = rollWindow is { WindowState: WindowState.Normal } w ? new Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight) : rollPlace;
         rollWindow.Closed += (_, _) =>
         {
+            StopRollPreview();
             rollWindow = null;
             floatRoll = null;
+            floatBake = null;
         };
         ShowRoll();
         rollWindow.Show();
+    }
+
+    /// <summary>The drums or guitar block at a line of the code (1 first), whose steps the patterns view edits, or null.</summary>
+    /// <param name="line">The line.</param>
+    /// <returns>The block, or null.</returns>
+    internal BlockNode? PatternsAt(int line)
+    {
+        int at = line - 1;
+        BlockNode? node = Parsed?.Blocks.Where(b => b.Line <= at && (b.CloseLine >= at || b.Line == at)).OrderByDescending(b => b.Line).FirstOrDefault();
+        return node is { Type: "drums" or "guitar" } ? node : null;
+    }
+
+    /// <summary>The block at a line (1 first) when it has notes for the piano roll, or null.</summary>
+    /// <param name="line">The line.</param>
+    /// <returns>The block, or null.</returns>
+    internal BlockNode? RollableAt(int line)
+    {
+        int at = line - 1;
+        BlockNode? node = Parsed?.Blocks.Where(b => b.Line <= at && (b.CloseLine >= at || b.Line == at)).OrderByDescending(b => b.Line).FirstOrDefault();
+        if (node is null) return null;
+        RollTarget target = RollTarget.Resolve(Parsed, node.Name, node.Name);
+        bool file = node is { Type: "midi" } && node.Parameters.Any(p => p.Name == "file");
+        return target.Notes is null && target.WrittenNotes is null && !file ? null : node;
+    }
+
+    /// <summary>
+    /// Opens the notes of the block at a line of the code in the piano roll window (Ctrl+Alt+P, or Open in Piano Roll in the menu of the code): the roll is pinned
+    /// to that block, so it stays on it while the selection moves; a block without notes leaves the roll as it is and says so.
+    /// </summary>
+    /// <param name="line">The line (1 first).</param>
+    public void OpenRollAt(int line)
+    {
+        if (PatternsAt(line) is { } drums)
+        {
+            OpenPatternsView(drums.Name);   // a drums or guitar block: its steps are edited in the patterns view
+            return;
+        }
+
+        int at = line - 1;
+        BlockNode? node = Parsed?.Blocks.Where(b => b.Line <= at && (b.CloseLine >= at || b.Line == at)).OrderByDescending(b => b.Line).FirstOrDefault();
+        if (node is null)
+        {
+            StatusChanged?.Invoke("No block at this line.");
+            return;
+        }
+
+        RollTarget target = RollTarget.Resolve(Parsed, node.Name, node.Name);
+        bool file = node is { Type: "midi" } && node.Parameters.Any(p => p.Name == "file");
+        if (target.Notes is null && target.WrittenNotes is null && !file)
+        {
+            StatusChanged?.Invoke($"{node.Name} has no notes for the piano roll.");
+            return;
+        }
+
+        pinnedRoll = node.Name;
+        if (Window.GetWindow(this) is { } owner) OpenRollWindow(owner);
+        ShowRoll();
+        rollWindow?.Activate();
+        StatusChanged?.Invoke($"The piano roll shows {node.Name} until you unpin it.");
     }
 
     /// <summary>Gets the block the piano roll is pinned to, or null when it follows the selection.</summary>
@@ -1953,6 +2047,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             askedForBlock = false;
             StatusChanged?.Invoke("Ready. F5 builds and plays the active song.");
         }
+        ClipNotesSource source = rollSteps is not null ? ClipNotesSource.Pipeline : target.WrittenNotes is not null ? ClipNotesSource.Written : ClipNotesSource.None;
+        string? bakeLine = target.Written;
+        rollBake?.Show(node?.Name, source, bakeLine, editor.IsReadOnly);
+        if (rollClip != node?.Name) StopRollPreview();   // another clip: its Play ends
+        rollClip = node?.Name;
+        floatBake?.Show(node?.Name, source, bakeLine, editor.IsReadOnly);
         if (floatRoll is not null)
         {
             floatRoll.Show(shown, meter, bars);   // the same text, so the same notes in both views

@@ -56,6 +56,11 @@ test('grammar and prose that differ are reported', () => {
   const r = run(tmp); assert.notEqual(r.status, 0); assert.match(r.stderr, /differs from spec\/grammar.ebnf/);
 });
 
+test('a page that names another spec version than spec/version.json is reported', () => {
+  const tmp = copy(); fs.appendFileSync(path.join(tmp, 'docs', 'language', '01-overview.md'), '\nThis is spec version 0.1.\n');
+  const r = run(tmp); assert.notEqual(r.status, 0); assert.match(r.stderr, /says spec version 0\.1, but spec\/version\.json says/);
+});
+
 test('a dead link in the prose is reported', () => {
   const tmp = copy(); fs.appendFileSync(path.join(tmp, 'docs', 'language', '01-overview.md'), '\n[x](nope.md)\n');
   const r = run(tmp); assert.notEqual(r.status, 0); assert.match(r.stderr, /dead link nope.md/);

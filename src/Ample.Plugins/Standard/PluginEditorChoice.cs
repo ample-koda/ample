@@ -1,0 +1,93 @@
+namespace Ample.Plugins.Standard;
+
+/// <summary>Where the window of a plugin lives: in the process that plays the block when that plugin can (the edits reach its sound there), else in a process of its own.</summary>
+internal static class PluginEditorChoice
+{
+    /// <summary>Tries to open the window in the process that plays the block.</summary>
+    /// <param name="live">The running plugin of the block, or null when nothing plays it.</param>
+    /// <param name="title">The title of the window.</param>
+    /// <param name="owner">The owner window, or the parent of an embedded window.</param>
+    /// <param name="embedded">Whether the window is a child of the owner.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The session that now holds the window, or null: the caller opens the window process.</returns>
+    public static async Task<PluginLiveSession?> TryShareAsync(PluginLiveSession? live, string title, long owner, bool embedded, CancellationToken cancellationToken)
+    {
+        if (live is not { SharedEditor: true }) return null;
+        return await live.OpenEditorAsync(title, owner, embedded, cancellationToken).ConfigureAwait(false) ? live : null;
+    }
+
+    /// <summary>The one line that says which of the two is used.</summary>
+    /// <param name="shared">Whether the window is in the process that plays the block.</param>
+    /// <returns>The line.</returns>
+    public static string Words(bool shared) => shared ? "Plugin window: in the process that plays the block." : "Plugin window: in a process of its own.";
+}
+
+/// <summary>The window of a plugin as the Studio uses it, whichever process holds it: the edits, the size, the state and the close.</summary>
+internal sealed class PluginEditorHandle : IDisposable
+{
+    private readonly Func<CancellationToken, Task<byte[]?>> readState;
+    private readonly Action end;
+
+    private PluginEditorHandle(Func<CancellationToken, Task<byte[]?>> readState, Action end)
+    {
+        this.readState = readState;
+        this.end = end;
+    }
+
+    /// <summary>Raised when a parameter was moved in the window: the key, the value and begin, change or end of the gesture. Not on the UI thread.</summary>
+    public event Action<string, double, string>? Edited;
+
+    /// <summary>Raised when the plugin says its state changed. Not on the UI thread.</summary>
+    public event Action? StateChanged;
+
+    /// <summary>Raised when the window opened or changed size. Not on the UI thread.</summary>
+    public event Action<int, int>? SizeChanged;
+
+    /// <summary>Raised when the window was closed. Not on the UI thread.</summary>
+    public event Action? Closed;
+
+    /// <summary>Gets the last size the window reported, or null.</summary>
+    public (int Width, int Height)? Size { get; private set; }
+
+    /// <summary>Gets the handle of a window that lives in a process of its own.</summary>
+    /// <param name="window">The window session.</param>
+    /// <returns>The handle.</returns>
+    public static PluginEditorHandle OfWindow(PluginWindowSession window)
+    {
+        PluginEditorHandle handle = new(window.GetStateAsync, window.Dispose) { Size = window.Size };
+        window.Edited += (k, v, g) => handle.Edited?.Invoke(k, v, g);
+        window.StateChanged += () => handle.StateChanged?.Invoke();
+        window.SizeChanged += (w, h) =>
+        {
+            handle.Size = (w, h);
+            handle.SizeChanged?.Invoke(w, h);
+        };
+        window.Closed += () => handle.Closed?.Invoke();
+        return handle;
+    }
+
+    /// <summary>Gets the handle of a window that lives in the process that plays the block.</summary>
+    /// <param name="live">The session whose editor is open.</param>
+    /// <returns>The handle.</returns>
+    public static PluginEditorHandle OfShared(PluginLiveSession live)
+    {
+        PluginEditorHandle handle = new(live.GetStateAsync, () => PluginAside.Start(() => live.CloseEditorAsync(CancellationToken.None), "close editor"));
+        live.Edited += (k, v, g) => handle.Edited?.Invoke(k, v, g);
+        live.EditorStateChanged += () => handle.StateChanged?.Invoke();
+        live.EditorSized += (w, h) =>
+        {
+            handle.Size = (w, h);
+            handle.SizeChanged?.Invoke(w, h);
+        };
+        live.EditorClosed += () => handle.Closed?.Invoke();
+        return handle;
+    }
+
+    /// <summary>Asks the plugin for its state (what the window made).</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The state, or null when it has none.</returns>
+    public Task<byte[]?> GetStateAsync(CancellationToken cancellationToken) => readState(cancellationToken);
+
+    /// <summary>Closes the window.</summary>
+    public void Dispose() => end();
+}

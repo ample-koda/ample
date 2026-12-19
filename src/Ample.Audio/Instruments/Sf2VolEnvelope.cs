@@ -43,13 +43,21 @@ internal readonly struct Sf2VolEnvelope
     /// <summary>The gain (Q15) at a frame of a note that is let go at <paramref name="noteOff"/> frames.</summary>
     public int Gain(int frame, int noteOff)
     {
-        if (frame < noteOff) return Held(frame);
-        int from = Held(noteOff);
-        long fallCb = (long)(frame - noteOff) * FullScaleCb / release;
-        return fallCb >= FullScaleCb ? 0 : (int)((long)from * GainOfCb(fallCb) >> 15);
+        CbGains memo = default;
+        return Gain(frame, noteOff, ref memo);
     }
 
-    private int Held(int frame)
+    /// <summary>The gain (Q15) at a frame, as <see cref="Gain(int, int)"/>, with the last gains of the voice kept in <paramref name="memo"/>: a fall in
+    /// centibels moves only every few frames, so most frames take the gain of the frame before (the same numbers, without the table lookup).</summary>
+    public int Gain(int frame, int noteOff, ref CbGains memo)
+    {
+        if (frame < noteOff) return Held(frame, ref memo.Held);
+        int from = Held(noteOff, ref memo.Held);
+        long fallCb = (long)(frame - noteOff) * FullScaleCb / release;
+        return fallCb >= FullScaleCb ? 0 : (int)((long)from * memo.Fall.Of(fallCb) >> 15);
+    }
+
+    private int Held(int frame, ref CbGain memo)
     {
         if (frame < delay) return 0;
         frame -= delay;
@@ -58,9 +66,42 @@ internal readonly struct Sf2VolEnvelope
         if (frame < hold) return 32768;
         frame -= hold;
         long fallCb = Math.Min(sustainCb, (long)frame * FullScaleCb / decay);
-        return GainOfCb(fallCb);
+        return memo.Of(fallCb);
     }
 
     /// <summary>The gain (Q15) of an attenuation in centibels.</summary>
     public static int GainOfCb(long centibels) => centibels >= 1440 ? 0 : (int)(InstrumentMath.CentsToRatioQ16(-(centibels * 199315 / 10000)) >> 1);
+}
+
+/// <summary>The last attenuation a voice's envelope turned into a gain, and that gain (<see cref="Sf2VolEnvelope.GainOfCb"/>).</summary>
+internal struct CbGain
+{
+    private long centibels;
+    private int gain;
+    private bool known;
+
+    /// <summary>The gain (Q15) of an attenuation in centibels: the one before when it is the same.</summary>
+    /// <param name="cb">The attenuation.</param>
+    /// <returns>The gain.</returns>
+    public int Of(long cb)
+    {
+        if (!known || cb != centibels)
+        {
+            centibels = cb;
+            gain = Sf2VolEnvelope.GainOfCb(cb);
+            known = true;
+        }
+
+        return gain;
+    }
+}
+
+/// <summary>The kept gains of one voice: the level while held (also where the release starts) and the fall of the release.</summary>
+internal struct CbGains
+{
+    /// <summary>The gain of the held part.</summary>
+    public CbGain Held;
+
+    /// <summary>The gain of the release fall.</summary>
+    public CbGain Fall;
 }

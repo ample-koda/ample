@@ -308,7 +308,6 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
     [InlineData("again", "repeats its stretch")]
     [InlineData("tail", "the last seconds")]
     [InlineData("back", "needs the whole future")]
-    [InlineData("row", "one after the other")]
     [InlineData("spin", "a jump forward needs the future")]
     [InlineData("slow", "drifts from the song")]
     [InlineData("grains", "anywhere in the whole input")]

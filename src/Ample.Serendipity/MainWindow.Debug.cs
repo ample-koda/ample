@@ -329,4 +329,56 @@ public partial class MainWindow
     }
 
     private void DebugWindowClick(object sender, RoutedEventArgs e) => ShowDebugPanel();
+
+    private void LiveRingsClick(object sender, RoutedEventArgs e) => new LiveRingsWindow { Owner = this }.Show();
+
+#if DEBUG
+    // Debug builds only: Debug > Slow down a block plays a slow PC for one block (Playback.FuseBranch.SlowOnPurpose), to hear and test what Pulse does then
+    private void AddSlowDownMenu()
+    {
+        System.Windows.Controls.MenuItem slow = new() { Header = "_Slow down a block" };
+        slow.Items.Add(new System.Windows.Controls.MenuItem { Header = "Off" });   // a submenu opens only with an item in it
+        slow.SubmenuOpened += (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, slow)) FillSlowDown(slow, (Playback.FuseWorkers.ForStudio?.All ?? []).Select(r => r.Block));
+        };
+        DebugMenu.Items.Add(slow);
+    }
+
+    /// <summary>The factors of Debug > Slow down a block, in seconds of work per second of audio.</summary>
+    internal static readonly double[] SlowDownFactors = [0.5, 1.0, 1.5, 2.0];
+
+    /// <summary>Fills Debug > Slow down a block: Off, then each block that has a ring now with its factors; the choice that holds is checked.</summary>
+    /// <param name="slow">The menu.</param>
+    /// <param name="ringBlocks">The blocks of the rings that play now.</param>
+    internal static void FillSlowDown(System.Windows.Controls.MenuItem slow, IEnumerable<string> ringBlocks)
+    {
+        slow.Items.Clear();
+        (string Block, double SecondsPerSecond)? now = Playback.FuseBranch.SlowOnPurpose;
+        System.Windows.Controls.MenuItem off = new() { Header = "_Off", IsChecked = now is null };
+        off.Click += (_, _) => Playback.FuseBranch.SlowOnPurpose = null;
+        slow.Items.Add(off);
+        string[] blocks = [.. ringBlocks.Where(b => b.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        if (blocks.Length == 0)
+        {
+            slow.Items.Add(new System.Windows.Controls.MenuItem { Header = "No live tree", IsEnabled = false });
+            return;
+        }
+
+        slow.Items.Add(new System.Windows.Controls.Separator());
+        foreach (string block in blocks)
+        {
+            System.Windows.Controls.MenuItem item = new() { Header = block.Replace("_", "__", StringComparison.Ordinal), IsChecked = now?.Block == block };   // "_" is an access key
+            foreach (double factor in SlowDownFactors)
+            {
+                string header = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{factor:0.0} s per s");
+                System.Windows.Controls.MenuItem one = new() { Header = header, IsChecked = now == (block, factor) };
+                one.Click += (_, _) => Playback.FuseBranch.SlowOnPurpose = (block, factor);
+                item.Items.Add(one);
+            }
+
+            slow.Items.Add(item);
+        }
+    }
+#endif
 }

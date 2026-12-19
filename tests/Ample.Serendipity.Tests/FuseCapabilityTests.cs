@@ -8,6 +8,7 @@ using Ample.Testing;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The capability matrix (W3) stays what the code does, and a long chain of twins stays far under real time (W46).</summary>
+[Collection("Plugin effect hook (process-wide)")]   // the matrix reads the process-wide twin labels that the plugin effect tests set for a while
 public sealed class FuseCapabilityTests
 {
     [Fact]
@@ -25,6 +26,32 @@ public sealed class FuseCapabilityTests
         Assert.Equal("live instrument", FuseCapabilities.Of(spec, "synth").Kind);
         Assert.Equal("live sum", FuseCapabilities.Of(spec, "mixer").Kind);
         Assert.Equal("live twin", FuseCapabilities.Of(spec, "reverb").Kind);
+    }
+
+    [Fact]
+    public void Import_amplet_is_a_live_source_with_the_reasons_it_plays_its_take()
+    {
+        // pins: main had no row for it, so the matrix said "no live twin yet" although Pulse plays an imported song through its own plan (P8)
+        SpecData spec = SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
+        (string kind, string note) = FuseCapabilities.Of(spec, "import-amplet");
+        Assert.Equal("live source", kind);
+        Assert.DoesNotContain("no live twin yet", note, StringComparison.Ordinal);
+        foreach (string reason in new[] { "baked", "too deep", "another ample version", "pair" })
+        {
+            Assert.Contains(reason, note, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void The_variants_block_is_deprecated_in_the_matrix_and_no_longer_plays_from_its_take()
+    {
+        // pins: main said "no live twin yet: it plays from its take", but the block has no renderer in a build and builds nothing
+        SpecData spec = SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
+        (string kind, string note) = FuseCapabilities.Of(spec, "variants");
+        Assert.Equal("deprecated", kind);
+        Assert.StartsWith("deprecated: builds nothing", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("plays from its take", note, StringComparison.Ordinal);
+        Assert.Contains("| variants | deprecated | deprecated: builds nothing", FuseCapabilities.Matrix(spec), StringComparison.Ordinal);
     }
 
     [Fact]

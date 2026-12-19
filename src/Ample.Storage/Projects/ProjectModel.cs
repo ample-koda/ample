@@ -147,6 +147,9 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     public bool Strict { get; init; }
     /// <summary>Gets the look of the editors' buttons: <c>default</c> (hardware keys) or <c>metal</c> (brushed metal); written only when it is not the default.</summary>
     public string Look { get; init; } = ProjectLooks.Default;
+    /// <summary>Gets whether live plugins play in Safe mode (<c>"safePluginMode": true</c>): a fixed, longer buffer (blocks of 512, 8192 frames ahead) instead of the short adaptive one;
+    /// written only when on, so a project without the key is unchanged on disk and reads as off.</summary>
+    public bool SafePluginMode { get; init; }
     /// <summary>The project defaults of the logging and assertion options (logging.level, diagnostics.assertions ...): the layer between the server and the song (plan/diagnostics). The song, an instance and the session win over it; a value that is not valid is reported where it is used and not applied.</summary>
     public IReadOnlyDictionary<string, string> Observation { get; init; } = new Dictionary<string, string>();
 
@@ -215,7 +218,7 @@ public static class ProjectFile
     private static readonly HashSet<string> KnownSettings = new(StringComparer.Ordinal)
     {
         "blackBox", "cleanup", "mounts", "defaultEngine", "projectPanel", "autoCheckpoint", "ai", "faer", "capabilities", "limits", "experimental",
-        "strict", "observation", "build", "koda", "firstRun", "pulse", "look", "parameterUi",
+        "strict", "observation", "build", "koda", "firstRun", "pulse", "look", "parameterUi", "safePluginMode",
     };
 
     /// <summary>Whether a name is a key of <c>settings</c> that this AMPLE reads (the CLI refuses any other with --set).</summary>
@@ -337,6 +340,7 @@ public static class ProjectFile
 
             if (m.Settings.Strict) w.WriteBoolean("strict", true);
             if (m.Settings.Look != ProjectLooks.Default) w.WriteString("look", m.Settings.Look);
+            if (m.Settings.SafePluginMode) w.WriteBoolean("safePluginMode", true);
 
             if (m.Settings.Experimental.Count > 0)
             {
@@ -513,6 +517,7 @@ public static class ProjectFile
                     Strict = settings.TryGetProperty("strict", out JsonElement strictJson) && strictJson.ValueKind == JsonValueKind.True,
                     Look = settings.TryGetProperty("look", out JsonElement lookJson) && lookJson.ValueKind == JsonValueKind.String && ProjectLooks.All.Contains(lookJson.GetString()!)
                         ? lookJson.GetString()! : ProjectLooks.Default,
+                    SafePluginMode = settings.TryGetProperty("safePluginMode", out JsonElement safeJson) && safeJson.ValueKind == JsonValueKind.True,
                     Unknown = UnknownOf(settings, KnownSettings),
                     BuildParallelism = buildParallelism,
                 })

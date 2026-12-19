@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** A choir of llamas with a room around it: the notes go in, a chanting formant voice comes out, with unison, vibrato and a reverb. */
 #[DisplayName("Llama choir")]
 #[Category("Instruments")]
@@ -44,7 +44,7 @@ component koda.fx.llamaChoir version 1.0.0 current {
 
   process {
     emit notes
-      |> delay-llama(vowel=vowel, voice=voice, unison=unison, vibrato=vibrato)
+      |> delay-llama(vowel=vowel, voice=voice, unison=unison, vibrato=vibrato, limit="ample-legacy-v0.2.2")
       |> reverb(size=room)
   }
 }

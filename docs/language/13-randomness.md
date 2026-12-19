@@ -1,6 +1,6 @@
 # 13 - Seeds and randomness
 
-Status: built, on the note pipelines (page 12). Everything here is deterministic: the same song gives the same notes on every machine, in JavaScript and in C#, and a song never changes because something unrelated changed.
+Status (2026-12-18): built, on the note pipelines (page 12). Everything here is deterministic: the same song gives the same notes on every machine, in JavaScript and in C#, and a song never changes because something unrelated changed.
 
 ## 1. The model in one page
 

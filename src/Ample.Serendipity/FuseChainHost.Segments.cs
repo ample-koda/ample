@@ -45,6 +45,7 @@ public sealed partial class FuseChainHost
         if (segmentVoice is not null || voice is not null) return;   // it sounds: the ordinary stop ends it
         pendingSong = null;
         playCancels++;
+        CancelBuilds();
         version++;
         segmentOpening?.Cancel();
         segmentOpening = null;
@@ -69,13 +70,17 @@ public sealed partial class FuseChainHost
             string text = song.Text;
             try
             {
-                PulseOptions options = await studio.PulseOptionsAsync(text);
+                // one parse for play of this text, shared with the notes made on open and the tree (Pulse's own; the song was read twice more here)
+                IFuseProject parser = Project() ?? studio;
+                AmpleDocument parsed = await Task.Run(() => parser.ParseForPlay(text));
+                Trace?.Invoke("start: parsed");
+                PulseOptions options = await studio.PulseOptionsAsync(parsed);
+                Trace?.Invoke("start: options");
                 if (mine != version || !pulse) return;
                 FusePlan.LongConvolution = LongConvolutionFor(options);
                 if (options.Mode != Ample.Language.PulseMode.Jam)
                 {
                     // takes float: the planner plays the take of a float block and the master reads its float input, so the segment modes play a float song too
-                    AmpleDocument parsed = await Task.Run(() => studio.ParseForPlay(text));
                     if (mine != version || !pulse) return;
                     if (PulseSession.MeasuredRefusal(parsed) is { } measured)
                     {

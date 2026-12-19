@@ -1,4 +1,4 @@
-ample 1
+ample 3
 /** Puts up to six pieces on the timeline: every piece starts where its own start says (in bars from the beginning), so a song is an arrangement of loops. */
 #[DisplayName("Arrange")]
 #[Category("Techno")]

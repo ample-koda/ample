@@ -56,6 +56,7 @@ A song goes before its project, one setting at a time. A project that says `dyna
 |---|---|---|---|
 | `pulse.mode` | `jam`, `exact`, `dynamic`, `quick` | `jam` | |
 | `pulse.reverb` | `direct`, `delayed` | `direct` | `jam` |
+| `pulse.come-in` | `bar`, `direct`, `fade` | `bar` | `jam` |
 | `pulse.lead` | 0 to 16 bars | 1 | `dynamic`, `quick` |
 | `pulse.tail` | 0 to 16 bars | 4 | `dynamic`, `quick` |
 | `pulse.buffer` | milliseconds, 0 to 10000 | 1500 | `exact`, `dynamic`, `quick` |
@@ -73,6 +74,14 @@ settings { pulse.mode jam pulse.reverb delayed }
 ```
 
 With `direct`, a long reverb is there from the start. It differs slightly from Build, and a big song starts a few seconds later. With `delayed`, the song starts soonest and the reverb joins once it has been built.
+
+### Late parts: pulse.come-in
+
+```
+settings { pulse.come-in fade }
+```
+
+A part that is not ready when the music starts (after Play, a jump or a change) is silent until it is, then joins. With `bar` it joins on the next bar line. With `direct` it joins at once; a note can come in without its attack, and with a click. With `fade` it joins at once, faded in over 15 ms. Build does not use it.
 
 ### Run-up: pulse.lead and pulse.tail
 

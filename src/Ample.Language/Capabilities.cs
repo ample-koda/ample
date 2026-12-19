@@ -70,6 +70,10 @@ public sealed class CapabilityPolicy
     /// <returns>The policy.</returns>
     public static CapabilityPolicy Denying(IReadOnlyDictionary<string, string> denied, IReadOnlyList<string>? environmentAllow = null) => new(Names.ToDictionary(n => n, n => denied.TryGetValue(n, out string? why) ? new CapabilityState(n, false, "test", why) : new CapabilityState(n, true, "test", "enabled"), StringComparer.Ordinal), environmentAllow is { Count: > 0 } ? [[.. environmentAllow]] : null);
 
+    /// <summary>Gets a text that is equal for two policies exactly when they allow and refuse the same things (a key of a cache).</summary>
+    internal string Signature => string.Join(';', Names.Select(n => states[n].Name + "=" + states[n].Effective + "/" + states[n].Reason))
+        + "|" + string.Join('|', allowLists.Select(l => string.Join(',', l)));
+
     /// <summary>Gets the state of every capability.</summary>
     public IReadOnlyList<CapabilityState> States => [.. Names.Select(n => states[n])];
 

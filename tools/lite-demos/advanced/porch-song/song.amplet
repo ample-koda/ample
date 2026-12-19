@@ -1,4 +1,4 @@
-composition "porch song" { ample 1  tempo 96  master-seed 60 }
+composition "porch song" { ample 3  takes 16  tempo 96  master-seed 60 }
 
 # PORCH SONG: a whole little song in exactly 60 seconds (24 bars at 96 BPM), with a strummed guitar, a bass, a light beat and a piano hook.
 #
@@ -20,6 +20,7 @@ midi-clip changes at 1 for 24 {
 # ------------------------------------------------------------------ the guitar: four strums, one block, an arrangement
 # D/d down, U/u up, x a muted chop, . lets it ring. 16 steps make a bar.
 guitar strum at 1 for 24 {
+  math ample-legacy-v0.2.2
   set samples/guitar
   voicing open
   stagger 26
@@ -45,6 +46,8 @@ arpeggiator bassWalk {
 }
 
 bass low at 3 for 22 {
+  math ample-legacy-v0.2.2
+  ties restrike
   set samples/bass
   gain -4
   from bassWalk.notes -> notes
@@ -52,6 +55,7 @@ bass low at 3 for 22 {
 
 # ------------------------------------------------------------------ the beat, section by section
 drums verseBeat at 3 for 8 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x.......x....x.. snare:....x.......x... hat:x.x.x.x.x.x.x.x.
   swing 12
@@ -59,12 +63,14 @@ drums verseBeat at 3 for 8 {
 }
 
 drums rollIn at 10 for 1 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern snare:x.x.xxxxxxxxxxxx tom:..............x.
   humanize 15
 }
 
 drums chorusBeat at 11 for 8 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x...x...x..xx... snare:....x.......x... hat:xxxxxxxxxxxxxxxx open:..x.......x.....
   swing 8
@@ -72,6 +78,7 @@ drums chorusBeat at 11 for 8 {
 }
 
 drums outroBeat at 19 for 2 {
+  math ample-legacy-v0.2.2
   kit samples/kit
   pattern kick:x.......x....... hat:x.x.x.x.x.x.x.x.
   humanize 25
@@ -84,6 +91,7 @@ midi-clip hook at 11 for 8 {
 }
 
 piano melody at 11 for 8 {
+  math ample-legacy-v0.2.2
   gain -6
   from hook.notes -> notes
 }
@@ -111,6 +119,7 @@ mixer mix {
 
 # start and length are bars of the song: the last two bars fade away
 fade away at 23 for 2 {
+  crop ample-legacy-v0.2.2
   direction out
   start 23 bars
   length 2 bars
@@ -119,5 +128,6 @@ fade away at 23 for 2 {
 }
 
 master out {
+  tail off
   from away.audio -> audio
 }
