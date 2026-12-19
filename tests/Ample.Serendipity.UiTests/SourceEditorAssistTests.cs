@@ -21,11 +21,11 @@ public sealed class SourceEditorAssistTests(ITestOutputHelper output)
         return editor;
     }
 
-    // puts the caret inside "space" of the header "reverb space {" (line 21 of the starter song) with the arrow keys
+    // puts the caret inside "space" of the header "reverb space {" (line 22 of the starter song, docs/clientside-preview/demo/advanced/sequencer.amplet; see StarterSongTests) with the arrow keys
     private static void CaretOnSpace(StudioApp studio)
     {
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.HOME);
-        studio.Keys(VirtualKeyShort.DOWN, 20);
+        studio.Keys(VirtualKeyShort.DOWN, 21);
         studio.Keys(VirtualKeyShort.END);
         studio.Keys(VirtualKeyShort.LEFT, 4);
     }

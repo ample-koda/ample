@@ -454,11 +454,14 @@ public partial class MainWindow
         if (doc is SongDocument song) WarmNotesWhenIdle(song);
     }
 
+    private readonly WarmGate warmGate = new();
+
     private void WarmNotesWhenIdle(SongDocument song) => Dispatcher.BeginInvoke(
         System.Windows.Threading.DispatcherPriority.ApplicationIdle,
         () =>
         {
             if (!ReferenceEquals(activeDocument, song)) return;   // another song was chosen meanwhile
+            if (!warmGate.Ask(song, song.Text)) return;   // the same song and text again (a layout reset): its pass ran, and its status line must stay
             // fire-and-forget-ok: WarmNotes catches and traces every failure itself; Play makes the notes when this did not
             _ = FuseChainHost.Shared?.WarmNotes(song);
         });
