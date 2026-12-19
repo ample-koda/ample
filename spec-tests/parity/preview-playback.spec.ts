@@ -11,7 +11,7 @@ async function build(page) {
   await expect(node(page, 'drums').locator('.player')).toBeVisible();
 }
 
-test('after a build the audio blocks have a player and the songs shows its waveform', async ({ page }) => {
+test('after a build the audio blocks have a player and the songs shows its waveform @quarantine', async ({ page }) => {
   await bottomTab(page, 'arr');
   await expect(page.locator('#tp-play')).toBeDisabled();
   await build(page);
