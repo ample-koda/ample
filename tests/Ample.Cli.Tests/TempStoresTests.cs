@@ -80,7 +80,18 @@ public sealed class TempStoresTests : IDisposable
         string folder = Path.Combine(temp, $"ample-cache-{Guid.NewGuid():N}");
         FileStream claim = TempStores.Claim(folder);
         Assert.True(TempStores.IsHeld(TempStores.ClaimOf(folder)));
-        Assert.Throws<IOException>(() => File.Delete(TempStores.ClaimOf(folder)));
+        // Windows refuses to delete a file that is open; Unix deletes it, so there the claim is shown by its lock: an exclusive open fails.
+        Assert.Throws<IOException>(() =>
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                File.Delete(TempStores.ClaimOf(folder));
+            }
+            else
+            {
+                using FileStream exclusive = new(TempStores.ClaimOf(folder), FileMode.Open, FileAccess.Read, FileShare.None);
+            }
+        });
         claim.Dispose();
         Assert.False(TempStores.IsHeld(TempStores.ClaimOf(folder)));
         Assert.False(File.Exists(TempStores.ClaimOf(folder)));
