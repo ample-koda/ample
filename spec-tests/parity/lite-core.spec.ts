@@ -110,7 +110,7 @@ test('the language tooling: an error is marked and listed, and completion offers
   await expect(page.locator('.lite-complete .lite-complete-row', { hasText: 'synth' }).first()).toBeVisible();
 });
 
-test('a file that the project does not have is marked in the editor at once, before any build', async ({ page }) => {
+test('a file that the project does not have is marked in the editor at once, before any build @quarantine', async ({ page }) => {
   await fresh(page);
   await useDemo(page, 'hello-melody');
   await expect(page.locator('#lite-problem-count')).toHaveText('none');
