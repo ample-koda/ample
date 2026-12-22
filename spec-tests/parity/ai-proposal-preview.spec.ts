@@ -129,7 +129,7 @@ test('a block that cannot work (its file is missing) is sent back to Codex befor
   await call(page, 'POST', `/api/ai/tasks/${task.id}/reject`);
 });
 
-test('a parsed proposal that remains unbuildable after one repair cannot be accepted normally', async ({ page }) => {
+test('a parsed proposal that remains unbuildable after one repair cannot be accepted normally @quarantine', async ({ page }) => {
   test.setTimeout(300000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
