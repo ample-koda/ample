@@ -108,6 +108,56 @@ public sealed class LinkIntoPrivateTests : IAsyncLifetime, IDisposable
     }
 
     [Theory]
+    [InlineData(".ample/secret.json")]
+    [InlineData("./.AMPLE/secret.json")]
+    [InlineData("notes/secret.json")]
+    public async Task The_editor_parse_does_not_read_a_bake_file_in_the_private_folder(string file)
+    {
+        // a bake stage names its file; the editor reads it as the build does (EngineFiles: never the private folder), so it is missing (AMP2033)
+        await File.WriteAllTextAsync(Path.Combine(folder, "bake.amplet"), "composition \"x\" { ample 1  tempo 120  master-seed 1 }\n\n"
+            + "midi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100\"\n}\n\nmidi-clip b at 2 for 1 {\n  notes a.notes\n    |> bake s {\n      file \"" + file + "\"\n    }\n}\n");
+        string text = await http.GetStringAsync("/api/doc?path=bake.amplet");
+        Assert.DoesNotContain(Marker, text, StringComparison.Ordinal);
+        Assert.Contains("AMP2033", text, StringComparison.Ordinal);
+
+        // the bake route reads the stage's file the same way
+        using HttpResponseMessage bake = await http.PostAsJsonAsync("/api/notes/bake", new { path = "bake.amplet", block = "b" });
+        Assert.DoesNotContain(Marker, await bake.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_language_server_never_reads_the_private_folder()
+    {
+        // a bake file in .ample is missing for the language server too
+        string song = "composition \"x\" { ample 3  tempo 120  master-seed 1 }\n\nmidi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100\"\n}\n\n"
+            + "midi-clip b at 2 for 1 {\n  notes a.notes\n    |> bake s {\n      file \".ample/secret.json\"\n    }\n}\n";
+
+        using System.Net.WebSockets.ClientWebSocket ws = new();
+        ws.Options.SetRequestHeader("Cookie", "ample-token=" + server.Token);
+        await ws.ConnectAsync(new Uri(server.Url.Replace("http://", "ws://", StringComparison.Ordinal) + "/lsp"), CancellationToken.None);
+        async Task SendAsync(object o) =>
+            await ws.SendAsync(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o)), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None);
+        async Task<string> ReceiveAsync(string method)
+        {
+            byte[] buf = new byte[256 * 1024];
+            for (; ; )
+            {
+                System.Net.WebSockets.WebSocketReceiveResult r = await ws.ReceiveAsync(buf, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+                string text = System.Text.Encoding.UTF8.GetString(buf, 0, r.Count);
+                if (text.Contains("\"" + method + "\"", StringComparison.Ordinal) || method.Length == 0) return text;
+            }
+        }
+
+        await SendAsync(new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { capabilities = new { } } });
+        _ = await ReceiveAsync(string.Empty);
+        var document = new { uri = "file:///layers.amplet", languageId = "amplet", version = 1, text = song };
+        await SendAsync(new { jsonrpc = "2.0", method = "textDocument/didOpen", @params = new { textDocument = document } });
+        string diagnostics = await ReceiveAsync("textDocument/publishDiagnostics");
+        Assert.DoesNotContain(Marker, diagnostics, StringComparison.Ordinal);
+        Assert.Contains("AMP2033", diagnostics, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("notes/secret.amplet")]
     [InlineData("chain/secret.amplet")]
     [InlineData(".ample/secret.amplet")]

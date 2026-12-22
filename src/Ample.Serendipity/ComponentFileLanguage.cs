@@ -35,7 +35,7 @@ public static class ComponentFileLanguage
     {
         try
         {
-            string full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), projectRoot, relative);
+            string full = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, relative);   // never the private folder, also not through a link (finding 144)
             return Ample.Audio.IO.ProjectPath.ReadImportText(full);
         }
         catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or IOException or NotSupportedException or Ample.Core.Abstractions.AmpleException)

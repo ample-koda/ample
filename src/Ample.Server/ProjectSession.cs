@@ -212,12 +212,15 @@ public sealed partial class ProjectSession : IAsyncDisposable
     /// <summary>The clock (the instant currentTime() read) of the last build of each song, so its dynamic values can be baked afterwards.</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> LastBuildAt { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Reads a text file of the project (a bake stage keeps its notes in one), or null when it is not there.</summary>
+    /// <summary>
+    /// Reads a text file of the project (a bake stage keeps its notes in one), or null when it is not there. A file a song names is read as the build reads
+    /// it (<see cref="Ample.Audio.Engine.EngineFiles.Resolve"/>): never from the private folder, however it is written (security finding 144).
+    /// </summary>
     internal string? ReadProjectText(string relative)
     {
         try
         {
-            string full = ProjectPath.Resolve(Fs, Root, relative);
+            string full = Ample.Audio.Engine.EngineFiles.Resolve(Root, relative);
             return File.Exists(full) ? File.ReadAllText(full) : null;
         }
         catch (AmpleException)

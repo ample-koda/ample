@@ -24,6 +24,17 @@ public sealed class ComponentFileLanguageTests : IDisposable
         return global::Ample.Testing.RepoRoot.Folder;
     }
 
+    [Theory]
+    [InlineData(".ample/secret.amplec")]
+    [InlineData("./.AMPLE/secret.amplec")]
+    public void An_import_in_the_private_folder_is_not_read(string path)
+    {
+        // a file a component imports is read as the build reads it: never the private folder (security finding 144)
+        Directory.CreateDirectory(Path.Combine(project, ".ample"));
+        File.WriteAllText(Path.Combine(project, ".ample", "secret.amplec"), "component secret {\n}\n");
+        Assert.Null(ComponentFileLanguage.Reader(project)(path));
+    }
+
     [Fact]
     public void A_good_component_file_reads_without_errors_and_needs_no_composition_line()
     {

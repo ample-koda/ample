@@ -75,7 +75,7 @@ public static class FaerSeparation
     private static async Task<string?> TryFlacAsync(string input, CancellationToken cancellationToken)
     {
         string output = Path.Combine(Path.GetDirectoryName(input)!, "audio.flac");
-        ProcessStartInfo start = new("ffmpeg") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        ProcessStartInfo start = new(Ffmpeg.Program()) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         string[] arguments =
         [
             "-nostdin", "-hide_banner", "-loglevel", "error", "-y",

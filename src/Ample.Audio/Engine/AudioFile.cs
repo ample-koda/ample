@@ -130,7 +130,9 @@ public static class AudioFile
         string temp = Path.Combine(Path.GetTempPath(), "ample-decode-" + Guid.NewGuid().ToString("N") + ".wav");
         try
         {
-            ProcessStartInfo start = new("ffmpeg") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            string ffmpeg = ProgramSearch.Ffmpeg()
+                ?? throw new AmpleException("AMP5350", $"The audio file '{Path.GetFileName(path)}' is not a WAV file and ffmpeg was not found to decode it.");
+            ProcessStartInfo start = new(ffmpeg) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
             foreach (string argument in new[] { "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", path, "-vn", "-c:a", "pcm_s16le", "-f", "wav", temp })
             {
                 start.ArgumentList.Add(argument);
@@ -188,7 +190,8 @@ public static class AudioFile
         try
         {
             File.WriteAllBytes(temp, wav);
-            ProcessStartInfo start = new("ffmpeg") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            string ffmpeg = ProgramSearch.Ffmpeg() ?? throw new AmpleException("AMP5351", "ffmpeg was not found to write " + Path.GetFileName(full) + ".");
+            ProcessStartInfo start = new(ffmpeg) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
             foreach (string argument in arguments) start.ArgumentList.Add(argument);
             using Process process = Process.Start(start) ?? throw new AmpleException("AMP5351", "ffmpeg could not be started to write " + Path.GetFileName(full) + ".");
             Task<string> error = process.StandardError.ReadToEndAsync();
