@@ -4,7 +4,19 @@ What reached this repository, release by release, newest first. Version
 numbers match the release tags (`ample-v<version>`). For how to migrate a song
 from an older `ample N` version, see `ample migrate` and the guide.
 
-## 0.3.0 (unreleased)
+## 0.3.1 (22 December 2026)
+
+A security update of 0.3.0. Update when you run `ample serve` where others can reach it.
+
+### Fixed
+
+- `ample serve` asks for the token on `/api` and `/lsp` whatever the letter case of the path. Before, a path such as `/API/...` was served without it.
+- ffmpeg is taken from the folders of the PATH or from `AMPLE_FFMPEG`, never from the current folder.
+- A package inside a zip is unpacked under a fixed file name; the name inside the zip is no longer used as a path.
+- A package with a head line over 64 MB is refused while it is read.
+- The editor, the language server and `ample check` of a component file never read a project's private `.ample` folder.
+
+## 0.3.0 (16 December 2026)
 
 The first release with `ample 3`. Pull requests #704 and #705 carry it here.
 

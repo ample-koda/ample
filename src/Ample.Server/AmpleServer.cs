@@ -227,7 +227,7 @@ public static class AmpleServer
                     bool publicPing = context.Request.Method == HttpMethods.Get && string.Equals(context.Request.Path.Value, "/api/ping", StringComparison.Ordinal);
                     // every route under /api/ai/context is for the task that holds the token (a GET reads, a POST acts); a path that is not registered is a 404 anyway. No list of paths to keep in step with the routes.
                     bool contextRead = (context.Request.Method == HttpMethods.Get || context.Request.Method == HttpMethods.Post) && context.Request.Path.StartsWithSegments("/api/ai/context", StringComparison.Ordinal) && AiService.IsContextToken(context.Request.Headers["X-Ample-Context"].FirstOrDefault());
-                    if (!publicPing && !liteOpen && (context.Request.Path.StartsWithSegments("/api", StringComparison.Ordinal) || context.Request.Path.StartsWithSegments("/lsp", StringComparison.Ordinal)) && !TokenOk(context, token, auth) && !contextRead)
+                    if (!publicPing && !liteOpen && NeedsToken(context.Request.Path) && !TokenOk(context, token, auth) && !contextRead)
                     {
                         if (context.Request.Path.StartsWithSegments("/api/ai/context", StringComparison.Ordinal) && context.Request.Headers.ContainsKey("X-Ample-Context"))
                         {
@@ -405,6 +405,14 @@ public static class AmpleServer
         string host = context.Request.Host.Host;
         return host is "127.0.0.1" or "localhost" or "[::1]" or "::1";
     }
+
+    /// <summary>
+    /// The paths behind the token. Routing ignores the case of a path, so this does too: with the case, /API/doc reached its handler with no token
+    /// (security finding 145). What is let through without a token stays an exact match: another spelling of it needs the token.
+    /// </summary>
+    private static bool NeedsToken(PathString path) =>
+        path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWithSegments("/lsp", StringComparison.OrdinalIgnoreCase);
 
     private static bool TokenOk(HttpContext context, string token, AuthService? auth)
     {

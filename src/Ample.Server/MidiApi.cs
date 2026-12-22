@@ -227,20 +227,9 @@ internal static class MidiApi
         string? stage = body.TryGetProperty("stage", out JsonElement stageValue) && stageValue.ValueKind == JsonValueKind.String && stageValue.GetString()!.Length > 0 ? stageValue.GetString() : null;
         string? file = body.TryGetProperty("file", out JsonElement fileValue) && fileValue.ValueKind == JsonValueKind.String && fileValue.GetString()!.Length > 0 ? fileValue.GetString() : null;
         bool detach = body.TryGetProperty("detach", out JsonElement detachValue) && detachValue.ValueKind == JsonValueKind.True;
-        if (file is not null) ProjectPath.Resolve(s.Fs, s.Root, file);
+        if (file is not null) Ample.Audio.Engine.EngineFiles.Resolve(s.Root, file);   // a bake file is never in the private folder
         Ample.Engine.Modules.ModuleService midi = new(s.Root, () => s.Library, s.Manifest.Id.ToString("D"));
-        string? Read(string relative)
-        {
-            try
-            {
-                string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
-                return File.Exists(full) ? File.ReadAllText(full) : null;
-            }
-            catch (AmpleException)
-            {
-                return null;
-            }
-        }
+        string? Read(string relative) => s.ReadProjectText(relative);   // as the build reads it: never the private folder (security finding 144)
 
         try
         {
@@ -331,18 +320,7 @@ internal static class MidiApi
         JsonElement body = await Body(c);
         DocSession doc = await s.DocAsync(Str(body, "path"), c.RequestAborted).ConfigureAwait(false);
         Ample.Engine.Modules.ModuleService modules = new(s.Root, () => s.Library, s.Manifest.Id.ToString("D"));
-        string? Read(string relative)
-        {
-            try
-            {
-                string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
-                return File.Exists(full) ? File.ReadAllText(full) : null;
-            }
-            catch (AmpleException)
-            {
-                return null;
-            }
-        }
+        string? Read(string relative) => s.ReadProjectText(relative);   // as the build reads it: never the private folder (security finding 144)
 
         (IReadOnlyList<SeedUseInfo> seeds, IReadOnlyList<StreamUseInfo> streams, IReadOnlyList<(string Name, int Count)> names) =
             NoteBake.Provenance(doc.Text, s.Spec, Str(body, "block"), Read, modules.ReadMidiNotes);

@@ -336,7 +336,16 @@ public sealed class TxPackage
     public IReadOnlyList<TxEntry> Entries { get; private set; } = [];
 
     /// <summary>Opens a package and reads its index (the bodies are skipped, so this is fast for big packages).</summary>
-    public static TxPackage Open(string path)
+    public static TxPackage Open(string path) => Open(path, int.MaxValue);
+
+    /// <summary>The longest head line (#manifest, #entry) a package may have: a file without line breaks is refused before it fills the memory.</summary>
+    public const int MaxHeadBytes = 64 << 20;
+
+    /// <summary>Opens a package and reads its index, refusing it as soon as it has more than <paramref name="maxEntries"/> entries (counted while reading).</summary>
+    /// <param name="path">The .ampletx file.</param>
+    /// <param name="maxEntries">The most entries the caller takes.</param>
+    /// <returns>The package.</returns>
+    public static TxPackage Open(string path, int maxEntries)
     {
         TxPackage package = new(path);
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
@@ -354,6 +363,10 @@ public sealed class TxPackage
                 }
 
                 line.Add((byte)b);
+                if (line.Count > MaxHeadBytes)
+                {
+                    throw new AmpleException("AMP5421", "A head line of the package is longer than " + (MaxHeadBytes >> 20) + " MB: it is not a package AMPLE made.");
+                }
             }
 
             throw new AmpleException("AMP5421", "The package ends too early; it is not a complete .ampletx file.");
@@ -397,6 +410,11 @@ public sealed class TxPackage
             if (!line.StartsWith("#entry ", StringComparison.Ordinal))
             {
                 throw new AmpleException("AMP5421", "The package has a line that is not an entry head (the text is not shown: a file that is not a package must not echo its content).");
+            }
+
+            if (entries.Count >= maxEntries)
+            {
+                throw new AmpleException("AMP5421", $"The package holds more than {maxEntries} entries.");
             }
 
             JsonObject o = JsonNode.Parse(line[7..])!.AsObject();
@@ -565,7 +583,7 @@ public sealed class TxPackage
         using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path);
         System.IO.Compression.ZipArchiveEntry inner = zip.Entries.FirstOrDefault(e => e.Name.EndsWith(".ampletx", StringComparison.OrdinalIgnoreCase)) ?? throw new AmpleException("AMP5421", "The zip does not contain an .ampletx file.");
         Directory.CreateDirectory(folder);
-        string target = Path.Combine(folder, inner.Name);
+        string target = Path.Combine(folder, "inner.ampletx");   // a fixed name: the name inside the zip is text from outside
         Ample.Audio.IO.SafeZip.ExtractEntry(inner, target, 8L << 30);
         return target;
     }

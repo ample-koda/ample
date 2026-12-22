@@ -212,6 +212,23 @@ internal static class CheckCommands
         new Option<string?>("--root") { Description = "Old name of --app (works for one more release, with a warning)." }
     );
 
+    /// <summary>A text file a component file names, read as the build reads it: inside the project, never the private folder (security finding 144).</summary>
+    /// <param name="folder">The project folder.</param>
+    /// <param name="target">The path as the file writes it.</param>
+    /// <returns>The text, or null when it is not there or its path is refused.</returns>
+    private static string? ReadInProject(string folder, string target)
+    {
+        try
+        {
+            string full = Ample.Audio.Engine.EngineFiles.Resolve(folder, target);
+            return File.Exists(full) ? File.ReadAllText(full) : null;
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The project folder of a song: the folder above it that has .ample, or the folder of the song (project files such as a note bake are relative to it).</summary>
     private static string ProjectFolderOf(string path)
     {
@@ -244,7 +261,7 @@ internal static class CheckCommands
                 RequireProjectLine = false,
                 ComponentFile = true,
                 ProjectStrict = Ample.Engine.Modules.ModuleService.ProjectStrictAt(folder),
-                ReadFile = target => { string full = Path.GetFullPath(Path.Combine(folder, target)); return File.Exists(full) ? File.ReadAllText(full) : null; },
+                ReadFile = target => ReadInProject(folder, target),
             };
             doc = Parser.Parse(File.ReadAllText(path), Load(root), componentOptions);
         }
