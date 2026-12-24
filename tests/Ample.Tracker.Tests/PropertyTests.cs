@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Ample.Core.Abstractions;
+using Ample.Testing;
 using Ample.Tracker.Playing;
 
 namespace Ample.Tracker.Tests;
@@ -364,8 +365,8 @@ public class PropertyTests
         Assert.Equal("AMP5801", Assert.Throws<AmpleException>(() => player.RestoreState(state)).DiagnosticCode);
 }
 
-/// <summary>Alone: a collection that another test causes ends the piece of memory that this thread has in stock, and .NET counts the rest of that piece as
-/// used, up to 8 KB, also when this thread does nothing.</summary>
+/// <summary>Alone, and counted by <see cref="AudioThreadBytes"/>: a collection that runs in the background adds up to 8 KB to the counter of a thread that
+/// does nothing, also when no other test runs beside this one.</summary>
 [Collection(nameof(TrackerSpeed))]
 public class MemoryTests
 {
@@ -376,18 +377,32 @@ public class MemoryTests
     public void Making_sound_takes_no_memory(string name)
     {
         TrackerPlan plan = Songs.Plan(name);
-        TrackerPlayer player = new(plan);
         float[] block = new float[1024];
         float[] peaks = new float[8];
-        player.Render(block, 512);
-        player.ChannelPeaks(peaks);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (long at = 512; at < plan.LengthFrames; at += 512)
+        long[] counted = new long[(plan.LengthFrames / 512) + 1];
+        Assert.Null(AudioThreadBytes.Measure(() =>
+        {
+            TrackerPlayer player = new(plan);
+            Play(player);
+            return () => Whole(player);
+        }));
+
+        void Play(TrackerPlayer player)
         {
             player.Render(block, 512);
             player.ChannelPeaks(peaks);
         }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        AudioThreadBytes.Pass Whole(TrackerPlayer player)
+        {
+            for (int k = 1; k * 512L < plan.LengthFrames; k++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Play(player);
+                counted[k] = GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+
+            return new([.. counted.Select((bytes, k) => (k * 512L, bytes)).Where(b => b.bytes != 0)], name);
+        }
     }
 }
