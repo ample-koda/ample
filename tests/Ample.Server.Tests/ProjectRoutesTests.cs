@@ -169,17 +169,25 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
             Assert.Equal(bytes, await read.Content.ReadAsByteArrayAsync(CancellationToken.None));
         }
 
-        // a FLAC sample of a tracker comes as WAV when the page asks for it, and as it is when it does not
+        // a FLAC sample of a tracker comes as it is when the page does not ask for WAV
         string flac = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "tracker-block", "fixtures", "samples", "tick.flac");
         File.Copy(flac, Path.Combine(folder, "samples", "tick.flac"));
         byte[] whole = await http.GetByteArrayAsync("/api/project/audio?path=samples%2Ftick.flac", CancellationToken.None);
         Assert.Equal(await File.ReadAllBytesAsync(flac), whole);
-        byte[] wave = await http.GetByteArrayAsync("/api/project/audio?path=samples%2Ftick.flac&as=wav", CancellationToken.None);
-        Assert.Equal("RIFF", Encoding.ASCII.GetString(wave, 0, 4));
 
         await File.WriteAllTextAsync(Path.Combine(folder, "samples", "notes.txt"), "x");
         await Refusal.Is(await http.GetAsync("/api/project/audio?path=samples%2Fnotes.txt", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
         await Refusal.Is(await http.GetAsync("/api/project/audio?path=.ample%2Fsecret.wav", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
+    }
+
+    [FfmpegFact]
+    public async Task A_flac_sample_comes_as_wav_when_the_page_asks_for_it()
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "samples"));
+        string flac = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "tracker-block", "fixtures", "samples", "tick.flac");
+        File.Copy(flac, Path.Combine(folder, "samples", "tick.flac"));
+        byte[] wave = await http.GetByteArrayAsync("/api/project/audio?path=samples%2Ftick.flac&as=wav", CancellationToken.None);
+        Assert.Equal("RIFF", Encoding.ASCII.GetString(wave, 0, 4));
     }
 
     [Fact]

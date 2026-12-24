@@ -4,6 +4,10 @@
     <UseWPF>true</UseWPF>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
+  <!-- the parts of the tests that drive Perform stand between #if EXPERIMENTAL: they build only where its sources are, as in Ample.Serendipity.csproj -->
+  <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)../../src/Ample.Serendipity/Performance/PerformanceWindow.cs')">
+    <DefineConstants>$(DefineConstants);EXPERIMENTAL</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Ample.Testing/Linked/TwinTimings.cs" Link="Linked/TwinTimings.cs" />
     <Compile Include="../Ample.Testing/Linked/TrackerSongs.cs" Link="Linked/TrackerSongs.cs" />

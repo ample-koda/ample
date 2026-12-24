@@ -5,7 +5,9 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using Ample.Serendipity.Controls;
 using Ample.Serendipity.MidiLive;
+#if EXPERIMENTAL
 using Ample.Serendipity.Performance;
+#endif
 using static Ample.Serendipity.Tests.PortsFakes;
 
 namespace Ample.Serendipity.Tests;
@@ -699,6 +701,7 @@ public sealed class MidiPanelsTests
         }
     });
 
+#if EXPERIMENTAL
     // ---- the controller strip of Perform
 
     private static PerformanceWindow Perform()
@@ -807,6 +810,7 @@ public sealed class MidiPanelsTests
 
         static Point Middle(Rect r) => new(r.X + (r.Width / 2), r.Y + (r.Height / 2));
     }
+#endif
 
     // the notes stand on places of the keyboard, whatever letter Windows puts there: the place of Z has the letter W on an azerty one
     [Theory]
@@ -821,6 +825,7 @@ public sealed class MidiPanelsTests
         Assert.Equal(plays, MainWindow.OwnsKey(key, held));
     }
 
+#if EXPERIMENTAL
     [Fact]
     public void Removing_all_mappings_asks_with_the_number_and_one_can_be_brought_back()
     {
@@ -910,4 +915,5 @@ public sealed class MidiPanelsTests
             Assert.Contains(Texts(window.Strip), t => t == "Box");
         });
     }
+#endif
 }

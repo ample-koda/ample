@@ -3,7 +3,9 @@ using System.IO;
 using Ample.Audio.Engine;
 using Ample.Audio.Tracker;
 using Ample.Language;
+#if EXPERIMENTAL
 using Ample.Serendipity.Performance;
+#endif
 using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity.Tests;
@@ -252,6 +254,7 @@ public sealed class TrackerLiveTests : IAsyncLifetime
         Assert.True(before.AsSpan().SequenceEqual(after));
     }
 
+#if EXPERIMENTAL
     [Fact]
     [Trait("Tracker", "V-11")]
     public async Task Two_pads_on_two_lanes_are_in_phase_and_share_a_player()
@@ -288,6 +291,7 @@ public sealed class TrackerLiveTests : IAsyncLifetime
             clips.Cancel();
         }
     }
+#endif
 
     [Fact]
     [Trait("Tracker", "V-23")]
@@ -354,6 +358,7 @@ public sealed class TrackerLiveTests : IAsyncLifetime
     [Trait("Tracker", "V-24")]
     public void A_tracker_that_plays_reads_an_edit_after_forty_milliseconds() => Assert.Equal(40, FuseChainHost.TrackerEditDelay.TotalMilliseconds);
 
+#if EXPERIMENTAL
     [Fact]
     public void A_tracker_is_a_live_instrument_a_lead_and_has_its_words_in_the_lists()
     {
@@ -361,6 +366,7 @@ public sealed class TrackerLiveTests : IAsyncLifetime
         Assert.Equal(PerformanceRole.Lead, PerformanceRoles.Guess("anything", "tracker"));
         Assert.Contains("mute", FuseCapabilities.TrackerNote, StringComparison.Ordinal);
     }
+#endif
 
     private static void Retire(FuseChainVoice voice, List<Stream> opened)
     {

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { freshServer, openApp } from '../../web/tests/support';
@@ -164,21 +165,23 @@ function wavFacts(bytes: Buffer) {
   throw new Error('no data in the WAV');
 }
 
-test('File, Export the song, WAV builds the song and gives the file of that build; MP3 gives an MP3 (issue 51)', async ({ page }) => {
+/** File, Export the song: the file that the browser gets. */
+const exported = async (page: Page, format: string) => {
+  await page.locator('.recent-files-toggle').first().click();
+  await page.locator('#file-export').click();
+  const wait = page.waitForEvent('download', { timeout: 120000 });
+  await page.locator(`#file-export-${format}`).click();
+  await expect(page.locator('#song-export')).toBeVisible();
+  const download = await wait;
+  await expect(page.locator('#song-export-step')).toContainText('is ready');
+  await page.locator('#song-export-cancel').click();
+  await expect(page.locator('#song-export')).toHaveCount(0);
+  return { name: download.suggestedFilename(), bytes: fs.readFileSync((await download.path())!) };
+};
+
+test('File, Export the song, WAV builds the song and gives the file of that build (issue 51)', async ({ page }) => {
   const before = await songText(page);
-  const exported = async (format: string) => {
-    await page.locator('.recent-files-toggle').first().click();
-    await page.locator('#file-export').click();
-    const wait = page.waitForEvent('download', { timeout: 120000 });
-    await page.locator(`#file-export-${format}`).click();
-    await expect(page.locator('#song-export')).toBeVisible();
-    const download = await wait;
-    await expect(page.locator('#song-export-step')).toContainText('is ready');
-    await page.locator('#song-export-cancel').click();
-    await expect(page.locator('#song-export')).toHaveCount(0);
-    return { name: download.suggestedFilename(), bytes: fs.readFileSync((await download.path())!) };
-  };
-  const wav = await exported('wav');   // nothing was built before: the window builds first
+  const wav = await exported(page, 'wav');   // nothing was built before: the window builds first
   expect(wav.name).toBe('song.wav');
   const facts = wavFacts(wav.bytes);
   expect(facts.channels).toBeGreaterThan(0);
@@ -193,7 +196,14 @@ test('File, Export the song, WAV builds the song and gives the file of that buil
     return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await answer.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('');
   });
   expect(createHash('sha256').update(wav.bytes).digest('hex')).toBe(master);
-  const mp3 = await exported('mp3');
+  expect(await songText(page)).toBe(before);
+});
+
+test('File, Export the song, MP3 gives an MP3 (issue 51)', async ({ page }) => {
+  const encoder = spawnSync(process.env.AMPLE_FFMPEG || 'ffmpeg', ['-version']);
+  test.skip(encoder.error !== undefined || encoder.status !== 0, 'no ffmpeg on this machine');
+  const before = await songText(page);
+  const mp3 = await exported(page, 'mp3');
   expect(mp3.name).toBe('song.mp3');
   expect(mp3.bytes.length).toBeGreaterThan(1000);
   expect(mp3.bytes.toString('latin1', 0, 3) === 'ID3' || (mp3.bytes[0] === 0xff && (mp3.bytes[1] & 0xe0) === 0xe0)).toBe(true);

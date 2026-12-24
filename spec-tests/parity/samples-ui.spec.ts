@@ -133,7 +133,7 @@ test('a block with the built-in sound has a grid of its own voices, and choosing
   await expect(page.locator('#seq-drums .seqrow[data-voice]')).toHaveCount(3);
 });
 
-test('the steps field is as wide as the grid: eight steps give eight cells a row', async ({ page }) => {
+test('the steps field is the width of a bar: eight steps make a bar of eight cells, and beat-A (sixteen steps) is two bars of them', async ({ page }) => {
   await node(page, 'synth').locator('.nh .t').click();
   const box = page.locator('#seq-drums');
   await expect(box.locator('.seqrow[data-voice="kick"] .seqc')).toHaveCount(16);
@@ -141,7 +141,11 @@ test('the steps field is as wide as the grid: eight steps give eight cells a row
   await steps.fill('8');
   await steps.press('Enter');
   await expect.poll(() => param('synth', 'steps')).toBe('8');
-  await expect(page.locator('#seq-drums .seqrow[data-voice="kick"] .seqc')).toHaveCount(8);
+  // the grid shows every bar of the pattern (gridWidth, #3216): beat-A has sixteen steps, so eight steps a bar are two bars, the second one marked
+  const cells = page.locator('#seq-drums .seqrow[data-voice="kick"] .seqc');
+  await expect(cells).toHaveCount(16);
+  await expect(cells.nth(8)).toHaveClass(/newbar/);
+  await expect(page.locator('#seq-drums .seqrow[data-voice="kick"] .seqc.newbar')).toHaveCount(1);
   await steps.fill('16');   // the tests of this file share one song: leave it as it was
   await steps.press('Enter');
   await expect.poll(() => param('synth', 'steps')).toBe('16');

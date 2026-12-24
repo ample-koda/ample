@@ -34,6 +34,12 @@ test('a pattern of several bars is shown whole, and a step in one bar leaves the
   assert.equal(formatDrums(one, 16), text.replace('kick:x...', 'kick:xx..'));
 });
 
+test('the width of the grid is whole bars of the steps field: sixteen steps at eight a bar are two bars, eight steps are one', () => {
+  assert.equal(gridWidth('beat-A', 8), 16);   // a named pattern has sixteen steps: with steps 8 it is two bars, not one bar of the first eight
+  assert.equal(gridWidth('kick:x.x.x.x. hat:x...x...', 8), 8);
+  assert.equal(gridWidth('kick:x.x.x.x.x', 8), 16);
+});
+
 test('bad patterns give an error and no voices', () => {
   assert.match(parseDrums('kick').error, /not voice:steps/);
   assert.match(parseDrums('kick:xyz').error, /may only hold/);

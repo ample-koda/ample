@@ -18,6 +18,7 @@ import { outputLevels } from './playback-volume.js';
 import { blockLevels } from './play-fx.js';
 import { chainActive, chainLoudness, chainLevels, chainPreview, chainState, onChain, startChain, stopChain } from './live-chain.js';
 import { knob } from './studio/knob.js';
+import { MAX_DB, MIN_DB, SCALE_MAX_DB, aboveScale, clampLevel, faderAt, levelOfFader, spokenLevel, stepLevel, typedLevel } from '../lib/mixer-level.mjs';
 
 const STRIP_TYPES = ['mixer', 'bus', 'master', 'volume'];
 const parts = (value, fallback) => String(value || fallback).replace(/^"|"$/g, '').trim().split(/\s+/);
@@ -136,17 +137,62 @@ function sendKnobs(node, i, lane, graph) {
 }
 
 /** The right click of a fader (an input of the type range): the menu every control has. */
-function faderMenu(range, { neutral, ...control }) {
-  const set = (value) => { range.value = String(value); range.dispatchEvent(new Event('input')); range.dispatchEvent(new Event('change')); };
+// A browser range cannot hold a value above its max, so a level above +12 dB is kept in `realLevel` while the thumb stands at the top (lib/mixer-level.mjs).
+const levelNow = (range) => levelOfFader(range.realLevel, Number(range.value));
+/** Puts the thumb, the mark above the scale and the spoken value of a fader at a level; the song is not written. */
+function showLevel(range, db) {
+  range.realLevel = db; range.value = String(faderAt(db));
+  range.classList.toggle('above', aboveScale(db));
+  range.setAttribute('aria-valuetext', spokenLevel(db));
+  return db;
+}
+/** Sets a level as a person would: heard while it moves and written once (the input and change events of the fader). */
+function setLevel(range, db) { showLevel(range, db); range.dispatchEvent(new Event('input')); range.dispatchEvent(new Event('change')); }
+const LEVEL_KEYS = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 6, PageDown: -6 };
+/** A key step on a fader at +12 or above goes from the real level; the range itself would start from the top of its scale and drop a level of +21 to +11.9. */
+function levelKeys(range) {
+  range.addEventListener('keydown', (e) => {
+    const by = LEVEL_KEYS[e.key], real = levelNow(range);
+    if (by === undefined || range.disabled || e.altKey || e.ctrlKey || e.metaKey || !(aboveScale(real) || (real === SCALE_MAX_DB && by > 0))) return;
+    e.preventDefault();
+    setLevel(range, stepLevel(real, e.shiftKey && Math.abs(by) === 1 ? by * 6 : by));
+  });
+}
+/** A click on the number of a strip types the level there: Enter keeps it, Esc cancels, a number outside the range stays open with the reason. */
+function levelTyping(readout, range, lo = MIN_DB, hi = MAX_DB) {
+  readout.title = `Click to type a level from ${lo} to ${hi} dB`;
+  readout.addEventListener('click', () => {
+    if (range.disabled || readOnly() || readout.querySelector('input')) return;
+    const old = readout.textContent, label = `${range.getAttribute('aria-label')} in dB`;
+    const field = el('input', { type: 'text', inputMode: 'decimal', className: 'mixlevelin', value: String(levelNow(range)), 'aria-label': label });
+    let open = true;
+    const close = () => { if (open) { open = false; field.remove(); readout.textContent = old; } };
+    field.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const next = typedLevel(field.value);
+      if (next === null || next < lo || next > hi) { toast(`"${field.value.trim()}" is no level from ${lo} to ${hi} dB: nothing changed.`); field.select(); return; }
+      close();
+      setLevel(range, next);
+    });
+    field.addEventListener('blur', close);
+    readout.textContent = ''; readout.append(field); field.focus(); field.select();
+  });
+}
+
+function faderMenu(range, { neutral, typeMin = MIN_DB, typeMax = MAX_DB, ...control }) {
+  const set = (value) => setLevel(range, value);
   const type = async () => {
-    const { ask } = await import('./ui.js'), field = el('input', { type: 'text', inputMode: 'decimal', value: range.value, 'aria-label': `${control.label} in dB` });
-    if (!(await ask(control.label, `A number from ${range.min} to ${range.max} dB.`, [{ label: 'Cancel', value: false }, { label: 'Apply', value: true, primary: true }], [field]))) return;
-    const next = Number(field.value.trim().replace(',', '.').replace(/\s*dB$/i, ''));
-    if (field.value.trim() === '' || !Number.isFinite(next) || next < Number(range.min) || next > Number(range.max)) {
-      toast(`"${field.value.trim()}" is no level from ${range.min} to ${range.max} dB: nothing changed.`); return; }
+    const { ask } = await import('./ui.js'), field = el('input', { type: 'text', inputMode: 'decimal', value: String(levelNow(range)), 'aria-label': `${control.label} in dB` });
+    if (!(await ask(control.label, `A number from ${typeMin} to ${typeMax} dB.`, [{ label: 'Cancel', value: false }, { label: 'Apply', value: true, primary: true }], [field]))) return;
+    const next = typedLevel(field.value);
+    if (next === null || next < typeMin || next > typeMax) {
+      toast(`"${field.value.trim()}" is no level from ${typeMin} to ${typeMax} dB: nothing changed.`); return; }
     set(next);
   };
-  const open = (x, y) => openControlMenu(x, y, { unit: 'dB', element: range.parentElement, disabled: range.disabled, value: () => Number(range.value), set, type, defaultValue: neutral, ...control });
+  const open = (x, y) => openControlMenu(x, y, { unit: 'dB', element: range.parentElement, disabled: range.disabled, value: () => levelNow(range), set, type, defaultValue: neutral, ...control });
   range.addEventListener('contextmenu', (event) => { event.preventDefault(); event.stopPropagation(); if (event.shiftKey) return;
     const r = range.getBoundingClientRect(), byKey = event.clientX === 0; open(byKey ? r.right : event.clientX, byKey ? r.top : event.clientY); });
 }
@@ -217,22 +263,25 @@ function laneStrip(node, i, ctx) {
   // a control moves it (an expression, or a cable into gain2): nobody turns it here
   const levelSteered = channelSteered(node.params, graph.links, node.id, levelTarget.name), panSteered = channelSteered(node.params, graph.links, node.id, panTarget.name);
   // the lists stay as they are written: only the input that is turned changes its item
-  const level = Number(heldValue(levelTarget) ?? curveValue(levelTarget) ?? Number.parseFloat(levelMoves ? firstCurveValue(levelText) : levelText)) || 0,
+  const level = clampLevel(Number(heldValue(levelTarget) ?? curveValue(levelTarget) ?? Number.parseFloat(levelMoves ? firstCurveValue(levelText) : levelText)) || 0),
     place = panMoves ? firstCurveValue(panText1) : panText1;
   const levelShown = (db) => (levelSteered ? 'control' : levelMoves && curveValue(levelTarget) === null ? 'curve' : `${db} dB`);
-  const readout = el('output', { textContent: levelShown(level) });
+  const readout = el('output', { textContent: levelShown(level), className: aboveScale(level) ? 'above' : '' });
   const range = el('input', {
-    type: 'range', className: 'mixfader', min: '-60', max: '12', step: '0.1', value: String(level),
-    'aria-label': `${node.id} input ${i + 1} gain${name ? ` (${name})` : ''}`, 'aria-valuetext': `${level} dB`,
+    type: 'range', className: 'mixfader', min: String(MIN_DB), max: String(SCALE_MAX_DB), step: '0.1', value: String(faderAt(level)),
+    'aria-label': `${node.id} input ${i + 1} gain${name ? ` (${name})` : ''}`,
     disabled: levelSteered, title: levelSteered ? 'A control moves this level' : 'Gain in dB (double-click: 0 dB)' });
+  showLevel(range, level); levelKeys(range); if (!levelSteered && !levelMoves) levelTyping(readout, range);
+  let written = level;
   // while the fader moves it is heard at once when the Fuse chain of this mixer plays; the song is written on release (change)
-  range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`); const live = [...gains];
-    live[i] = range.value; if (!levelMoves) chainPreview(node.id, 'gains', `"${live.join(' ')}"`); knobMoved(levelTarget, Number(range.value)); };
-  range.onchange = () => { if (knobHeld(levelTarget, Number(range.value)) || curveHeld(levelTarget, Number(range.value))) return; gains[i] = range.value;
-    writeChannel(node, 'gain', i, gains, `${range.value} dB`); };
+  range.oninput = () => { const now = showLevel(range, levelNow(range)); readout.textContent = `${now} dB`; readout.classList.toggle('above', aboveScale(now)); const live = [...gains];
+    live[i] = String(now); if (!levelMoves) chainPreview(node.id, 'gains', `"${live.join(' ')}"`); knobMoved(levelTarget, now); };
+  // a level that was not moved (a press on the thumb at the top of a level above the scale) is not written: it would be the same level
+  range.onchange = () => { const now = levelNow(range); if (now === written || knobHeld(levelTarget, now) || curveHeld(levelTarget, now)) return; written = now; gains[i] = String(now);
+    writeChannel(node, 'gain', i, gains, `${now} dB`); };
   faderMenu(range, { label: `Volume of ${name || `input ${i + 1}`}`, block: node.id, target: levelTarget, learnTarget: { block: node.id, name: `gain ${i + 1}` },
-    text: () => `${range.value} dB`, neutral: 0 });
-  range.ondblclick = () => { if (levelSteered) return; range.value = '0'; range.dispatchEvent(new Event('change')); readout.textContent = '0 dB'; };
+    text: () => `${levelNow(range)} dB`, neutral: 0 });
+  range.ondblclick = () => { if (levelSteered) return; showLevel(range, 0); range.dispatchEvent(new Event('change')); readout.textContent = '0 dB'; readout.classList.remove('above'); };
   const panKnob = knob({ label: `${node.id} input ${i + 1} pan`, value: panNumber(place), min: -32, max: 32, step: 1, size: 34, defaultValue: 0,
     disabled: panSteered, format: (v) => (panSteered ? 'control' : panLabel(v)), block: node.id, learn: panTarget, menuLabel: `Pan of ${name || `input ${i + 1}`}`,
     onCommit: (v) => { pans[i] = panText(v); writeChannel(node, 'pan', i, pans, pans[i]); } });
@@ -338,20 +387,23 @@ function stripFor(node, graph) {
     // bus, volume and master: its own fader (the gain of the block, written into the song like the inputs) and a meter of what the block gives
     // a master block has no gain: its level is the ceiling of its limiter (-12..0 dB, the default is -1); the other strips have a gain
     const isMaster = node.tpl === 'master', pname = isMaster ? 'limiter' : 'gain', lo = isMaster ? -12 : -60, hi = isMaster ? 0 : 12;
-    const gain = Number.parseFloat(String(node.params[pname] ?? (isMaster ? '-1' : '0')).replace(/"/g, '')) || 0;
-    const readout = el('output', { textContent: `${gain} dB` });
+    const parsed = Number.parseFloat(String(node.params[pname] ?? (isMaster ? '-1' : '0')).replace(/"/g, '')) || 0, gain = isMaster ? parsed : clampLevel(parsed);
+    const readout = el('output', { textContent: `${gain} dB`, className: aboveScale(gain) ? 'above' : '' });
     const range = el('input', {
       type: 'range', className: 'mixfader mixstripfader', min: String(lo), max: String(hi), step: '0.1',
-      value: String(gain), 'aria-label': isMaster ? `${node.id} limiter ceiling` : `${node.id} gain`,
-      'aria-valuetext': `${gain} dB`, title: isMaster ? 'Level of the master: the ceiling of its limiter in dB (double-click: -1 dB)' : 'Gain in dB (double-click: 0 dB)' });
+      value: String(faderAt(gain)), 'aria-label': isMaster ? `${node.id} limiter ceiling` : `${node.id} gain`,
+      title: isMaster ? 'Level of the master: the ceiling of its limiter in dB (double-click: -1 dB)' : 'Gain in dB (double-click: 0 dB)' });
     const learn = isMaster ? null : { block: node.id, name: pname };
-    range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`);
-      if (learn) { chainPreview(node.id, pname, range.value); knobMoved(learn, Number(range.value)); } };
-    range.onchange = () => { if (learn && (knobHeld(learn, Number(range.value)) || curveHeld(learn, Number(range.value)))) return;
-      edit([{ type: 'setParameter', block: node.id, name: pname, value: isMaster ? `"${range.value} dB"` : range.value }]); };
+    showLevel(range, gain); levelKeys(range); levelTyping(readout, range, lo, isMaster ? hi : MAX_DB);
+    let written = gain;
+    range.oninput = () => { const now = showLevel(range, levelNow(range)); readout.textContent = `${now} dB`; readout.classList.toggle('above', aboveScale(now));
+      if (learn) { chainPreview(node.id, pname, String(now)); knobMoved(learn, now); } };
+    // a level that was not moved (a press on the thumb at the top of a level above the scale) is not written
+    range.onchange = () => { const now = levelNow(range); if (now === written || (learn && (knobHeld(learn, now) || curveHeld(learn, now)))) return; written = now;
+      edit([{ type: 'setParameter', block: node.id, name: pname, value: isMaster ? `"${now} dB"` : String(now) }]); };
     faderMenu(range, { label: isMaster ? `Level of ${node.title || node.id}` : `Volume of ${node.title || node.id}`, block: node.id,
-      target: { block: node.id, name: pname }, text: () => `${range.value} dB`, neutral: isMaster ? -1 : 0 });
-    range.ondblclick = () => { range.value = isMaster ? '-1' : '0'; range.dispatchEvent(new Event('change')); readout.textContent = `${range.value} dB`; };
+      target: { block: node.id, name: pname }, text: () => `${levelNow(range)} dB`, neutral: isMaster ? -1 : 0, typeMin: lo, typeMax: isMaster ? hi : MAX_DB });
+    range.ondblclick = () => { showLevel(range, isMaster ? -1 : 0); range.dispatchEvent(new Event('change')); readout.textContent = `${range.value} dB`; readout.classList.remove('above'); };
     const meter = makeMeter('mixchm mixstripm');
     const entry = { meter: meter.state, id: node.id, master: node.tpl === 'master' };
     view.stripMeters.push(entry);

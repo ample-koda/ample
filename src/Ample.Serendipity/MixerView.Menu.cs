@@ -92,7 +92,7 @@ public sealed partial class MixerView
     private void TurnGain(Strip s, int delta, bool fine)
     {
         if ((wheelStrip is not null && wheelStrip != s) || wheelWhat != "gain") FlushWheel();
-        double next = Math.Clamp(Math.Round(s.Gain + (Math.Sign(delta) * (fine ? 0.1 : 0.5)), 1), MinDb, MaxDb);
+        double next = MixerLevels.Step(s.Gain, Math.Sign(delta) * (fine ? 0.1 : 0.5));
         if (next == s.Gain) return;
         s.Gain = next;
         InvalidateVisual();
@@ -210,13 +210,13 @@ public sealed partial class MixerView
             _ => new ControlFacts("Volume of " + s.Title, () => s.GainSteered ? "a control" : s.GainMoving ? "a curve" : ControlMenu.CopiedText(s.Gain, "dB"),
                 () => s.GainMoving || s.GainSteered ? null : s.Gain, v =>
             {
-                double next = Math.Clamp(Math.Round(v, 1), MinDb, MaxDb);
+                double next = MixerLevels.Clamp(v);
                 if (s.Gain == next) return;
                 s.Gain = next;
                 InvalidateVisual();
                 Commit(s, "gain");
             })
-            { Unit = "dB", Min = MinDb, Max = MaxDb, Default = 0, Song = Song, Block = s.Block, Parameter = lane ? MixChannels.Name("gain", s.Index + 1) : "gain" },
+            { Unit = "dB", Min = MixerLevels.Min, Max = MixerLevels.Max, Default = 0, Song = Song, Block = s.Block, Parameter = lane ? MixChannels.Name("gain", s.Index + 1) : "gain" },
         };
     }
 

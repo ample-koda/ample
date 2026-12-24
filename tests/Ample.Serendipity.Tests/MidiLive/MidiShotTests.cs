@@ -6,8 +6,12 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Ample.Serendipity.MidiLive;
+#if EXPERIMENTAL
 using Ample.Serendipity.Performance;
+#endif
+#if EXPERIMENTAL
 using Ample.Serendipity.Playback;
+#endif
 using static Ample.Serendipity.Tests.PortsFakes;
 
 namespace Ample.Serendipity.Tests;
@@ -20,6 +24,7 @@ public sealed class MidiShotTests
 {
     private const string Probe = "Agjpqy ÉÅ Stage Piano";
 
+#if EXPERIMENTAL
     [ShotFact]
     public void The_windows_of_live_MIDI_are_drawn_in_both_themes() => WpfThread.Run(() =>
     {
@@ -50,6 +55,7 @@ public sealed class MidiShotTests
             KnobLearn.Use(null);
         }
     });
+#endif
 
     private static Backend Machine(int ports)
     {
@@ -204,6 +210,7 @@ public sealed class MidiShotTests
         Directory.Delete(folder, true);
     }
 
+#if EXPERIMENTAL
     private static void Perform(string dir, string theme)
     {
         (MidiPorts was, Backend machine) = (LiveMidi.Ports, Machine(4));
@@ -235,6 +242,7 @@ public sealed class MidiShotTests
             LiveMidi.Ports = was;
         }
     }
+#endif
 
     private static void SavePanel(UserControl panel, string dir, string theme, string name, double width, double height)
     {

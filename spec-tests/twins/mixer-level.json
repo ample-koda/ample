@@ -1,0 +1,46 @@
+{
+  "about": "The level of a mixer strip: the language limit, the end of the fader scale and a step",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/MixerLevels.cs",
+      "js": "web/lib/mixer-level.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"read","name":"song text \"12\" reads as 12","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":"12"},"out":12},
+    {"fn":"read","name":"song text \"12.1\" reads as 12.1","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":"12.1"},"out":12.1},
+    {"fn":"read","name":"song text \"21\" reads as 21","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":"21"},"out":21},
+    {"fn":"read","name":"song text \"48\" reads as 48","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":"48"},"out":48},
+    {"fn":"read","name":"song text \"48.1\" reads as 48","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":"48.1"},"out":48},
+    {"fn":"read","name":"song text \"-61\" reads as -60","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":"-61"},"out":-60},
+    {"fn":"read","name":"song text \"6 dB\" reads as 6","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":"6 dB"},"out":6},
+    {"fn":"read","name":"song text \"abc\" reads as 0","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":"abc"},"out":0},
+    {"fn":"read","name":"song text \"\" reads as 0","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a song value above the limit is cut to it like the build does","in":{"text":""},"out":0},
+    {"fn":"typed","name":"typed \"12\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"12"},"out":12},
+    {"fn":"typed","name":"typed \"12.1\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"12.1"},"out":12.1},
+    {"fn":"typed","name":"typed \"21\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"21"},"out":21},
+    {"fn":"typed","name":"typed \"48\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"48"},"out":48},
+    {"fn":"typed","name":"typed \"48.1\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"48.1"},"out":null},
+    {"fn":"typed","name":"typed \"-60\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"-60"},"out":-60},
+    {"fn":"typed","name":"typed \"-60.1\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"-60.1"},"out":null},
+    {"fn":"typed","name":"typed \"x\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"x"},"out":null},
+    {"fn":"typed","name":"typed \"21,5 dB\"","rule":"the language allows -60 to +48 dB for a mixer gain (AMP2021 names the range); the fader scale ends at +12; a typed number outside the range is refused, never cut","in":{"text":"21,5 dB"},"out":21.5},
+    {"fn":"faderAt","name":"fader for 11.9","rule":"the fader scale ends at +12 dB: a higher level stands at the top","in":{"db":11.9},"out":11.9},
+    {"fn":"faderAt","name":"fader for 12","rule":"the fader scale ends at +12 dB: a higher level stands at the top","in":{"db":12},"out":12},
+    {"fn":"faderAt","name":"fader for 12.1","rule":"the fader scale ends at +12 dB: a higher level stands at the top","in":{"db":12.1},"out":12},
+    {"fn":"faderAt","name":"fader for 21","rule":"the fader scale ends at +12 dB: a higher level stands at the top","in":{"db":21},"out":12},
+    {"fn":"faderAt","name":"fader for 48","rule":"the fader scale ends at +12 dB: a higher level stands at the top","in":{"db":48},"out":12},
+    {"fn":"faderAt","name":"fader for -60","rule":"the fader scale ends at +12 dB: a higher level stands at the top","in":{"db":-60},"out":-60},
+    {"fn":"aboveScale","name":"above the scale 12","rule":"the fader scale ends at +12 dB","in":{"db":12},"out":false},
+    {"fn":"aboveScale","name":"above the scale 12.1","rule":"the fader scale ends at +12 dB","in":{"db":12.1},"out":true},
+    {"fn":"aboveScale","name":"above the scale 21","rule":"the fader scale ends at +12 dB","in":{"db":21},"out":true},
+    {"fn":"aboveScale","name":"above the scale 48","rule":"the fader scale ends at +12 dB","in":{"db":48},"out":true},
+    {"fn":"step","name":"step 21 by -1","rule":"a step starts from the real level and is cut to the limits; it is never taken from the fader position","in":{"db":21,"by":-1},"out":20},
+    {"fn":"step","name":"step 21 by 1","rule":"a step starts from the real level and is cut to the limits; it is never taken from the fader position","in":{"db":21,"by":1},"out":22},
+    {"fn":"step","name":"step 12 by 0.5","rule":"a step starts from the real level and is cut to the limits; it is never taken from the fader position","in":{"db":12,"by":0.5},"out":12.5},
+    {"fn":"step","name":"step 12.1 by -0.1","rule":"a step starts from the real level and is cut to the limits; it is never taken from the fader position","in":{"db":12.1,"by":-0.1},"out":12},
+    {"fn":"step","name":"step 48 by 1","rule":"a step starts from the real level and is cut to the limits; it is never taken from the fader position","in":{"db":48,"by":1},"out":48},
+    {"fn":"step","name":"step 47.5 by 1","rule":"a step starts from the real level and is cut to the limits; it is never taken from the fader position","in":{"db":47.5,"by":1},"out":48},
+    {"fn":"step","name":"step -60 by -1","rule":"a step starts from the real level and is cut to the limits; it is never taken from the fader position","in":{"db":-60,"by":-1},"out":-60}
+  ]
+}

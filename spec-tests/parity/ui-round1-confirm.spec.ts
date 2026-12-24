@@ -63,7 +63,7 @@ test('finals: removing a final asks first', async ({ page }) => {
 
 test('recorder: discarding a take and closing with unused takes both ask first', async ({ page }) => {
   await openApp(page);
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.getByRole('button', { name: 'Record from the microphone', exact: true }).click();
   const dialog = page.locator('dialog.recorder');
   await expect(dialog).toBeVisible();
   await dialog.locator('#rec-count').uncheck();

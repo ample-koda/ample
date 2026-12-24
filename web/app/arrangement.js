@@ -175,7 +175,10 @@ export function renderArrangement() {
     'data-icon': '✚', 'aria-label': 'Doctor', textContent: 'Doctor...',
     title: 'The health of this song and its project: errors, missing files, sound packs, storage and backup', onclick: () => openDoctor().catch((e) => toast(e.message)),
   }));
-  ctl.append(el('button', { 'data-icon': '●', 'aria-label': 'Record', textContent: '● Record...', title: 'Record from the microphone, listen, then add the take to the project', onclick: () => openRecorder().catch((e) => toast(e.message)) }));
+  ctl.append(el('button', {
+    'data-icon': '●', 'aria-label': 'Record from the microphone', textContent: '● Record...',
+    title: 'Record from the microphone, listen, then add the take to the project', onclick: () => openRecorder().catch((e) => toast(e.message)),
+  }));
   ctl.append(el('button', { 'data-icon': '⇅', 'aria-label': 'Separate and transcribe audio', title: 'Separate and transcribe audio', textContent: 'Separate and transcribe audio...', onclick: () => openTranscription().catch((e) => toast(e.message)) }));
   box.append(ctl);
   const transcription = renderTranscriptionPanel();

@@ -38,14 +38,14 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
     private const double Gap = 4;
     private const double GroupGap = 12;
     private const double NameHeight = 36;
-    private const int MinDb = -60;
-    private const int MaxDb = 12;
+    private const int MinDb = MixerLevels.Min;
+    private const int MaxDb = MixerLevels.ScaleMax;   // the top of the fader scale; what a level may be is MixerLevels.Max
 
     /// <summary>The lowest level of a fader, in dB.</summary>
     public const int MinGain = MinDb;
 
-    /// <summary>The highest level of a fader, in dB.</summary>
-    public const int MaxGain = MaxDb;
+    /// <summary>The highest level of a strip, in dB (what can be typed; the fader scale ends at +12).</summary>
+    public const int MaxGain = MixerLevels.Max;
 
     private readonly List<Strip> strips = [];
 
@@ -306,7 +306,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         switch (what)
         {
             case "gain":
-                double gain = Math.Clamp(value, MinDb, MaxDb);
+                double gain = Math.Clamp(value, MixerLevels.Min, MixerLevels.Max);
                 if (s.Gain == gain) return false;
                 s.Gain = gain;
                 break;
@@ -504,15 +504,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
     internal static string? Item(List<string> items, int index) => index >= 0 && index < items.Count ? items[index] : null;
 
     /// <summary>A level in dB from "-6", "-6dB" or "-6 dB"; a missing or unreadable value is 0 dB.</summary>
-    internal static double ReadDb(string? text)
-    {
-        if (text is null) return 0;
-        string t = text.Trim();
-        if (t.EndsWith("dB", StringComparison.OrdinalIgnoreCase)) t = t[..^2].Trim();
-        return double.TryParse(t, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double db) && double.IsFinite(db)
-            ? Math.Clamp(Math.Round(db, 1, MidpointRounding.AwayFromZero), MinDb, MaxDb)
-            : 0;
-    }
+    internal static double ReadDb(string? text) => MixerLevels.Read(text);
 
     internal static int ReadPan(string? text) => text?.Trim() switch
     {
@@ -643,7 +635,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
 
     private double FaderBottom => Plan.FaderBottom;
 
-    private double YOfDb(double db) => FaderBottom - ((db - MinDb) / (MaxDb - MinDb) * (FaderBottom - FaderTop));
+    private double YOfDb(double db) => FaderBottom - ((MixerLevels.FaderAt(db) - MinDb) / (MaxDb - MinDb) * (FaderBottom - FaderTop));
 
     private static Rect At(double left, StripBox box) => new(left + box.X, box.Y, box.Width, box.Height);
 
@@ -697,6 +689,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         double w = ActualWidth, h = ActualHeight;
         dc.DrawRectangle(Back, null, new Rect(0, 0, w, h));
         if (w <= 0 || h <= 0) return;
+        RefreshStatus();   // the level it tells follows every change of the chosen strip
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         if (strips.Count <= 1)
         {
@@ -720,7 +713,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
 
     // keyboard: Tab, Shift+Tab, Left and Right choose a strip (Tab past the last one leaves the mixer); Up and Down move the fader of the chosen strip by 1 dB
     // (with Shift 6 dB), M and S switch mute and solo; every change is written at once, as one edit
-    private bool KeyboardControl(Key key, ModifierKeys mods)
+    internal bool KeyboardControl(Key key, ModifierKeys mods)
     {
         if (strips.Count == 0) return false;
         bool shift = (mods & ModifierKeys.Shift) != 0;
@@ -758,7 +751,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         if (key is Key.Up or Key.Down && (mods & ~ModifierKeys.Shift) == 0)
         {
             if (!editable || s.GainSteered) return true;
-            double next = Math.Clamp(Math.Round(s.Gain + ((key == Key.Up ? 1 : -1) * (shift ? 6 : 1)), 1), MinDb, MaxDb);
+            double next = MixerLevels.Step(s.Gain, (key == Key.Up ? 1 : -1) * (shift ? 6 : 1));
             if (next != s.Gain)
             {
                 s.Gain = next;
@@ -782,10 +775,15 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         return false;
     }
 
+    /// <summary>What a screen reader reads for the chosen strip: its name and its real level, also above the end of the scale.</summary>
+    internal string StripStatus => ChosenStrip is { } title ? MixerLevels.Status(title, strips[chosen].Sub, strips[chosen].Gain, strips[chosen].GainSteered, strips[chosen].GainMoving) : string.Empty;
+
+    private void RefreshStatus() => System.Windows.Automation.AutomationProperties.SetItemStatus(this, StripStatus);
+
     private void Choose(int index)
     {
         chosen = index;
-        System.Windows.Automation.AutomationProperties.SetItemStatus(this, ChosenStrip is { } title ? $"strip {title} {strips[chosen].Sub}" : string.Empty);
+        RefreshStatus();
         if (chosen >= 0)
         {
             double left = StripLeft(chosen);   // scroll the strip into view
@@ -901,11 +899,17 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         double capY = YOfDb(s.Gain);
         dc.DrawRectangle(drag == Drag.Fader && ReferenceEquals(dragged, s) ? AccentBrush : CapBrush, LinePen, new Rect(cx - 10, capY - 5, 20, 10));
         dc.DrawLine(new Pen(DarkText, 1), new Point(cx - 8, capY), new Point(cx + 8, capY));
+        if (MixerLevels.AboveScale(s.Gain) && !s.GainMoving && !s.GainSteered)
+        {
+            // above the end of the scale: the cap stands at the top and an arrow over it says the level goes on
+            PathFigure arrow = new(new Point(cx, capY - 13), [new LineSegment(new Point(cx - 5, capY - 7), true), new LineSegment(new Point(cx + 5, capY - 7), true)], true);
+            dc.DrawGeometry(AccentBrush, null, new PathGeometry([arrow]));
+        }
 
         DrawMeter(dc, MeterRect(left, wide: false), s.Kind == StripKind.Lane && laneLevels.TryGetValue((s.Block, s.Index), out float laneLevel) ? laneLevel : null);
 
         string gain = s.GainSteered ? "control" : s.GainMoving ? "curve" : (s.Gain > 0 ? "+" : string.Empty) + s.Gain.ToString(CultureInfo.InvariantCulture) + " dB";
-        FormattedText gainText = Text(gain, 10, s.GainMoving ? DimBrush : TextBrush, dpi, Face);
+        FormattedText gainText = Text(gain, 10, s.GainMoving ? DimBrush : MixerLevels.AboveScale(s.Gain) && !s.GainSteered ? AccentBrush : TextBrush, dpi, Face);
         dc.DrawText(gainText, new Point(left + ((StripWidth - gainText.Width) / 2), plan.Level.Y + 2));
     }
 
@@ -1226,8 +1230,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         else if (drag == Drag.Fader)
         {
             double perDb = (FaderBottom - FaderTop) / (MaxDb - MinDb);
-            double moved = (downAt.Y - at.Y) / perDb / (fine ? 4 : 1);
-            dragged.Gain = Math.Clamp(Math.Round(dragFrom + moved, 1), MinDb, MaxDb);
+            dragged.Gain = MixerLevels.Dragged(dragFrom, downAt.Y - at.Y, perDb, fine);
         }
         else
         {

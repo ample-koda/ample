@@ -1,7 +1,11 @@
 using System.IO;
+#if EXPERIMENTAL
 using System.Text.Json.Nodes;
+#endif
 using Ample.Serendipity.MidiLive;
+#if EXPERIMENTAL
 using Ample.Serendipity.Performance;
+#endif
 
 namespace Ample.Serendipity.Tests.MidiLive;
 
@@ -24,6 +28,7 @@ public sealed class KnobBindingTests
     [InlineData(KnobEncoding.Absolute, 90, 0)]
     public void A_step_is_read_by_its_encoding(KnobEncoding encoding, int value, int ticks) => Assert.Equal(ticks, KnobEncodings.Ticks(value, encoding));
 
+#if EXPERIMENTAL
     [Fact]
     public void A_jog_around_64_turns_the_right_way_and_an_old_binding_stays_twos_complement()
     {
@@ -36,6 +41,7 @@ public sealed class KnobBindingTests
         MidiMap changed = MidiMap.Parse(old.WithEncoding(MidiTargets.JogA, KnobEncoding.Relative64).ToJson());
         Assert.Equal(KnobEncoding.Relative64, Assert.Single(changed.Bindings).Encoding);
     }
+#endif
 
     [Theory]
     [InlineData(new[] { 65, 65, 65, 66, 65 }, KnobEncoding.Relative64)]
@@ -152,6 +158,7 @@ public sealed class KnobBindingTests
         Assert.Equal(KnobMode.Default, state.ModeOf("1:22"));
     }
 
+#if EXPERIMENTAL
     [Fact]
     public void The_bindings_of_the_settings_go_into_the_project_once_and_the_project_counts_first() => InProject(root =>
     {
@@ -168,6 +175,7 @@ public sealed class KnobBindingTests
         LearnStore.Save(root, state);
         Assert.Equal(["1:21"], LearnStore.Load(root, old, mayWrite: true).State.Bindings.Keys);
     });
+#endif
 
     [Fact]
     public void A_project_that_is_only_looked_at_has_the_old_bindings_and_is_not_written() => InProject(root =>

@@ -1,5 +1,7 @@
 using Ample.Serendipity.MidiLive;
+#if EXPERIMENTAL
 using Ample.Serendipity.Performance;
+#endif
 using static Ample.Serendipity.Tests.PortsFakes;
 
 namespace Ample.Serendipity.Tests;
@@ -103,6 +105,7 @@ public sealed class MidiPortsTests
         }
     }
 
+#if EXPERIMENTAL
     [Fact]
     public void MIDI_in_and_Perform_share_one_open_input()
     {
@@ -156,6 +159,7 @@ public sealed class MidiPortsTests
         Assert.True(ports.IsOpen("Piano"));
         Assert.Equal("In use by another program.", ports.Ports.Single(p => p.Name == "Pads").Error);
     }
+#endif
 
     [Fact]
     public void The_second_port_of_a_Launchkey_is_never_a_keyboard()

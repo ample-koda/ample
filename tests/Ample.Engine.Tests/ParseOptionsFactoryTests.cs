@@ -476,6 +476,7 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
         Dictionary<string, int> found = new(StringComparer.Ordinal);
         foreach (string top in new[] { "src", "metrics" })
         {
+            if (top == "metrics" && !Directory.Exists(Path.Combine(RepoRoot.Folder, top))) continue;   // not in every copy of the sources
             foreach (string file in Directory.EnumerateFiles(Path.Combine(RepoRoot.Folder, top), "*.cs", SearchOption.AllDirectories))
             {
                 string relative = Path.GetRelativePath(RepoRoot.Folder, file).Replace('\\', '/');

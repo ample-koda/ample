@@ -3,7 +3,9 @@ using System.Windows;
 using System.Windows.Media;
 using Ample.Serendipity.Controls;
 using Ample.Serendipity.MidiLive;
+#if EXPERIMENTAL
 using Ample.Serendipity.Performance;
+#endif
 using static Ample.Serendipity.Tests.PortsFakes;
 
 namespace Ample.Serendipity.Tests;
@@ -327,6 +329,7 @@ public sealed class MidiDevicesTests
         Assert.Null(MidiPresets.ReadPads(many.ToString()).Preset);   // more than 64 KB
     }
 
+#if EXPERIMENTAL
     [Fact]
     public void A_control_belongs_to_its_device_and_a_map_of_before_to_every_device()
     {
@@ -340,6 +343,7 @@ public sealed class MidiDevicesTests
         Assert.NotNull(before.Find(box));
         Assert.DoesNotContain("device", before.ToJson().ToJsonString(), StringComparison.Ordinal);
     }
+#endif
 
     [Fact]
     public void High_contrast_keeps_every_text_readable_on_a_dark_and_on_a_light_Windows() => WpfThread.Run(() =>
