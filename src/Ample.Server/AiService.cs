@@ -3820,7 +3820,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         foreach (OfferedFile o in task.Offered)
         {
             JsonObject facts = [];
-            try { facts = HumTranscriber.Facts(TaskFiles.ReadBytes(task, TaskFiles.InProject(task, o.ProjectPath))); }
+            try { facts = HumTranscriber.Facts(TaskFiles.ReadBytes(task, TaskFiles.InProject(task, o.ProjectPath), max: 60_000_000)); }
             catch (Exception ex) when (ex is AmpleException or IOException) { facts["note"] = "could not be read: " + ex.Message; }
             facts["id"] = o.Id;
             facts["projectPath"] = o.ProjectPath;
@@ -3911,31 +3911,43 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
     private static void CopyStagedBinariesToStage(AiTask task, string stage, IEnumerable<string> staged)
     {
+        TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
         foreach (string rel in staged)
         {
             string to = Path.Combine(stage, rel.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(to)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            CopyOut(task, rel, to);
+            CopyOut(task, rel, to, budget);
         }
     }
 
     // copies a file of the proposal to a new file elsewhere: the open file is checked, so a link put there since the listing is not followed
-    private static void CopyOut(AiTask task, string rel, string to)
+    internal static void CopyOut(AiTask task, string rel, string to, TaskFiles.Budget budget)
     {
         using FileStream input = TaskFiles.Open(task, TaskFiles.InProject(task, rel));
-        using FileStream output = new(to, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        input.CopyTo(output);
+        bool made = false;
+        try
+        {
+            using FileStream output = new(to, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            made = true;
+            TaskFiles.CopyBounded(input, output, rel, budget: budget);
+        }
+        catch
+        {
+            if (made) File.Delete(to);   // ours, and not whole: an Accept that is taken back does not know it yet
+            throw;
+        }
     }
 
     private static void CopyOfferedToStage(AiTask task, string stage)
     {
+        TaskFiles.Budget budget = new(24 * 60_000_000L);   // as many files, and as large, as a person can offer
         foreach (OfferedFile o in task.Offered)
         {
             string to = Path.Combine(stage, o.ProjectPath.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             File.Delete(to);
-            CopyOut(task, o.ProjectPath, to);
+            CopyOut(task, o.ProjectPath, to, budget);
         }
     }
 
@@ -4034,7 +4046,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     private static List<string> PdfPages(AiTask task, string pdf, string target)
     {
         using TaskFiles.PrivateFolder scratch = new(task);
-        using (FileStream source = File.OpenRead(pdf)) scratch.Add(Path.GetFileName(target), source);
+        using (FileStream source = File.OpenRead(pdf)) scratch.Add(Path.GetFileName(target), source, new TaskFiles.Budget(AiAttachments.MaxBytes));
         List<string> pages = [];
         foreach (string page in AiAttachments.RenderPdf(scratch.File, scratch.Root))
         {
@@ -4262,14 +4274,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
         try
         {
             Dictionary<string, string> proposed = new(StringComparer.Ordinal);
+            TaskFiles.Budget budget = new(TaskFiles.MaxProposalBytes);
             foreach (string f in TaskFiles.ProjectFiles(task))
             {
                 string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
-                byte[] bytes = TaskFiles.ReadBytes(task, f);
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
-                if (!rel.StartsWith(".ample/", StringComparison.Ordinal) && bytes.Length <= 2_000_000 && Array.IndexOf(bytes, (byte)0) < 0)
+                if (!rel.StartsWith(".ample/", StringComparison.Ordinal) && TaskFiles.ListedText(task, f, budget) is { } read)
                 {
-                    proposed[rel] = new UTF8Encoding(false).GetString(bytes);
+                    proposed[rel] = read;
                 }
             }
 
@@ -5030,7 +5042,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return addedSongs.Length == 1 ? addedSongs[0] : task.Request.Song;
     }
 
-    private async Task BuildProposalAsync(AiTask task, bool keepStatus = false)
+    internal async Task BuildProposalAsync(AiTask task, bool keepStatus = false)
     {
         ClearBuildOutput(task);
         if (!keepStatus)
@@ -5040,6 +5052,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         List<AiChange> fresh = [];
         Dictionary<string, string> now = new(StringComparer.Ordinal);
+        HashSet<string> ignored = new(StringComparer.Ordinal);
+        TaskFiles.Budget budget = new(TaskFiles.MaxProposalBytes);
         foreach (string f in TaskFiles.ProjectFiles(task))
         {
             string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
@@ -5048,14 +5062,20 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 continue;
             }
 
-            byte[] bytes = TaskFiles.ReadBytes(task, f);
-            if (bytes.Length > 2_000_000 || Array.IndexOf(bytes, (byte)0) >= 0)
+            // Windows and macOS: a file whose name only changed its case is the same file, no new one beside a removed one
+            if (!OperatingSystem.IsLinux() && !task.Baseline.ContainsKey(rel) && task.Baseline.Keys.FirstOrDefault(k => k.Equals(rel, StringComparison.OrdinalIgnoreCase)) is { } same)
+            {
+                rel = same;
+            }
+
+            if (TaskFiles.ListedText(task, f, budget) is not { } text)
             {
                 task.Add("warn", $"{rel} was ignored: it is not a text file of a reasonable size.");
+                ignored.Add(rel);
                 continue;
             }
 
-            now[rel] = new UTF8Encoding(false).GetString(bytes);
+            now[rel] = text;
         }
 
         foreach ((string rel, string after) in now.OrderBy(x => x.Key, StringComparer.Ordinal))
@@ -5074,8 +5094,15 @@ Answer in English, whatever language the question is in, unless the user asks fo
             }
         }
 
-        foreach ((string rel, string? before) in task.Baseline.Where(b => b.Value is not null && !now.ContainsKey(b.Key)))
+        foreach ((string rel, string? before) in task.Baseline.Where(b => b.Value is not null && !now.ContainsKey(b.Key) && !ignored.Contains(b.Key)))
         {
+            // the listing did not have it, and that alone is no proof: a removal is proposed only for a file that is certainly gone
+            if (!TaskFiles.IsGone(task, rel))
+            {
+                task.Add("warn", $"{rel} was ignored: a link, or something else that is no plain file, is in its place. The project keeps its file.");
+                continue;
+            }
+
             fresh.Add(new AiChange { Path = rel, Status = "deleted", Before = before, After = null, Removed = AiDiff.Lines(before!).Length, Why = task.ChangeReasons.GetValueOrDefault(rel) });
         }
 
@@ -5990,12 +6017,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 }
             }
 
+            TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
             foreach (string rel in StagedBinaries(task))
             {
                 string target = ProjectPath.Resolve(s.Fs, s.Root, rel);
                 if (File.Exists(target)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                CopyOut(task, rel, target);
+                CopyOut(task, rel, target, budget);
                 // a sample the proposal added (such as a sample of a sample set) comes along with the text changes
                 task.IncludedPaths.Add(rel);
             }
@@ -6158,12 +6186,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
             IEnumerable<string> usedTexts = original
                 .Where(change => selected.Contains(change.Path, StringComparer.Ordinal))
                 .Select(change => change.After ?? string.Empty);
+            TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
             foreach (string rel in AcceptAssets.RequiredBinaries(StagedBinaries(task), usedTexts))
             {
                 string target = ProjectPath.Resolve(s.Fs, s.Root, rel);
                 if (File.Exists(target)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                CopyOut(task, rel, target);
+                CopyOut(task, rel, target, budget);
                 task.IncludedPaths.Add(rel);
             }
 

@@ -29,6 +29,9 @@ internal sealed record AiPolicy(
     /// <summary>Gets the defaults: everything allowed.</summary>
     public static AiPolicy Default { get; } = new(true, true, true, true, true, true, true, null);
 
+    // reading the file and replacing it take turns in this program: Windows does not replace a file that is open (AtomicFile.MoveOver waits for other programs)
+    private static readonly Lock FileGate = new();
+
     private static string FileOf() => Path.Combine(AmpleHome.DefaultPath(), "ai-policy.json");
 
     /// <summary>Gets why the policy file could not be used, or null. When set, everything is switched off (see <see cref="FailClosed"/>) or the named field is off.</summary>
@@ -67,7 +70,7 @@ internal sealed record AiPolicy(
         {
             try
             {
-                text = File.ReadAllText(path);
+                lock (FileGate) text = File.ReadAllText(path);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -148,7 +151,7 @@ internal sealed record AiPolicy(
     public void Write()
     {
         Directory.CreateDirectory(AmpleHome.DefaultPath());
-        AtomicFile.ReplaceText(FileOf(), ToJson().ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        lock (FileGate) AtomicFile.ReplaceText(FileOf(), ToJson().ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
 
     /// <summary>

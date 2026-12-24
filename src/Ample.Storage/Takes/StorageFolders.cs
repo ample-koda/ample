@@ -63,7 +63,7 @@ public static class StorageFolders
     };
 
     private static readonly Lock Gate = new();
-    private static readonly ConcurrentDictionary<string, (StorageSettings Raw, Stamp Stamp, StorageSettings Value)> Applied = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (Stamp Stamp, Dictionary<string, Decision> Decisions)> Kept = new(StringComparer.Ordinal);
     private static int writes;   // two writes within one tick of the file clock have the same time
 
     private readonly record struct Stamp(DateTime Written, long Size, int Writes);
@@ -216,30 +216,31 @@ public static class StorageFolders
         string store = DefaultStore, key = store + "|" + Key(projectRoot);
         FileInfo file = new(store);
         Stamp stamp = file.Exists ? new(file.LastWriteTimeUtc, file.Length, Volatile.Read(ref writes)) : new(default, 0, Volatile.Read(ref writes));
-        if (Applied.TryGetValue(key, out var hit) && ReferenceEquals(hit.Raw, raw) && hit.Stamp == stamp) return hit.Value;
+        // only the file is remembered, never the outcome: a folder can become a link at any moment, and then the answer about it holds no more
+        Dictionary<string, Decision> decisions;
+        if (Kept.TryGetValue(key, out var hit) && hit.Stamp == stamp)
+        {
+            decisions = hit.Decisions;
+        }
+        else
+        {
+            decisions = Read(store, projectRoot, out bool read);
+            if (read) Kept[key] = (stamp, decisions);   // never changed once in here
+        }
 
-        Dictionary<string, Decision> decisions = Read(store, projectRoot, out bool read);
-        bool inside = false;
         string? Used(string? path)
         {
             if (string.IsNullOrEmpty(path)) return null;
-            if (!IsOutside(projectRoot, path))
-            {
-                inside = true;
-                return Full(projectRoot, path);
-            }
-
+            if (!IsOutside(projectRoot, path)) return Full(projectRoot, path);
             return Made(decisions, projectRoot, path) is { Use: StorageFolderUse.Accept or StorageFolderUse.Replace } d ? d.Target : null;
         }
 
-        StorageSettings value = raw with
+        return raw with
         {
             DataPath = Used(raw.DataPath),
             ArchivePath = Used(raw.ArchivePath),
             MovingFrom = [.. raw.MovingFrom.Select(Used).OfType<string>()],
         };
-        if (!inside && read) Applied[key] = (raw, stamp, value);   // a folder in the project can become a link later; a decision holds the place itself
-        return value;
     }
 
     /// <summary>Whether a path names another computer (<c>\\server\share</c>), or can do so: every device spelling (<c>\\?\</c>, <c>\??\</c>) counts.</summary>
@@ -291,9 +292,14 @@ public static class StorageFolders
 
     private static string Full(string projectRoot, string path) => Path.GetFullPath(path, Path.GetFullPath(projectRoot));
 
-    // the decision about a folder. A yes holds for the place the person saw: when a link leads somewhere else now, nobody decided about that
-    private static Decision? Made(Dictionary<string, Decision> decisions, string projectRoot, string path) =>
-        decisions.GetValueOrDefault(path) is { } d && (d.Use != StorageFolderUse.Accept || PathOrder.Equals(d.Target, EndOf(projectRoot, path))) ? d : null;
+    // the decision about a folder. A yes holds for the place the person saw, and so does a folder given in its place: when a link leads somewhere else now, nobody
+    // decided about that
+    private static Decision? Made(Dictionary<string, Decision> decisions, string projectRoot, string path) => decisions.GetValueOrDefault(path) switch
+    {
+        { Use: StorageFolderUse.Accept } d => d.Target is not null && PathOrder.Equals(d.Target, EndOf(projectRoot, path)) ? d : null,
+        { Use: StorageFolderUse.Replace } d => d.Target is not null && PathOrder.Equals(d.Target, EndOf(projectRoot, d.Target)) ? d : null,
+        var other => other,
+    };
 
     /// <summary>
     /// Where a folder really is, or null when that cannot be told (a path of another kind of computer, a loop of links). Each link on the way is read, never

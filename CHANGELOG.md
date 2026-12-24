@@ -19,6 +19,11 @@ A security update of 0.3.1. Update when you use the AI assistant, or build songs
 - The compressed samples of an SF3 sound bank are checked before they are decoded, and all samples of a bank share one limit.
 - A folder outside the project that a project names for its takes is used only after you accept it on this computer. Both Studios ask when the
   project opens; `ample storage folders` does the same. A project of your own with its takes on another drive asks once after this update.
+- An accepted folder outside the project, and a folder given in its place, is asked about again when a link is put there later, also while AMPLE runs.
+- A proposal of the AI assistant removes a file only when the file is certainly gone. A file that is held by another program stops the proposal with a
+  message; a file that became too large, no text, or a link keeps what the project has.
+- Saving the assistant's policy on Windows no longer fails when the server reads it at that moment.
+- The files of an assistant task have limits per file and together, counted before and while they are read or copied.
 - Serendipity: a delay whose time is changed while a 16-bit song plays fades to the new sound in 10 ms. Before, it changed at once.
 - Storage options that another program holds for a moment (a virus scanner, a backup) no longer fall back to the defaults, where takes in another folder
   looked lost. A change of an option while the file is held or damaged says so and changes nothing.

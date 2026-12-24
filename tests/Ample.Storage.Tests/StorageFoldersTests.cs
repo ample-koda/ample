@@ -270,6 +270,48 @@ public sealed class StorageFoldersTests : IDisposable
         Assert.Equal(second, Only().Leads);
     }
 
+    [Theory]
+    [InlineData(StorageFolderUse.Accept)]
+    [InlineData(StorageFolderUse.Replace)]
+    public void A_decided_folder_that_becomes_a_link_is_asked_about_also_after_it_was_used(StorageFolderUse use)
+    {
+        string named = Outside("named"), used = use == StorageFolderUse.Accept ? named : Outside("mine"), elsewhere = Outside("elsewhere");
+        Received(new { dataPath = named, archivePath = named, movingFrom = new[] { named } });
+        StorageFolders.Decide(root, [new StorageFolderChoice(named, use, use == StorageFolderUse.Replace ? used : null)]);
+        Assert.Equal(used, StorageSettings.Load(root).DataPath);
+        Assert.Equal(used, StorageSettings.Load(root).DataPath);   // what was worked out before is used again
+
+        Directory.Delete(used);
+        Link(Path.Combine("..", Path.GetFileName(used)), elsewhere);
+        StorageSettings s = StorageSettings.Load(root);
+        Assert.Null(s.DataPath);
+        Assert.Null(s.ArchivePath);
+        Assert.Empty(s.MovingFrom);
+        Assert.True(StorageFolders.HasPending(root));
+        Assert.Equal(StorageFolderUse.Pending, Only().Use);
+        Assert.Equal("AMP5613", Assert.Throws<AmpleException>(() => StorageFolders.EnsureDecided(root)).DiagnosticCode);
+
+        links.ForEach(Directory.Delete);
+        links.Clear();
+        Directory.CreateDirectory(used);
+        Assert.Equal(used, StorageSettings.Load(root).DataPath);   // the place is back, and so is the answer
+    }
+
+    [Fact]
+    public void An_accepted_link_that_leads_elsewhere_counts_no_more_also_after_it_was_used()
+    {
+        string first = Outside("first"), second = Outside("second"), link = Link("takes", first);
+        Received(new { dataPath = "takes" });
+        StorageFolders.Decide(root, [new StorageFolderChoice("takes", StorageFolderUse.Accept)]);
+        Assert.Equal(first, StorageSettings.Load(root).DataPath);
+
+        Directory.Delete(link);
+        links.Remove(link);
+        Link("takes", second);
+        Assert.Null(StorageSettings.Load(root).DataPath);   // not the old place either: the question is open
+        Assert.True(StorageFolders.HasPending(root));
+    }
+
     [Fact]
     public void A_folder_inside_the_project_that_becomes_a_link_is_asked_about()
     {
