@@ -108,6 +108,25 @@ internal static class WpfThread
         }
     }
 
+    /// <summary>On the shared thread: runs the message loop until the newest text of a song is checked; the message of a wait that ends without it says where the check stands.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="limitMs">The longest wait.</param>
+    internal static void PumpUntilChecked(SongDocument doc, int limitMs = 60_000)
+    {
+        try
+        {
+            PumpUntil(() => doc.ParsedRevision == doc.Revision && !doc.IsChecking, 0, limitMs);
+        }
+        catch (TimeoutException late)
+        {
+            ThreadPool.GetAvailableThreads(out int free, out _);
+            throw new TimeoutException(
+                $"{late.Message} The song is at revision {doc.Revision}, its last check at {doc.ParsedRevision}, a check runs: {doc.IsChecking}. "
+                + $"The thread pool has {ThreadPool.ThreadCount} threads, {free} more may work and {ThreadPool.PendingWorkItemCount} jobs wait.",
+                late);
+        }
+    }
+
     private static Dispatcher Start()
     {
         using ManualResetEventSlim ready = new(false);

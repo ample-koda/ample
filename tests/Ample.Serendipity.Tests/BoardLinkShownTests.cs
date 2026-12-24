@@ -38,11 +38,11 @@ public sealed class BoardLinkShownTests
         Assert.DoesNotContain(link, doc.ShownBoard!.Links);
         doc.AddShownLink(link);
         Assert.Contains(link, doc.ShownBoard!.Links);   // at once, before any check
-        WpfThread.PumpUntil(() => doc.ParsedRevision == doc.Revision && !doc.IsChecking, 0, 60_000);
+        WpfThread.PumpUntilChecked(doc);
         Assert.Contains(link, doc.ShownBoard!.Links);
         doc.RemoveShownLink(link);
         Assert.DoesNotContain(link, doc.ShownBoard!.Links);   // at once too
-        WpfThread.PumpUntil(() => doc.ParsedRevision == doc.Revision && !doc.IsChecking, 0, 60_000);
+        WpfThread.PumpUntilChecked(doc);
         Assert.DoesNotContain(link, doc.ShownBoard!.Links);
     });
 }

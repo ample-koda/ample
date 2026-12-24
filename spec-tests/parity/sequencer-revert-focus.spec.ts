@@ -31,7 +31,8 @@ test.beforeEach(async ({ page }) => {
 
 test('Revert in the Sequencer restores the original text after Play wrote the staged edit', async ({ page }) => {
   const before = await seqText();
-  await page.locator('#sq-add-channel').selectOption({ index: 1 });   // a staged edit: one more channel
+  // a staged edit: one more channel, of a type that builds as it is (a drum channel without a sample fails its build, and Stop is off again at once)
+  await page.locator('#sq-add-channel').selectOption('notes');
   await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(3);
   await page.locator('#sq-play').click();                              // Play writes the file and builds
   await expect.poll(seqText, { timeout: 60000 }).not.toBe(before);

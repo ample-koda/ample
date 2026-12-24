@@ -14,7 +14,7 @@ public sealed class NewSoundTests
         + "    playlist\n      clip a track=1 at=1 for=4\n  }\n}\n\n"
         + "mixer console {\n  inputs 4\n  from beat.audio -> audio1\n  from sq.audio -> audio2\n}\n\nmaster out {\n  from console.audio -> audio\n}\n";
 
-    private static void Settle(SongDocument doc) => WpfThread.PumpUntil(() => doc.ParsedRevision == doc.Revision && !doc.IsChecking, 0, 60_000);
+    private static void Settle(SongDocument doc) => WpfThread.PumpUntilChecked(doc);
 
     private static async Task Run(Action<SongDocument> body, string connect = "on")
     {
