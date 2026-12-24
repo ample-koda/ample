@@ -169,8 +169,9 @@ public sealed partial class BuildGateTests
             StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), RepoRoot());
             string song = PulseGateBenchmarkTests.Song(4, 32, 3);
             BlockBuildStates states = new();
+            // called here and not on the pool: a build counts as running from its call on, and on a busy machine a pool thread came after the close
+            Task<(WaveSource?, string)> block = session.BuildBlockAsync(session.FirstSong, song, "r2");
             Task<BuildOutcome> full = Task.Run(() => session.BuildAsync(session.FirstSong, song, states: states));
-            Task<(WaveSource?, string)> block = Task.Run(() => session.BuildBlockAsync(session.FirstSong, song, "r2"));
             Assert.True(SpinWait.SpinUntil(() => states.Version > 0 || full.IsCompleted, 60_000), "the build did not start");
             session.Dispose();
             await Assert.ThrowsAsync<ObjectDisposedException>(() => session.BuildBlockAsync(session.FirstSong, song, "r1"));
