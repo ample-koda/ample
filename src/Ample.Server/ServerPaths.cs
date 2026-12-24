@@ -33,19 +33,9 @@ internal static class ServerPaths
             throw new AmpleException("AMP5285", $"The {what} is in a private .ample folder.");
         }
 
-        string root = Path.GetPathRoot(full) ?? string.Empty;
-        char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
-        if (string.Equals(full.TrimEnd(separators), root.TrimEnd(separators), StringComparison.OrdinalIgnoreCase))
+        if (SystemFolders.Refusal(full) is { } why)
         {
-            throw new AmpleException("AMP5285", $"The {what} is the root of a drive: choose a folder.");
-        }
-
-        foreach (string system in SystemFolders())
-        {
-            if (ProjectPath.IsInside(system, full))
-            {
-                throw new AmpleException("AMP5285", $"The {what} is in a system folder of the operating system.");
-            }
+            throw new AmpleException("AMP5285", $"The {what} {why}.");
         }
 
         return full;
@@ -73,32 +63,5 @@ internal static class ServerPaths
 
         string folder = Folder(trimmed[..^name.Length], what);
         return Path.Combine(folder, name);
-    }
-
-    private static IEnumerable<string> SystemFolders()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Environment.SpecialFolder[] folders =
-            [
-                Environment.SpecialFolder.Windows, Environment.SpecialFolder.System,
-                Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86,
-            ];
-            foreach (Environment.SpecialFolder folder in folders)
-            {
-                string path = Environment.GetFolderPath(folder);
-                if (path.Length > 0)
-                {
-                    yield return Path.GetFullPath(path);
-                }
-            }
-
-            yield break;
-        }
-
-        foreach (string path in new[] { "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/proc", "/sys", "/dev" })
-        {
-            yield return path;
-        }
     }
 }

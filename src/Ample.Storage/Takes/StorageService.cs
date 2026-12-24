@@ -29,8 +29,18 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
     /// <summary>Gets the defaults: a 10 GB soft limit, only the current takes kept, takes of the last 15 minutes protected, plain data folder, compressed intermediates with silence runs.</summary>
     public static StorageSettings Default { get; } = new(10, 0, 15, null, null, "compressed", true);
 
-    /// <summary>Reads the settings of a project (the defaults when there is no file or it cannot be read).</summary>
-    public static StorageSettings Load(string projectRoot)
+    /// <summary>
+    /// Reads the settings that count on this computer (the defaults when there is no file or it cannot be read). A folder outside the project is left out
+    /// until the person decided about it here, and it can be another folder than the project names (<see cref="StorageFolders"/>, security finding SA-05).
+    /// To change an option, start from <see cref="LoadForChange"/>.
+    /// </summary>
+    public static StorageSettings Load(string projectRoot) => StorageFolders.Apply(projectRoot, LoadProject(projectRoot));
+
+    /// <summary>
+    /// Reads the settings as the project's file has them: what a change starts from and is saved over. Its folders may come from someone else: never read
+    /// or write there, use <see cref="Load"/>.
+    /// </summary>
+    public static StorageSettings LoadProject(string projectRoot)
     {
         string path = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "storage.json");
         try
@@ -54,7 +64,8 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Default;
+            // the file is there and someone holds it: what was known last, else the defaults. Neither is remembered as what the file says: the next call reads it
+            return Cache.TryGetValue(path, out (Stamp Stamp, StorageSettings Value) last) ? last.Value : Default;
         }
     }
 
@@ -62,12 +73,38 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
 
     private readonly record struct Stamp(DateTime Written, long Size);
 
-    private static StorageSettings Read(string path)
+    /// <summary>Forgets what is known of the options of a project, as in a program that just started (a test).</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    internal static void Forget(string projectRoot) => Cache.TryRemove(Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "storage.json"), out _);
+
+    /// <summary>The text of the file. A program that holds it for a moment (a virus scanner, a backup) is waited for, 50 ms at most.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>The text.</returns>
+    internal static string ReadText(string path)
+    {
+        for (int again = 5; ; again--)
+        {
+            try
+            {
+                using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using StreamReader reader = new(stream);
+                return reader.ReadToEnd();
+            }
+            catch (Exception ex) when (again > 0 && (ex is IOException or UnauthorizedAccessException))
+            {
+                Thread.Sleep(10);
+            }
+        }
+    }
+
+    // a file that cannot be opened is no file with the defaults: ReadText throws and the caller decides
+    private static StorageSettings Read(string path) => Parse(ReadText(path));
+
+    private static StorageSettings Parse(string text)
     {
         try
         {
-
-            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+            using JsonDocument doc = JsonDocument.Parse(text);
             JsonElement r = doc.RootElement;
             string? Text(string name) => r.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
             double Number(string name, double fallback) => r.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : fallback;
@@ -85,7 +122,7 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
                     : [],
             };
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        catch (JsonException)
         {
             return Default;
         }
@@ -97,29 +134,53 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
     /// </summary>
     public static void EnsureReadable(string projectRoot)
     {
-        string path = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "storage.json");
-        if (!File.Exists(path))
+        if (Unreadable(projectRoot, out _) is not null)
         {
-            return;
-        }
-
-        try
-        {
-            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                throw new JsonException("not an object");
-            }
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            throw new AmpleException("AMP5606", "The storage options (.ample/storage.json) cannot be read, so the clean-up does not know your keep rules and archive folder. Nothing was removed. Repair or remove the file.");
+            throw new AmpleException("AMP5606", "The storage options (.ample/storage.json) cannot be read, so the clean-up does not know your keep rules and archive folder. "
+                + "Nothing was removed. Repair or remove the file.");
         }
     }
 
-    /// <summary>Writes the settings.</summary>
+    /// <summary>
+    /// Reads the settings of the project's file to change them and save them again. Fails (AMP5606) when the file is there and cannot be read: a change that
+    /// started from the defaults would write them over every other option.
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>The settings.</returns>
+    public static StorageSettings LoadForChange(string projectRoot)
+    {
+        if (Unreadable(projectRoot, out string? text) is { } why)
+        {
+            throw new AmpleException("AMP5606", why is JsonException
+                ? "The storage options (.ample/storage.json) are damaged. Nothing was changed. Repair or remove the file."
+                : "The storage options (.ample/storage.json) are in use by another program. Nothing was changed. Try again.");
+        }
+
+        return text is null ? Default : Parse(text);   // the text that was just checked: the file is not opened a second time
+    }
+
+    // why the file is there and cannot be read, or null; the text is null when there is no file
+    private static Exception? Unreadable(string projectRoot, out string? text)
+    {
+        text = null;
+        string path = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "storage.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(text = ReadText(path));
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? null : new JsonException("not an object");
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return ex;
+        }
+    }
+
+    /// <summary>Writes the settings. A folder outside the project that they add is the choice of the person here, so it counts as accepted.</summary>
     public void Save(string projectRoot)
     {
+        // a file that is held or damaged fails here: read as the defaults, every folder of the project would count as new and be accepted
+        StorageFolders.AcceptNew(projectRoot, LoadForChange(projectRoot), this);
         string path = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "storage.json");
         string json = JsonSerializer.Serialize(new Dictionary<string, object?>
         {
@@ -133,7 +194,7 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
             ["movingFrom"] = MovingFrom.Count > 0 ? MovingFrom : null,
         }, Indented);
         Ample.Audio.IO.AtomicFile.ReplaceText(path, json + "\n");
-        Cache.TryRemove(path, out _);   // what this process wrote is read again, also when the time and the size did not change
+        Cache[path] = (default, this);   // no file has this stamp: what this process wrote is read again, and it is known when the file is held just then
     }
 }
 
@@ -569,6 +630,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     private StorageCleanPlan Plan(IReadOnlySet<string>? includeReasons, IReadOnlyList<(string Path, long Bytes)>? tempFolders, IReadOnlySet<string>? songBlocks)
     {
         StorageSettings.EnsureReadable(projectRoot);
+        StorageFolders.EnsureDecided(projectRoot);
         DataMap map = LoadData();
         List<StorageTake> takes = Classify(map);
         List<StorageTake> victims = songBlocks is null
@@ -620,6 +682,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     {
         cancellationToken.ThrowIfCancellationRequested();
         StorageSettings.EnsureReadable(projectRoot);
+        StorageFolders.EnsureDecided(projectRoot);
         StorageSettings settings = Settings;
         string? archive = CheckArchive(settings.ArchivePath);
         DataMap map = LoadData();
@@ -715,6 +778,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     public async Task<StorageProgress> MoveAsync(string? target, IProgress<StorageProgress>? progress, CancellationToken cancellationToken)
     {
         StorageSettings.EnsureReadable(projectRoot);
+        StorageFolders.EnsureDecided(projectRoot);
         string own = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "data");
         string? full = string.IsNullOrWhiteSpace(target) ? null : Path.GetFullPath(target);
         string destination = Path.GetFullPath(full ?? own);
@@ -734,7 +798,8 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             throw new AmpleException("AMP5603", $"The folder {destination} cannot be used for the take data: {ex.Message}");
         }
 
-        (before with { DataPath = full, MovingFrom = sources }).Save(projectRoot);
+        (StorageSettings.LoadForChange(projectRoot) with { DataPath = full, MovingFrom = sources }).Save(projectRoot);
+        StorageFolders.AcceptNamed(projectRoot, full);
         List<string> files = [.. sources.SelectMany(s => Directory.EnumerateFiles(s, "*", SearchOption.AllDirectories)).Where(f => DataFileName.IsMatch(Path.GetFileName(f)) && string.Equals(Path.GetFileName(Path.GetDirectoryName(f)), Path.GetFileName(f)[..2], StringComparison.OrdinalIgnoreCase))];
         long total = files.Sum(f => new FileInfo(f).Length), moved = 0;
         int done = 0;
@@ -780,7 +845,15 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             }
         }
 
-        (Settings with { MovingFrom = [] }).Save(projectRoot);   // every old folder was emptied of take data
+        try
+        {
+            (StorageSettings.LoadForChange(projectRoot) with { MovingFrom = [] }).Save(projectRoot);   // every old folder was emptied of take data
+        }
+        catch (AmpleException ex) when (ex.DiagnosticCode == "AMP5606")
+        {
+            throw new AmpleException("AMP5606", "The takes are moved, but the storage options (.ample/storage.json) could not be read to finish the move. Move them to the same folder again.", ex);
+        }
+
         return new StorageProgress(done, files.Count, moved, total);
     }
 

@@ -21,6 +21,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
+        r = r with { Stop = cancellationToken };
         // sampler 2.0 with a pan: one pass for each side of the output, the pan gains in the voice
         if (r.Probe is null && r.SampleChannel == 0 && r.PanSide == 0 && Panned(r)) return PannedAsync(r, cancellationToken);
         // a stereo file is played once per channel and the two renders are joined (A02)
@@ -28,11 +29,11 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         if (InstrumentOut.Floats("sampler", r))
         {
             // ample 3: the hits added without a clip, a float take
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, HitsOf(r), null, 0, r.SampleRate))]);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, HitsOf(r), null, 0, r.SampleRate, r.Stop))]);
         }
 
         short[] buffer = new short[r.BarCount * r.SamplesPerBar];
-        ToneHit.AddInto(buffer, HitsOf(r));
+        ToneHit.AddInto(buffer, HitsOf(r), r.Stop);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buffer, r.SampleRate, cancellationToken))]);
     }
 

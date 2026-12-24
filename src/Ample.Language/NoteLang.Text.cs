@@ -23,7 +23,7 @@ public static partial class NotePipeline
         private string? ScalarText(Val v) => v switch
         {
             StrV s => s.V,
-            QuantV { Dim: "length" } q => DecimalText(q.V, 6) + (q.V == Rat.Of(1) ? "beat" : "beats"),
+            QuantV { Dim: "length" } q => DecimalText(((QuantV)Spent(v, null)).V, 6) + (q.V == Rat.Of(1) ? "beat" : "beats"),
             IntV or FloatV or BoolV or QuantV or WordV => ValText(v),
             _ => null,
         };
@@ -67,8 +67,7 @@ public static partial class NotePipeline
         private StrV MadeText(string text, Node at)
         {
             if (text.Length > MaxTextLength) throw new LangFailure("memory", $"A text made here would be {text.Length} characters long; a text may be at most {MaxTextLength} characters", at);
-            fuel += text.Length / 256;
-            if (fuel > FuelLimit) throw new LangFailure("fuel", $"The helper code used more than {FuelLimit} evaluation steps (the limit of the song is limits.fuel)", at);
+            Spend(text.Length / 256, at);
             return new StrV(text);
         }
 
@@ -145,8 +144,10 @@ public static partial class NotePipeline
                 string piece = conv switch
                 {
                     's' => ScalarText(arg.Value) ?? throw new LangFailure("bad-argument", $"sprintf: %s takes a text, a number, a Bool or a quantity, not {(arg.Value is NotesV ? "Notes" : A(TypeName(arg.Value)))}", arg.Origin),
-                    'd' => arg.Value is IntV iv ? iv.V.ToString(CultureInfo.InvariantCulture) : throw new LangFailure("bad-argument", $"sprintf: %d takes an Int, not {Describe(arg.Value)}: use %f, or Round(...) first", arg.Origin),
-                    _ => arg.Value switch
+                    'd' => Spent(arg.Value, arg.Origin) is IntV iv
+                        ? iv.V.ToString(CultureInfo.InvariantCulture)
+                        : throw new LangFailure("bad-argument", $"sprintf: %d takes an Int, not {Describe(arg.Value)}: use %f, or Round(...) first", arg.Origin),
+                    _ => Spent(arg.Value, arg.Origin) switch
                     {
                         IntV iv => FixedText(Rat.Of(iv.V), precision < 0 ? 6 : precision),
                         FloatV fv when double.IsNaN(fv.V) || double.IsInfinity(fv.V) => NumberText(fv.V),

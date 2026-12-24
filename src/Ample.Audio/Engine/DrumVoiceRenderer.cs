@@ -33,7 +33,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
 
     private static async ValueTask<IReadOnlyList<RenderOutput>> RenderVoicesAsync(RenderRequest request, IReadOnlyDictionary<string, DrumVoiceSpec> voices, CancellationToken cancellationToken)
     {
-        RenderRequest r = request;
+        RenderRequest r = request with { Stop = cancellationToken };
         Dictionary<string, short[]> sounds = SoundsOf(r, voices, cancellationToken);
         // at the gain of the kit the block starts from, as a drums block plays that kit (a lane that takes a synth block has none)
         SampleSet set = SampleSet.FromSounds("drum-voice " + r.Block.Name, sounds, DrumKitSources.GainDbOf(DrumKitSources.KitOf(r.Block), r.Blocks));
@@ -122,6 +122,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         double samplesPerBeat = r.SamplesPerBar / r.BeatsPerBar;
         foreach (System.Text.Json.JsonElement n in doc.RootElement.GetProperty("notes").EnumerateArray())
         {
+            r.Stop.ThrowIfCancellationRequested();
             string voice = DrumNoteMap.VoiceOf(n.GetProperty("pitch").GetInt32(), map);
             if (!sounds.TryGetValue(voice, out short[]? sound)) continue;
             double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel;
@@ -175,6 +176,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         double samplesPerBeat = r.SamplesPerBar / r.BeatsPerBar;
         foreach (System.Text.Json.JsonElement n in doc.RootElement.GetProperty("notes").EnumerateArray())
         {
+            r.Stop.ThrowIfCancellationRequested();
             string voice = DrumNoteMap.VoiceOf(n.GetProperty("pitch").GetInt32(), map);
             if (!sounds.TryGetValue(voice, out short[]? sound)) continue;
             double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel;

@@ -1,11 +1,15 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ample.Audio.IO;
 
 /// <summary>Per-user AMPLE folders, settings and ordered installed-pack lookup.</summary>
 public static class AmpleHome
 {
-    private static readonly JsonSerializerOptions SettingsOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private const int SettingsTries = 40;
+    private static readonly Lock SettingsGate = new();
+
+    internal static readonly JsonSerializerOptions SettingsOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
     /// <summary>Gets the user-level AMPLE folder.</summary>
     public static string DefaultPath() => Environment.GetEnvironmentVariable("AMPLE_HOME") is { Length: > 0 } value ? Path.GetFullPath(value) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ample");
@@ -32,8 +36,50 @@ public static class AmpleHome
     public static void WriteSettings(string home, AmpleSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        ChangeSettingsFile(home, _ => JsonSerializer.Serialize(settings, SettingsOptions));
+    }
+
+    /// <summary>Reads the user settings, changes them and writes them, so a change made elsewhere at the same moment is not lost.</summary>
+    /// <param name="home">The user-level AMPLE folder.</param>
+    /// <param name="change">Gives the new settings from the ones in the file.</param>
+    public static void UpdateSettings(string home, Func<AmpleSettings, AmpleSettings> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        ChangeSettingsFile(home, _ => JsonSerializer.Serialize(change(ReadSettings(home)), SettingsOptions));
+    }
+
+    /// <summary>
+    /// Changes <c>settings.json</c>: one change at a time, also between the Studio, the server and the command line (a lock file next to it), and through a new file
+    /// that takes its place, so nobody reads half a file.
+    /// </summary>
+    /// <param name="home">The user-level AMPLE folder.</param>
+    /// <param name="change">Gives the new text from the text now (null when there is no file).</param>
+    internal static void ChangeSettingsFile(string home, Func<string?, string> change)
+    {
+        string file = SettingsPath(home);
         Directory.CreateDirectory(home);
-        Ample.Audio.IO.RawFiles.WriteText(SettingsPath(home), JsonSerializer.Serialize(settings, SettingsOptions) + "\n");
+        lock (SettingsGate)
+        {
+            using FileStream held = Patiently(() => new FileStream(file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
+            string next = change(File.Exists(file) ? Patiently(() => File.ReadAllText(file)) : null);
+            Patiently(() => { AtomicFile.ReplaceText(file, next + "\n"); return true; });
+        }
+    }
+
+    // another AMPLE, a reader or a virus scanner holds the file for a moment: tried again for two seconds
+    private static T Patiently<T>(Func<T> work)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return work();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < SettingsTries)
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 
     /// <summary>Lists pack folders in the documented lookup order, without duplicate paths.</summary>
@@ -128,9 +174,13 @@ public static class AmpleHome
     }
 }
 
-/// <summary>The user-editable AMPLE settings.</summary>
+/// <summary>The user-editable AMPLE settings. The defaults and choices per project in the same file are read by <see cref="SystemUserSettings"/>.</summary>
 public sealed record AmpleSettings
 {
+    /// <summary>Gets everything else in the file, written back as it was.</summary>
+    [JsonExtensionData]
+    public IDictionary<string, JsonElement>? Others { get; init; }
+
     /// <summary>Optional folder containing installed packs.</summary>
     public string? PacksFolder { get; init; }
 

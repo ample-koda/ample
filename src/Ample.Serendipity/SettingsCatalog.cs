@@ -1,3 +1,5 @@
+using Ample.Audio.IO;
+
 namespace Ample.Serendipity;
 
 /// <summary>The editor settings the person can change.</summary>
@@ -314,6 +316,9 @@ public sealed record SettingItem(string Category, string Title, string Descripti
     /// <summary>Gets the choices of a <see cref="SettingKind.Choice"/> setting (value and label), read when the window opens; null for the other kinds.</summary>
     public Func<IReadOnlyList<(string Value, string Label)>>? Choices { get; init; }
 
+    /// <summary>Gets why the last <see cref="Set"/> of a <see cref="SettingKind.Choice"/> setting was not kept, or null; null when the setting has nothing to say.</summary>
+    public Func<string?>? Problem { get; init; }
+
     /// <summary>Gets the command of a <see cref="SettingKind.Shortcut"/> setting; null for the other kinds.</summary>
     public string? CommandId { get; init; }
 }
@@ -338,6 +343,12 @@ public sealed class AssistantSettings
 
     /// <summary>The assistant never writes outside its copy.</summary>
     public const string OutsideNever = "never";
+
+    /// <summary>One Codex account does one task at a time; the next one waits.</summary>
+    public const string SessionsWait = "wait";
+
+    /// <summary>Tasks on one Codex account run at the same time, each in a session and a copy of its own.</summary>
+    public const string SessionsTogether = "together";
 
     /// <summary>Koda uses the sign-in of the assistant.</summary>
     public const string KodaSame = "same";
@@ -384,6 +395,9 @@ public sealed class AssistantSettings
     /// <summary>Gets or sets what the person allowed for good, per project (R2).</summary>
     public List<AssistantGrant> Grants { get; set; } = [];
 
+    /// <summary>Gets or sets whether tasks on one Codex account wait for each other: <see cref="SessionsWait"/> or <see cref="SessionsTogether"/>.</summary>
+    public string Sessions { get; set; } = SessionsTogether;
+
     /// <summary>Gets or sets whether Koda, the small helper, is shown. Off until the person turns it on; Koda only speaks when asked.</summary>
     public bool KodaOn { get; set; }
 
@@ -418,6 +432,7 @@ public sealed class AssistantSettings
         Provider = Provider == "claude" && ClaudeAccepted ? "claude" : "codex";   // never Claude without the acceptance
         WriteOutside = string.Equals(WriteOutside, OutsideNever, StringComparison.Ordinal) ? OutsideNever : OutsideAsk;
         Grants = [.. (Grants ?? []).Where(g => g is not null && System.IO.Path.IsPathFullyQualified(g.Project ?? string.Empty) && AssistantGrants.MayBeGranted(g.Folder)).Take(AssistantGrants.MaxGrants)];
+        Sessions = string.Equals(Sessions, SessionsWait, StringComparison.Ordinal) ? SessionsWait : SessionsTogether;
         Effort = Effort is "low" or "medium" or "high" ? Effort : string.Empty;
         Risk = KodaRisk.Normalize(Risk);
         if (!LiveAcknowledged) Risk = KodaRisk.Safe;   // a file cannot skip the acknowledgement
@@ -634,6 +649,23 @@ public static partial class SettingsCatalog
             s => s.Assistant.Identity, (s, v) => { s.Assistant.Identity = (string)v; s.Assistant.Normalize(); })
         {
             Choices = () => [(AssistantSettings.IdentityUser, "The Codex of this user"), (AssistantSettings.IdentityOwn, "A sign-in of AMPLE's own")],
+        },
+        new("Assistant", "More than one Codex task",
+            "At the same time: every task is a session of its own, so Koda can answer while the assistant works; now and then Codex may ask you to sign in again. "
+            + "Wait: one Codex account does one task at a time (the assistant, Koda, another project, the web server when it waits too). "
+            + "Your songs are safe both ways: a file that changed meanwhile is never overwritten.",
+            SettingKind.Choice, 0, 0,
+            s => s.Assistant.Sessions, (s, v) => { s.Assistant.Sessions = (string)v; s.Assistant.Normalize(); })
+        {
+            Choices = () => [(AssistantSettings.SessionsTogether, "At the same time, separate sessions"), (AssistantSettings.SessionsWait, "Wait for each other")],
+        },
+        new(ProjectDefaults.Category, "Tools of my own Codex",
+            ProjectDefaults.OwnToolsNote,
+            SettingKind.Choice, 0, 0,
+            _ => ProjectDefaults.Get(SystemUserSettings.CodexOwnTools), (_, v) => ProjectDefaults.Set(SystemUserSettings.CodexOwnTools, (string)v))
+        {
+            Choices = () => [(SystemUserSettings.Off, "Off (recommended)"), (SystemUserSettings.On, "On")],
+            Problem = () => ProjectDefaults.Problem,
         },
         new("Assistant", "Which assistant",
             "Codex runs in a sandbox. Claude (your own Claude Code program) has no real sandbox and is only used after you accept that.",

@@ -311,7 +311,7 @@ public static partial class NotePipeline
 
         private string Describe(Val v) => v is NotesV ? "Notes" : $"{SafeText(v)} ({TypeName(v)})";
 
-        private string SafeText(Val v) => IsSensitive(v) ? ObsRedactor.Redacted : ValText(v);
+        private string SafeText(Val v) => IsSensitive(v) ? ObsRedactor.Redacted : WriteValue(v, TextForm.Shown, MaxShownText);
 
         private List<DebugVariable> Describe(Env env) =>
             [.. env.Visible().Select(v => new DebugVariable(v.Name, DebugText(v.Value), TypeName(v.Value)))];
@@ -343,59 +343,12 @@ public static partial class NotePipeline
             return sb.ToString().TrimEnd('0').TrimEnd('.');
         }
 
-        private string ValText(Val v) => v switch
-        {
-            IntV i => i.V.ToString(CultureInfo.InvariantCulture),
-            FloatV f => f.Exact is { } e ? DecimalText(e) : NumberText(f.V),
-            BoolV b => b.V ? "true" : "false",
-            StrV s => "\"" + s.V + "\"",
-            QuantV { Dim: "length" } q => (ToMicro(q.V, "beats", tempo) ?? 0).ToString(CultureInfo.InvariantCulture) + "ticks",
-            QuantV { Dim: "time" } q => DecimalText(q.V, 6) + "s",
-            QuantV { Dim: "percent" } q => DecimalText(q.V * Rat.Of(100), 6) + "%",
-            QuantV { Dim: "interval" } q => DecimalText(q.V, 6) + "st",
-            QuantV q => DecimalText(q.V, 6) + "dB",
-            WordV w => w.V,
-            SeedV sd => sd.Text,
-            NowV n => n.T.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
-            ListV l => "[" + string.Join(", ", l.Items.Select(ValText)) + "]",
-            RecordV r => "{" + string.Join(", ", r.Fields.Select(f => f.Key + ": " + ValText(f.Value))) + "}",
-            ErrorV e => e.Type + "(" + e.Message + ")",
-            RangeV r => ValText(r.From) + (r.Inclusive ? "..=" : "..") + ValText(r.To),
-            NotesV => "notes",
-            _ => "nothing",
-        };
-
-        private static string ExactText(Val v) => v switch
-        {
-            IntV i => i.V.ToString(CultureInfo.InvariantCulture),
-            FloatV f => (f.Exact ?? RatOfDouble(f.V)).ToString(),
-            QuantV q => q.Dim + ":" + q.V,
-            StrV s => "\"" + s.V + "\"",
-            BoolV b => b.V ? "true" : "false",
-            WordV w => w.V,
-            SeedV sd => sd.Text,
-            NowV n => n.T.ToString("O", CultureInfo.InvariantCulture),
-            ListV l => "[" + string.Join(",", l.Items.Select(ExactText)) + "]",
-            RecordV r => "{" + string.Join(",", r.Fields.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + ":" + ExactText(f.Value))) + "}",
-            ErrorV e => "error:" + e.Type + ":" + e.Message,
-            RangeV r => ExactText(r.From) + (r.Inclusive ? "..=" : "..") + ExactText(r.To),
-            NotesV n => "notes:" + n.Recipe,
-            _ => "unit",
-        };
-
         private static bool Taint(params Val[] values) => values.Any(DeepTainted);
 
         /// <summary>Whether a value, or anything inside it, may vary between runs (provenance; the monotonic Dynamic flag stays the authority for what is built again).</summary>
         private static bool DeepTainted(Val v) => (DeepMarks(v) & ValueMarks.Dynamic) != 0;
 
-        private static ValueMarks DeepMarks(Val v) => v.Marks | (v switch
-        {
-            ListV l => l.Items.Aggregate(ValueMarks.None, (flags, item) => flags | DeepMarks(item)),
-            RangeV r => DeepMarks(r.From) | DeepMarks(r.To),
-            RecordV rec => rec.Fields.Aggregate(ValueMarks.None, (flags, field) => flags | DeepMarks(field.Value)),
-            ErrorV err => (err.Context is null ? ValueMarks.None : DeepMarks(err.Context)) | (err.Cause is null ? ValueMarks.None : DeepMarks(err.Cause)),
-            _ => ValueMarks.None,
-        });
+        private static ValueMarks DeepMarks(Val v) => v.Deep;
 
         private static Val WithMarks(Val v, ValueMarks marks) => (v.Marks & marks) == marks ? v : v with { Marks = v.Marks | marks };
 
@@ -450,7 +403,13 @@ public static partial class NotePipeline
             }
         }
 
-        private static Node NodeOf(Val v, Node at) => v switch
+        private Node NodeOf(Val v, Node at)
+        {
+            SpendText(v, at);
+            return PlainNode(v, at);
+        }
+
+        private static Node PlainNode(Val v, Node at) => v switch
         {
             IntV i => new QuantityNode(Rat.Of(i.V), null, i.V.ToString(CultureInfo.InvariantCulture), at.Start, at.End),
             FloatV f => new QuantityNode(f.Exact ?? RatOfDouble(f.V), null, f.V.ToString("R", CultureInfo.InvariantCulture), at.Start, at.End),
@@ -464,7 +423,7 @@ public static partial class NotePipeline
             BoolV b => new WordNode(b.V ? "true" : "false", at.Start, at.End),
             SeedV sd => sd.Expr,
             NotesV n => new ValueNode(n.V, n.Recipe, at.Start, at.End),
-            RangeV r when NodeOf(r.From, at) is QuantityNode from && NodeOf(r.To, at) is QuantityNode to => new RangeNode(from, to, r.Inclusive, at.Start, at.End),
+            RangeV r when PlainNode(r.From, at) is QuantityNode from && PlainNode(r.To, at) is QuantityNode to => new RangeNode(from, to, r.Inclusive, at.Start, at.End),
             _ => throw new LangFailure("type-mismatch", "This value cannot be given to an operator here", at),
         };
 
@@ -483,7 +442,7 @@ public static partial class NotePipeline
             Tick(node);
             switch (node)
             {
-                case QuantityNode q: return FromQuantity(q);
+                case QuantityNode q: SpendRat(q.Value, Rat.Of(1), false, q); return FromQuantity(q);
                 case StringNode s: return new StrV(s.Value);
                 case BoolNode b: return new BoolV(b.Value);
                 case WordNode w: return Word(w, env);
@@ -577,6 +536,7 @@ public static partial class NotePipeline
         private Val Unary(UnaryNode u, Env env)
         {
             Val v = Eval(u.Operand, env);
+            SpendText(v, u);
             Val result = (u.Op, v) switch
             {
                 ("!", _) => new BoolV(!Truthy(v)),
@@ -640,6 +600,7 @@ public static partial class NotePipeline
             bool compare = op is "==" or "!=" or "<" or "<=" or ">" or ">=";
             if (l is IntV a && r is IntV b)
             {
+                SpendWhole(op, a.V, b.V, at);
                 if (compare) return Cmp(op, a.V.CompareTo(b.V));
                 switch (op)
                 {
@@ -667,6 +628,7 @@ public static partial class NotePipeline
 
             if (l is QuantV ql && r is QuantV qr && ql.Dim == qr.Dim)
             {
+                SpendRat(ql.V, qr.V, !compare, at);
                 if (compare) return Cmp(op, ql.V.N * qr.V.D < qr.V.N * ql.V.D ? -1 : ql.V.N * qr.V.D > qr.V.N * ql.V.D ? 1 : 0);
                 switch (op)
                 {
@@ -680,13 +642,24 @@ public static partial class NotePipeline
             {
                 Rat k = AsRat(r);
                 if (op == "/" && k.N.IsZero) throw new LangFailure("divide-by-zero", "Division by zero", at);
+                SpendRat(qm.V, k, true, at);
                 return new QuantV(op == "*" ? qm.V * k : Rat.Of(qm.V.N * k.D, qm.V.D * k.N), qm.Dim);
             }
 
-            if (IsNumber(l) && r is QuantV qn && op == "*") return new QuantV(AsRat(l) * qn.V, qn.Dim);
+            if (IsNumber(l) && r is QuantV qn && op == "*")
+            {
+                Rat k = AsRat(l);
+                SpendRat(k, qn.V, true, at);
+                return new QuantV(k * qn.V, qn.Dim);
+            }
+
             if (l is StrV s1 && r is StrV s2)
             {
-                if (compare) return Cmp(op, string.CompareOrdinal(s1.V, s2.V));
+                if (compare)
+                {
+                    Spend(Math.Min(s1.V.Length, s2.V.Length) / 256, at);
+                    return Cmp(op, string.CompareOrdinal(s1.V, s2.V));
+                }
             }
 
             if (JoinText(op, l, r, at) is { } joined) return joined;
@@ -762,7 +735,9 @@ public static partial class NotePipeline
         {
             ValueMarks marks = ValueMarks.None;
             Node resolved = SeedTree(n, env, ref marks);
-            return new SeedV(resolved, Evaluation.SeedText(resolved)) { Marks = marks };
+            string text = Evaluation.SeedText(resolved);
+            Spend(text.Length / 32, n);   // every fork writes the whole chain again, every use works its key out from the start
+            return new SeedV(resolved, text) { Marks = marks };
         }
 
         private Node SeedTree(Node n, Env env, ref ValueMarks marks)
@@ -789,8 +764,10 @@ public static partial class NotePipeline
                         {
                             Val label = Eval(labelNode, env);
                             marks |= DeepMarks(label) & ValueMarks.Sensitive;
+                            SpendText(label, labelNode);
                             Node ln = label switch { StrV s => new StringNode(s.V, labelNode.Start, labelNode.End), IntV i => new QuantityNode(Rat.Of(i.V), null, i.V.ToString(CultureInfo.InvariantCulture), labelNode.Start, labelNode.End), FloatV => throw new LangFailure("seed-error", "A fork label is a name in quotes or a whole number, and this is a Float (a division gives one): write Floor(...), Round(...) or Int(...) around it, or use %", labelNode, $"Floor({SourceOf(labelNode)})"), _ => throw new LangFailure("seed-error", "A fork label is a name in quotes or a whole number", labelNode) };
-                            result = new MethodNode(result, "fork", [ln], m.Start, m.End);
+                            MethodNode made = new(result, "fork", [ln], m.Start, m.End);
+                            result = made with { Written = Evaluation.SeedText(made) };
                         }
 
                         return result;
@@ -800,6 +777,7 @@ public static partial class NotePipeline
                     {
                         Val v = Eval(n, env);
                         marks |= DeepMarks(v) & ValueMarks.Sensitive;
+                        SpendText(v, n);
                         return v switch
                         {
                             SeedV sd => sd.Expr,
@@ -998,7 +976,13 @@ public static partial class NotePipeline
                 "count" => Need(0, "notes or a list") switch { NotesV n => new IntV(n.V.Events.Count), ListV l => new IntV(l.Items.Count), StrV s => new IntV(s.V.Length), var o => throw new LangFailure("type-mismatch", $"count needs notes, a list or a string, not {Describe(o)}", c) },
                 "len" => Need(0, "a list or a string") switch { ListV l => new IntV(l.Items.Count), StrV s => new IntV(s.V.Length), NotesV n => new IntV(n.V.Events.Count), var o => throw new LangFailure("type-mismatch", $"len needs a list or a string, not {Describe(o)}", c) },
                 "span" => Need(0, "notes") is NotesV sn ? new QuantV(Rat.Of(sn.V.Span, Beat), "length") : throw new LangFailure("type-mismatch", "span needs notes", c),
-                "abs" => Need(0, "a number") switch { IntV i => new IntV(BigInteger.Abs(i.V)), FloatV f => new FloatV(Math.Abs(f.V), f.Exact is { } e ? Rat.Of(BigInteger.Abs(e.N), e.D) : null), QuantV q => new QuantV(Rat.Of(BigInteger.Abs(q.V.N), q.V.D), q.Dim), var o => throw new LangFailure("type-mismatch", $"abs needs a number, not {Describe(o)}", c) },
+                "abs" => Spent(Need(0, "a number"), c) switch
+                {
+                    IntV i => new IntV(BigInteger.Abs(i.V)),
+                    FloatV f => new FloatV(Math.Abs(f.V), f.Exact is { } e ? Rat.Of(BigInteger.Abs(e.N), e.D) : null),
+                    QuantV q => new QuantV(Rat.Of(BigInteger.Abs(q.V.N), q.V.D), q.Dim),
+                    var o => throw new LangFailure("type-mismatch", $"abs needs a number, not {Describe(o)}", c),
+                },
                 "min" or "max" => MinMax(lower == "min", Need(0, "two values"), Need(1, "two values"), c),
                 "at" => Need(0, "a list") is ListV al && Need(1, "an index") is IntV ai && ai.V >= 0 && ai.V < al.Items.Count ? al.Items[(int)ai.V] : throw new LangFailure("bad-argument", "at(list, index) needs a list and an index inside it", c),
                 "note" => MakeNote(c, args),
@@ -1018,6 +1002,7 @@ public static partial class NotePipeline
                 case FloatV f:
                     {
                         Rat r = f.Exact ?? RatOfDouble(f.V);
+                        SpendRat(r, Rat.Of(1), false, at);
                         if (mode == "exact")
                         {
                             if (!r.IsInt) throw new LangFailure("conversion", $"{SafeText(v)} is not a whole number: use Round, Floor, Ceil or Truncate", at);
@@ -1029,20 +1014,29 @@ public static partial class NotePipeline
                         return new IntV(mode switch { "round" => RoundHalfEven(r), "floor" => whole, "ceil" => rest.IsZero ? whole : whole + 1, _ => r.N.Sign < 0 && !rest.IsZero ? whole + 1 : whole });
                     }
 
-                case StrV s when mode == "exact" && BigInteger.TryParse(s.V, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out BigInteger parsed): return new IntV(parsed);
+                case StrV s when mode == "exact" && SpendDigits(s.V, at)
+                    && BigInteger.TryParse(s.V, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out BigInteger parsed):
+                    return new IntV(parsed);
                 default: throw new LangFailure("conversion", $"{Describe(v)} cannot be made a whole number", at);
             }
         }
 
-        private static Val MinMax(bool min, Val a, Val b, Node at)
+        private Val MinMax(bool min, Val a, Val b, Node at)
         {
             if (IsNumber(a) && IsNumber(b))
             {
-                bool less = AsRat(a).N * AsRat(b).D < AsRat(b).N * AsRat(a).D;
+                Rat x = AsRat(a), y = AsRat(b);
+                SpendRat(x, y, false, at);
+                bool less = x.N * y.D < y.N * x.D;
                 return min == less ? a : b;
             }
 
-            if (a is QuantV qa && b is QuantV qb && qa.Dim == qb.Dim) return min == (qa.V.N * qb.V.D < qb.V.N * qa.V.D) ? a : b;
+            if (a is QuantV qa && b is QuantV qb && qa.Dim == qb.Dim)
+            {
+                SpendRat(qa.V, qb.V, false, at);
+                return min == (qa.V.N * qb.V.D < qb.V.N * qa.V.D) ? a : b;
+            }
+
             throw new LangFailure("type-mismatch", $"{(min ? "min" : "max")} needs two numbers or two quantities of the same kind", at);
         }
 
@@ -1190,7 +1184,7 @@ public static partial class NotePipeline
         /// Whether a value counts as true where a condition is read (<c>if</c>, <c>while</c>, <c>?:</c>, <c>!</c>, <c>&amp;&amp;</c>, <c>||</c>): true is true; a number that is not 0, a quantity that is not 0, a string or a symbol that is not empty, a list
         /// with items, a range that is not empty and notes with at least one note are true-ish; 0, 0.0, 0ms, "", an empty list, an empty range and empty notes are false-ish. Seeds, random streams, times and single notes are always true.
         /// </summary>
-        private static bool Truthy(Val v) => v switch
+        private bool Truthy(Val v) => v switch
         {
             BoolV b => b.V,
             IntV i => !i.V.IsZero,
@@ -1206,10 +1200,11 @@ public static partial class NotePipeline
             _ => true,
         };
 
-        private static bool RangeHasItems(RangeV r)
+        private bool RangeHasItems(RangeV r)
         {
             static Rat? Number(Val v) => v switch { IntV i => Rat.Of(i.V), FloatV f => f.Exact ?? RatOfDouble(f.V), QuantV q => q.V, _ => null };
             if (Number(r.From) is not { } from || Number(r.To) is not { } to) return true;
+            SpendRat(from, to, false, null);
             BigInteger left = from.N * to.D, right = to.N * from.D;
             return r.Inclusive ? left <= right : left < right;
         }
@@ -1506,7 +1501,14 @@ public static partial class NotePipeline
                     return false;
                 case "RandomSource" or "Seed" or "StableSeed" or "RandomStream":
                     if (v is SeedV) return true;
-                    if (v is IntV sn && sn.V.Sign >= 0) { result = new SeedV(new QuantityNode(Rat.Of(sn.V), null, sn.V.ToString(CultureInfo.InvariantCulture), at.Start, at.End), sn.V.ToString(CultureInfo.InvariantCulture)); return true; }
+                    if (v is IntV sn && sn.V.Sign >= 0)
+                    {
+                        SpendText(v, at);
+                        string digits = sn.V.ToString(CultureInfo.InvariantCulture);
+                        result = new SeedV(new QuantityNode(Rat.Of(sn.V), null, digits, at.Start, at.End), digits);
+                        return true;
+                    }
+
                     return false;
                 case "Values": return v is ListV;
             }
@@ -1644,7 +1646,9 @@ public static partial class NotePipeline
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("ample-value-bake/1\n" + body + Legacy.Extra(body))))[..8];
         }
 
-        private static bool SameValue(Val a, Val b) => ExactText(a) == ExactText(b);
+        private bool SameValue(Val a, Val b) => WriteValue(a, TextForm.Exact) == WriteValue(b, TextForm.Exact);
+
+        private string Written(Val v) => IsSensitive(v) ? ObsRedactor.Redacted : ValText(v);
 
         private Val BakeValue(BakeValueNode b, Env env)
         {
@@ -1661,7 +1665,7 @@ public static partial class NotePipeline
                 warnings.Add(new PipeIssue("bake-upstream-dynamic", why + "Bake the call that reads it instead", b.AsStart, b.End));
             }
             string hash = ExprRecipe(b.Expr);
-            string bakedText = SafeText(baked), currentText = SafeText(current);
+            string bakedText = Written(baked), currentText = Written(current);   // whole: the text is offered as the new bake
             string? resign = IsSensitive(current) ? null : $"as {currentText} @{hash}";
             if (!IsSensitive(baked) && !IsSensitive(current))
                 LastBake = new BakeInfo(bakedText, currentText, hash, b.Override, b.Hash is not null && b.Hash != hash,

@@ -586,7 +586,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
             bool isFloat = inputFloat;   // ample 2: the run holds float bit patterns (FloatBits) until a block that reads 16 bits reads it
             foreach (Stage held in now)
             {
-                Stage stage = Turned(held);
+                Stage stage = Turned(held, isFloat);
                 float inPeak = Peak(Steps(s, isFloat));
                 long began = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (stage.Effect is IFloatStreamingEffect floating && floating.TakesFloat(isFloat))
@@ -936,8 +936,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         }
     }
 
-    // the stage as it is heard now (the audio thread): a turn that waits is applied first; no allocation
-    private Stage Turned(Stage stage)
+    // the stage as it is heard now (the audio thread): a turn that waits is applied first; no allocation. runFloat: the run that reaches it holds floats
+    private Stage Turned(Stage stage, bool runFloat)
     {
         Knob knob = stage.Turn;
         if (Volatile.Read(ref knob.Next) is not null && Interlocked.Exchange(ref knob.Next, null) is { } fresh)
@@ -945,8 +945,9 @@ public sealed partial class FuseChainVoice : IAudioVoice
             if (stage.Effect is not IRetunableEffect twin || !twin.TryRetune(fresh))
             {
                 Interlocked.Add(ref latencyChange, fresh.LatencyFrames - stage.Effect.LatencyFrames);
-                // P1c: the old twin fades out beside the new one when both are heard at the same place (same latency, no key, 16-bit samples)
-                bool fade = fresh.LatencyFrames == stage.Effect.LatencyFrames && stage.Key is null && stage.Effect is not IFloatStreamingEffect && fresh is not IFloatStreamingEffect;
+                // P1c: the old twin fades out beside the new one when both are heard at the same place (same latency, no key, 16-bit samples). A twin that
+                // has a float path but runs on 16-bit samples here (a delay in a 16-bit song) fades too
+                bool fade = fresh.LatencyFrames == stage.Effect.LatencyFrames && stage.Key is null && !RunsFloat(stage.Effect, runFloat) && !RunsFloat(fresh, runFloat);
                 stage.Old = fade ? stage.Effect : null;
                 stage.FadeLeft = fade ? fadeFrames : 0;
                 stage.Effect = fresh;
@@ -955,6 +956,9 @@ public sealed partial class FuseChainVoice : IAudioVoice
 
         return stage;
     }
+
+    // whether the render loop runs this twin on floats (the same test it makes)
+    private static bool RunsFloat(IStreamingEffect effect, bool runFloat) => effect is IFloatStreamingEffect floating && floating.TakesFloat(runFloat);
 
     // a turn of a knob that waits for the audio thread
     private sealed class Knob

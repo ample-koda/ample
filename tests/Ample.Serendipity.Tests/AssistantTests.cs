@@ -51,6 +51,9 @@ public sealed class AssistantTests : IDisposable
               reply({ turn: { id: 'u1', status: 'inProgress' } });
               setTimeout(() => work(String(m.params.input[0].text)), 20);
               return undefined;
+            case 'config/read': return reply({ config: {}, origins: {}, layers: [] });
+            case 'experimentalFeature/list':
+            case 'mcpServerStatus/list': return reply({ data: [], nextCursor: null });
             default: return reply({});
           }
         }
@@ -359,23 +362,6 @@ public sealed class AssistantTests : IDisposable
         }
     }
 
-    [Theory]
-    [InlineData("https://auth.openai.com/codex/device", true)]
-    [InlineData("https://openai.com/x", true)]
-    [InlineData("https://chatgpt.com/auth/device", true)]
-    [InlineData("http://auth.openai.com/codex/device", false)]
-    [InlineData("https://openai.com.evil.example/", false)]
-    [InlineData("https://evil.example/openai.com", false)]
-    [InlineData("https://notopenai.com/", false)]
-    [InlineData("https://user" + "@auth.openai.com/", false)]
-    [InlineData("https://auth.openai.com:8443/", false)]
-    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
-    [InlineData("javascript:alert(1)", false)]
-    [InlineData("calc.exe", false)]
-    [InlineData("", false)]
-    public void Only_an_https_address_on_the_sign_in_hosts_of_openai_is_a_sign_in_page(string url, bool expected) =>
-        Assert.Equal(expected, CodexAssistantBackend.IsSignInAddress(url));
-
     [Fact]
     public void The_assistant_settings_are_held_to_known_values_and_are_in_the_settings_window()
     {
@@ -390,7 +376,8 @@ public sealed class AssistantTests : IDisposable
         good.Normalize();
         Assert.Equal(("manual", "low", "own", "gpt-5.1-codex"), (good.Mode, good.Effort, good.Identity, good.Model));
         Assert.Contains("Assistant", SettingsCatalog.Categories);
-        Assert.Equal(13, SettingsCatalog.Items.Count(i => i.Category == "Assistant"));
+        Assert.Equal(14, SettingsCatalog.Items.Count(i => i.Category == "Assistant"));
+        Assert.Contains(SettingsCatalog.Items, i => i.Category == "Assistant" && i.Title == "More than one Codex task");
         Assert.False(new AssistantSettings().KodaOn);   // Koda is off until the person turns it on
         string file = Path.Combine(temp, "settings.json");
         File.WriteAllText(file, "{\"assistant\":{\"mode\":\"x\",\"effort\":\"ultra\"}}");

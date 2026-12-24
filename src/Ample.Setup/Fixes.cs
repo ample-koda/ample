@@ -108,7 +108,9 @@ namespace Ample.Setup
         private static string RunWinget(Fix fix, Action<int, string> report)
         {
             string scope = string.IsNullOrEmpty(fix.Scope) ? "user" : fix.Scope;
-            ProcessStartInfo start = new ProcessStartInfo("winget", "install --id " + fix.Id + " --exact --scope " + scope + " --silent --disable-interactivity --accept-package-agreements --accept-source-agreements")
+            string arguments = "install --id " + fix.Id + " --exact --scope " + scope
+                + " --silent --disable-interactivity --accept-package-agreements --accept-source-agreements";
+            ProcessStartInfo start = new ProcessStartInfo(ProcessRunner.OnPath("winget.exe"), arguments)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
             };

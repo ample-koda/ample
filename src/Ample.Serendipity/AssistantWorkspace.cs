@@ -14,6 +14,9 @@ namespace Ample.Serendipity;
 /// </summary>
 public sealed class AssistantWorkspace
 {
+    // the check of a file and the write after it are one step, also when two assistants are accepted at the same moment
+    private static readonly object Applying = new();
+
     /// <summary>The largest file that is copied.</summary>
     public const int MaxFileBytes = 512 * 1024;
 
@@ -181,6 +184,11 @@ public sealed class AssistantWorkspace
     /// </summary>
     /// <returns>The files that were written or deleted, and the ones that were refused with a reason.</returns>
     public (IReadOnlyList<string> Written, IReadOnlyList<string> Skipped) Apply(IEnumerable<string> paths)
+    {
+        lock (Applying) return ApplyAlone(paths);
+    }
+
+    private (IReadOnlyList<string> Written, IReadOnlyList<string> Skipped) ApplyAlone(IEnumerable<string> paths)
     {
         List<string> written = [];
         List<string> skipped = [];

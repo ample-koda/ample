@@ -67,7 +67,7 @@ NuGet packages, named once in `Directory.Packages.props` (this table is taken fr
 | `Markdig` | 1.4.0 | turning the Markdown pages into the help | `Ample.Docs` |
 | `Microsoft.Data.Sqlite` | 10.0.12 | the SQLite database of the takes and the library | `Ample.Storage` |
 | `Microsoft.Extensions.Logging.Abstractions` | 8.0.3 | - | `Ample.Core.Abstractions` |
-| `Microsoft.NET.Test.Sdk` | 17.14.1 | running the tests | `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
+| `Microsoft.NET.Test.Sdk` | 17.14.1 | running the tests | `Ample.Assistant.Codex.Tests`, `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
 | `Microsoft.Playwright` | 1.63.0 | the assistant's browser and the tests that drive one | `Ample.Server` |
 | `NetArchTest.Rules` | 1.3.2 | the tests that keep the layers apart | `Ample.Core.Tests` |
 | `NVorbis` | 0.10.5 | decoding the Ogg Vorbis samples of SF3 SoundFonts | `Ample.Audio` |
@@ -75,8 +75,8 @@ NuGet packages, named once in `Directory.Packages.props` (this table is taken fr
 | `System.Security.Cryptography.ProtectedData` | 9.0.0 | protecting a secret with the Windows user account | `Ample.Server` |
 | `System.CommandLine` | 2.0.12 | the command line of `ample` | `Ample.Cli` |
 | `Verify.Xunit` | 31.12.5 | golden-file tests | `Ample.Cli.Tests`, `Ample.Golden` |
-| `xunit` | 2.9.3 | the tests | `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
-| `xunit.runner.visualstudio` | 3.1.5 | running the tests from Visual Studio and `dotnet test` | `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
+| `xunit` | 2.9.3 | the tests | `Ample.Assistant.Codex.Tests`, `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
+| `xunit.runner.visualstudio` | 3.1.5 | running the tests from Visual Studio and `dotnet test` | `Ample.Assistant.Codex.Tests`, `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
 
 npm packages of `package.json` (development only; the lockfile pins every transitive version):
 

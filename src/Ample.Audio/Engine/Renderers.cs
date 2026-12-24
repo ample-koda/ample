@@ -39,6 +39,9 @@ public sealed record RenderRequest(BlockNode Block, TemplateSpec Template, int S
     /// <summary>Gets a value indicating whether the song asks for float takes (<c>takes float</c>, <see cref="FloatTake.Makes(string, bool, FloatMode)"/>).</summary>
     public bool FloatTakes { get; init; }
 
+    /// <summary>Gets what stops the render: a renderer that adds up notes sets it to its token, and what adds a note into the take looks at it.</summary>
+    public CancellationToken Stop { get; init; }
+
     /// <summary>Gets a value indicating whether every block with a float path keeps float takes (ample 3 without <c>takes 16</c>).</summary>
     public bool FloatAll { get; init; }
 
@@ -290,7 +293,7 @@ public static partial class BuiltInRenderers
     /// <summary>Applies the <c>gain</c> parameter (dB) to the sound of a built-in instrument that has no sample set; 0 dB (or no parameter) leaves the samples as they are.</summary>
     /// <summary>The audio of the built-in hits in a float song (ample 3): the hits added without a clip, the gain in double, a float take.</summary>
     private static ValueTask<IReadOnlyList<RenderOutput>> FloatAudio(RenderRequest r, IReadOnlyList<ToneHit> hits, int gain) =>
-        ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, hits, null, gain, r.SampleRate))]);
+        ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, hits, null, gain, r.SampleRate, r.Stop))]);
 
     private static short[] WithGain(RenderRequest r, short[] buf)
     {
@@ -977,6 +980,7 @@ public static partial class BuiltInRenderers
 
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
+            r = r with { Stop = cancellationToken };
             if (DrumKits.MissingKit(r.Block, r.ProjectRoot, r.AmpleRoot, r.Blocks) is { } missing)
             {
                 // a kit that cannot be found plays silence, with the warning of AMP1129 (the checks of the editors and the CLI say the same); never the built-in sound
@@ -1022,7 +1026,7 @@ public static partial class BuiltInRenderers
 
             if (InstrumentOut.Floats("drums", r)) return FloatAudio(r, HitsOf(r), 0);
             short[] buf = Buffer(r);
-            ToneHit.AddInto(buf, HitsOf(r));
+            ToneHit.AddInto(buf, HitsOf(r), r.Stop);
             return Audio(r, "audio", buf);
         }
 
@@ -1306,6 +1310,7 @@ public static partial class BuiltInRenderers
 
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
+            r = r with { Stop = cancellationToken };
             if (SampleSet.FolderOf(r.ProjectRoot, r.AmpleRoot, r.Block) is { } folder)
             {
                 return SampledInstruments.Stereo(r, pass => SampledInstruments.Bass(pass, folder));
@@ -1313,7 +1318,7 @@ public static partial class BuiltInRenderers
 
             if (InstrumentOut.Floats(BlockType, r)) return FloatAudio(r, HitsOf(r), ToneGain(r));
             short[] buf = Buffer(r);
-            ToneHit.AddInto(buf, HitsOf(r));
+            ToneHit.AddInto(buf, HitsOf(r), r.Stop);
             return Audio(r, "audio", WithGain(r, buf));
         }
 
@@ -1362,6 +1367,7 @@ public static partial class BuiltInRenderers
 
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
+            r = r with { Stop = cancellationToken };
             if (SampleSet.FolderOf(r.ProjectRoot, r.AmpleRoot, r.Block) is { } folder)
             {
                 return SampledInstruments.Stereo(r, pass => SampledInstruments.Keys(pass, folder));
@@ -1369,7 +1375,7 @@ public static partial class BuiltInRenderers
 
             if (InstrumentOut.Floats(BlockType, r)) return FloatAudio(r, HitsOf(r), ToneGain(r));
             short[] buf = Buffer(r);
-            ToneHit.AddInto(buf, HitsOf(r));
+            ToneHit.AddInto(buf, HitsOf(r), r.Stop);
             return Audio(r, "audio", WithGain(r, buf));
         }
 

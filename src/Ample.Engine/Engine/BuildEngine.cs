@@ -606,12 +606,19 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             }
         }
 
+        // the build was stopped before this block: it failed only when an input it needs failed; an input that was stopped too makes it stopped, not broken
         BlockResult CancelledBeforeStart(BlockNode block)
         {
-            FromLine? lost = block.Froms.FirstOrDefault(f => !f.Disabled && (results.Get(f.Block)?.Status is "cancelled" or "failed") && (NeedsInput(spec.Templates[block.Type], f.Input) || (spec.Templates[block.Type].Inputs.Any(p => p.Name == "render_in") && f.Input is ("in" or "render_in"))));
-            return lost is null
-                ? new BlockResult(block.Name, "cancelled", null, "The build was cancelled before this block started.")
-                : new BlockResult(block.Name, "failed", null, $"Required input '{lost.Input}' from '{lost.Block}' did not complete because the build was cancelled.");
+            bool Needed(FromLine f) => !f.Disabled
+                && (NeedsInput(spec.Templates[block.Type], f.Input) || (spec.Templates[block.Type].Inputs.Any(p => p.Name == "render_in") && f.Input is ("in" or "render_in")));
+            if (block.Froms.FirstOrDefault(f => Needed(f) && results.Get(f.Block)?.Status == "failed") is { } broken)
+            {
+                return new BlockResult(block.Name, "failed", null, $"Required input '{broken.Input}' from '{broken.Block}' did not complete (failed).");
+            }
+
+            return block.Froms.FirstOrDefault(f => Needed(f) && results.Get(f.Block)?.Status == "cancelled") is { } stopped
+                ? new BlockResult(block.Name, "cancelled", null, $"Required input '{stopped.Input}' from '{stopped.Block}' was cancelled.")
+                : new BlockResult(block.Name, "cancelled", null, "The build was cancelled before this block started.");
         }
 
         async Task<BlockResult> RunWhenReadyAsync(BlockNode b, Task<BlockResult>[] inputs)
@@ -859,7 +866,11 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
                 }
 
                 if (up?.Status is "failed" or "cancelled" && NeedsInput(template, f.Input))
-                    return new BlockResult(owner.Name, "failed", null, $"Required input '{f.Input}' from '{f.Block}' did not complete ({up.Status}).");
+                {
+                    // the status of the input, unless another one it needs failed
+                    bool failed = Needs(block, doc.Blocks).Any(o => !o.Disabled && NeedsInput(template, o.Input) && results.Get(o.Block)?.Status == "failed");
+                    return new BlockResult(owner.Name, failed ? "failed" : "cancelled", null, $"Required input '{f.Input}' from '{f.Block}' did not complete ({up.Status}).");
+                }
 
                 // a dry run cannot know the plan of a block whose input has no take yet: it waits for that block
                 if (options.PlanOnly && up?.Status is "stale" or "waiting") return new BlockResult(owner.Name, "waiting", null, $"waits for '{f.Block}'");

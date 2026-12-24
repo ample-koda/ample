@@ -135,7 +135,7 @@ public static class EnvironmentCheck
             : new EnvironmentFinding("program libraries", false, $"{missing.Count} file(s) missing: {string.Join(", ", missing.Take(8))}{(missing.Count > 8 ? ", ..." : string.Empty)}", "Copy the whole build folder (all files of bin/Debug/net9.0), not a part of it, or reinstall AMPLE. Without them reading PDF text and other tools fail only when they are used."));
 
         // 2. ffmpeg (mp3 export and the play of other formats)
-        list.Add(Probe("ffmpeg (mp3 export)", "ffmpeg", "-version", FfmpegHint(env)));
+        list.Add(Probe("ffmpeg (mp3 export)", Ample.Core.Abstractions.ProgramSearch.Ffmpeg() ?? "ffmpeg", "-version", FfmpegHint(env)));
 
         // 2b. Audiveris (optional: PDF/image score import via optical music recognition)
         list.Add(Probe("Audiveris (score PDF/image import)", Environment.GetEnvironmentVariable("AMPLE_AUDIVERIS") is { Length: > 0 } configured ? configured : AudiverisLocator.FindExe() ?? "Audiveris", "-version", "Audiveris (audiveris.org, the reader of sheet music in a PDF or a picture) is not installed. It is only needed for ample_import_score on a PDF or image: run `ample packs install audiveris` (the setup wizard and the installer offer it), or install it yourself and set AMPLE_AUDIVERIS to its executable."));
@@ -461,7 +461,14 @@ public static class EnvironmentCheck
     {
         try
         {
-            using Process? p = Process.Start(new ProcessStartInfo(program, argument) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true });
+            ProcessStartInfo start = new(Ample.Core.Abstractions.ProgramSearch.Full(program), argument)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using Process? p = Process.Start(start);
             if (p is null)
             {
                 return new EnvironmentFinding(name, false, "could not start", hint);

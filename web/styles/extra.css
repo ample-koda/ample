@@ -1462,3 +1462,62 @@ kbd{font:600 12px ui-monospace,Consolas,monospace;padding:1px 7px;border:1px sol
 .studio-winbar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:9000;
   display:flex;gap:4px;padding:4px 6px;background:var(--panel,#1b1d22);border:1px solid var(--line,#333);border-radius:8px;max-width:90vw;overflow-x:auto}
 .studio-winbar button{font-size:12px;line-height:1.4;padding:2px 8px;white-space:nowrap}
+
+/* SA-05: the question about folders outside the project (storage-folders.js) */
+dialog.folder-consent{
+  width:min(560px,calc(100vw - 32px));
+  max-height:calc(100dvh - 32px);
+  box-sizing:border-box;
+  padding:18px;
+}
+dialog.folder-consent[open]{display:flex;flex-direction:column}
+.folder-consent h3{margin:0 0 6px;font-size:16px}
+.folder-consent #fc-text{margin:0 0 14px;color:var(--dim);line-height:1.45}
+.folder-consent .fc-list{display:grid;gap:12px;min-height:0;overflow:auto}
+.folder-consent .fc-card{
+  min-width:0;
+  margin:0;
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:var(--r-m);
+  background:var(--panel2);
+}
+.folder-consent .fc-path{
+  float:left;
+  width:100%;
+  padding:0;
+  font:600 13px/1.4 ui-monospace,Consolas,monospace;
+  overflow-wrap:anywhere;
+}
+.folder-consent .fc-chips{clear:both;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 10px}
+.folder-consent .fc-chip{
+  padding:1px 8px;
+  border:1px solid var(--line-strong);
+  border-radius:99px;
+  color:var(--dim);
+  font-size:11px;
+  line-height:18px;
+}
+.folder-consent .fc-chip.ok{border-color:var(--ok);color:var(--ok)}
+.folder-consent .fc-chip.warn{border-color:var(--warn);color:var(--warn)}
+.folder-consent .fc-chip.bad{border-color:var(--bad);color:var(--bad)}
+.folder-consent .fc-answers{display:grid;gap:2px}
+.folder-consent .fc-answer{
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  padding:7px 8px;
+  border-radius:var(--r-s);
+  cursor:pointer;
+}
+.folder-consent .fc-answer:hover{background:var(--panel)}
+.folder-consent .fc-answer:has(input:checked){background:var(--panel)}
+.folder-consent .fc-answer.off{opacity:.6;cursor:default}
+.folder-consent .fc-answer input{flex:none;margin:3px 0 0}
+.folder-consent .fc-words{display:grid;gap:1px;min-width:0}
+.folder-consent .fc-note{color:var(--dim);font-size:12px;line-height:1.4}
+.folder-consent .fc-target{width:calc(100% - 39px);box-sizing:border-box;margin:2px 8px 8px 31px}
+.folder-consent .fc-error{margin:8px 0 0;color:var(--bad)}
+.folder-consent .fc-answers .fc-error{margin:0 8px 8px 31px}
+.folder-consent [hidden]{display:none}
+.folder-consent .fc-buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}

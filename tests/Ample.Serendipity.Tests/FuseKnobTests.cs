@@ -40,10 +40,11 @@ public sealed class FuseKnobTests(ITestOutputHelper output)
     }
 
     // the frames of the run; at buffer `at` the knob is turned by `turn`
-    private static float[] Run(int at, Action<FuseChainVoice>? turn)
+    private static float[] Run(int at, Action<FuseChainVoice>? turn, bool mono = false)
     {
         using TakeStream take = Pluck();
-        FuseChainVoice voice = new(take, [("echo", Echo("60 %"), new BlockMeter()), ("level", Level("0"), new BlockMeter())]);
+        IStreamingEffect echo = mono ? ChannelFold.Wrap(Echo("60 %"), "mono", 2) : Echo("60 %");   // channels mono: the twin is folded (a float twin stays one)
+        FuseChainVoice voice = new(take, [("echo", echo, new BlockMeter()), ("level", Level("0"), new BlockMeter())]);
         try
         {
             float[] all = new float[Rate * (Seconds - 1) * 2], buffer = new float[Buffer * 2];
@@ -106,16 +107,24 @@ public sealed class FuseKnobTests(ITestOutputHelper output)
         Assert.True(Peak(retuned, 1.2, 2) > 0.001, "the echo stopped");
     }
 
-    [Fact]
-    public void A_twin_made_again_fades_in_beside_the_old_one_over_ten_ms()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_twin_made_again_fades_in_beside_the_old_one_over_ten_ms(bool mono)
     {
+        // a 16-bit chain: a delay has a float path, but it runs on 16-bit samples here, so it fades (also folded to mono)
         // P1c of plan/pulse-live: another echo time is another ring, so the delay is made again (it cannot retune); it starts empty and the old twin
         // fades out over 10 ms (441 frames here) instead of cutting the echo at once
         int at = 100, fade = Rate / 100;
-        IStreamingEffect Longer() => StreamingEffects.Create("delay", n => n switch { "time" => "450 ms", "feedback" => "60 %", _ => string.Empty }, Rate, 2)!;
-        float[] still = Run(at, null);
-        float[] cut = Run(at, v => Assert.True(v.Replace("echo", Longer())));
-        float[] faded = Run(at, v => Assert.True(v.Retune("echo", Longer())));
+        IStreamingEffect Longer()
+        {
+            IStreamingEffect delay = StreamingEffects.Create("delay", n => n switch { "time" => "450 ms", "feedback" => "60 %", _ => string.Empty }, Rate, 2)!;
+            return mono ? ChannelFold.Wrap(delay, "mono", 2) : delay;
+        }
+
+        float[] still = Run(at, null, mono);
+        float[] cut = Run(at, v => Assert.True(v.Replace("echo", Longer())), mono);
+        float[] faded = Run(at, v => Assert.True(v.Retune("echo", Longer())), mono);
         int turn = at * Buffer * 2;
         Assert.Equal(still[turn], faded[turn]);   // the first frame is the old twin alone
         Assert.True(Enumerable.Range(turn, fade * 2).Any(i => faded[i] != cut[i]), "no fade: the new twin was heard at once");

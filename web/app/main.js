@@ -25,6 +25,7 @@ import { mountStudioGallery } from './studio/index.js';
 import { initLyrics, openLyrics } from './lyrics.js';
 import { initPluginUi } from './pluginui.js';
 import { askPluginApprovals } from './plugin-approvals.js';
+import { askStorageFolders } from './storage-folders.js';
 import { initPatternView } from './patternview.js';
 import { initSequencer } from './sequencer.js';
 import { initLibraryUi, refreshLibrary } from './libraryui.js';
@@ -283,7 +284,7 @@ function wire() {
   initLibraryUi();
   initBranchManager();
   initProjects();
-  askPluginApprovals();
+  askStorageFolders().then(askPluginApprovals);   // one question at a time
   onPlayer(renderPlaybackState);
   onLiveChange(() => renderPlaybackState());
   async function handleOpen(request) {

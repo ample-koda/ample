@@ -30,20 +30,47 @@ public static class PublicWeb
     }
 
     /// <summary>Connects only to a public address (for <see cref="SocketsHttpHandler.ConnectCallback"/>): a name that resolves to this machine or the home network is refused.</summary>
-    public static async ValueTask<Stream> ConnectPublicOnlyAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+    public static async ValueTask<Stream> ConnectPublicOnlyAsync(SocketsHttpConnectionContext context, CancellationToken ct) =>
+        new NetworkStream(await ConnectAsync(context.DnsEndPoint.Host, context.DnsEndPoint.Port, WebReach.Public, ct).ConfigureAwait(false), ownsSocket: true);
+
+    /// <summary>
+    /// Looks the name up once and connects to an address of that answer that the rule allows, so the address that was judged is the address that is used. The next allowed address is
+    /// tried when one does not answer.
+    /// </summary>
+    /// <exception cref="HttpRequestException">No address of the name is allowed.</exception>
+    public static async Task<Socket> ConnectAsync(string host, int port, WebReach reach, CancellationToken ct)
     {
-        System.Net.IPAddress[] addresses = await System.Net.Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct).ConfigureAwait(false);
-        System.Net.IPAddress? chosen = addresses.FirstOrDefault(IsPublicAddress) ?? throw new HttpRequestException("That address is not on the public internet, so it is not fetched.");
-        System.Net.Sockets.Socket socket = new(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
-        try
+        IPAddress[] allowed = [.. (await reach.Resolve(host, ct).ConfigureAwait(false)).Where(reach.Allowed)];
+        if (allowed.Length == 0) throw new HttpRequestException("That address is not on the public internet, so it is not fetched.");
+        for (int i = 0; ; i++)
         {
-            await socket.ConnectAsync(new System.Net.IPEndPoint(chosen, context.DnsEndPoint.Port), ct).ConfigureAwait(false);
-            return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
+            bool last = i == allowed.Length - 1;
+            Socket socket = new(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (!last) limit.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(allowed[i], port), limit.Token).ConfigureAwait(false);
+                return socket;
+            }
+            catch (Exception ex)
+            {
+                socket.Dispose();
+                if (last || ct.IsCancellationRequested || ex is not (SocketException or OperationCanceledException)) throw;
+            }
         }
     }
+}
+
+/// <summary>How a name becomes addresses and which addresses may be connected to. The program uses <see cref="Public"/> only; a test names local servers with its own.</summary>
+public sealed class WebReach
+{
+    /// <summary>The names of this machine's resolver and <see cref="PublicWeb.IsPublicAddress"/>.</summary>
+    public static WebReach Public { get; } = new();
+
+    /// <summary>The addresses of a name (an address in text is its own answer).</summary>
+    public Func<string, CancellationToken, Task<IPAddress[]>> Resolve { get; init; } = Dns.GetHostAddressesAsync;
+
+    /// <summary>Whether an address may be connected to.</summary>
+    public Func<IPAddress, bool> Allowed { get; init; } = PublicWeb.IsPublicAddress;
 }

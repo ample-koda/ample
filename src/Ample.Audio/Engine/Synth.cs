@@ -53,6 +53,7 @@ internal sealed partial class SynthRenderer : IBlockRenderer
                 SynthVoice voice = new(voices[i], slidePaths.GetValueOrDefault(i), AtNote(settings, Text, ((long)(r.FirstBar - 1) * r.SamplesPerBar) + voices[i].Start, r.SamplesPerBar, rate), rate);
                 for (int step = 0; step < voice.Total; step++)
                 {
+                    if (step % ToneHit.StopEvery == 0) cancellationToken.ThrowIfCancellationRequested();
                     long sampleAt = voice.Start + step;
                     if (sampleAt >= length) break;
                     int voiced = voice.Step();

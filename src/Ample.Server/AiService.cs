@@ -283,6 +283,20 @@ internal sealed class AiTask
         lock (statusGate) Status = status;
     }
 
+    /// <summary>Changes the status only when it is still the expected one (the check and the change are one step).</summary>
+    /// <param name="from">The expected status.</param>
+    /// <param name="to">The new one.</param>
+    /// <returns>Whether it was changed.</returns>
+    public bool TryMove(string from, string to)
+    {
+        lock (statusGate)
+        {
+            if (Status != from) return false;
+            Status = to;
+            return true;
+        }
+    }
+
     /// <summary>Adds a move unless one with the same source or destination is there (the check and the add are one step).</summary>
     /// <param name="move">The move.</param>
     /// <returns>False when one is there already.</returns>
@@ -527,8 +541,29 @@ internal sealed class AiTask
 
     public string BaseUrl { get; set; } = string.Empty;
 
+    /// <summary>The Codex home the conversation began with (null: the one of the user), for its whole life: its thread is kept there.</summary>
+    public string? CodexHome { get; init; }
+
+    /// <summary>Which sign-in that is: <c>user</c>, <c>project</c> or <c>koda</c>.</summary>
+    public string Lane { get; init; } = "user";
+
+    /// <summary>Gets or sets the sign-in that sat in that home when the conversation began, or null when that is not known yet.</summary>
+    public string? Link { get; set; }
+
     /// <summary>The Codex account the task waits for and uses.</summary>
-    public string Key { get; set; } = string.Empty;
+    public string Key => CodexGate.KeyOf(CodexHome);
+
+    /// <summary>Gets or sets what the conversation may do: it becomes less when the policy does, and never more. Null until it is first worked out.</summary>
+    public CodexAccess? Access { get; set; }
+
+    /// <summary>Gets or sets whether the last turn was stopped because the policy took something away.</summary>
+    public bool AccessStopped { get; set; }
+
+    /// <summary>Gets or sets whether the person pressed Stop before Codex had said which turn it began.</summary>
+    public bool StopWanted { get; set; }
+
+    /// <summary>Gets or sets what ends the wait of a message for its turn; null when no message waits.</summary>
+    public CancellationTokenSource? FollowUp { get; set; }
 
     public string? ValidateRoot { get; set; }
 
@@ -612,6 +647,11 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
 {
     private const int MaxFiles = 300;
     private const long MaxFileBytes = 1_000_000, MaxTotalBytes = 8_000_000;
+    private readonly SemaphoreSlim acceptGate = new(1, 1);
+
+    /// <summary>Gets or sets what a test does between the check of the files and their write in <see cref="AcceptAsync"/>.</summary>
+    internal Func<Task>? AcceptChecked { get; set; }
+
     private bool pruned;
     private static readonly string[] TextExtensions = [".amplet", ".ampleseq", ".seq", ".lyr", ".lrc", ".amplelrc", ".chordpro", ".chords", ".module", ".amplec", ".txt", ".md", ".csv", ".json"];
     private static readonly ConcurrentDictionary<string, AiTask> Live = new(StringComparer.Ordinal);
@@ -766,12 +806,8 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
             return new JsonObject { ["allowed"] = false, ["note"] = "The user did not allow Codex to read this asset. Continue without it." };
         }
 
-        string target = Path.Combine(task.Workspace, "assets", rel.Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        if (!File.Exists(target) || new FileInfo(target).Length != size)
-        {
-            File.Copy(full, target, true);
-        }
+        string target = TaskFiles.InWork(task, "assets/" + rel);
+        if (!File.Exists(target) || new FileInfo(target).Length != size) TaskFiles.CopyIn(task, full, target);
 
         task.Add("file", $"AMPLE copied {rel} to assets/{rel} for Codex to read.");
         return new JsonObject { ["allowed"] = true, ["path"] = "assets/" + rel, ["size"] = size, ["note"] = "AMPLE copied the asset into your working folder. Read it there; it is not part of ./project and changes to it are ignored." };
@@ -996,9 +1032,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
             string extension = type switch { "image/svg+xml" => ".svg", "image/png" => ".png", "image/jpeg" => ".jpg", "image/webp" => ".webp", "application/json" => ".json", "application/pdf" => ".pdf", _ => Path.GetExtension(name) };
             name = Path.GetFileNameWithoutExtension(name);
             name = (name.Length == 0 ? "download" : name[..Math.Min(name.Length, 60)]) + (extension.Length > 0 && extension.Length <= 6 ? extension : string.Empty);
-            string target = Path.Combine(task.Workspace, "assets", "web", name);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            await File.WriteAllBytesAsync(target, buffer.ToArray(), ct).ConfigureAwait(false);
+            TaskFiles.WriteBytes(task, TaskFiles.InWork(task, "assets/web/" + name), buffer.ToArray());
             task.Add("file", $"AMPLE downloaded {uri} ({buffer.Length / 1000 + 1} kB) to assets/web/{name} for Codex.");
             JsonObject result = new() { ["allowed"] = true, ["ok"] = true, ["path"] = "assets/web/" + name, ["contentType"] = type, ["size"] = buffer.Length, ["note"] = "AMPLE downloaded it for you (you have no network). The file is in your working folder; it is not part of ./project." };
             if (type == "application/pdf")
@@ -1142,9 +1176,6 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
     /// <summary>Whether Koda has a login of its own. Without one Koda uses the lane of the assistant and waits for it.</summary>
     private bool KodaLinked => File.Exists(Path.Combine(KodaHome, "auth.json"));
 
-    /// <summary>The Codex home a task runs in: Koda's own when Koda has one, else the home of the project identity (null is the Codex of the server's user).</summary>
-    private string? HomeOf(AiTask task) => task.Request.Kind == "koda" && KodaLinked ? KodaHome : task.Identity == "codex-device" ? DeviceHome : null;
-
     private string Work => Path.Combine(s.Root, ProjectLayout.AmpleFolder, "ai");
 
     /// <summary>The reasoning effort for a turn: the one chosen for this request, else the one of the server settings, else Codex's own default (null).</summary>
@@ -1186,7 +1217,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         {
             try
             {
-                await using CodexRpc rpc = CodexRpc.Start(policy.CodexPath, home, s.Root, []);
+                await using CodexRpc rpc = ServerCodex.Host.Start(policy.CodexPath, home, s.Root, []);
                 await rpc.InitializeAsync(ct).ConfigureAwait(false);
                 JsonNode? list = await rpc.RequestAsync("model/list", new JsonObject(), TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
                 JsonArray offered = list?["data"] as JsonArray ?? [];
@@ -1209,7 +1240,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
 
         try
         {
-            await using CodexRpc rpc = CodexRpc.Start(policy.CodexPath, home, s.Root, []);
+            await using CodexRpc rpc = ServerCodex.Host.Start(policy.CodexPath, home, s.Root, []);
             await rpc.InitializeAsync(ct).ConfigureAwait(false);
             JsonNode? account = await rpc.RequestAsync("account/read", new JsonObject { ["refreshToken"] = false }, TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
             usage["plan"] = account?["account"]?["planType"]?.DeepClone();
@@ -1309,7 +1340,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
 
         try
         {
-            await using CodexRpc rpc = CodexRpc.Start(policy.CodexPath, home, s.Root, []);
+            await using CodexRpc rpc = ServerCodex.Host.Start(policy.CodexPath, home, s.Root, []);
             await rpc.InitializeAsync(ct).ConfigureAwait(false);
             JsonNode? account = await rpc.RequestAsync("account/read", new JsonObject { ["refreshToken"] = false }, TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
             JsonNode? a = account?["account"];
@@ -1337,7 +1368,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
 
         try
         {
-            ProcessStartInfo info = CodexRpc.Command(binary, ["--version"]);
+            ProcessStartInfo info = ServerCodex.Host.Command(binary, ["--version"]);
             info.RedirectStandardOutput = info.RedirectStandardError = true;
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
@@ -1423,7 +1454,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
 
     private sealed class DeviceLogin
     {
-        public CodexRpc Rpc { get; init; } = null!;
+        public CodexSignIn SignIn { get; init; } = null!;
 
         public string UserCode { get; set; } = string.Empty;
 
@@ -1432,8 +1463,6 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         public string State { get; set; } = "waiting";
 
         public string? Error { get; set; }
-
-        public string? LoginId { get; set; }
     }
 
     internal const string KodaProfile = """
@@ -1513,47 +1542,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
 
         Directory.CreateDirectory(KodaHome);
-        CodexRpc rpc = CodexRpc.Start(policy.CodexPath, KodaHome, s.Root, []);
-        DeviceLogin login = new() { Rpc = rpc };
+        DeviceLogin login = new() { SignIn = new CodexSignIn(ServerCodex.Host, policy.CodexPath, KodaHome, s.Root) };
         kodaDevice = login;
-        rpc.OnNotification = (method, p) =>
-        {
-            if (method == "account/login/completed")
-            {
-                login.State = p["success"]?.GetValue<bool>() == true ? "linked" : "failed";
-                ClearModels();
-                login.Error = p["error"]?.GetValue<string>();
-                _ = Task.Run(async () => { await login.Rpc.DisposeAsync().ConfigureAwait(false); });
-            }
-        };
-        JsonNode? answer;
-        try
-        {
-            await rpc.InitializeAsync(ct).ConfigureAwait(false);
-            JsonObject start = new() { ["type"] = "chatgptDeviceCode" };
-            answer = await rpc.RequestAsync("account/login/start", start, TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            if (login.State == "waiting")
-            {
-                login.State = "failed";
-                login.Error = "Codex sign-in could not be started: " + ex.Message;
-            }
-
-            await rpc.DisposeAsync().ConfigureAwait(false);
-            return KodaJson();
-        }
-
-        login.UserCode = answer?["userCode"]?.GetValue<string>() ?? string.Empty;
-        login.Url = answer?["verificationUrl"]?.GetValue<string>() ?? string.Empty;
-        if (login.UserCode.Length == 0 || login.Url.Length == 0)
-        {
-            login.State = "failed";
-            login.Error = "Codex did not return a device code.";
-            await rpc.DisposeAsync().ConfigureAwait(false);
-        }
-
+        await BeginLoginAsync(login, _ => Task.CompletedTask, ct).ConfigureAwait(false);
         return KodaJson();
     }
 
@@ -1563,7 +1554,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (kodaDevice is { State: "waiting" } login)
         {
             login.State = "cancelled";
-            await login.Rpc.DisposeAsync().ConfigureAwait(false);
+            await login.SignIn.DisposeAsync().ConfigureAwait(false);
         }
 
         return KodaJson();
@@ -1600,25 +1591,18 @@ Answer in English, whatever language the question is in, unless the user asks fo
             await CancelDeviceLoginAsync().ConfigureAwait(false);
         }
 
-        CodexRpc rpc = CodexRpc.Start(policy.CodexPath, DeviceHome, s.Root, []);
-        DeviceLogin login = new() { Rpc = rpc };
+        DeviceLogin login = new() { SignIn = new CodexSignIn(ServerCodex.Host, policy.CodexPath, DeviceHome, s.Root) };
         device = login;
-        rpc.OnNotification = (method, p) =>
-        {
-            if (method == "account/login/completed")
-            {
-                login.State = p["success"]?.GetValue<bool>() == true ? "linked" : "failed";
-                ClearModels();
-                login.Error = p["error"]?.GetValue<string>();
-                _ = Task.Run(async () => { await FinishDeviceAsync(login).ConfigureAwait(false); });
-            }
-        };
-        JsonNode? answer;
+        await BeginLoginAsync(login, SaveLinkedAccountAsync, ct).ConfigureAwait(false);
+        return DeviceJson()!;
+    }
+
+    /// <summary>Asks for the page and the code, and follows the sign-in until it ends; a sign-in that cannot start ends as failed and lets Codex go.</summary>
+    private static async Task BeginLoginAsync(DeviceLogin login, Func<DeviceLogin, Task> linked, CancellationToken ct)
+    {
         try
         {
-            await rpc.InitializeAsync(ct).ConfigureAwait(false);
-            JsonObject start = new() { ["type"] = "chatgptDeviceCode" };
-            answer = await rpc.RequestAsync("account/login/start", start, TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
+            await login.SignIn.BeginAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1628,42 +1612,60 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 login.Error = "Codex sign-in could not be started: " + ex.Message;
             }
 
-            await rpc.DisposeAsync().ConfigureAwait(false);
-            return DeviceJson()!;
+            await login.SignIn.DisposeAsync().ConfigureAwait(false);
+            return;
         }
 
-        login.UserCode = answer?["userCode"]?.GetValue<string>() ?? string.Empty;
-        login.Url = answer?["verificationUrl"]?.GetValue<string>() ?? string.Empty;
-        login.LoginId = answer?["loginId"]?.GetValue<string>();
-        if (login.UserCode.Length == 0 || login.Url.Length == 0)
-        {
-            login.State = "failed";
-            login.Error = "Codex did not return a device code.";
-            await rpc.DisposeAsync().ConfigureAwait(false);
-        }
-
-        return DeviceJson()!;
+        login.UserCode = login.SignIn.Code;
+        login.Url = login.SignIn.Address;
+        // fire-and-forget-ok: FollowLoginAsync ends in a state the page reads, also when it fails
+        _ = FollowLoginAsync(login, linked);
     }
 
-    private async Task FinishDeviceAsync(DeviceLogin login)
+    private static async Task FollowLoginAsync(DeviceLogin login, Func<DeviceLogin, Task> linked)
     {
-        string label = "linked";
-        if (login.State == "linked")
+        CodexSignInResult result = await login.SignIn.WaitAsync(CodexSignIn.Limit).ConfigureAwait(false);
+        try
         {
-            try
+            if (login.State != "waiting" || result.Cancelled)
             {
-                JsonNode? account = await login.Rpc.RequestAsync("account/read", new JsonObject { ["refreshToken"] = false }, TimeSpan.FromSeconds(20), CancellationToken.None).ConfigureAwait(false);
-                label = account?["account"]?["email"]?.GetValue<string>() ?? "ChatGPT account";
-            }
-            catch (Exception ex) when (ex is AmpleException or TimeoutException)
-            {
-                label = "ChatGPT account";
+                return;   // stopped from this side: whoever did it set the state
             }
 
-            await SaveLinkAsync(label, CancellationToken.None).ConfigureAwait(false);
+            ClearModels();
+            login.Error = result.Problem;
+            login.State = result.Linked ? "linked" : "failed";
+            if (result.Linked)
+            {
+                await linked(login).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            login.State = "failed";
+            login.Error = "The sign-in worked, but the project could not be linked: " + ex.Message;
+        }
+        finally
+        {
+            await login.SignIn.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task SaveLinkedAccountAsync(DeviceLogin login)
+    {
+        string label;
+        try
+        {
+            JsonObject ask = new() { ["refreshToken"] = false };
+            JsonNode? account = await login.SignIn.Rpc.RequestAsync("account/read", ask, TimeSpan.FromSeconds(20), CancellationToken.None).ConfigureAwait(false);
+            label = account?["account"]?["email"]?.GetValue<string>() ?? "ChatGPT account";
+        }
+        catch (Exception ex) when (ex is AmpleException or TimeoutException)
+        {
+            label = "ChatGPT account";
         }
 
-        await login.Rpc.DisposeAsync().ConfigureAwait(false);
+        await SaveLinkAsync(label, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>The state of the device flow that was started.</summary>
@@ -1675,7 +1677,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (device is { State: "waiting" } login)
         {
             login.State = "cancelled";
-            await login.Rpc.DisposeAsync().ConfigureAwait(false);
+            await login.SignIn.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -1745,8 +1747,22 @@ Answer in English, whatever language the question is in, unless the user asks fo
             DropKeptKodaCopies(request.ContinueFrom);
         }
 
-        string key = request.Kind == "koda" && KodaLinked ? KodaHome : ai.Assistant == "codex-device" ? DeviceHome : "server-account";
-        AiTask task = new() { Request = request, ProjectId = s.Manifest.Id, SessionId = sessionId, Identity = ai.Assistant, Mode = ai.Mode, WebWithoutApproval = ai.WebWithoutApproval, BaseUrl = baseUrl, Key = key, Status = "queued" };
+        string lane = LaneOf(request.Kind, ai.Assistant);
+        AiTask task = new()
+        {
+            Request = request,
+            ProjectId = s.Manifest.Id,
+            SessionId = sessionId,
+            Identity = ai.Assistant,
+            Mode = ai.Mode,
+            WebWithoutApproval = ai.WebWithoutApproval,
+            BaseUrl = baseUrl,
+            Lane = lane,
+            CodexHome = HomeOfLane(lane),
+            Link = LinkOf(lane, ai),
+            Status = "queued",
+        };
+        task.Access = AccessOf(task, policy);
         task.LogAdded = AppendTaskLog;
         tasks[task.Id] = task;
         Live[task.Id] = task;
@@ -1754,17 +1770,21 @@ Answer in English, whatever language the question is in, unless the user asks fo
         sessionStore.SaveTask(task);
         reduxTasks.RecordTask(task, "queued");
         task.Add("user", request.Prompt.Trim());
-        task.Add("info", "Queued: a Codex account is used by one task at a time, so a task waits until the one before it is done.");
+        if (!policy.SessionsTogether)
+        {
+            task.Add("info", "Queued: a Codex account is used by one task at a time, so a task waits until the one before it is done.");
+        }
+
         _ = Task.Run(async () =>
         {
             try
             {
-                using IDisposable account = await CodexGate.AcquireAsync(key, task.Cancel.Token).ConfigureAwait(false);
+                using IDisposable account = await AccountAsync(task, task.Cancel.Token).ConfigureAwait(false);
                 task.Status = "preparing";
                 sessionStore.UpdateTask(task);
                 await PrepareAsync(task, task.Cancel.Token).ConfigureAwait(false);
                 sessionStore.SaveTask(task);
-                await RunAsync(task, policy).ConfigureAwait(false);
+                await RunAsync(task).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -1869,53 +1889,32 @@ Answer in English, whatever language the question is in, unless the user asks fo
             throw new AmpleException("AMP5458", "This assistant session has no recoverable Codex thread and working copy.");
         }
 
-        AiAssistantSettings settings = Settings();
-        AiPolicy policy = AiPolicy.Read();
-        if (settings.Assistant != task.Identity || !policy.CodexEnabled || !policy.AllowsAssistant(task.Identity) || !policy.AllowsMode(task.Mode))
-        {
-            throw new AmpleException("AMP5450", "The current server policy or project identity no longer allows this assistant session.");
-        }
-
+        AiPolicy policy = StillAllowed(task);
         if (task.Cancel.IsCancellationRequested) task.Cancel = new CancellationTokenSource();
 
-        string? home = HomeOf(task);
-        List<string> extra = task.Identity == "codex-server" && !policy.AllowInheritance ? ["-c", "project_doc_max_bytes=0", "-c", "features.memories=false"] : [];
-        extra.AddRange(NoOutsideControl);
-        extra.AddRange(McpArguments(task));
-        CodexRpc rpc = CodexRpc.Start(policy.CodexPath, home, task.Workspace, extra);
-        task.Rpc = rpc;
-        rpc.OnNotification = (method, parameters) => OnNotification(task, method, parameters);
-        rpc.OnServerRequest = (method, parameters) => ServerRequestAsync(task, method, parameters);
         try
         {
-            await rpc.InitializeAsync(ct).ConfigureAwait(false);
+            // no turn starts here, so the account is not waited for; the next message does that
+            CodexRpc rpc = await OpenAsync(task, policy, null, ct).ConfigureAwait(false);
             if (fresh)
             {
-                JsonObject threadParams = ModeParameters(task.Mode, task.Request.Kind == "explain", policy, task.Request.Strict);
-                threadParams["cwd"] = task.Workspace;
-                threadParams["developerInstructions"] = Instructions(task);
-                threadParams["ephemeral"] = false;
+                JsonObject threadParams = new() { ["cwd"] = task.Workspace, ["developerInstructions"] = Instructions(task), ["ephemeral"] = false };
                 string? model = task.Request.Model is null ? policy.ModelToUse : string.Equals(task.Request.Model, "default", StringComparison.OrdinalIgnoreCase) ? null : task.Request.Model;
                 if (model is not null)
                 {
                     threadParams["model"] = model;
                 }
 
-                JsonNode? started = await rpc.RequestAsync("thread/start", threadParams, TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
-                task.ThreadId = started?["thread"]?["id"]?.GetValue<string>() ?? throw new AmpleException("AMP5453", "Codex did not start a thread.");
+                task.ThreadId = await rpc.ThreadAsync("thread/start", threadParams, ct).ConfigureAwait(false) ?? throw new AmpleException("AMP5453", "Codex did not start a thread.");
                 task.PendingContext = SessionSummary(task);
             }
             else
             {
                 // a resumed thread must be given the sandbox and the approval policy again: without them Codex uses its own default, which can be read-only ("the filesystem is read-only, I cannot edit the song")
-                JsonObject resume = ModeParameters(task.Mode, task.Request.Kind == "explain", policy, task.Request.Strict);
-                resume["threadId"] = task.ThreadId;
-                resume["cwd"] = task.Workspace;
-                JsonNode? thread = await rpc.RequestAsync("thread/resume", resume, TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
-                task.ThreadId = thread?["thread"]?["id"]?.GetValue<string>() ?? task.ThreadId;
+                JsonObject resume = new() { ["threadId"] = task.ThreadId, ["cwd"] = task.Workspace };
+                task.ThreadId = await rpc.ThreadAsync("thread/resume", resume, ct).ConfigureAwait(false) ?? task.ThreadId;
             }
 
-            ContextTokens[task.ContextToken] = task;
             task.Status = "ready";
             task.Error = null;
             if (finished)
@@ -1926,8 +1925,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 task.StaleFiles.Clear();
                 foreach (string rel in task.Baseline.Keys.ToList())
                 {
-                    string copy = Path.Combine(task.ProjectDir, rel.Replace('/', Path.DirectorySeparatorChar));
-                    task.Baseline[rel] = File.Exists(copy) ? SafeRead(copy) : null;
+                    task.Baseline[rel] = TaskFiles.ProjectText(task, rel);
                 }
 
                 task.PendingContext = await ResumeNoteAsync(task, priorStatus).ConfigureAwait(false);
@@ -1937,6 +1935,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             task.Add("info", fresh
                 ? "A new Codex session started in this working copy. It is told what was asked and what is already changed; your next message goes to it."
                 : ended ? "The Codex conversation was resumed." : "The Codex conversation resumed after the server restart. Unaccepted proposal changes remain in the temporary copy.");
+            if (task.Access!.OwnTools) task.Add("info", OwnToolsOn);
             if (!ended)
             {
                 await BuildProposalAsync(task).ConfigureAwait(false);
@@ -1950,11 +1949,12 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
         catch (Exception ex) when (ex is AmpleException or TimeoutException or IOException or OperationCanceledException)
         {
+            CodexRpc? opened = task.Rpc;
             task.Rpc = null;
             task.Status = finished ? priorStatus : ended ? "ready" : "interrupted";
             task.Error = ended ? null : ex.Message;
             task.Add("error", (fresh ? "Codex could not start a new session. " : "Codex could not resume this thread. ") + "The proposal copy remains available: " + ex.Message);
-            await rpc.DisposeAsync().ConfigureAwait(false);
+            if (opened is not null) await opened.DisposeAsync().ConfigureAwait(false);
             sessionStore.SaveTask(task);
             sessionStore.UpdateTask(task);
             throw;
@@ -2062,7 +2062,36 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 {
                     if (tasks.ContainsKey(saved.Id)) continue;
                     bool interrupted = !saved.Applied && saved.ThreadId.Length > 0 && saved.Status is ("queued" or "preparing" or "running" or "waiting-approval" or "validating" or "ready" or "interrupted");
-                    AiTask task = new() { Id = saved.Id, ProjectId = s.Manifest.Id, SessionId = saved.SessionId, Request = saved.Request, Status = interrupted ? "interrupted" : saved.Status, Created = saved.Created, Identity = saved.Identity, Mode = saved.Mode, Workspace = saved.Workspace, ThreadId = saved.ThreadId, Summary = saved.Summary, Error = saved.Error, BuildStatus = saved.BuildStatus is "pending" or "running" ? "skipped" : saved.BuildStatus, BuildMessage = saved.BuildStatus is "pending" or "running" ? "The build check was interrupted by a server restart. Run it again before accepting." : saved.BuildMessage, OutputSong = saved.OutputSong, Applied = saved.Applied, Stale = saved.Stale, RebaseMessage = saved.RebaseMessage, SkipBuildRequested = saved.SkipBuildRequested, SkipBuildReason = saved.SkipBuildReason, Archived = saved.Archived, BrowserAllowedForTask = saved.BrowserAllowedForTask, BrowserAccessUntil = saved.BrowserAccessUntil };
+                    // an older record names no sign-in: the one it would get now; it is a word, the record can come from anywhere the project does
+                    string lane = saved.Lane is "user" or "project" or "koda" ? saved.Lane : LaneOf(saved.Request.Kind, saved.Identity);
+                    AiTask task = new()
+                    {
+                        Id = saved.Id,
+                        ProjectId = s.Manifest.Id,
+                        SessionId = saved.SessionId,
+                        Request = saved.Request,
+                        Status = interrupted ? "interrupted" : saved.Status,
+                        Created = saved.Created,
+                        Identity = saved.Identity,
+                        Mode = saved.Mode,
+                        Lane = lane,
+                        CodexHome = HomeOfLane(lane),
+                        Workspace = saved.Workspace,
+                        ThreadId = saved.ThreadId,
+                        Summary = saved.Summary,
+                        Error = saved.Error,
+                        BuildStatus = saved.BuildStatus is "pending" or "running" ? "skipped" : saved.BuildStatus,
+                        BuildMessage = saved.BuildStatus is "pending" or "running" ? "The build check was interrupted by a server restart. Run it again before accepting." : saved.BuildMessage,
+                        OutputSong = saved.OutputSong,
+                        Applied = saved.Applied,
+                        Stale = saved.Stale,
+                        RebaseMessage = saved.RebaseMessage,
+                        SkipBuildRequested = saved.SkipBuildRequested,
+                        SkipBuildReason = saved.SkipBuildReason,
+                        Archived = saved.Archived,
+                        BrowserAllowedForTask = saved.BrowserAllowedForTask,
+                        BrowserAccessUntil = saved.BrowserAccessUntil,
+                    };
                     foreach ((string path, string? text) in saved.Baseline) task.Baseline[path] = text;
                     task.Changes.AddRange(saved.Changes);
                     foreach (AiClip restored in saved.Clips)
@@ -2172,16 +2201,12 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         foreach ((string rel, string text) in files)
         {
-            string target = Path.Combine(task.ProjectDir, rel.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            await File.WriteAllTextAsync(target, text, new UTF8Encoding(false), ct).ConfigureAwait(false);
+            TaskFiles.WriteText(task, TaskFiles.InProject(task, rel), text);
             task.Baseline[rel] = text;
         }
 
         // the reference: the language, the sequencer and the blocks, so Codex does not have to guess the syntax
-        string reference = Path.Combine(task.Workspace, "reference");
-        Directory.CreateDirectory(reference);
-        Directory.CreateDirectory(Path.Combine(task.Workspace, "scratch"));   // a place for scripts and temporary files inside the working folder, so nothing asks for permission
+        TaskFiles.MakeFolder(task, TaskFiles.InWork(task, "scratch"));   // a place for scripts and temporary files inside the working folder, so nothing asks for permission
         foreach (string doc in new[] { "language", "sequencer.md", "midi.md", "modules.md", "score-import.md", "ai-access.md", "sound-sources.md" })
         {
             string source = Path.Combine(s.AmpleRoot, "docs", doc);
@@ -2189,26 +2214,38 @@ Answer in English, whatever language the question is in, unless the user asks fo
             {
                 foreach (string f in Directory.EnumerateFiles(source, "*.md"))
                 {
-                    File.Copy(f, Path.Combine(reference, "language-" + Path.GetFileName(f)), true);
+                    TaskFiles.CopyIn(task, f, TaskFiles.InWork(task, "reference/language-" + Path.GetFileName(f)));
                 }
             }
             else if (File.Exists(source))
             {
-                File.Copy(source, Path.Combine(reference, doc), true);
+                TaskFiles.CopyIn(task, source, TaskFiles.InWork(task, "reference/" + doc));
             }
         }
 
-        await File.WriteAllTextAsync(Path.Combine(reference, "blocks.md"), BlockCatalog(), ct).ConfigureAwait(false);
-        string skill = Path.Combine(task.Workspace, ".agents", "skills", "ample");
-        Directory.CreateDirectory(skill);
-        await File.WriteAllTextAsync(Path.Combine(skill, "SKILL.md"), SkillText, ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(task.Workspace, "AGENTS.md"), "# AMPLE task\n\nRead TASK.md, use the skill `ample` and the MCP tools of the server `ample` (ample_project, ample_faer_status, ample_docs, ample_song, ample_block, ample_block_types, ample_file, ample_web_search, ample_web_read, ample_browser_open, ample_browser_show, ample_browser_read, ample_browser_click, ample_browser_type, ample_browser_mouse_move, ample_browser_media_mute, ample_browser_screenshot, ample_browser_network_stats, ample_browser_js). Choose DuckDuckGo for lightweight Instant Answers and Brave for useful full results; avoid redundant searches. Brave is capped at 10 actual API calls per Codex turn; AMPLE provides estimated monthly remaining against 1,000 requests based only on its own API-key requests, not Brave's live balance. Identical Brave query/page results are cached in memory for five minutes only. Use ample_web_read for user-supplied or approved search-result URLs without cookies or JavaScript and without another approval; use Playwright only when the page needs JavaScript or human interaction. Browser tools require owner approval; the browser is headless by default and switches visible for detected manual input, or on ample_browser_show. The owner enters credentials manually. Page JavaScript can trigger page actions and bypass numbered-click purchase blocking; never return credentials, tokens or cookies. Change only files under ./project.\n", ct).ConfigureAwait(false);
+        TaskFiles.WriteText(task, TaskFiles.InWork(task, "reference/blocks.md"), BlockCatalog());
+        TaskFiles.WriteText(task, TaskFiles.InWork(task, ".agents/skills/ample/SKILL.md"), SkillText);
+        string agents =
+            "# AMPLE task\n\nRead TASK.md, use the skill `ample` and the MCP tools of the server `ample` (ample_project, "
+            + "ample_faer_status, ample_docs, ample_song, ample_block, ample_block_types, ample_file, ample_web_search, "
+            + "ample_web_read, ample_browser_open, ample_browser_show, ample_browser_read, ample_browser_click, ample_browser_type, "
+            + "ample_browser_mouse_move, ample_browser_media_mute, ample_browser_screenshot, ample_browser_network_stats, "
+            + "ample_browser_js). Choose DuckDuckGo for lightweight Instant Answers and Brave for useful full results; avoid redundant "
+            + "searches. Brave is capped at 10 actual API calls per Codex turn; AMPLE provides estimated monthly remaining against "
+            + "1,000 requests based only on its own API-key requests, not Brave's live balance. Identical Brave query/page results are "
+            + "cached in memory for five minutes only. Use ample_web_read for user-supplied or approved search-result URLs without "
+            + "cookies or JavaScript and without another approval; use Playwright only when the page needs JavaScript or human "
+            + "interaction. Browser tools require owner approval; the browser is headless by default and switches visible for detected "
+            + "manual input, or on ample_browser_show. The owner enters credentials manually. Page JavaScript can trigger page actions "
+            + "and bypass numbered-click purchase blocking; never return credentials, tokens or cookies. Change only files under "
+            + "./project.\n";
         if (task.Request.Kind == "koda")
         {
-            await File.AppendAllTextAsync(Path.Combine(task.Workspace, "AGENTS.md"), KodaProfile + KodaLanguageText(ProjectFile.Parse(File.ReadAllText(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile))).Settings.Koda.Language), ct).ConfigureAwait(false);
+            agents += KodaProfile + KodaLanguageText(ProjectFile.Parse(File.ReadAllText(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile))).Settings.Koda.Language);
         }
 
-        await File.WriteAllTextAsync(Path.Combine(task.Workspace, "TASK.md"), TaskText(task, files), ct).ConfigureAwait(false);
+        TaskFiles.WriteText(task, TaskFiles.InWork(task, "AGENTS.md"), agents);
+        TaskFiles.WriteText(task, TaskFiles.InWork(task, "TASK.md"), TaskText(task, files));
         task.Add("info", $"Prepared a temporary copy with {files.Count} file(s) in scope. Nothing in the project is changed while Codex works.");
         if (skipped > 0)
         {
@@ -2241,11 +2278,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return System.Text.RegularExpressions.Regex.Replace(result, @"\[([^\]]+)\]\([^)]*\)", "$1", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
-    /// <summary>
-    /// Codex of an AMPLE task works in its own folder with the tools of AMPLE only: it does not drive the owner's browser or desktop (browser use and computer use attach to the browser
-    /// of the owner and show "started debugging this browser"), and it has nothing to do there: AMPLE gives it what it needs.
-    /// </summary>
-    private static readonly string[] NoOutsideControl = ["-c", "features.browser_use=false", "-c", "features.browser_use_external=false", "-c", "features.browser_use_full_cdp_access=false", "-c", "features.computer_use=false"];
+    private const string OwnToolsOn = "The tools of the Codex account itself are on in this conversation: the server policy allows them.";
 
     /// <summary>The arguments that connect Codex to the task-scoped AMPLE MCP server, including its approval-gated actions (the AMPLE command line and task token).</summary>
     private static List<string> McpArguments(AiTask task)
@@ -2491,10 +2524,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
         };
     }
 
-    private async Task RunAsync(AiTask task, AiPolicy policy)
+    private async Task RunAsync(AiTask task)
     {
         StringBuilder rawLog = new();
-        string logFile = Path.Combine(task.Workspace, "rpc.log");
         void Raw(string line)
         {
             lock (rawLog)
@@ -2508,26 +2540,15 @@ Answer in English, whatever language the question is in, unless the user asks fo
             task.Status = "running";
             sessionStore.UpdateTask(task);
             sessionStore.SaveTask(task);
-            string? home = HomeOf(task);
-            List<string> extra = task.Identity == "codex-server" && !policy.AllowInheritance ? ["-c", "project_doc_max_bytes=0", "-c", "features.memories=false"] : [];
-            ContextTokens[task.ContextToken] = task;
-            extra.AddRange(NoOutsideControl);
-            extra.AddRange(McpArguments(task));
-            CodexRpc rpc = CodexRpc.Start(policy.CodexPath, home, task.Workspace, extra, Raw);
-            task.Rpc = rpc;
-            rpc.OnNotification = (method, p) => OnNotification(task, method, p);
-            rpc.OnServerRequest = (method, p) => ServerRequestAsync(task, method, p);
-            await rpc.InitializeAsync(task.Cancel.Token).ConfigureAwait(false);
+            AiPolicy policy = StillAllowed(task);   // as it is now: the task can have waited long since it was asked
+            CodexRpc rpc = await OpenAsync(task, policy, Raw, task.Cancel.Token).ConfigureAwait(false);
             JsonNode? account = await rpc.RequestAsync("account/read", new JsonObject { ["refreshToken"] = false }, TimeSpan.FromSeconds(30), task.Cancel.Token).ConfigureAwait(false);
             if (account?["account"] is null)
             {
                 throw new AmpleException("AMP5452", "Codex is not signed in for this project. Link the account in the project settings.");
             }
 
-            JsonObject threadParams = ModeParameters(task.Mode, task.Request.Kind == "explain", policy, task.Request.Strict);
-            threadParams["cwd"] = task.Workspace;
-            threadParams["developerInstructions"] = Instructions(task);
-            threadParams["ephemeral"] = false;
+            JsonObject threadParams = new() { ["cwd"] = task.Workspace, ["developerInstructions"] = Instructions(task), ["ephemeral"] = false };
             string? model = task.Request.Model is null ? policy.ModelToUse : string.Equals(task.Request.Model, "default", StringComparison.OrdinalIgnoreCase) ? null : task.Request.Model;
             if (model is not null)
             {
@@ -2535,7 +2556,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             }
 
             // Koda "hanging around": the new question goes into the Codex conversation of the earlier one, so "do that twice" or "undo it" is understood; if that thread cannot be opened a fresh one starts
-            JsonNode? thread = null;
+            string? thread = null;
             if (task.Request.Kind == "koda" && !string.IsNullOrWhiteSpace(task.Request.ContinueFrom) && tasks.TryGetValue(task.Request.ContinueFrom, out AiTask? before) && before.Request.Kind == "koda" && before.Key == task.Key && before.ThreadId.Length > 0)
             {
                 try
@@ -2549,7 +2570,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
                         try { await stale.DisposeAsync().ConfigureAwait(false); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { /* gone anyway */ }
                     }
 
-                    thread = await rpc.RequestAsync("thread/resume", new JsonObject { ["threadId"] = before.ThreadId, ["cwd"] = task.Workspace, ["developerInstructions"] = threadParams["developerInstructions"]?.DeepClone(), ["approvalPolicy"] = threadParams["approvalPolicy"]?.DeepClone(), ["sandbox"] = threadParams["sandbox"]?.DeepClone() }, TimeSpan.FromSeconds(60), task.Cancel.Token).ConfigureAwait(false);
+                    JsonObject resume = new()
+                    {
+                        ["threadId"] = before.ThreadId,
+                        ["cwd"] = task.Workspace,
+                        ["developerInstructions"] = threadParams["developerInstructions"]?.DeepClone(),
+                    };
+                    thread = await rpc.ThreadAsync("thread/resume", resume, task.Cancel.Token).ConfigureAwait(false);
                     task.Add("info", "Koda went on in the Codex conversation of the earlier question.");
                 }
                 catch (AmpleException)
@@ -2558,14 +2585,18 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 }
             }
 
-            thread ??= await rpc.RequestAsync("thread/start", threadParams, TimeSpan.FromSeconds(60), task.Cancel.Token).ConfigureAwait(false);
-            task.ThreadId = thread?["thread"]?["id"]?.GetValue<string>() ?? throw new AmpleException("AMP5453", "Codex did not start a thread.");
+            task.ThreadId = thread ?? await rpc.ThreadAsync("thread/start", threadParams, task.Cancel.Token).ConfigureAwait(false)
+                ?? throw new AmpleException("AMP5453", "Codex did not start a thread.");
             sessionStore.SaveTask(task);
             task.Add("info", $"Codex started ({task.Identity}, {ModeLabel(task.Mode)}).");
-            string failure = await TurnAsync(task, "Do the task described in TASK.md: " + task.Request.Prompt.Trim() + (task.Request.Kind == "koda" ? $"\n(The song of this task is `{task.Request.Song}`: read it with ample_song or ample_file, location project (the default) and exactly that path.)" : string.Empty) + AttachHums(task, task.Request.Hums) + OfferFiles(task, task.Request.Offered) + AttachFiles(task, task.Request.Attachments) + AttachMemory(task), policy).ConfigureAwait(false);
+            if (task.Access!.OwnTools) task.Add("info", OwnToolsOn);
+            string song = task.Request.Kind != "koda" ? string.Empty
+                : $"\n(The song of this task is `{task.Request.Song}`: read it with ample_song or ample_file, location project (the default) and exactly that path.)";
+            string attached = AttachHums(task, task.Request.Hums) + OfferFiles(task, task.Request.Offered) + AttachFiles(task, task.Request.Attachments) + AttachMemory(task);
+            string failure = await TurnAsync(task, "Do the task described in TASK.md: " + task.Request.Prompt.Trim() + song + attached).ConfigureAwait(false);
             if (failure.Length == 0)
             {
-                failure = await RepairAsync(task, policy).ConfigureAwait(false);
+                failure = await RepairAsync(task).ConfigureAwait(false);
             }
 
             if (failure.Length > 0)
@@ -2604,7 +2635,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 ContextTokens.TryRemove(task.ContextToken, out AiTask? _);
             }
 
-            try { lock (rawLog) { File.WriteAllText(logFile, rawLog.ToString()); } } catch (IOException) { /* the log is only for diagnosing */ }
+            try
+            {
+                lock (rawLog) { TaskFiles.WriteText(task, TaskFiles.InWork(task, "rpc.log"), rawLog.ToString()); }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
+            {
+                // the log is only for diagnosing
+            }
         }
 
         try
@@ -2749,6 +2787,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
         catch (AmpleException ex) when (ex.Message.Contains("no active turn", StringComparison.OrdinalIgnoreCase))
         {
+            if (task.Rpc!.Access?.Tightened(AccessOf(task, AiPolicy.Read())) == true)
+            {
+                // a new turn would run in the old process: the turn counts as ended, and the next one starts in a stricter process
+                task.Add("warn", "Codex had stopped without finishing, and the server policy became stricter meanwhile. What it made so far is kept.");
+                task.TurnDone?.TrySetResult(string.Empty);
+                return;
+            }
+
             try
             {
                 task.BraveSearchCount = 0;
@@ -2774,22 +2820,33 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// </summary>
     internal static void BeginTurnReads(AiTask task) => task.ReadCache.Clear();
 
-    private static async Task<string> TurnAsync(AiTask task, string text, AiPolicy policy)
+    private async Task<string> TurnAsync(AiTask task, string text)
     {
+        AiPolicy policy = await RenewAsync(task, task.Cancel.Token).ConfigureAwait(false);
         BeginTurnReads(task);
-        task.TurnActive = true;
+        task.AccessStopped = false;
+        task.StopWanted = false;
+        lock (task.QueuedMessages)
+        {
+            task.TurnId = string.Empty;   // a message is kept until Codex says which turn it began
+            task.TurnActive = true;
+        }
+
         try
         {
             return await TurnCoreAsync(task, text, policy).ConfigureAwait(false);
         }
         finally
         {
-            task.TurnActive = false;
-            task.PostTurn = true;
+            lock (task.QueuedMessages)
+            {
+                task.TurnActive = false;
+                task.PostTurn = true;
+            }
         }
     }
 
-    private static async Task<string> TurnCoreAsync(AiTask task, string text, AiPolicy policy)
+    private async Task<string> TurnCoreAsync(AiTask task, string text, AiPolicy policy)
     {
         if (task.PendingContext.Length > 0)
         {
@@ -2802,15 +2859,26 @@ Answer in English, whatever language the question is in, unless the user asks fo
         task.Reasoning.Clear();
         task.BraveSearchCount = 0;
         JsonNode? started = await task.Rpc!.RequestAsync("turn/start", new JsonObject { ["threadId"] = task.ThreadId, ["input"] = InputOf(task, text + Delivery), ["effort"] = EffortOf(task, policy), ["model"] = task.ModelNow is { Length: > 0 } nowModel && !string.Equals(nowModel, "default", StringComparison.OrdinalIgnoreCase) ? nowModel : null, ["summary"] = "auto" }, TimeSpan.FromSeconds(60), task.Cancel.Token).ConfigureAwait(false);
-        task.TurnId = started?["turn"]?["id"]?.GetValue<string>() ?? string.Empty;
+        string kept;
+        lock (task.QueuedMessages)
+        {
+            task.TurnId = started?["turn"]?["id"]?.GetValue<string>() ?? string.Empty;
+            kept = task.TurnId.Length > 0 ? TakeKept(task) : string.Empty;   // what was written while the turn began goes to it now
+        }
+
+        if (kept.Length > 0) await SteerAsync(task, kept).ConfigureAwait(false);
+        if (task.StopWanted) InterruptTask(task.Id);
         task.LastNotification = DateTimeOffset.UtcNow;
         while (true)
         {
             task.Cancel.Token.ThrowIfCancellationRequested();
-            Task finished = await Task.WhenAny(task.TurnDone.Task, Task.Delay(TimeSpan.FromSeconds(30), task.Cancel.Token)).ConfigureAwait(false);
-            if (finished == task.TurnDone.Task)
+            CodexTurnEnd end = await task.Rpc!.WaitTurnAsync(
+                task.TurnDone.Task, () => AccessOf(task, AiPolicy.Read()), AccessLook, TimeSpan.FromSeconds(30), (task.ThreadId, task.TurnId), task.Cancel.Token).ConfigureAwait(false);
+            if (end == CodexTurnEnd.Done) break;
+            if (end == CodexTurnEnd.Revoked)
             {
-                break;
+                StoppedByPolicy(task);
+                return string.Empty;
             }
 
             // Codex has said nothing for a long time and nobody is asked anything: ask whether the turn is still there, and start a new one when it is gone
@@ -2828,10 +2896,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>
     /// Codex has answered; AMPLE looks at the song it left: errors or warnings that the song did not have before are sent back to Codex to fix (at most twice), so that what reaches the user does not come with new problems.
     /// </summary>
-    private async Task<string> RepairAsync(AiTask task, AiPolicy policy)
+    private async Task<string> RepairAsync(AiTask task)
     {
         task.Repairs = 0;
-        while (task.Request.Kind != "explain" && task.Repairs < 2)
+        while (!task.AccessStopped && task.Request.Kind != "explain" && task.Repairs < 2)
         {
             List<string> problems = NewProblems(task);
             if (problems.Count == 0)
@@ -2841,7 +2909,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
             task.Repairs++;
             task.Add("warn", $"AMPLE found {problems.Count} new problem(s) in the proposal and sends Codex back to fix them (round {task.Repairs} of 2).");
-            string failure = await TurnAsync(task, "AMPLE checked your result and found problems that were not there before (the format of a file, or errors and warnings of the song). Fix them, keep the rest as it is, and run ample_check again:\n- " + string.Join("\n- ", problems.Take(12)), policy).ConfigureAwait(false);
+            const string Found = "AMPLE checked your result and found problems that were not there before (the format of a file, or errors and warnings of the song). "
+                + "Fix them, keep the rest as it is, and run ample_check again:\n- ";
+            string failure = await RepairTurnAsync(task, Found + string.Join("\n- ", problems.Take(12))).ConfigureAwait(false);
             if (failure.Length > 0)
             {
                 return failure;
@@ -2851,7 +2921,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         // the last gate: does it build? Only a proposal that builds is handed in; when it does not, Codex gets why, block by block, with hints.
         // Koda is not held up by it: a small change would wait for a render of the whole song (minutes for a long one); the preview of a draft builds when the user asks for it
         task.BuildRepairs = 0;
-        while (!task.SkipBuildRequested && task.Request.Kind is not ("explain" or "koda") && task.BuildRepairs < 1 && NewProblems(task).Count == 0)
+        while (!task.AccessStopped && !task.SkipBuildRequested && task.Request.Kind is not ("explain" or "koda") && task.BuildRepairs < 1 && NewProblems(task).Count == 0)
         {
             await BuildProposalAsync(task, keepStatus: true).ConfigureAwait(false);
             if (task.Changes.Count == 0)
@@ -2871,7 +2941,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
             task.BuildRepairs++;
             task.Add("warn", "The proposal does not build: Codex gets the details and is sent back to fix it.");
-            string failure = await TurnAsync(task, "AMPLE built your proposal and it does not build. Here is why, block by block (with hints and the text of the block). Fix it with ample_edit, keep the rest as it is, then run ample_check and, if the sound can change, ample_build or ample_listen:\n" + BuildFailureText(task), policy).ConfigureAwait(false);
+            const string Broken = "AMPLE built your proposal and it does not build. Here is why, block by block (with hints and the text of the block). Fix it with ample_edit, "
+                + "keep the rest as it is, then run ample_check and, if the sound can change, ample_build or ample_listen:\n";
+            string failure = await RepairTurnAsync(task, Broken + BuildFailureText(task)).ConfigureAwait(false);
             if (failure.Length > 0)
             {
                 return failure;
@@ -2907,9 +2979,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return text.Length > 0 ? text.ToString() : (task.BuildMessage.Length > 0 ? task.BuildMessage : "(no detail)");
     }
 
-    private Dictionary<string, string> ProblemsOf(AiTask task, string text)
+    // root: a snapshot of the proposal, so no file is read by name from the folder where Codex works
+    private Dictionary<string, string> ProblemsOf(string root, string text)
     {
-        string root = Path.Combine(task.Workspace, "project");
         AmpleDocument doc = s.Modules(root).ParseExpanded(text, s.Spec);
         Dictionary<string, string> found = new(StringComparer.Ordinal);
         foreach (Diagnostic d in doc.Diagnostics.Where(d => d.Severity is Severity.Error or Severity.Warning))
@@ -2931,7 +3003,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
                     foreach (string folder in new[] { root, s.Root })
                     {
                         string full = Path.GetFullPath(Path.Combine(folder, seqFile));
-                        if (Ample.Audio.IO.ProjectPath.IsInside(Path.GetFullPath(folder), full) && File.Exists(full))   // whole folder names: "<folder>-x" is not inside "<folder>"
+                        // whole folder names: "<folder>-x" is not inside "<folder>"
+                        if (Ample.Audio.IO.ProjectPath.IsInside(Path.GetFullPath(folder), full) && File.Exists(full))
                         {
                             SequenceFile.Parse(File.ReadAllText(full)).ParseLanes(lanesText);
                             break;
@@ -3001,7 +3074,6 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>The errors and warnings of the song in the temporary copy that the song did not have at the start.</summary>
     private List<string> NewProblems(AiTask task, string? path = null)
     {
-        string root = Path.GetFullPath(task.ProjectDir) + Path.DirectorySeparatorChar;
         List<string> files = [];
         if (!string.IsNullOrWhiteSpace(path))
         {
@@ -3011,11 +3083,11 @@ Answer in English, whatever language the question is in, unless the user asks fo
         else
         {
             // no file named: every file that was changed or added (a song, a sequence, a JSON file...)
-            foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
+            foreach (string f in TaskFiles.ProjectFiles(task))
             {
                 string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
-                if (!rel.StartsWith(".ample/", StringComparison.Ordinal) && (!task.Baseline.TryGetValue(rel, out string? was) || was != SafeRead(f)))
+                if (!rel.StartsWith(".ample/", StringComparison.Ordinal) && (!task.Baseline.TryGetValue(rel, out string? was) || was != SafeRead(task, f)))
                 {
                     files.Add(rel);
                 }
@@ -3023,23 +3095,18 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
 
         List<string> found = [];
+        using TaskFiles.PrivateFolder copy = TaskFiles.Snapshot(task);
         foreach (string rel in files.Distinct(StringComparer.Ordinal))
         {
-            string file = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
-            if (!file.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
-            {
-                continue;
-            }
-
-            string text = SafeRead(file);
+            if (TaskFiles.ProjectText(task, rel) is not { } text) continue;
             task.Baseline.TryGetValue(rel, out string? before);
             string ext = Path.GetExtension(rel).ToLowerInvariant();
             try
             {
                 if (ext == ".amplet")
                 {
-                    Dictionary<string, string> was = before is null ? [] : ProblemsOf(task, before);
-                    found.AddRange(ProblemsOf(task, text).Where(p => !was.ContainsKey(p.Key)).Select(p => (files.Count > 1 ? rel + ": " : string.Empty) + p.Value));
+                    Dictionary<string, string> was = before is null ? [] : ProblemsOf(copy.Root, before);
+                    found.AddRange(ProblemsOf(copy.Root, text).Where(p => !was.ContainsKey(p.Key)).Select(p => (files.Count > 1 ? rel + ": " : string.Empty) + p.Value));
                 }
                 else if (ext is ".seq" or ".ampleseq")
                 {
@@ -3067,13 +3134,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return [.. found.Order(StringComparer.Ordinal)];
     }
 
-    private static string SafeRead(string file)
+    private static string SafeRead(AiTask task, string file)
     {
         try
         {
-            return new FileInfo(file).Length <= 2_000_000 ? File.ReadAllText(file) : string.Empty;
+            return TaskFiles.ReadText(task, file) ?? string.Empty;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or AmpleException)
         {
             return string.Empty;
         }
@@ -3120,26 +3187,24 @@ Answer in English, whatever language the question is in, unless the user asks fo
             rel = rel[8..];
         }
 
-        string root = Path.GetFullPath(Path.Combine(task.Workspace, "project")) + Path.DirectorySeparatorChar;
-        string file = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
-        if (!file.StartsWith(root, StringComparison.OrdinalIgnoreCase) || ProjectPath.IsPrivate(rel))
-        {
-            throw new AmpleException("AMP5458", $"{rel} is not a file of the proposal that can be edited.");
-        }
+        string file;
+        try { file = TaskFiles.InProject(task, rel); }
+        catch (AmpleException ex) { throw new AmpleException("AMP5458", $"{rel} is not a file of the proposal that can be edited. {ex.Message}"); }
 
         if (!body.TryGetProperty("edits", out JsonElement list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
         {
             throw new AmpleException("AMP5285", "give 'edits': a list like [{\"op\":\"set_param\",\"block\":\"band\",\"name\":\"gains\",\"value\":\"-5 -8\"}].");
         }
 
-        bool staged = File.Exists(file);
+        string? stagedText = TaskFiles.ReadText(task, file);
+        bool staged = stagedText is not null;
+        if (!staged && File.Exists(file)) throw new AmpleException("AMP5458", $"{rel} is too large to edit (at most 2 MB).");
         string live = ProjectPath.Resolve(s.Fs, s.Root, rel);
         bool existing = !staged && File.Exists(live);
-        string before = staged ? File.ReadAllText(file) : existing ? File.ReadAllText(live) : string.Empty;
+        string before = staged ? stagedText! : existing ? File.ReadAllText(live) : string.Empty;
         AiEdit.Result result = AiEdit.Apply(before, JsonNode.Parse(list.GetRawText())!.AsArray(), s.Spec, s.Root);
         if (existing) task.Baseline.TryAdd(rel, before);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, result.Text, new UTF8Encoding(false));
+        TaskFiles.WriteText(task, file, result.Text);
         if (body.TryGetProperty("why", out JsonElement whyNode) && whyNode.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(whyNode.GetString()))
         {
             string why = whyNode.GetString()!.Trim();
@@ -3170,11 +3235,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (!extensions.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase) || !extensions.Contains(Path.GetExtension(destination), StringComparer.OrdinalIgnoreCase)) throw new AmpleException("AMP5458", "Only proposal text files can be moved.");
         if (workspaceSource && source != Path.GetFileName(source)) throw new AmpleException("AMP5458", "Workspace recovery accepts only a text file at the workspace root.");
         if (ProjectPath.IsPrivate(source) || ProjectPath.IsPrivate(destination)) throw new AmpleException("AMP5458", "Internal project files cannot be moved.");
-        string from = Ample.Audio.Engine.EngineFiles.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
-        string to = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, destination);
+        string from = (workspaceSource ? TaskFiles.InWork(task, source) : TaskFiles.InProject(task, source));
+        string to = TaskFiles.InProject(task, destination);
         if (!File.Exists(from) || File.Exists(to)) throw new AmpleException("AMP5458", "Source must exist and destination must not exist; no overwrite is allowed.");
-        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-        File.Move(from, to);
+        TaskFiles.Move(task, from, to);
         task.LastActive = DateTimeOffset.UtcNow;
         task.Add("file", $"moved proposal text file to {destination}");
         return new JsonObject { ["ok"] = true, ["path"] = destination, ["note"] = "Moved only in the staged proposal. Run ample_check; the owner reviews project changes at Accept." };
@@ -3224,20 +3288,29 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (name.Length == 0) throw new AmpleException("AMP5458", "Give source: an audio file of the project, or workspace/<path> for a fetched preview.");
         if (!SampleSourceExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)) throw new AmpleException("AMP5458", "The source must be an audio file (wav, mp3, flac, ogg, aiff or m4a).");
         if (ProjectPath.IsPrivate(name)) throw new AmpleException("AMP5458", "Internal project files cannot be analysed.");
-        string from = Ample.Audio.Engine.EngineFiles.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, name);
+        string from = (workspaceSource ? TaskFiles.InWork(task, name) : TaskFiles.InProject(task, name));
+        bool fromLive = false;
         if (!workspaceSource && !File.Exists(from) && liveRoot is not null)
         {
             string live = ProjectPath.Resolve(new PhysicalFileSystem(), liveRoot, name);
-            if (File.Exists(live)) from = live;
+            if (File.Exists(live)) (from, fromLive) = (live, true);
         }
 
         if (!File.Exists(from)) throw new AmpleException("AMP5458", $"There is no audio file '{source}' (check the path with ample_project, or use workspace/<path> for a fetched preview).");
         if (new FileInfo(from).Length > 200L * 1024 * 1024) throw new AmpleException("AMP5458", "That file is larger than 200 MB; cut it first.");
-        byte[] wav = SampleSetTools.ReadAsWav(from);
+        byte[] wav = SourceWav(task, from, fromLive);
         JsonObject result = AudioAnalyzer.Analyze(SampleSet.ReadWav(wav, 44100), 44100);
         result["source"] = source;
         task.LastActive = DateTimeOffset.UtcNow;
         return result;
+    }
+
+    // the audio reader (and ffmpeg behind it) takes a path: a file of the working folder is copied out of it first
+    private static byte[] SourceWav(AiTask task, string from, bool fromLive)
+    {
+        if (fromLive) return SampleSetTools.ReadAsWav(from);
+        using TaskFiles.PrivateFolder copy = TaskFiles.Copy(task, from);
+        return SampleSetTools.ReadAsWav(copy.File);
     }
 
     /// <summary>GN01: euclidean rhythms, grooves, arpeggios, basslines and fills from a small query (deterministic, with a seed). Read-only.</summary>
@@ -3268,20 +3341,28 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase)) rel = rel[8..];
         if (rel.Length == 0)
         {
-            string? changed = Ample.Audio.IO.LinkWalk.Files(task.ProjectDir, "*.amplet")
+            string? changed = TaskFiles.ProjectFiles(task, "*.amplet")
                 .Select(f => Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/'))
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
-                .FirstOrDefault(f => !f.StartsWith(".ample/", StringComparison.Ordinal) && (!task.Baseline.TryGetValue(f, out string? was) || was != SafeRead(Path.Combine(task.ProjectDir, f))));
+                .FirstOrDefault(f => !f.StartsWith(".ample/", StringComparison.Ordinal)
+                    && (!task.Baseline.TryGetValue(f, out string? was) || was != TaskFiles.ProjectText(task, f)));
             rel = changed ?? throw new AmpleException("AMP5458", "Give path: the song (.amplet) to look at.");
         }
 
-        string file = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, rel);
+        string file = TaskFiles.InProject(task, rel);
         if (!File.Exists(file)) throw new AmpleException("AMP5458", $"There is no song '{rel}' in the proposal (check the path with ample_project).");
-        string root = Path.Combine(task.Workspace, "project");
-        AmpleDocument doc = s.Modules(root).ParseExpanded(File.ReadAllText(file), s.Spec);
+        AmpleDocument doc = ParseProposal(task, file, rel);
         JsonObject result = ArrangementLint.Lint(doc);
         result["path"] = rel;
         return result;
+    }
+
+    // a song of the proposal with everything it names, read from a copy that Codex cannot change meanwhile
+    private AmpleDocument ParseProposal(AiTask task, string file, string shown)
+    {
+        string text = TaskFiles.ReadText(task, file) ?? throw new AmpleException("AMP5458", $"The song '{shown}' cannot be read, or is larger than 2 MB.");
+        using TaskFiles.PrivateFolder copy = TaskFiles.Snapshot(task);
+        return s.Modules(copy.Root).ParseExpanded(text, s.Spec);
     }
 
     private static readonly string[] SampleSourceExtensions = [".wav", ".mp3", ".flac", ".ogg", ".aif", ".aiff", ".m4a"];
@@ -3301,31 +3382,31 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (!SampleSourceExtensions.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase)) throw new AmpleException("AMP5458", "The source must be an audio file (wav, mp3, flac, ogg, aiff or m4a).");
         if (!string.Equals(Path.GetExtension(destination), ".wav", StringComparison.OrdinalIgnoreCase) || !destination.Contains('/', StringComparison.Ordinal)) throw new AmpleException("AMP5458", "The destination must be a .wav inside a folder of the project, for example samples/campfire/c4.wav (the folder is the sample set).");
         if (ProjectPath.IsPrivate(source) || ProjectPath.IsPrivate(destination)) throw new AmpleException("AMP5458", "Internal project files cannot be used.");
-        string from = Ample.Audio.Engine.EngineFiles.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
+        string from = (workspaceSource ? TaskFiles.InWork(task, source) : TaskFiles.InProject(task, source));
+        bool fromLive = false;
         if (!workspaceSource && !File.Exists(from) && liveRoot is not null)
         {
             string live = ProjectPath.Resolve(new PhysicalFileSystem(), liveRoot, source);
-            if (File.Exists(live)) from = live;
+            if (File.Exists(live)) (from, fromLive) = (live, true);
         }
 
-        string to = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, destination);
+        string to = TaskFiles.InProject(task, destination);
         if (!File.Exists(from)) throw new AmpleException("AMP5458", $"There is no audio file '{source}' to use (check the path with ample_project, or use workspace/<path> for a fetched preview).");
         if (File.Exists(to)) throw new AmpleException("AMP5458", $"The destination '{destination}' already exists in the proposal; no overwrite is allowed. Use another name (a layer is name_v2_r1.wav).");
-        byte[] wav = SampleSetTools.ReadAsWav(from);
-        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-        File.WriteAllBytes(to, wav);
+        byte[] wav = SourceWav(task, from, fromLive);
+        TaskFiles.WriteBytes(task, to, wav, overwrite: false);
         JsonObject result = new() { ["ok"] = true, ["path"] = destination, ["bytes"] = wav.Length };
         bool wantLoop = body.TryGetProperty("loop", out JsonElement loopEl) && loopEl.ValueKind == JsonValueKind.True;
         JsonElement? envelope = body.TryGetProperty("envelope", out JsonElement envEl) && envEl.ValueKind == JsonValueKind.Object ? envEl : null;
         if (wantLoop || envelope is not null)
         {
             string folder = destination[..destination.LastIndexOf('/')];
-            string settingsPath = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, folder + "/" + SampleSet.SettingsFile);
+            string settingsPath = TaskFiles.InProject(task, folder + "/" + SampleSet.SettingsFile);
             string? liveSettings = liveRoot is null ? null : ProjectPath.Resolve(new PhysicalFileSystem(), liveRoot, folder + "/" + SampleSet.SettingsFile);
-            string existing = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : liveSettings is not null && File.Exists(liveSettings) ? File.ReadAllText(liveSettings) : string.Empty;
+            string existing = TaskFiles.ReadText(task, settingsPath) is { } staged ? staged : liveSettings is not null && File.Exists(liveSettings) ? File.ReadAllText(liveSettings) : string.Empty;
             LoopPoints? loop = wantLoop ? SampleSetTools.FindLoop(wav) : null;
             string baseName = SampleName.Parse(Path.GetFileNameWithoutExtension(destination).ToLowerInvariant()).Base;
-            File.WriteAllText(settingsPath, SampleSetTools.MergeSettings(existing, baseName, loop, envelope));
+            TaskFiles.WriteText(task, settingsPath, SampleSetTools.MergeSettings(existing, baseName, loop, envelope));
             if (wantLoop) result["loop"] = loop is null ? new JsonObject { ["found"] = false, ["note"] = "The sample is too short or has no matching stretch: it plays as a one-shot." } : new JsonObject { ["found"] = true, ["start"] = loop.Start, ["end"] = loop.End, ["crossfade"] = loop.Crossfade, ["quality"] = loop.Quality, ["name"] = baseName };
             if (envelope is not null) result["envelope"] = JsonNode.Parse(envelope.Value.GetRawText());
             result["settings"] = folder + "/" + SampleSet.SettingsFile;
@@ -3366,21 +3447,19 @@ Answer in English, whatever language the question is in, unless the user asks fo
         string[] extensions = workspaceSource ? CopyableAssetExtensions : CopyableTextExtensions;
         if (!extensions.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase) || !extensions.Contains(Path.GetExtension(destination), StringComparer.OrdinalIgnoreCase)) throw new AmpleException("AMP5458", workspaceSource ? "Only an image, PDF, text file, MIDI or MusicXML score or MP3 audio preview fetched by AMPLE can be staged this way. A fetched score is staged into the project (for example scores/<name>.mid) and then read with ample_import_score." : "Only proposal text files can be copied.");
         if (ProjectPath.IsPrivate(source) || ProjectPath.IsPrivate(destination)) throw new AmpleException("AMP5458", "Internal project files cannot be copied.");
-        string from = Ample.Audio.Engine.EngineFiles.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
+        string from = (workspaceSource ? TaskFiles.InWork(task, source) : TaskFiles.InProject(task, source));
         // a file the task did not stage (a linked sequence of a scope-file task) is copied from the project as it is now
+        bool fromLive = false;
         if (!workspaceSource && !File.Exists(from) && liveRoot is not null)
         {
             string live = ProjectPath.Resolve(new PhysicalFileSystem(), liveRoot, source);
-            if (File.Exists(live)) from = live;
+            if (File.Exists(live)) (from, fromLive) = (live, true);
         }
 
-        string to = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, destination);
+        string to = TaskFiles.InProject(task, destination);
         if (!File.Exists(from)) throw new AmpleException("AMP5458", $"There is no source file '{source}' in the project to copy (check the path with ample_project).");
-        // the working folder is written by the assistant (its sandbox may make a link there); the server follows a link with the rights of the server, so a link is never copied
-        if (workspaceSource && HasLink(task.Workspace, from)) throw new AmpleException("AMP5458", $"'{source}' is, or lies inside, a link; links are not copied.");
         if (File.Exists(to)) throw new AmpleException("AMP5458", $"The destination '{destination}' already exists in the proposal; no overwrite is allowed. Use it, change it with ample_edit, or give another name.");
-        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-        File.Copy(from, to);
+        using (FileStream input = fromLive ? File.OpenRead(from) : TaskFiles.Open(task, from)) TaskFiles.Write(task, to, input, overwrite: false);
         task.LastActive = DateTimeOffset.UtcNow;
         task.Add("file", workspaceSource ? $"staged the fetched file {source} into the proposal as {destination}" : $"copied proposal text file {source} to {destination}");
         return new JsonObject { ["ok"] = true, ["path"] = destination, ["note"] = "Copied only in the staged proposal, with its full content. Point whatever should use the copy at it, run ample_check; the owner reviews project changes at Accept." };
@@ -3404,20 +3483,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (location == "work")
         {
             if (Path.GetFileName(rel).Equals("rpc.log", StringComparison.OrdinalIgnoreCase) || rel.Split('/').Any(x => x.Length > 0 && x[0] == '.') || !WorkTextExtensions.Contains(Path.GetExtension(rel), StringComparer.OrdinalIgnoreCase)) return null;
-            string workFile = Ample.Audio.Engine.EngineFiles.Resolve(task.Workspace, rel);
+            string workFile = TaskFiles.InWork(task, rel);
             // the copy of the project files is in the folder project/: a path as the song names it (without project/) is read from there
             if (!File.Exists(workFile) && !rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase))
             {
-                string underProject = Ample.Audio.Engine.EngineFiles.Resolve(task.Workspace, "project/" + rel);
+                string underProject = TaskFiles.InWork(task, "project/" + rel);
                 if (File.Exists(underProject)) workFile = underProject;
             }
-            string current = Path.GetFullPath(task.Workspace);
-            foreach (string part in Path.GetRelativePath(current, workFile).Split(Path.DirectorySeparatorChar))
-            {
-                current = Path.Combine(current, part);
-                if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return null;
-            }
-            return File.Exists(workFile) && new FileInfo(workFile).Length <= 2_000_000 ? File.ReadAllText(workFile) : null;
+            return TaskFiles.ReadText(task, workFile);
         }
         if (location != "project") throw new AmpleException("AMP5285", "Location must be project or work.");
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase))
@@ -3425,9 +3498,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
             rel = rel[8..];
         }
 
-        string root = Path.GetFullPath(task.ProjectDir) + Path.DirectorySeparatorChar;
-        string file = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
-        return file.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(file) && new FileInfo(file).Length <= 2_000_000 ? File.ReadAllText(file) : null;
+        // a refused path (a link, the private folder, "..") reads as no staged file, as before; the reader of the project itself has its own check
+        return TaskFiles.ProjectText(task, rel);
     }
 
     public static string? ContextText(string token, string path, string location)
@@ -3724,11 +3796,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 path = "samples/offered/" + Path.GetFileNameWithoutExtension(name) + "-" + id[..4] + ".wav";
             }
 
-            foreach (string target in new[] { Path.Combine(task.ProjectDir, path.Replace('/', Path.DirectorySeparatorChar)), Path.Combine(task.Workspace, "assets", "offered", Path.GetFileName(path)) })
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(file, target, true);
-            }
+            TaskFiles.CopyIn(task, file, TaskFiles.InProject(task, path));
+            TaskFiles.CopyIn(task, file, TaskFiles.InWork(task, "assets/offered/" + Path.GetFileName(path)));
 
             double seconds = HumTranscriber.Facts(File.ReadAllBytes(file))["seconds"]?.GetValue<double>() ?? 0;
             task.Offered.Add(new OfferedFile { Id = id, Name = name, ProjectPath = path, Size = new FileInfo(file).Length, Seconds = seconds });
@@ -3751,7 +3820,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         foreach (OfferedFile o in task.Offered)
         {
             JsonObject facts = [];
-            try { facts = HumTranscriber.Facts(File.ReadAllBytes(Path.Combine(task.ProjectDir, o.ProjectPath.Replace('/', Path.DirectorySeparatorChar)))); }
+            try { facts = HumTranscriber.Facts(TaskFiles.ReadBytes(task, TaskFiles.InProject(task, o.ProjectPath), max: 60_000_000)); }
             catch (Exception ex) when (ex is AmpleException or IOException) { facts["note"] = "could not be read: " + ex.Message; }
             facts["id"] = o.Id;
             facts["projectPath"] = o.ProjectPath;
@@ -3764,7 +3833,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
     private static bool ProposalUses(AiTask task, OfferedFile o)
     {
-        foreach (string f in Directory.Exists(task.ProjectDir) ? Ample.Audio.IO.LinkWalk.Files(task.ProjectDir) : [])
+        foreach (string f in Directory.Exists(task.ProjectDir) ? TaskFiles.ProjectFiles(task) : [])
         {
             string rel = Path.GetRelativePath(task.ProjectDir, f).Replace(Path.DirectorySeparatorChar, '/');
             if (rel.StartsWith("samples/offered/", StringComparison.Ordinal) || ProjectPath.IsPrivate(rel))
@@ -3772,7 +3841,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 continue;
             }
 
-            string text = SafeRead(f);
+            string text = SafeRead(task, f);
             if (text.Contains(o.ProjectPath, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -3801,18 +3870,18 @@ Answer in English, whatever language the question is in, unless the user asks fo
             return found;   // a task that has no working copy has nothing staged
         }
 
-        foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
+        foreach (string f in TaskFiles.ProjectFiles(task))
         {
             string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
             if (ProjectPath.IsPrivate(rel) || rel.StartsWith("samples/offered/", StringComparison.Ordinal) || offered.Contains(rel) || File.Exists(ProjectPath.Resolve(s.Fs, s.Root, rel))) continue;
             // the assistant writes in this folder: a link in it (to a file or a folder elsewhere) is not a file of the proposal, Accept would copy what it points at into the project
-            if (HasLink(task.ProjectDir, f)) continue;
-            FileInfo info = new(f);
-            bool binary = info.Length > 2_000_000;
-            if (!binary && info.Length > 0)
+            if (HasLink(task.Workspace, f)) continue;
+            using FileStream stream = TaskFiles.Open(task, f);
+            bool binary = stream.Length > 2_000_000;
+            if (!binary && stream.Length > 0)
             {
-                byte[] head = new byte[(int)Math.Min(8192, info.Length)];
-                using (FileStream stream = File.OpenRead(f)) stream.ReadExactly(head);
+                byte[] head = new byte[(int)Math.Min(8192, stream.Length)];
+                stream.ReadExactly(head);
                 binary = Array.IndexOf(head, (byte)0) >= 0;
             }
 
@@ -3828,7 +3897,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         [.. task.Changes.Where(c => c.After is null || c.Status == "deleted").Select(c => c.Path)];
 
     private static string StagedSignature(AiTask task, IEnumerable<string> staged) =>
-        string.Concat(staged.Select(r => "|" + r + ":" + new FileInfo(Path.Combine(task.ProjectDir, r.Replace('/', Path.DirectorySeparatorChar))).Length));
+        string.Concat(staged.Select(r => "|" + r + ":" + new FileInfo(TaskFiles.InProject(task, r)).Length));
 
     /// <summary>Makes the folders of the staged binaries real folders of the stage (like the audio of a clip), so that copying a file never writes into a linked folder of the real project.</summary>
     private static void AddStagedBinaryFolders(Dictionary<string, string> proposed, IEnumerable<string> staged)
@@ -3842,23 +3911,43 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
     private static void CopyStagedBinariesToStage(AiTask task, string stage, IEnumerable<string> staged)
     {
+        TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
         foreach (string rel in staged)
         {
             string to = Path.Combine(stage, rel.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(to)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            File.Copy(Path.Combine(task.ProjectDir, rel.Replace('/', Path.DirectorySeparatorChar)), to, false);
+            CopyOut(task, rel, to, budget);
+        }
+    }
+
+    // copies a file of the proposal to a new file elsewhere: the open file is checked, so a link put there since the listing is not followed
+    internal static void CopyOut(AiTask task, string rel, string to, TaskFiles.Budget budget)
+    {
+        using FileStream input = TaskFiles.Open(task, TaskFiles.InProject(task, rel));
+        bool made = false;
+        try
+        {
+            using FileStream output = new(to, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            made = true;
+            TaskFiles.CopyBounded(input, output, rel, budget: budget);
+        }
+        catch
+        {
+            if (made) File.Delete(to);   // ours, and not whole: an Accept that is taken back does not know it yet
+            throw;
         }
     }
 
     private static void CopyOfferedToStage(AiTask task, string stage)
     {
+        TaskFiles.Budget budget = new(24 * 60_000_000L);   // as many files, and as large, as a person can offer
         foreach (OfferedFile o in task.Offered)
         {
-            string from = Path.Combine(task.ProjectDir, o.ProjectPath.Replace('/', Path.DirectorySeparatorChar));
             string to = Path.Combine(stage, o.ProjectPath.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            File.Copy(from, to, true);
+            File.Delete(to);
+            CopyOut(task, o.ProjectPath, to, budget);
         }
     }
 
@@ -3909,15 +3998,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 continue;
             }
 
-            string dir = Path.Combine(task.Workspace, "attachments");
-            Directory.CreateDirectory(dir);
+            string dir = TaskFiles.InWork(task, "attachments");
             string target = Path.Combine(dir, file.Name);
             for (int n = 2; File.Exists(target); n++)
             {
                 target = Path.Combine(dir, Path.GetFileNameWithoutExtension(file.Name) + "-" + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + Path.GetExtension(file.Name));
             }
 
-            File.Copy(file.Path, target);
+            TaskFiles.CopyIn(task, file.Path, target, overwrite: false);
             if (file.IsImage)
             {
                 lock (task.PendingImages)
@@ -3930,7 +4018,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             else if (string.Equals(Path.GetExtension(target), ".pdf", StringComparison.OrdinalIgnoreCase))
             {
                 // sheet music and other PDFs: the pages become pictures, because the model can look at pictures
-                IReadOnlyList<string> pages = AiAttachments.RenderPdf(target, dir);
+                List<string> pages = PdfPages(task, file.Path, target);
                 if (pages.Count > 0)
                 {
                     lock (task.PendingImages)
@@ -3952,6 +4040,22 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
 
         return lines.Count == 0 ? string.Empty : "\n\nThe user attached:\n" + string.Join('\n', lines);
+    }
+
+    // the pages as pictures beside the PDF: the program that makes them works outside the working folder, from the file of the user
+    private static List<string> PdfPages(AiTask task, string pdf, string target)
+    {
+        using TaskFiles.PrivateFolder scratch = new(task);
+        using (FileStream source = File.OpenRead(pdf)) scratch.Add(Path.GetFileName(target), source, new TaskFiles.Budget(AiAttachments.MaxBytes));
+        List<string> pages = [];
+        foreach (string page in AiAttachments.RenderPdf(scratch.File, scratch.Root))
+        {
+            string to = Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileName(page));
+            TaskFiles.CopyIn(task, page, to);
+            pages.Add(to);
+        }
+
+        return pages;
     }
 
     /// <summary>The input of a turn: the text, and the pictures that were attached since the last turn.</summary>
@@ -3977,9 +4081,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         foreach (string id in (ids ?? []).Distinct(StringComparer.Ordinal).Take(6))
         {
             string file = HumFile(id);
-            string target = Path.Combine(task.Workspace, "assets", "hum", id + ".wav");
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target, true);
+            TaskFiles.CopyIn(task, file, TaskFiles.InWork(task, "assets/hum/" + id + ".wav"));
             if (!task.Hums.Contains(id))
             {
                 task.Hums.Add(id);
@@ -4172,14 +4274,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
         try
         {
             Dictionary<string, string> proposed = new(StringComparer.Ordinal);
-            foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
+            TaskFiles.Budget budget = new(TaskFiles.MaxProposalBytes);
+            foreach (string f in TaskFiles.ProjectFiles(task))
             {
                 string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
-                byte[] bytes = await File.ReadAllBytesAsync(f, ct).ConfigureAwait(false);
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
-                if (!rel.StartsWith(".ample/", StringComparison.Ordinal) && bytes.Length <= 2_000_000 && Array.IndexOf(bytes, (byte)0) < 0)
+                if (!rel.StartsWith(".ample/", StringComparison.Ordinal) && TaskFiles.ListedText(task, f, budget) is { } read)
                 {
-                    proposed[rel] = new UTF8Encoding(false).GetString(bytes);
+                    proposed[rel] = read;
                 }
             }
 
@@ -4591,7 +4693,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         int count = 0;
         if (Directory.Exists(task.ProjectDir))
         {
-            foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
+            foreach (string f in TaskFiles.ProjectFiles(task))
             {
                 FileInfo info = new(f);
                 ticks = Math.Max(ticks, info.LastWriteTimeUtc.Ticks);
@@ -4612,9 +4714,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
     /// <summary>The user goes on with a proposal: while Codex works the message steers it, afterwards it asks for a change on top of the proposal as it is now (the proposal is kept, extended and checked again).</summary>
     public AiTask SendMessage(string id, string text, IEnumerable<string>? hums = null, IEnumerable<string>? offered = null, IEnumerable<string>? attachments = null)
-        => SendMessageCore(id, text, hums, offered, false, false, attachments);
+        => SendMessageCore(id, text, hums, offered, false, attachments);
 
-    private AiTask SendMessageCore(string id, string text, IEnumerable<string>? hums, IEnumerable<string>? offered, bool continuation, bool alreadyLogged = false, IEnumerable<string>? attachments = null)
+    private AiTask SendMessageCore(string id, string text, IEnumerable<string>? hums, IEnumerable<string>? offered, bool continuation, IEnumerable<string>? attachments = null)
     {
         AiTask task = GetTask(id);
         string clean = text.Trim();
@@ -4629,119 +4731,17 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
 
         // a message that cannot be taken is refused before anything of it is written: no line in the conversation, no attachment (issue 225)
-        bool keptForNextTurn = task.Status is "running" or "waiting-approval" or "validating" && !task.TurnActive && task.PostTurn;
-        if (!keptForNextTurn && task.Status is not ("running" or "waiting-approval" or "ready"))
+        if (task.Status is not ("running" or "waiting-approval" or "validating" or "ready") && task.FollowUp is null)
         {
             throw new AmpleException("AMP5458", "The proposal is not ready for a new message yet.");
         }
 
         if (!continuation && QuantityRequest.IsRequest(clean)) task.ContinuationClipLimit = null;
-        if (!alreadyLogged) task.Add("user", clean);
+        task.Add("user", clean);
         sessionStore.SaveTask(task);
         sessionStore.UpdateTask(task);
         string humNote = AttachHums(task, hums);
-        clean += humNote + OfferFiles(task, offered) + AttachFiles(task, attachments);
-        if (task.Status is "running" or "waiting-approval" or "validating" && !task.TurnActive && task.PostTurn)
-        {
-            // Codex has finished its turn and AMPLE is checking and building the result: there is no turn to steer. The message is kept and goes to Codex as soon as that is done.
-            lock (task.QueuedMessages)
-            {
-                task.QueuedMessages.Add(clean);
-            }
-
-            sessionStore.SaveTask(task);   // a restart before delivery keeps the message (issue 224)
-            task.Add("info", "Codex is not working on a turn right now (AMPLE is checking and building the result). Your message is kept and goes to Codex as soon as that is done.");
-            return task;
-        }
-
-        if (task.Status is "running" or "waiting-approval")
-        {
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await task.Rpc.RequestAsync("turn/steer", new JsonObject { ["threadId"] = task.ThreadId, ["expectedTurnId"] = task.TurnId, ["input"] = InputOf(task, clean) }, TimeSpan.FromSeconds(30), CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is AmpleException or TimeoutException or IOException)
-                {
-                    if (ex.Message.Contains("no active turn", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Codex is between two turns (or the turn it was steering is gone): the message starts a new turn on the same thread, and its end completes the wait of the task
-                        try
-                        {
-                            AiPolicy policy = AiPolicy.Read();
-                            task.BraveSearchCount = 0;
-                            JsonNode? started = await task.Rpc.RequestAsync("turn/start", new JsonObject { ["threadId"] = task.ThreadId, ["input"] = InputOf(task, clean + Delivery), ["effort"] = EffortOf(task, policy), ["model"] = task.ModelNow is { Length: > 0 } nowModel && !string.Equals(nowModel, "default", StringComparison.OrdinalIgnoreCase) ? nowModel : null, ["summary"] = "auto" }, TimeSpan.FromSeconds(60), CancellationToken.None).ConfigureAwait(false);
-                            task.TurnId = started?["turn"]?["id"]?.GetValue<string>() ?? string.Empty;
-                            task.Add("info", "Codex was between two turns: your message started a new turn.");
-                            return;
-                        }
-                        catch (Exception retry) when (retry is AmpleException or TimeoutException or IOException)
-                        {
-                            task.Add("warn", "Codex could not take the message: " + retry.Message);
-                            return;
-                        }
-                    }
-
-                    task.Add("warn", "Codex could not take the message while it works: " + ex.Message);
-                }
-            });
-            return task;
-        }
-
-        if (task.Status != "ready")
-        {
-            throw new AmpleException("AMP5458", "The proposal is not ready for a new message yet.");
-        }
-
-        AiPolicy policy = AiPolicy.Read();
-        task.Status = "running";
-        task.BuildStatus = "none";
-        task.SkipBuildRequested = false;
-        task.SkipBuildReason = string.Empty;
-        task.Thought = string.Empty;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                using IDisposable account = await CodexGate.AcquireAsync(task.Key, task.Cancel.Token).ConfigureAwait(false);
-                string failure = await TurnAsync(task, "The user looks at your proposal as it is now (the files in ./project) and asks: " + clean, policy).ConfigureAwait(false);
-                if (failure.Length == 0)
-                {
-                    failure = await RepairAsync(task, policy).ConfigureAwait(false);
-                }
-
-                if (failure.Length > 0)
-                {
-                    throw new AmpleException("AMP5453", "Codex stopped: " + failure);
-                }
-
-                task.Summary = Tidy(task, task.MessageText.ToString().Trim());
-                RecordAssistantReply(task);
-                await BuildProposalAsync(task).ConfigureAwait(false);
-                RecordChanges(task);
-                sessionStore.SaveTask(task);
-                sessionStore.UpdateTask(task);
-                ScheduleExpiry(task);
-                DeliverQueuedMessages(task);
-            }
-            catch (OperationCanceledException)
-            {
-                task.Status = "cancelled";
-                EndSession(task);
-                sessionStore.SaveTask(task);
-                sessionStore.UpdateTask(task);
-            }
-            catch (Exception ex) when (ex is AmpleException or TimeoutException or IOException or UnauthorizedAccessException)
-            {
-                task.Status = "failed";
-                task.Error = ex.Message;
-                task.Add("error", ex.Message);
-                EndSession(task);
-                sessionStore.SaveTask(task);
-                sessionStore.UpdateTask(task);
-            }
-        });
+        Take(task, clean + humNote + OfferFiles(task, offered) + AttachFiles(task, attachments));
         return task;
     }
 
@@ -4759,32 +4759,6 @@ Answer in English, whatever language the question is in, unless the user asks fo
         JsonObject written = AiMemory.Write(s.Root, (scope ?? string.Empty).Trim().ToLowerInvariant(), AiContext.Norm(task.Request.Song), text ?? string.Empty, mode, DateTimeOffset.Now);
         task.Add("info", $"Memory ({written["scope"]}) {(written["mode"]?.GetValue<string>() == "replace" ? "rewritten" : "note added")}.");
         return written;
-    }
-
-    /// <summary>Sends the messages that arrived while AMPLE was checking and building, as one new message, now that the proposal is ready.</summary>
-    private void DeliverQueuedMessages(AiTask task)
-    {
-        task.PostTurn = false;
-        string combined;
-        lock (task.QueuedMessages)
-        {
-            if (task.QueuedMessages.Count == 0)
-            {
-                return;
-            }
-
-            combined = string.Join("\n\n", task.QueuedMessages);
-            task.QueuedMessages.Clear();
-        }
-
-        try
-        {
-            SendMessageCore(task.Id, combined, null, null, false, alreadyLogged: true);
-        }
-        catch (AmpleException ex)
-        {
-            task.Add("warn", "A message that was waiting could not be sent to Codex (" + ex.Message + "). Send it again.");
-        }
     }
 
     // Half an hour by default; AMPLE_AI_SESSION_IDLE_S (seconds) shortens it for tests.
@@ -4964,9 +4938,15 @@ Answer in English, whatever language the question is in, unless the user asks fo
             return task;
         }
 
-        if (task.Status is not ("running" or "waiting-approval") || task.Rpc is null || !task.TurnActive || task.ThreadId.Length == 0 || task.TurnId.Length == 0)
+        if (task.Status is not ("running" or "waiting-approval") || task.Rpc is null || !task.TurnActive || task.ThreadId.Length == 0) return task;
+        lock (task.QueuedMessages)
         {
-            return task;
+            // Codex has not said yet which turn it began: it is stopped as soon as it does
+            if (task.TurnId.Length == 0)
+            {
+                task.StopWanted = true;
+                return task;
+            }
         }
 
         foreach (AiApproval ask in task.Approvals.Values.Where(a => a.Answered is null))
@@ -5030,6 +5010,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
             return;
         }
 
+        if (Withdraw(task)) return;   // only a message waits: that is taken back, the conversation and its proposal stay
+
         foreach (AiApproval ask in task.Approvals.Values.Where(a => a.Answered is null))
         {
             ask.Decision.TrySetResult("cancel");
@@ -5054,12 +5036,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
     private static string SongForBuild(AiTask task)
     {
+        // security-ok: it only asks whether the song is there; the text is read through TaskFiles, and this runs for the list of tasks, which must not fail
         if (task.OutputSong is { Length: > 0 } outputSong && File.Exists(Path.Combine(task.ProjectDir, AiContext.Norm(outputSong).Replace('/', Path.DirectorySeparatorChar)))) return AiContext.Norm(outputSong);
         string[] addedSongs = task.Changes.Where(c => c.Status == "added" && c.Path.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase)).Select(c => c.Path).ToArray();
         return addedSongs.Length == 1 ? addedSongs[0] : task.Request.Song;
     }
 
-    private async Task BuildProposalAsync(AiTask task, bool keepStatus = false)
+    internal async Task BuildProposalAsync(AiTask task, bool keepStatus = false)
     {
         ClearBuildOutput(task);
         if (!keepStatus)
@@ -5069,7 +5052,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         List<AiChange> fresh = [];
         Dictionary<string, string> now = new(StringComparer.Ordinal);
-        foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
+        HashSet<string> ignored = new(StringComparer.Ordinal);
+        TaskFiles.Budget budget = new(TaskFiles.MaxProposalBytes);
+        foreach (string f in TaskFiles.ProjectFiles(task))
         {
             string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
             if (ProjectPath.IsPrivate(rel) || rel.StartsWith("samples/offered/", StringComparison.Ordinal) || rel.Split('/').Any(p => p is ".." or ""))
@@ -5077,14 +5062,20 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 continue;
             }
 
-            byte[] bytes = await File.ReadAllBytesAsync(f).ConfigureAwait(false);
-            if (bytes.Length > 2_000_000 || Array.IndexOf(bytes, (byte)0) >= 0)
+            // Windows and macOS: a file whose name only changed its case is the same file, no new one beside a removed one
+            if (!OperatingSystem.IsLinux() && !task.Baseline.ContainsKey(rel) && task.Baseline.Keys.FirstOrDefault(k => k.Equals(rel, StringComparison.OrdinalIgnoreCase)) is { } same)
+            {
+                rel = same;
+            }
+
+            if (TaskFiles.ListedText(task, f, budget) is not { } text)
             {
                 task.Add("warn", $"{rel} was ignored: it is not a text file of a reasonable size.");
+                ignored.Add(rel);
                 continue;
             }
 
-            now[rel] = new UTF8Encoding(false).GetString(bytes);
+            now[rel] = text;
         }
 
         foreach ((string rel, string after) in now.OrderBy(x => x.Key, StringComparer.Ordinal))
@@ -5103,8 +5094,15 @@ Answer in English, whatever language the question is in, unless the user asks fo
             }
         }
 
-        foreach ((string rel, string? before) in task.Baseline.Where(b => b.Value is not null && !now.ContainsKey(b.Key)))
+        foreach ((string rel, string? before) in task.Baseline.Where(b => b.Value is not null && !now.ContainsKey(b.Key) && !ignored.Contains(b.Key)))
         {
+            // the listing did not have it, and that alone is no proof: a removal is proposed only for a file that is certainly gone
+            if (!TaskFiles.IsGone(task, rel))
+            {
+                task.Add("warn", $"{rel} was ignored: a link, or something else that is no plain file, is in its place. The project keeps its file.");
+                continue;
+            }
+
             fresh.Add(new AiChange { Path = rel, Status = "deleted", Before = before, After = null, Removed = AiDiff.Lines(before!).Length, Why = task.ChangeReasons.GetValueOrDefault(rel) });
         }
 
@@ -5579,8 +5577,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             string? live;
             try { live = await LiveText(rel).ConfigureAwait(false); }
             catch (Exception ex) when (ex is IOException or AmpleException or UnauthorizedAccessException) { live = null; }
-            string file = System.IO.Path.Combine(task.ProjectDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
-            string? copy = File.Exists(file) ? SafeRead(file) : null;
+            string? copy = TaskFiles.ProjectText(task, rel);
             string state = live is null ? (then is null ? "same" : "removed") : then == live ? "same" : "changed";
             rows.Add((rel, state, copy != then, then, live, copy));
         }
@@ -5637,7 +5634,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         if (row.Live is null) return new JsonObject { ["path"] = path, ["imported"] = false, ["note"] = "The project no longer has this file; nothing was brought in." };
         if (row.State == "same") return new JsonObject { ["path"] = path, ["imported"] = false, ["note"] = "Your copy is already based on the project's version." };
-        string target = System.IO.Path.Combine(task.ProjectDir, path.Replace('/', System.IO.Path.DirectorySeparatorChar));
+        string target = TaskFiles.InProject(task, path);
         string result = row.Live;
         if (row.Mine && row.Copy is not null)
         {
@@ -5646,8 +5643,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             result = merged;
         }
 
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-        await File.WriteAllTextAsync(target, result, new UTF8Encoding(false)).ConfigureAwait(false);
+        TaskFiles.WriteText(task, target, result);
         task.Baseline[path] = row.Live;
         task.LastActive = DateTimeOffset.UtcNow;
         task.Add("file", "brought in the project's version of " + path + (row.Mine ? " (merged with the edits in the copy)" : string.Empty));
@@ -5746,19 +5742,20 @@ Answer in English, whatever language the question is in, unless the user asks fo
     }
 
     /// <summary>Puts the rebased text in the working copy of the assistant, so that a follow-up starts from what the review shows and not from the text before the rebase (issue 206).</summary>
-    internal static async Task SyncWorkingCopyAsync(AiTask task, IReadOnlyDictionary<string, string> rebased)
+    internal static Task SyncWorkingCopyAsync(AiTask task, IReadOnlyDictionary<string, string> rebased)
     {
         if (!Directory.Exists(task.ProjectDir))
         {
-            return;
+            return Task.CompletedTask;
         }
 
         foreach ((string path, string text) in rebased)
         {
-            string target = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, path);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            await File.WriteAllTextAsync(target, text).ConfigureAwait(false);
+            string target = TaskFiles.InProject(task, path);
+            TaskFiles.WriteText(task, target, text);
         }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>Applies an accepted proposal: a checkpoint first, then the files other than the open song are written (journaled), and the new text of the song is returned for the editor, which applies it as one undoable change.</summary>
@@ -5769,8 +5766,19 @@ Answer in English, whatever language the question is in, unless the user asks fo
         // one review action at a time: a second press of Accept (or of Reject while it is applied) says so instead of racing the first
         AiTask gated = GetTask(id);
         if (!await gated.ReviewGate.WaitAsync(0, ct).ConfigureAwait(false)) throw new AmpleException("AMP5458", "This proposal is being applied already: wait a moment.");
-        try { return await AcceptCoreAsync(id, anyway, include, ct, moves, activeSong).ConfigureAwait(false); }
+        try { return await AloneAsync(() => AcceptCoreAsync(id, anyway, include, ct, moves, activeSong), ct).ConfigureAwait(false); }
         finally { gated.ReviewGate.Release(); }
+    }
+
+    /// <summary>
+    /// Runs one accept after the other for this project. The check that a file is still the one the proposal was made from and the write after it are one step, also when two
+    /// tasks (with <c>sessionsTogether</c>) are accepted at the same moment: the second one then sees what the first one wrote and is refused as out of date.
+    /// </summary>
+    private async Task<JsonObject> AloneAsync(Func<Task<JsonObject>> accept, CancellationToken ct)
+    {
+        await acceptGate.WaitAsync(ct).ConfigureAwait(false);
+        try { return await accept().ConfigureAwait(false); }
+        finally { acceptGate.Release(); }
     }
 
     private async Task<JsonObject> AcceptCoreAsync(
@@ -5808,6 +5816,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             throw new AmpleException("AMP5456", "The project changed while Codex was working: " + string.Join(", ", task.StaleFiles) + ". Try to rebase the proposal, review it anyway, or regenerate it.");
         }
 
+        if (AcceptChecked is { } check) await check().ConfigureAwait(false);
         NodeInfo? checkpoint = await s.History.CheckpointAsync("Before AI change: " + (task.Request.Prompt.Length > 60 ? task.Request.Prompt[..60] + "…" : task.Request.Prompt), ct).ConfigureAwait(false);
         string historyRevision = (checkpoint ?? s.History.Node(s.History.LineOf(s.History.CurrentLine).Head)).NodeId;
         string? songText;
@@ -6008,12 +6017,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 }
             }
 
+            TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
             foreach (string rel in StagedBinaries(task))
             {
                 string target = ProjectPath.Resolve(s.Fs, s.Root, rel);
                 if (File.Exists(target)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(Path.Combine(task.ProjectDir, rel.Replace('/', Path.DirectorySeparatorChar)), target, false);
+                CopyOut(task, rel, target, budget);
                 // a sample the proposal added (such as a sample of a sample set) comes along with the text changes
                 task.IncludedPaths.Add(rel);
             }
@@ -6095,7 +6105,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     {
         AiTask task = GetTask(id);
         if (!await task.ReviewGate.WaitAsync(0, ct).ConfigureAwait(false)) throw new AmpleException("AMP5458", "A review action is already running.");
-        try { return await AcceptSelectedCoreAsync(id, paths, message, include, continuation, ct, moves, activeSong).ConfigureAwait(false); }
+        try { return await AloneAsync(() => AcceptSelectedCoreAsync(id, paths, message, include, continuation, ct, moves, activeSong), ct).ConfigureAwait(false); }
         finally { task.ReviewGate.Release(); }
     }
 
@@ -6176,12 +6186,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
             IEnumerable<string> usedTexts = original
                 .Where(change => selected.Contains(change.Path, StringComparer.Ordinal))
                 .Select(change => change.After ?? string.Empty);
+            TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
             foreach (string rel in AcceptAssets.RequiredBinaries(StagedBinaries(task), usedTexts))
             {
                 string target = ProjectPath.Resolve(s.Fs, s.Root, rel);
                 if (File.Exists(target)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(Path.Combine(task.ProjectDir, rel.Replace('/', Path.DirectorySeparatorChar)), target, false);
+                CopyOut(task, rel, target, budget);
                 task.IncludedPaths.Add(rel);
             }
 
@@ -6474,9 +6485,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
             ["clips"] = new JsonArray([.. task.ClipsNow().Select(c => (JsonNode)ClipJson(c))]),
             ["offered"] = new JsonArray([.. task.Offered.Select(o => (JsonNode)new JsonObject { ["id"] = o.Id, ["name"] = o.Name, ["path"] = o.ProjectPath, ["size"] = o.Size, ["seconds"] = o.Seconds, ["used"] = ProposalUses(task, o) })]),
             ["moves"] = new JsonArray([.. task.Moves.Select(m => (JsonNode)new JsonObject { ["id"] = m.Id, ["from"] = m.From, ["to"] = m.To, ["isDir"] = m.IsDir, ["references"] = m.References, ["mode"] = m.Mode, ["reason"] = m.Reason, ["approved"] = m.Approved, ["applied"] = m.Applied })]),
-            ["canMessage"] = task.Rpc is not null && !task.Applied && task.Status is "running" or "waiting-approval" or "ready",
+            ["canMessage"] = task.Rpc is not null && !task.Applied && (task.Status is "running" or "waiting-approval" or "ready" || task.FollowUp is not null),
             ["repairs"] = task.Repairs,
-            ["queueAhead"] = task.Status == "queued" ? Live.Values.Count(x => x.Key == task.Key && x.Created < task.Created && x.Status is "queued" or "preparing" or "running" or "waiting-approval" or "validating") : 0,
+            ["queueAhead"] = QueueAhead(task),
             ["prompt"] = task.Request.Prompt,
             ["kind"] = task.Request.Kind,
             ["scope"] = task.Request.Scope,
@@ -6576,14 +6587,20 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         if (device is not null)
         {
-            await device.Rpc.DisposeAsync().ConfigureAwait(false);
+            await device.SignIn.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (kodaDevice is not null)
+        {
+            await kodaDevice.SignIn.DisposeAsync().ConfigureAwait(false);
         }
 
         if (browserContext is not null) await browserContext.CloseAsync().ConfigureAwait(false);
         browserPlaywright?.Dispose();
+        if (browserProxy is not null) await browserProxy.DisposeAsync().ConfigureAwait(false);
         browserGate.Dispose();
         browserActionGate.Dispose();
         browserPermissionGate.Dispose();
-
+        acceptGate.Dispose();
     }
 }

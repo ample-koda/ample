@@ -12,6 +12,7 @@
     { "file": "bake.md" },
     { "file": "ampletx.md" },
     { "file": "ai-assistant.md" },
+    { "file": "system-user-settings.md" },
     { "file": "ai-access.md" },
     { "file": "history.md" },
     { "file": "history-management.md" },

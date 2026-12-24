@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json.Nodes;
 
-namespace Ample.Server.Tests;
+namespace Ample.Assistant.Codex.Tests;
 
 /// <summary>
 /// The deadline of a Codex request covers queueing, writing and waiting for the answer;
@@ -27,7 +27,7 @@ public sealed class CodexRpcDeadlineTests : IDisposable
         return path;
     }
 
-    private CodexRpc Start(string script) => CodexRpc.Start(Fake(script), Path.Combine(folder, "home"), folder, []);
+    private CodexRpc Start(string script) => TestHost.Host.Start(Fake(script), Path.Combine(folder, "home"), folder, []);
 
     private static int PendingCount(CodexRpc rpc)
     {
@@ -77,5 +77,39 @@ public sealed class CodexRpcDeadlineTests : IDisposable
         JsonObject big = new() { ["blob"] = new string('x', 1024 * 1024) };
         await Assert.ThrowsAnyAsync<Exception>(() => rpc.RequestAsync("late", big, TimeSpan.FromSeconds(10), CancellationToken.None));
         Assert.Equal(0, PendingCount(rpc));
+    }
+
+    [Fact]
+    public async Task What_codex_wrote_while_it_hung_is_in_the_message_of_the_timeout()
+    {
+        await using CodexRpc rpc = Start(
+            "require('readline').createInterface({input:process.stdin}).on('line',()=>console.error('login server unreachable'));");
+        TimeoutException late = await Assert.ThrowsAsync<TimeoutException>(() => rpc.RequestAsync("slow", null, TimeSpan.FromSeconds(4), CancellationToken.None));
+        Assert.Contains("login server unreachable", late.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_error_of_codex_is_the_kind_of_error_of_the_host()
+    {
+        await using CodexRpc rpc = Start(
+            "require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);"
+            + "console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{message:'no'}}));});");
+        CodexTestException refused = await Assert.ThrowsAsync<CodexTestException>(() => rpc.RequestAsync("x", null, TimeSpan.FromSeconds(30), CancellationToken.None));
+        Assert.Equal(CodexProblem.Refused, refused.Problem);
+    }
+
+    [Fact]
+    public async Task Each_argument_reaches_codex_as_it_was_given_and_the_home_is_its_identity()
+    {
+        string[] hostile = ["a b", "say \"hi\"", "x & echo y", "%PATH%", "back\\", "$(id)"];
+        string script = Fake(
+            "require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);"
+            + "console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{args:process.argv.slice(2),home:process.env.CODEX_HOME}}));});");
+        string home = Path.Combine(folder, "identity");
+        await using CodexRpc rpc = TestHost.Host.Start(script, home, folder, hostile);
+        JsonNode? result = await rpc.RequestAsync("x", null, TimeSpan.FromSeconds(30), CancellationToken.None);
+        string[] got = [.. result!["args"]!.AsArray().Select(a => a!.GetValue<string>())];
+        Assert.Equal(["app-server", "--listen", "stdio://", .. hostile], got);
+        Assert.Equal(home, result["home"]!.GetValue<string>());
     }
 }

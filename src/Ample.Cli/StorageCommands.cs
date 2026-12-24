@@ -93,14 +93,22 @@ internal static class StorageCommands
         set.SetAction(async (parse, token) =>
         {
             string root = Path.GetFullPath(parse.GetValue(projectSet) ?? Directory.GetCurrentDirectory());
-            StorageSettings s = StorageSettings.Load(root);
+            StorageSettings s = StorageSettings.LoadProject(root);
             double? newLimit = parse.GetValue(limit);
             int? newKeep = parse.GetValue(keep);
             string? newArchive = parse.GetValue(archive);
             if (newLimit is not null || newKeep is not null || newArchive is not null)
             {
-                s = s with { SoftLimitGb = newLimit ?? s.SoftLimitGb, KeepSuperseded = newKeep ?? s.KeepSuperseded, ArchivePath = newArchive is null ? s.ArchivePath : newArchive.Length == 0 ? null : newArchive };
+                s = StorageSettings.LoadForChange(root);
+                string? archiveFolder = string.IsNullOrEmpty(newArchive) ? null : Path.GetFullPath(newArchive);
+                s = s with
+                {
+                    SoftLimitGb = newLimit ?? s.SoftLimitGb,
+                    KeepSuperseded = newKeep ?? s.KeepSuperseded,
+                    ArchivePath = newArchive is null ? s.ArchivePath : archiveFolder,
+                };
                 s.Save(root);
+                if (newArchive is not null) StorageFolders.AcceptNamed(root, s.ArchivePath);
             }
 
             output.WriteLine($"softLimitGb {s.SoftLimitGb.ToString(CultureInfo.InvariantCulture)}, keepSuperseded {s.KeepSuperseded.ToString(CultureInfo.InvariantCulture)}, keepMinutes {s.KeepMinutes.ToString(CultureInfo.InvariantCulture)}, dataPath {s.DataPath ?? "(default)"}, archivePath {s.ArchivePath ?? "(delete)"}, intermediates {s.Intermediates}, silence runs are part of the compression");
@@ -148,6 +156,7 @@ internal static class StorageCommands
             return 0;
         }, readOnly: false));
 
+        storage.Add(Folders(output));
         storage.Add(show);
         storage.Add(move);
         storage.Add(compress);
@@ -155,6 +164,54 @@ internal static class StorageCommands
         storage.Add(set);
         return storage;
     }
+
+    /// <summary><c>ample storage folders</c>: the folders outside the project that it names, and the person's decision about each on this computer (SA-05).</summary>
+    private static Command Folders(TextWriter output)
+    {
+        Option<string?> project = new("--project") { Description = "The project folder (default: the current folder)." };
+        Option<string[]> accept = new("--accept") { Description = "Use this folder as the project names it." };
+        Option<string?> replace = new("--replace") { Description = "Use another folder in the place of this one (with --with)." };
+        Option<string?> with = new("--with") { Description = "With --replace: the folder of this computer to use (a full path)." };
+        Option<string[]> inside = new("--in-project") { Description = "Do not use this folder: takes stay inside the project, and a clean-up archives nothing." };
+        Command folders = new("folders", "Shows the folders outside the project that it names for its takes, or decides about one on this computer.")
+        {
+            project, accept, replace, with, inside,
+        };
+        folders.SetAction((parse, token) =>
+        {
+            _ = token;
+            string root = Path.GetFullPath(parse.GetValue(project) ?? Directory.GetCurrentDirectory());
+            List<StorageFolderChoice> choices =
+            [
+                .. (parse.GetValue(accept) ?? []).Select(p => new StorageFolderChoice(p, StorageFolderUse.Accept)),
+                .. (parse.GetValue(inside) ?? []).Select(p => new StorageFolderChoice(p, StorageFolderUse.Project)),
+            ];
+            if (parse.GetValue(replace) is { Length: > 0 } old) choices.Add(new StorageFolderChoice(old, StorageFolderUse.Replace, parse.GetValue(with)));
+            try
+            {
+                if (choices.Count > 0) StorageFolders.Decide(root, choices);
+            }
+            catch (AmpleException ex)
+            {
+                output.WriteLine($"{ex.DiagnosticCode}: {ex.Message}");
+                return Task.FromResult(1);
+            }
+
+            IReadOnlyList<StorageFolder> all = StorageFolders.List(root);
+            if (all.Count == 0) output.WriteLine("The project names no folder outside it.");
+            foreach (StorageFolder f in all) output.WriteLine($"{f.Shown}{(f.LeadsShown is { } to ? $" (a link to {to})" : string.Empty)} ({string.Join(", ", f.For)}): {Decided(f)}");
+            return Task.FromResult(0);
+        });
+        return folders;
+    }
+
+    private static string Decided(StorageFolder f) => f.Use switch
+    {
+        StorageFolderUse.Accept => "used",
+        StorageFolderUse.Replace => $"replaced by {f.Target}",
+        StorageFolderUse.Project => "not used, everything stays inside the project",
+        _ => "not decided, so not used" + (f.Refused is { } why ? $" ({why})" : f.Network ? " (on another computer)" : f.Exists == false ? " (not on this computer)" : string.Empty),
+    };
 
     private static string Format(long bytes) => bytes >= 1L << 30 ? (bytes / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB" : bytes >= 1L << 20 ? (bytes / (double)(1L << 20)).ToString("0.0", CultureInfo.InvariantCulture) + " MB" : (bytes / 1024.0).ToString("0", CultureInfo.InvariantCulture) + " KB";
 

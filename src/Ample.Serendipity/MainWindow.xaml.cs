@@ -956,6 +956,7 @@ public partial class MainWindow : Window
             UseMidiLearn(next.ProjectRoot);   // K3: the controllers of this project
             UseAssistant(next.ProjectRoot);
             EditorButtons.ApplyApp(Ample.Engine.Modules.ModuleService.ProjectLookAt(next.ProjectRoot));   // the project is the workspace: its look
+            AskStorageFolders(next);   // SA-05: folders outside the project need a yes first (MainWindow.Approvals.cs)
             AskPluginApprovals(next);   // finding 81: programs a project names need a yes (MainWindow.Approvals.cs)
             ProjectChipText.Text = Path.GetFileName(next.ProjectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));   // the project in the title bar, as in Visual Studio
             FillToolbox();

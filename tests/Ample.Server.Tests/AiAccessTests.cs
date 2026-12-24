@@ -27,7 +27,8 @@ public sealed class AiAccessTests : IAsyncLifetime
         string? root = global::Ample.Testing.RepoRoot.Folder;
         folder = Path.Combine(Path.GetTempPath(), "ample-ai-access-" + Guid.NewGuid().ToString("N"));
         library = folder + "-library";
-        outside = folder + "-outside";
+        // on Windows the temporary folder lies in AppData, which is never open for writing: next to the tests is a place outside the project like any other
+        outside = OperatingSystem.IsWindows() ? Path.Combine(AppContext.BaseDirectory, Path.GetFileName(folder) + "-outside") : folder + "-outside";
         Directory.CreateDirectory(outside);
         using (OpenProject project = await ProjectStore.CreateAsync(new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), folder, "access", null, CancellationToken.None)) { }
         await File.WriteAllTextAsync(Path.Combine(folder, "song.amplet"), "project access\n");

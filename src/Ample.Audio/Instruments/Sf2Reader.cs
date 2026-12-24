@@ -85,7 +85,10 @@ internal sealed class Sf2Sample
     public long ByteEnd { get; set; }
 
     /// <summary>Whether <see cref="End"/> of a compressed sample is known (it is set when the sample is decoded).</summary>
-    public bool LaidOut { get; set; } = true;
+    public bool LaidOut { get => _laidOut; set => _laidOut = value; }
+
+    // written after End and read without a lock: whoever sees true sees the end as well
+    private volatile bool _laidOut = true;
 }
 
 /// <summary>A parsed SoundFont. Only the headers are in memory; sample data is read on demand.</summary>
@@ -97,11 +100,29 @@ internal sealed class Sf2Bank
     private readonly long _sm24Offset;
     private readonly long _sm24Length;
     private readonly Dictionary<int, short[]> _decoded = [];
+    private readonly Lock _decoding = new();
+    private long _decodedFrames;
 
     internal Sf2Bank(Func<Stream> open, long smplOffset, long smplLength, long sm24Offset = 0, long sm24Length = 0)
     {
         _open = open; _smplOffset = smplOffset; _smplLength = smplLength; _sm24Offset = sm24Offset; _sm24Length = sm24Length;
+        MaxDecodedFrames = DecodedCap(smplLength);
     }
+
+    /// <summary>
+    /// The most frames the compressed (SF3) samples of one bank may decode to together: every sample may name the same bytes, and near silence takes a few
+    /// bytes a block, so neither the number of samples nor the size of the file is a bound. 16 M frames (six minutes at 44.1 kHz) plus 64 for each byte of
+    /// sample data (a Vorbis stream of 5.5 kbit/s; a real General MIDI font has 5), and never more than the largest uncompressed SoundFont holds.
+    /// </summary>
+    internal long MaxDecodedFrames { get; set; }
+
+    /// <summary>The frames the compressed samples hold that were decoded and kept until now (tests).</summary>
+    internal long DecodedFrames => Interlocked.Read(ref _decodedFrames);
+
+    /// <summary>The bytes of the shared frames and smoothed copies that are kept (tests).</summary>
+    internal long CachedBytes { get { lock (_caching) return _cachedBytes; } }
+
+    private static long DecodedCap(long smplLength) => Math.Min((16L * 1024 * 1024) + (64 * smplLength), Sf2Reader.MaxFileBytes / 2);
 
     /// <summary>Whether the bank has 24-bit samples (an sm24 chunk with one low byte for every frame of smpl, SF2 2.04); a chunk of another size is ignored, as the spec asks.</summary>
     public bool Has24Bit => _sm24Length > 0 && _sm24Length >= _smplLength / 2 && _sm24Length <= (_smplLength / 2) + 1;
@@ -126,14 +147,24 @@ internal sealed class Sf2Bank
     public int[] ReadSampleFrames(int sampleIndex)
     {
         // read-only and shared by every block (and thread) that uses this bank: nobody writes into a returned array; the cache stops growing at CacheCapBytes
-        if (_frames.TryGetValue(sampleIndex, out int[]? cached)) return cached;
-        int[] made = ReadSampleFramesUncached(sampleIndex);
-        if (Interlocked.Add(ref _cachedBytes, made.Length * 4L) <= CacheCapBytes) return _frames.GetOrAdd(sampleIndex, made);
-        Interlocked.Add(ref _cachedBytes, -made.Length * 4L);
-        return made;
+        return _frames.TryGetValue(sampleIndex, out int[]? cached) ? cached : Keep(_frames, sampleIndex, ReadSampleFramesUncached(sampleIndex));
+    }
+
+    // two blocks can make the same copy at once: one is kept and counted, and the total never passes the cap
+    private int[] Keep<TKey>(System.Collections.Concurrent.ConcurrentDictionary<TKey, int[]> cache, TKey key, int[] made) where TKey : notnull
+    {
+        lock (_caching)
+        {
+            if (cache.TryGetValue(key, out int[]? known)) return known;
+            if (made.Length * 4L > CacheCapBytes - _cachedBytes) return made;
+            _cachedBytes += made.Length * 4L;
+            cache[key] = made;
+            return made;
+        }
     }
 
     private const long CacheCapBytes = 256L * 1024 * 1024;
+    private readonly Lock _caching = new();
     private long _cachedBytes;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, int[]> _frames = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Sample, int Alpha), int[]> _smoothed = new();
@@ -141,11 +172,7 @@ internal sealed class Sf2Bank
     /// <summary>Gets the anti-alias copy of a sample for a cutoff, made once per bank (read-only, shared, under the same cap as the frames).</summary>
     internal int[] Smoothed(int sampleIndex, int alpha, Func<int[]> make)
     {
-        if (_smoothed.TryGetValue((sampleIndex, alpha), out int[]? cached)) return cached;
-        int[] made = make();
-        if (Interlocked.Add(ref _cachedBytes, made.Length * 4L) <= CacheCapBytes) return _smoothed.GetOrAdd((sampleIndex, alpha), made);
-        Interlocked.Add(ref _cachedBytes, -made.Length * 4L);
-        return made;
+        return _smoothed.TryGetValue((sampleIndex, alpha), out int[]? cached) ? cached : Keep(_smoothed, (sampleIndex, alpha), make());
     }
 
     private int[] ReadSampleFramesUncached(int sampleIndex)
@@ -170,30 +197,29 @@ internal sealed class Sf2Bank
         return frames;
     }
 
+    // a bank is shared by blocks that render at the same time. One sample is decoded at a time: the room is known exactly (a stream does not say honestly how long it
+    // is, so nothing smaller than all the room could be reserved for a second one), and blocks that want the same sample wait for it instead of decoding it again
     private short[] Decode(int sampleIndex)
     {
-        lock (_decoded)
+        lock (_decoding)
         {
             if (_decoded.TryGetValue(sampleIndex, out short[]? known)) return known;
+            Sf2Sample s = Samples[sampleIndex];
+            if (s.ByteEnd <= s.ByteStart || s.ByteEnd > _smplLength || s.ByteEnd - s.ByteStart > 64 * 1024 * 1024)
+                throw new Sf2FormatException("AMP5311: compressed sample range outside the data chunk");
+            byte[] bytes = new byte[s.ByteEnd - s.ByteStart];
+            using (Stream st = _open())
+            {
+                st.Seek(_smplOffset + s.ByteStart, SeekOrigin.Begin);
+                st.ReadExactly(bytes);
+            }
+
+            short[] data = Ample.Audio.IO.OggVorbis.Decode(bytes, (int)Math.Min(MaxDecodedFrames - _decodedFrames, 64 * 1024 * 1024))
+                ?? throw new Sf2FormatException("AMP5311: a compressed (SF3) sample is not a readable Ogg Vorbis stream, or the compressed samples are too long together");
+            Interlocked.Add(ref _decodedFrames, data.Length);
+            _decoded[sampleIndex] = data;
+            return data;
         }
-
-        Sf2Sample s = Samples[sampleIndex];
-        if (s.ByteEnd <= s.ByteStart || s.ByteEnd > _smplLength || s.ByteEnd - s.ByteStart > 64 * 1024 * 1024) throw new Sf2FormatException("AMP5311: compressed sample range outside the data chunk");
-        byte[] bytes = new byte[s.ByteEnd - s.ByteStart];
-        using (Stream st = _open())
-        {
-            st.Seek(_smplOffset + s.ByteStart, SeekOrigin.Begin);
-            st.ReadExactly(bytes);
-        }
-
-        short[] data = Ample.Audio.IO.OggVorbis.Decode(bytes, 64 * 1024 * 1024) ?? throw new Sf2FormatException("AMP5311: a compressed (SF3) sample is not a readable Ogg Vorbis stream, or too long");
-
-        lock (_decoded)
-        {
-            _decoded[sampleIndex] = data;   // a bank shared by blocks that render at the same time: the cache of decoded samples is guarded
-        }
-
-        return data;
     }
 
     /// <summary>The file the bank was read from, when it came from a file.</summary>
@@ -238,7 +264,7 @@ internal static class Sf2Reader
 {
     private const int MaxPdtaChunk = 64 * 1024 * 1024;
     private const int MaxInfoChunk = 1024 * 1024;
-    private const long MaxFileBytes = 512L * 1024 * 1024;
+    internal const long MaxFileBytes = 512L * 1024 * 1024;
 
     /// <summary>Opens a file and reads the headers.</summary>
     public static Sf2Bank Read(string path)
