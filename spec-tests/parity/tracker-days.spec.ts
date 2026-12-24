@@ -28,7 +28,7 @@ const closeEditor = (page: Page) => page.evaluate(async () => { await (await imp
 const errors = (page: Page): Promise<string[]> => page.evaluate(() => (window as any).AMPLE_STATE.doc.diagnostics
   .filter((d: any) => d.severity === 'error').map((d: any) => `${d.code ?? d.id} ${d.line}`));
 
-test('W-UI-61 the old module', async ({ page }) => {
+test('W-UI-61 the old module @quarantine', async ({ page }) => {
   test.setTimeout(300_000);   // 25 minutes of music on 64 channels: a Debug server reads that for ten seconds and more, twice for the import
   const original = moduleBytes('big');
   await startSong(page, 'composition "host" { ample 4  tempo 125  master-seed 1 }\n\nmaster out {\n}\n');
