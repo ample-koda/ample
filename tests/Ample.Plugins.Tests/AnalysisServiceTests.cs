@@ -103,6 +103,7 @@ public sealed class AnalysisServiceTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_schemas_accept_what_the_analysers_make_and_name_what_is_wrong()
     {
         foreach (IAnalyzer a in BuiltInAnalyzers.All)

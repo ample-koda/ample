@@ -1,0 +1,146 @@
+1  ample.keyword:composition ample.string:"transitions" ample.punctuation:{ ample.directive:ample ample.number:3 ample.keyword:takes ample.number:16 ample.keyword:tempo ample.number:124 ample.keyword:master-seed ample.number:9 ample.punctuation:}
+3  ample.comment:# TRANSITIONS: 24 bars at 124 BP~175
+4  ample.comment:#
+5  ample.comment:#   bars  1-16  the groove (keys~74
+6  ample.comment:#   bar   8     a REVERSED rever~87
+7  ample.comment:#   bars 13-16  the lead slides ~74
+8  ample.comment:#   bar  16.5   a DJ REWIND: the~83
+9  ample.comment:#   bars 17-20  the break: only ~103
+10  ample.comment:#   bars 21-24  the groove comes~54
+11  ample.directive:import ample.string:"components/loop.amplec"
+13  ample.blocktype:midi-clip ample.declaration:changes ample.keyword:at ample.number:1 ample.keyword:for ample.number:4 ample.punctuation:{
+14  ample.comment:# Am F C G, a chord a bar, as tw~44
+15  ample.property:notes ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:57 ample.punctuation:: ample.number:80 ample.number:1 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:1.5 ample.punctuation:: ample.number:57 ample.punctuation:: ample.number:70 ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:60 ample.punctuation:: ample.number:80 ample.number:1 ample.punctuation:: +187 5ded5cf7
+16 x34  ample.punctuation:}
+18  ample.blocktype:midi-clip ample.declaration:bassRiff ample.keyword:at ample.number:1 ample.keyword:for ample.number:4 ample.punctuation:{
+19  ample.property:notes ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:0.75 ample.punctuation:: ample.number:45 ample.punctuation:: ample.number:100 ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:0.5 ample.punctuation:: ample.number:45 ample.punctuation:: ample.number:88 ample.number:1 ample.punctuation:: ample.number:1.5 ample.punctuation:: ample.number:0.5 ample.punctuation:: ample.number:57 ample.punctuation:: ample.number:92 ample.number:1 ample.punctuation:: +151 09eba214
+22  ample.blocktype:midi-clip ample.declaration:tune ample.keyword:at ample.number:1 ample.keyword:for ample.number:4 ample.punctuation:{
+23  ample.property:notes ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1.5 ample.punctuation:: ample.number:76 ample.punctuation:: ample.number:98 ample.number:1 ample.punctuation:: ample.number:1.5 ample.punctuation:: ample.number:0.5 ample.punctuation:: ample.number:74 ample.punctuation:: ample.number:90 ample.number:1 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:72 ample.punctuation:: ample.number:96 ample.number:2 ample.punctuation:: +70 8b75960b
+26  ample.blocktype:midi-clip ample.declaration:padChords ample.keyword:at ample.number:1 ample.keyword:for ample.number:4 ample.punctuation:{
+27  ample.property:notes ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:4 ample.punctuation:: ample.number:45 ample.punctuation:: ample.number:70 ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:4 ample.punctuation:: ample.number:48 ample.punctuation:: ample.number:70 ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:4 ample.punctuation:: ample.number:52 ample.punctuation:: ample.number:70 ample.number:2 ample.punctuation:: +79 4d34704f
+30  ample.blocktype:koda.demo.loop ample.declaration:keysLoopA ample.keyword:at ample.number:1 ample.keyword:for ample.number:16 ample.punctuation:{
+31 x2  ample.property:times ample.number:4
+32 x2  ample.keyword:from ample.declaration:changes ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:source
+35  ample.blocktype:koda.demo.loop ample.declaration:keysLoopB ample.keyword:at ample.number:21 ample.keyword:for ample.number:4 ample.punctuation:{
+36 x4  ample.property:times ample.number:1
+40  ample.blocktype:koda.demo.loop ample.declaration:bassLoopA ample.keyword:at ample.number:1 ample.keyword:for ample.number:16 ample.punctuation:{
+42 x2  ample.keyword:from ample.declaration:bassRiff ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:source
+45  ample.blocktype:koda.demo.loop ample.declaration:bassLoopB ample.keyword:at ample.number:21 ample.keyword:for ample.number:4 ample.punctuation:{
+50  ample.blocktype:koda.demo.loop ample.declaration:leadLoopA ample.keyword:at ample.number:9 ample.keyword:for ample.number:8 ample.punctuation:{
+51  ample.property:times ample.number:2
+52 x2  ample.keyword:from ample.declaration:tune ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:source
+55  ample.blocktype:koda.demo.loop ample.declaration:leadLoopB ample.keyword:at ample.number:21 ample.keyword:for ample.number:4 ample.punctuation:{
+60  ample.blocktype:koda.demo.loop ample.declaration:padLoop ample.keyword:at ample.number:17 ample.keyword:for ample.number:4 ample.punctuation:{
+62  ample.keyword:from ample.declaration:padChords ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:source
+65  ample.comment:# ------------------------------~91
+66  ample.blocktype:synth ample.declaration:keysA ample.keyword:at ample.number:1 ample.keyword:for ample.number:16 ample.punctuation:{
+67 x12  ample.property:math ample.punctuation:. ample.number:2.2
+68 x7  ample.property:ties ample.punctuation:. ample.number:1.32
+69 x7  ample.property:wave
+70 x2  ample.property:attack ample.number:15 ample.unit:ms
+71 x2  ample.property:release ample.number:400 ample.unit:ms
+72 x2  ample.property:detune ample.number:7
+73 x2  ample.property:cutoff ample.number:3400 ample.unit:Hz
+74 x2  ample.property:gain ample.number:-11
+75  ample.keyword:from ample.declaration:keysLoopA ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+78  ample.blocktype:synth ample.declaration:bassA ample.keyword:at ample.number:1 ample.keyword:for ample.number:16 ample.punctuation:{
+82 x2  ample.property:attack ample.number:4 ample.unit:ms
+83 x2  ample.property:release ample.number:110 ample.unit:ms
+84 x2  ample.property:cutoff ample.number:700 ample.unit:Hz
+85 x2  ample.property:gain ample.number:-8
+86  ample.keyword:from ample.declaration:bassLoopA ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+89  ample.blocktype:drums ample.declaration:kitA ample.keyword:at ample.number:1 ample.keyword:for ample.number:16 ample.punctuation:{
+91 x3  ample.property:kit ample.operator:/
+92 x2  ample.property:pattern ample.property:kick ample.punctuation:: ample.string:x...x...x...x... ample.property:snare ample.punctuation:: ample.string:....x.......x... ample.property:hat ample.punctuation:: ample.string:x.xxx.xxx.xxx.xx ample.property:open ample.punctuation:: ample.string:......x.......x.
+93 x2  ample.property:swing ample.number:5
+94  ample.property:humanize ample.number:15
+97  ample.blocktype:synth ample.declaration:leadA ample.keyword:at ample.number:9 ample.keyword:for ample.number:8 ample.punctuation:{
+101 x2  ample.property:attack ample.number:6 ample.unit:ms
+102 x2  ample.property:release ample.number:240 ample.unit:ms
+103 x2  ample.property:cutoff ample.number:4200 ample.unit:Hz
+104 x2  ample.property:gain ample.number:-16
+105  ample.keyword:from ample.declaration:leadLoopA ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+108  ample.comment:# the same lead, crushed: a seco~196
+109  ample.blocktype:bitcrusher ample.declaration:leadCrush ample.punctuation:{
+110  ample.keyword:from ample.declaration:leadA ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+113  ample.blocktype:crossfade ample.declaration:leadSlide ample.keyword:at ample.number:9 ample.keyword:for ample.number:8 ample.punctuation:{
+114  ample.property:start ample.number:13 ample.unit:bars
+115  ample.property:length ample.number:4 ample.unit:bars
+116 x2  ample.property:shape
+117  ample.keyword:from ample.declaration:leadA ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:a
+118  ample.keyword:from ample.declaration:leadCrush ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:b
+121  ample.blocktype:mixer ample.declaration:grooveMix ample.punctuation:{
+122 x3  ample.property:inputs ample.number:4
+123 x2  ample.property:gains ample.string:"0 0 6 0"
+124  ample.keyword:from ample.declaration:keysA ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio1
+125  ample.keyword:from ample.declaration:bassA ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio2
+126  ample.keyword:from ample.declaration:kitA ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio3
+127  ample.keyword:from ample.declaration:leadSlide ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio4
+130  ample.comment:# the DJ rewind at bar 16.5 (eve~85
+131  ample.blocktype:rewind ample.declaration:pull ample.keyword:at ample.number:1 ample.keyword:for ample.number:16 ample.punctuation:{
+133 x2  ample.property:crop ample.punctuation:. ample.number:2.2
+134  ample.property:events ample.string:"at 15.5bars scratch 500ms back ~37
+135  ample.property:sound
+136  ample.property:brake ample.number:200 ample.unit:ms
+137  ample.keyword:from ample.declaration:grooveMix ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+140  ample.comment:# ------------------------------~158
+141  ample.blocktype:drums ample.declaration:swellHit ample.keyword:at ample.number:8 ample.keyword:for ample.number:1 ample.punctuation:{
+144  ample.property:pattern ample.property:open ample.punctuation:: ample.string:x...............
+147  ample.blocktype:reverb ample.declaration:swellVerb ample.keyword:at ample.number:8 ample.keyword:for ample.number:1 ample.punctuation:{
+148  ample.property:size ample.number:95 ample.unit:%
+149  ample.property:decay ample.number:92 ample.unit:%
+150  ample.property:mix ample.number:100 ample.unit:%
+151  ample.keyword:from ample.declaration:swellHit ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+154  ample.blocktype:reverse ample.declaration:swell ample.keyword:at ample.number:8 ample.keyword:for ample.number:1 ample.punctuation:{
+155  ample.keyword:from ample.declaration:swellVerb ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+158  ample.comment:# ------------------------------~117
+159  ample.blocktype:synth ample.declaration:padBreak ample.keyword:at ample.number:17 ample.keyword:for ample.number:4 ample.punctuation:{
+163  ample.property:attack ample.number:800 ample.unit:ms
+164  ample.property:release ample.number:1200 ample.unit:ms
+165  ample.property:detune ample.number:16
+166  ample.property:gain ample.number:-14
+167  ample.keyword:from ample.declaration:padLoop ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+170  ample.comment:# the break opens up: the cutoff~134
+171  ample.blocktype:filter ample.declaration:padSweep ample.keyword:at ample.number:17 ample.keyword:for ample.number:4 ample.punctuation:{
+172  ample.property:type
+173  ample.property:cutoff ample.function:auto ample.punctuation:( ample.number:1 ample.punctuation:: ample.number:500 ample.punctuation:, ample.number:5 ample.punctuation:: ample.number:3000 ample.punctuation:)
+174  ample.keyword:from ample.declaration:padBreak ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+177  ample.blocktype:granular ample.declaration:clouds ample.keyword:at ample.number:17 ample.keyword:for ample.number:4 ample.punctuation:{
+179  ample.property:grain ample.number:90
+180  ample.property:density ample.number:70
+181  ample.property:scatter ample.number:85
+182  ample.property:pitch ample.number:7
+183  ample.keyword:from ample.declaration:padSweep ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+186  ample.blocktype:tremolo ample.declaration:drift ample.keyword:at ample.number:17 ample.keyword:for ample.number:4 ample.punctuation:{
+187  ample.property:mode
+188  ample.property:rate ample.number:0.4
+189  ample.property:depth ample.number:80
+190  ample.keyword:from ample.declaration:clouds ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+193  ample.comment:# ------------------------------~114
+194  ample.blocktype:synth ample.declaration:keysB ample.keyword:at ample.number:21 ample.keyword:for ample.number:4 ample.punctuation:{
+203  ample.keyword:from ample.declaration:keysLoopB ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+206  ample.blocktype:synth ample.declaration:bassB ample.keyword:at ample.number:21 ample.keyword:for ample.number:4 ample.punctuation:{
+214  ample.keyword:from ample.declaration:bassLoopB ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+217  ample.blocktype:synth ample.declaration:leadB ample.keyword:at ample.number:21 ample.keyword:for ample.number:4 ample.punctuation:{
+225  ample.keyword:from ample.declaration:leadLoopB ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+228  ample.blocktype:drums ample.declaration:kitB ample.keyword:at ample.number:21 ample.keyword:for ample.number:4 ample.punctuation:{
+235  ample.blocktype:mixer ample.declaration:returnMix ample.punctuation:{
+238  ample.keyword:from ample.declaration:keysB ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio1
+239  ample.keyword:from ample.declaration:bassB ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio2
+240  ample.keyword:from ample.declaration:kitB ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio3
+241  ample.keyword:from ample.declaration:leadB ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio4
+244  ample.blocktype:fade ample.declaration:outro ample.keyword:at ample.number:21 ample.keyword:for ample.number:4 ample.punctuation:{
+246  ample.property:direction
+247  ample.property:start ample.number:23 ample.unit:bars
+248  ample.property:length ample.number:2 ample.unit:bars
+250  ample.keyword:from ample.declaration:returnMix ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+253  ample.comment:# ------------------------------~79
+254  ample.blocktype:mixer ample.declaration:sum ample.punctuation:{
+256  ample.property:gains ample.string:"0 -4 9 0"
+257  ample.keyword:from ample.declaration:pull ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio1
+258  ample.keyword:from ample.declaration:swell ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio2
+259  ample.keyword:from ample.declaration:drift ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio3
+260  ample.keyword:from ample.declaration:outro ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio4
+263  ample.blocktype:master ample.declaration:out ample.punctuation:{
+264  ample.property:tail ample.keyword:off
+265  ample.keyword:from ample.declaration:sum ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio

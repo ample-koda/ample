@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Threading;
 using Ample.Audio.Streaming;
 using Ample.Language;
@@ -42,7 +41,8 @@ public sealed partial class SongDocument
     private PianoRollView ShownRoll => floatRoll ?? roll;
 
     // what one lap is made from: the notes, the bars and the seconds, read from the roll and the song as they are now
-    private sealed record PreviewShape(AmpleDocument Doc, IReadOnlyList<ToolNote> Notes, double BeatsPerBar, int Bars, double Seconds, double BarSeconds, string Key);
+    private sealed record PreviewShape(AmpleDocument Doc, IReadOnlyList<ToolNote> Notes, double BeatsPerBar, int Bars, double Seconds, double BarSeconds, string Key,
+        ProjectInfo? Map = null);
 
     private PreviewShape? ShapeNow()
     {
@@ -55,7 +55,23 @@ public sealed partial class SongDocument
         int bars = Math.Max(1, (int)Math.Ceiling(beats / beatsPerBar - 1e-9));
         double seconds = Math.Min(PreviewMaxSeconds, bars * beatsPerBar * 60 / tempo);
         string key = RollPreviewLaps.KeyOf(notes, doc.Text, beatsPerBar, view.LengthBeats);
+        if (SongPlaces.Changes(doc.Project)) return MappedShape(doc, view.Grid, notes, beats, key);
         return new PreviewShape(doc, notes, beatsPerBar, bars, seconds, beatsPerBar * 60 / tempo, key);
+    }
+
+    // a song whose tempo or meter changes: the lap follows the song from the bar where the clip starts. The live voice counts in one tempo, the one of the start,
+    // so every note is put where its seconds lie in that tempo; only what the instrument itself times by the tempo keeps the tempo of the start.
+    private PreviewShape MappedShape(AmpleDocument doc, RollBars grid, IReadOnlyList<ToolNote> notes, double beats, string key)
+    {
+        BlockNode? clip = doc.Blocks.FirstOrDefault(b => b.Name == rollClip);
+        ProjectInfo here = SongPlaces.From(doc.Project, clip is null ? 1 : SongPlaces.Origin(clip))!;
+        double tempo = here.Tempo > 0 ? here.Tempo : 120;
+        double seconds = Math.Min(PreviewMaxSeconds, SongPlaces.SecondsAt(here, Math.Max(1, grid.Count(beats)) + 1));
+        double Placed(double quarters) => SongPlaces.SecondsAt(here, SongPlaces.BarsOfQuarters(here, quarters)) * tempo / 60;
+        IReadOnlyList<ToolNote> placed = [.. notes.Select(n => n with { Start = Placed(n.Start), Length = Placed(n.Start + n.Length) - Placed(n.Start) })];
+        int bars = Math.Max(1, (int)Math.Ceiling((seconds * tempo / 60 / here.BeatsPerBar) - 1e-9));
+        AmpleDocument steady = doc.WithProject(here with { Timeline = null });
+        return new PreviewShape(steady, placed, here.BeatsPerBar, bars, seconds, here.BeatsPerBar * 60 / tempo, key, here);
     }
 
     private async Task StartRollPreviewAsync()
@@ -82,7 +98,7 @@ public sealed partial class SongDocument
             return;
         }
 
-        previewSound = new RollPreviewSound(wav, shape.Seconds, shape.BarSeconds);
+        previewSound = new RollPreviewSound(wav, shape.Seconds, shape.BarSeconds, shape.Map);
         previewLaps.Started(shape.Key);
         WatchSongForPreview(true);
         previewLap = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(shape.Seconds) };
@@ -132,7 +148,7 @@ public sealed partial class SongDocument
         if (mine != previewTicket || closed) return;
         if (wav is not null)
         {
-            previewLaps.Landed(number, new RollPreviewSound(wav, shape.Seconds, shape.BarSeconds));
+            previewLaps.Landed(number, new RollPreviewSound(wav, shape.Seconds, shape.BarSeconds, shape.Map));
             return;
         }
 
@@ -145,7 +161,7 @@ public sealed partial class SongDocument
     {
         if (previewSound is not { BarSeconds: > 0 } sound) return;
         double elapsed = Math.Min((DateTime.UtcNow - previewStarted).TotalSeconds, sound.Seconds);
-        double bar = 1 + (elapsed / sound.BarSeconds);
+        double bar = sound.Map is { } map ? SongPlaces.BarsAt(map, elapsed) : 1 + (elapsed / sound.BarSeconds);
         roll.SetPlayBar(bar);
         floatRoll?.SetPlayBar(bar);
     }
@@ -228,25 +244,4 @@ public sealed partial class SongDocument
 
     /// <summary>Gets how many Play buttons listen to the roll's Play (for the tests of closing the roll window).</summary>
     internal int PreviewListeners => RollPreviewChanged?.GetInvocationList().Length ?? 0;
-
-    // keys in the piano roll window: Space plays the clip, Esc stops it, the rest are the shortcuts of the main window (Ctrl+Z, Ctrl+Y)
-    private void RollWindowKeys(Window owner, KeyEventArgs e)
-    {
-        if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
-        if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None)
-        {
-            ToggleRollPreview();
-            e.Handled = true;
-            return;
-        }
-
-        if (e.Key == Key.Escape && RollPreviewPlaying)
-        {
-            StopRollPreview();
-            e.Handled = true;
-            return;
-        }
-
-        if (owner is MainWindow main && main.ShortcutFrom(e)) e.Handled = true;
-    }
 }

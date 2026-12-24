@@ -1,0 +1,7 @@
+1  comment:# bake and lock flags.
+2  keyword:composition text:"demo" punctuation:{ ampleWord:ample number:1 keyword:tempo number:92 keyword:master-seed number:424242 punctuation:}
+3  blockType:mood-scene name:w keyword:lock punctuation:{
+4  parameter:direction text:"a rainy evening"
+5 x2  punctuation:}
+6  blockType:ai-voice name:v keyword:bake punctuation:{
+7  keyword:from name:w punctuation:. property:style operator:-> port:style

@@ -24,6 +24,7 @@ test('a touch low on the key is louder, fixed is always 100', () => {
   assert.ok(velocityAt(0.9) > velocityAt(0.1));
   assert.equal(velocityAt(0), 30);
   assert.equal(velocityAt(1), 127);
+  assert.equal(velocityAt(NaN), 30, 'a key without a height is struck softly');
   assert.equal(velocityAt(0.5, 'fixed'), 100);
 });
 

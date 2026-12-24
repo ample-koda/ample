@@ -1,0 +1,142 @@
+/* Nectar, area 2: the channel rack, the sequencer, the Playlist and the sound browser. The colours are the tokens of the themes. */
+#btabs button[hidden] { display: none !important; }
+
+/* a drag: the words beside the mouse */
+.drag-tag { position: fixed; z-index: 4000; padding: 3px 8px; border-radius: 5px; background: var(--panel); color: var(--text); border: 1px solid var(--acc); font-size: 12px;
+  pointer-events: none; white-space: nowrap; }
+.drag-tag.bad { border-color: var(--bad); color: var(--bad); }
+
+/* steps while they are painted */
+.seqc.paint-on { background: color-mix(in srgb, var(--acc) 80%, #000); outline: 1px solid var(--text); }
+.seqc.paint-off { background: var(--panel2); outline: 1px dashed var(--dim); }
+
+/* the state of the sequence in the bar */
+.sqsaved { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--dim); }
+.sqsaved.kept, .sqsaved.saved { color: var(--good, #6fcf97); }
+.sqsaved.draft, .sqsaved.error, .sqsaved.conflict, .sqsaved.proposal { color: var(--warn); }
+
+/* clips of the sequencer */
+.sqclip.dragging { z-index: 5; cursor: grabbing; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+.sqclip.copying, .pl-clip.copying, .pl-pattern.copying { opacity: .65; border: 1px dashed currentColor; }
+.sqclip.ghost { background: transparent; border: 1px dashed var(--c); color: var(--dim); pointer-events: none; }
+.sqclip.ghost.stays { background: var(--c); color: #111; border-style: solid; }
+.sqtrack.drop-track { background-color: color-mix(in srgb, var(--acc) 22%, transparent); }
+.sqtrack.drop-track::before { color: var(--text); opacity: 1; }
+.sqtrack.drop-bad { box-shadow: inset 0 0 0 1px var(--bad); }
+.sqtrack.new-track { background-color: color-mix(in srgb, var(--acc) 22%, transparent); }
+.sqsound { position: fixed; z-index: 3500; width: 320px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .45); }
+.sqsound .sqhear { flex: 0 0 auto; white-space: nowrap; }
+.sqsound .note { flex: 1 1 auto; min-width: 0;  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* clips of the Playlist */
+.pl-clip.silent {
+  background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--warn) 22%, transparent) 6px 12px);
+  border: 1px dashed var(--warn);
+}
+.pl-silent { position: relative; margin-left: 6px; font-size: 10px; color: var(--warn); pointer-events: none; }
+.pl-silent::before { content: '!'; font-weight: 700; margin-right: 4px; }
+.pl-track.has-patterns .pl-clip { opacity: .35; }
+#b-playlist.mounted { height: 100%; overflow: hidden; display: flex; flex-direction: column; }
+
+/* a loose block: its name comes first, then why it is loose, as far as there is room; what kind of block it is stands in the title */
+.pl-loose .pl-type { display: none; }
+.pl-loose .pl-name { flex: 0 1 auto; min-width: min(100%, 90px); }
+.pl-loose .pl-badge { flex: 0 0 auto; }
+.pl-loose .pl-reason { flex: 1 100 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* the rack */
+.rack { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.rack-head { display: grid; grid-template-columns: 22px 28px 28px 30px 1fr; gap: 4px; padding: 2px 8px; font-size: 10px; color: var(--dim); text-align: center; }
+.rack-list { position: relative; flex: 1 1 auto; min-height: 60px; overflow: auto; container: racklist / inline-size; }
+.rack-space { position: relative; min-width: 780px; }
+.rack-row { position: absolute; left: 0; right: 0; height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 8px; box-sizing: border-box; border-bottom: 1px solid var(--line); }
+.rack-row.on { background: color-mix(in srgb, var(--acc) 12%, transparent); }
+/* the head of a block is as wide as what is seen of the rack, and not as its longest row: its buttons stay in view */
+.rack-row.block { right: auto; width: 100cqi; transform: translateX(var(--rack-x, 0)); background: var(--panel2); }
+.rack-row.block .rack-name { flex: 0 0 104px; }
+.rack-light { flex: 0 0 14px; width: 14px; height: 14px; min-width: 14px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel2); }
+.rack-light.on { background: var(--good, #6fcf97); }
+.rack-light.none { visibility: hidden; }
+.rack-strip, .rack-pad { flex: 0 0 94px; display: flex; gap: 4px; align-items: center; }
+/* a knob of the rack is the dial alone: its name and its value are in the bubble of a drag and for a screen reader. Written out they lie over the rows beside it */
+.rack-knob { flex: 0 0 22px; width: 22px; height: 22px; }
+.rack-knob .studio-knob-label, .rack-knob .studio-knob-value { display: none; }
+.rack-mix { flex: 0 0 28px; width: 28px; height: 20px; padding: 0; font: 600 11px/1 ui-monospace, Consolas, monospace; cursor: ns-resize; touch-action: none; }
+.rack-mix.changed { color: var(--acc); }
+.rack-connect { height: 20px; padding: 0 6px; font-size: 11px; color: var(--warn); }
+.rack-name { flex: 0 0 104px; height: 22px; padding: 0 6px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rack-row.voice .rack-name, .rack-row.channel .rack-name { padding-left: 14px; }
+.rack-steps { display: flex; gap: 1px; }
+.rack-steps .seqc { flex: 0 0 22px; width: 22px; height: 22px; min-width: 22px; }
+.rack-steps .seqc.beat { margin-left: 4px; }
+.rack-steps .seqc.newbar { margin-left: 10px; }
+.rack-notes { position: relative; flex: 0 1 416px; height: 22px; padding: 0; overflow: hidden; background: var(--bg); border: 1px solid var(--line); border-radius: 3px; }
+.rack-notes.empty { display: flex; align-items: center; padding: 0 8px; font-size: 11px; color: var(--dim); border-style: dashed; }
+.rack-notes:not(.empty) { display: flex; align-items: stretch; }
+.rack-notes svg { display: block; flex: 1 1 0; min-width: 0; width: 100%; height: 100%; fill: var(--acc); }
+/* what the notes are written as stands before their picture, never over it */
+.rack-how { flex: 0 0 auto; display: flex; align-items: center; padding: 0 6px; font-size: 10px; color: var(--dim); background: var(--panel2); border-right: 1px solid var(--line); }
+.rack-why { flex: 1 1 auto; height: 22px; padding: 0 6px; text-align: left; font-size: 11px; color: var(--dim); background: none; border: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.rack-pattern { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 6px; white-space: nowrap; }
+/* as wide as the words in it; only a long name of a pattern gives way, and it ends in dots */
+.rack-pattern select { flex: 0 0 auto; width: auto; height: 22px; }
+.rack-pattern .rack-pick { flex: 0 1 auto; min-width: 112px; max-width: 220px; text-overflow: ellipsis; }
+/* in a narrow rack the head gives way in this order: Clear, the swing, a new pattern with a part of the name, and at last the length. All of them are in the menu of the name.
+   The pattern and Loop stay */
+@container racklist (max-width: 760px) { .rack-row.block .rack-clear { display: none; } }
+@container racklist (max-width: 700px) { .rack-row.block .rack-swing-label { display: none; } }
+@container racklist (max-width: 560px) {
+  .rack-row.block .rack-new-pattern { display: none; }
+  .rack-row.block .rack-name { flex-basis: 60px; }
+  .rack-row.block .rack-pattern { gap: 4px; }
+}
+@container racklist (max-width: 460px) {
+  .rack-row.block .rack-length { display: none; }
+  .rack-row.block .rack-pick { min-width: 60px; }
+}
+.rack-new-pattern, .rack-loop, .rack-clear { flex: 0 0 auto; white-space: nowrap; height: 22px; padding: 0 8px; font-size: 11px; }
+.rack-swing-knob:not(.own) { opacity: .45; }
+.rack-swing { width: 46px; height: 20px; }
+.rack-row.drop-on { outline: 2px solid var(--acc); outline-offset: -2px; }
+.rack.drop-ok { box-shadow: inset 0 0 0 2px var(--acc); }
+.rack-foot { display: flex; gap: 10px; align-items: center; padding: 6px 8px; }
+.rack-empty { padding: 16px; color: var(--dim); }
+.rack-window {
+  position: fixed; z-index: 3000; left: 50%; top: 18%; transform: translateX(-50%); display: flex; flex-direction: column;
+  width: min(800px, 96vw); height: min(420px, 70vh); resize: both; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5);
+}
+.rack-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--panel2); cursor: move; touch-action: none; }
+.rack-bar .sp { flex: 1; }
+.rack-body { flex: 1; min-height: 0; }
+
+/* the sound browser */
+#pane-sounds, .sounds { height: 100%; min-height: 0; }
+.sounds { display: flex; flex-direction: column; }
+.sounds-search { width: auto; min-width: 0; margin: 8px; }
+.sounds-list { flex: 1 1 auto; min-height: 80px; overflow: auto; outline-offset: -2px; }
+.sounds-row { display: flex; align-items: center; gap: 6px; height: 30px; padding-right: 8px; box-sizing: border-box; cursor: default; content-visibility: auto; contain-intrinsic-size: auto 30px; }
+.sounds-row:hover { background: var(--panel2); }
+.sounds-row.on { background: color-mix(in srgb, var(--acc) 28%, transparent); }
+.sounds-row.playing .sounds-mark { color: var(--acc); }
+.sounds-mark { flex: 0 0 14px; text-align: center; color: var(--dim); }
+.sounds-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sounds-now { flex: 0 0 auto; padding: 8px; border-top: 1px solid var(--line); }
+.sounds-now strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sounds-wave { position: relative; height: 44px; margin: 6px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; cursor: pointer; }
+.sounds-wave svg { display: block; width: 100%; height: 100%; }
+.sounds-wave polyline { fill: none; stroke: var(--acc); stroke-width: 1; }
+.sounds-head { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); }
+
+dialog.recorder button.recording { background: var(--bad); border-color: var(--bad); }
+
+@media (max-width: 700px) {
+  .rack-steps .seqc { height: 28px; }
+  .rack-window { left: 2vw; top: 8vh; width: 96vw; height: 80vh; transform: none; }
+}
+@media (forced-colors: active) { .rack-light.on { background: Highlight; } .seqc.paint-on { outline: 2px solid Highlight; } }
+
+.pl-clip.wiping, .pl-pattern.wiping { opacity: .25; outline: 1px dashed var(--err, #e05050); }
+.pl-new-place[hidden] { display: none; }
+.pl-new-place .pl-track { outline: 1px dashed var(--acc); outline-offset: -2px; }

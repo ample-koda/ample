@@ -17,6 +17,9 @@ public sealed class FileKindsTests
     [InlineData("gm.sf2", "soundfont")]
     [InlineData("words.lrc", "lyrics")]
     [InlineData("beat.ampleseq", "sequence")]
+    [InlineData("tune.ampletracker", "tracker")]
+    [InlineData("old/TUNE.IT", "tracker")]
+    [InlineData("a.mptm", "tracker")]
     [InlineData("a.amplet", "song")]
     [InlineData("noext", null)]
     [InlineData("x.exe", null)]
@@ -39,7 +42,7 @@ public sealed class FileKindsTests
     [Theory]
     [InlineData("assets/x.mid", "assets/x.mid")]
     [InlineData("my file.wav", "\"my file.wav\"")]
-    [InlineData("a\"b.wav", "\"a\\u0022b.wav\"")]
+    [InlineData("a\"b.wav", "\"a\\\"b.wav\"")]
     public void A_path_value_is_quoted_only_when_it_needs_it(string path, string value) => Assert.Equal(value, FileKinds.FormatValue(path));
 
     [Fact]

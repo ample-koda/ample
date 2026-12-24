@@ -3,6 +3,7 @@
 // server's take (vectors `drumkit:<kit>:<feature>`). @ample:drum-kit-play
 import { parseGrid, levelOf } from './drum-grid.mjs';
 import { effectivePattern, linesOf, isVoiceLine, NAMED as NAMED_GRIDS } from './drum-helpers.mjs';
+import { playedBar } from './clip-places.mjs';
 import { swingOffset } from './swing.mjs';
 import { StableRng } from './stable-rng.mjs';
 import { chanceHit, explicitKey, forkKey, hash64, hex } from './note-random.mjs';
@@ -150,7 +151,8 @@ function readVoices(text, named) {
  * The hits of a take in the order the server adds them: { left, right, total, samplesPerBar }, a hit being { start, voice, samples, gain, length, fade }; `right` is null
  * unless a voice is panned. setOf(name) gives the set of sounds of a kit or sample folder (drum-sample-set.mjs), or null.
  */
-export function playKit({ kit, params, seed, sampleRate, firstBar, bars, activeBars, beatsPerBar = 4, setOf, probe = { seen: false }, overrides = new Map(), overrideSource = null }) {
+export function playKit({ kit, params, seed, sampleRate, firstBar, bars, activeBars, beatsPerBar = 4, setOf, probe = { seen: false }, overrides = new Map(), overrideSource = null,
+  placement = null }) {
   const text = (name) => unquote(params[name]);
   const tempoMilli = Math.round((Number(params.tempo) || 120) * 1000), samplesPerBar = Math.floor((beatsPerBar * 60 * sampleRate * 1000) / tempoMilli);
   const stepsParam = /^\d+$/.test(text('steps')) && Number(text('steps')) >= 1 ? Math.min(Number(text('steps')), MAX_STEPS_PER_BAR) : 0;
@@ -203,7 +205,9 @@ export function playKit({ kit, params, seed, sampleRate, firstBar, bars, activeB
     return voiceKeys.get(voice);
   };
   for (const bar of [...activeBars].filter((b) => b <= firstBar + bars).sort((a, b) => a - b)) {
-    const barStart = (bar - firstBar) * samplesPerBar, name = sequence.length ? sequence[(((bar - 1) % sequence.length) + sequence.length) % sequence.length] : 'pattern';
+    const barStart = (bar - firstBar) * samplesPerBar, own = playedBar(placement, bar);
+    if (placement?.places && own === 1) played.clear();   // placements restart: a grid of several bars begins again too
+    const name = sequence.length ? sequence[(((own - 1) % sequence.length) + sequence.length) % sequence.length] : 'pattern';
     const count = played.get(name) ?? 0;
     played.set(name, count + 1);
     for (const { voice, cells, levelDb, pan, mute, swing: ownSwing, tune } of voicesOf(name)) {

@@ -48,8 +48,28 @@ public sealed class EditsAndQueriesTests
         Assert.Equal(new[] { new Part(3, 4, "intro"), new Part(9, 2, "") }, Parse(placed).Blocks.First(b => b.Name == "chords").Parts);
         Assert.DoesNotContain(Parse(placed).Diagnostics, d => d.Severity == Severity.Error);
         Assert.False(Edits.SetParts(Parse(Song), "missing", [new Part(1, 1, "")]).Ok);
+        Assert.False(Edits.SetParts(Parse(Song), "chords", [new Part(1, 304, "")]).Ok);   // past bar 256, in a short song
+        AmpleDocument far = Parse(Song + "\nmidi-clip far at 1 for 304 {\n  notes \"1:0:1:60:90\"\n  bars 304\n}\n");
+        Assert.True(Edits.SetParts(far, "chords", [new Part(1, 304, "")]).Ok);   // a song that is longer already (there are songs of 304 bars)
+        Assert.Contains("bar 304", Edits.SetParts(far, "chords", [new Part(2, 304, "")]).Error, StringComparison.Ordinal);
         Assert.False(Edits.SetParts(Parse(Song), "chords", [new Part(0, 1, "")]).Ok);
         Assert.False(Edits.SetParts(Parse(Song), "chords", [new Part(256, 2, "")]).Ok);
+    }
+
+    [Theory]
+    [InlineData("synth pad disabled {", "synth pad at 3 for 4 disabled {")]
+    [InlineData("synth pad at 1 for 2 disabled {", "synth pad at 3 for 4 disabled {")]
+    [InlineData("synth pad at 1 for 2, 5 for 1 as bridge lock freeze plan {", "synth pad at 3 for 4 lock freeze plan {")]
+    [InlineData("synth disabled freeze seeds {", "synth disabled at 3 for 4 freeze seeds {")]
+    [InlineData("synth pad stable@1.0 bake lock {", "synth pad stable@1.0 at 3 for 4 bake lock {")]
+    public void Set_parts_keeps_the_words_that_stand_after_the_placement(string header, string expected)
+    {
+        string song = $"composition \"a\" {{ ample 3 tempo 120 master-seed 1 }}\n{header}\n}}\n";
+        AmpleDocument doc = Parse(song);
+        string placed = Apply(song, Edits.SetParts(doc, doc.Blocks[0].Name, [new Part(3, 4, "")]));
+        Assert.Contains("\n" + expected + "\n", placed, StringComparison.Ordinal);
+        Assert.Equal(doc.Blocks[0].Flags, Parse(placed).Blocks[0].Flags);
+        Assert.Equal(doc.Blocks[0].Freeze, Parse(placed).Blocks[0].Freeze);
     }
 
     [Fact]
@@ -252,6 +272,7 @@ public sealed class RobustnessTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_parser_never_throws_the_tree_text_equals_the_input_and_ranges_are_valid()
     {
         Random random = new(20261002);

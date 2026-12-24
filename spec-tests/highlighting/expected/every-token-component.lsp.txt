@@ -1,0 +1,28 @@
+1  keyword:ample number:4
+2  comment:/** A component with every kind ~50
+3  decorator:DisplayName string:"Every token" decorator:Category string:"Notes"
+4  decorator:Tags string:"a" string:"b # not a comment" decorator:Hidden
+5  keyword:component type:koda.test.everyToken keyword:version enumMember:1.2.0 keyword:current
+6  keyword:id string:"koda.test.every-token"
+7  keyword:requires variable:koda property:fx variable:koda property:notes
+8  keyword:input variable+declaration:source type:Notes
+9  keyword:optional keyword:true
+10  keyword:fallback variable:silence
+12  keyword:input variable+declaration:audio type:Audio
+13  decorator:MinValue number:-30 number:dB decorator:MaxValue number:6 number:dB decorator:Editor enumMember:knob
+14  keyword:property variable+declaration:level type:Gain operator:= number:0 number:dB
+15  keyword:private keyword:dynamic keyword:property variable+declaration:depth type:Int operator:= number:3
+16  keyword:property variable+declaration:cut type:Control operator:< type:Hz operator:> operator:= number:80 number:Hz
+17  keyword:output variable+declaration:notes type:Notes
+18  keyword:output variable+declaration:audio type:Audio
+19  keyword:ui
+20  property:row
+21  property:knob string:"Level"
+23  property:meter
+25  keyword:process
+26  keyword:let variable+declaration:wet operator:= variable:audio operator:|> function:filter property:type operator:= variable:highpass property:cutoff operator:= variable:cut operator:|> function:reverb property:mix operator:= number:25 number:%
+27  keyword:emit variable:wet operator:-> variable:audio
+28  keyword:for variable:i keyword:in number:0 operator:..= number:3 keyword:emit variable:source operator:|> function:shift variable:i operator:* number:1 number:beat operator:-> variable:notes
+30  keyword:deprecated property:message string:"use the other"
+31  keyword:migrate enumMember:1 operator:-> enumMember:2 property:rename
+33  keyword:helper function+declaration:up type:Notes variable:n operator:-> type:Notes variable:n operator:|> function:transpose number:12 number:st

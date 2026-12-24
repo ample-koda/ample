@@ -6,6 +6,7 @@
 import { api } from './api.js';
 import { humAttachment, offerAttachment, previewAttachment } from './hum.js';
 import { fileAttachment } from './attach.js';
+import { behaviour } from './workflow.js';
 import { S, applyAiBuild, applyText, enterAiPeek, flushEditor, notify, reloadDoc, subscribe } from './store.js';
 import { onPlayer, playerState, stop } from './player.js';
 import { ask, el, toast } from './ui.js';
@@ -286,7 +287,11 @@ export function openAiPrompt(options) {
     try {
       await flushEditor();   // what the editor shows right now goes with "my unsaved changes" (issue 219)
       const sel = options.selection?.();
-      const task = await api.post('/api/ai/tasks', { sessionId: options.sessionId, kind: options.kind, context: contextSelect.value, scope: scope.value, prompt: prompt.value.trim(), path, song: options.song || S.path || path, fromLine: scope.value === 'selection' ? sel?.from : undefined, toLine: scope.value === 'selection' ? sel?.to : undefined, block: options.block, blocks: options.blocks, model: model.value || undefined, effort: effort.value || undefined, strict: strict.checked, hums: hum.ids(), offered: offer.ids(), attachments: files.ids(), continueFrom });
+      const task = await api.post('/api/ai/tasks', {
+        sessionId: options.sessionId, kind: options.kind, context: contextSelect.value, scope: scope.value, prompt: prompt.value.trim(), path, song: options.song || S.path || path,
+        noteNames: behaviour('notes.names'), fromLine: scope.value === 'selection' ? sel?.from : undefined, toLine: scope.value === 'selection' ? sel?.to : undefined,
+        block: options.block, blocks: options.blocks, model: model.value || undefined, effort: effort.value || undefined, strict: strict.checked,
+        hums: hum.ids(), offered: offer.ids(), attachments: files.ids(), continueFrom });
       box.close();
       openAiTask(task.id, options);
     } catch (error) { go.disabled = false; say(error); }
@@ -540,7 +545,7 @@ export function syncPeekBar() {
     barSend.disabled = true;
     try {
       stopPreview();
-      await api.post(`/api/ai/tasks/${taskId}/message`, { text, hums: barHum.ids(), offered: barOffer.ids(), attachments: barFiles.ids() });
+      await api.post(`/api/ai/tasks/${taskId}/message`, { text, hums: barHum.ids(), offered: barOffer.ids(), attachments: barFiles.ids(), noteNames: behaviour('notes.names') });
       barHum.take(); barOffer.take(); barFiles.take();   // they were delivered: only now they leave the tray
       barInput.value = '';
       barStatus.textContent = 'The assistant is changing the proposal...';
@@ -849,7 +854,9 @@ export function openAiTask(id, options = {}) {
     if (!text) return;
     if ([msgHum, msgOffer, msgFiles].some((tray) => tray.busy?.())) { toast('Wait until the attached files are uploaded.'); return; }
     msgSend.disabled = true;
-    try { await api.post(`/api/ai/tasks/${id}/message`, { text, hums: msgHum.ids(), offered: msgOffer.ids(), attachments: msgFiles.ids() }); msgHum.take(); msgOffer.take(); msgFiles.take(); msgInput.value = ''; growMsgInput(); tab = 'activity'; scrollActivity = true; shown = ''; poll(); } catch (error) { say(error); } finally { msgSend.disabled = false; msgInput.focus(); }
+    try { await api.post(`/api/ai/tasks/${id}/message`, { text, hums: msgHum.ids(), offered: msgOffer.ids(), attachments: msgFiles.ids(), noteNames: behaviour('notes.names') });
+      msgHum.take(); msgOffer.take(); msgFiles.take(); msgInput.value = ''; growMsgInput(); tab = 'activity'; scrollActivity = true; shown = ''; poll();
+      } catch (error) { say(error); } finally { msgSend.disabled = false; msgInput.focus(); }
   };
   msgSend.onclick = () => sendMessage();
   msgInput.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.altKey || e.metaKey) && !e.isComposing) { e.preventDefault(); sendMessage(); } };
@@ -1431,12 +1438,18 @@ export async function openAiSettings() {
   let st;
   try { st = await aiStatus(true, true); } catch (error) { say(error); return; }
   const { box, body, foot, head } = dialogBox('Assistant', 'ai-settings');
-  const policy = st.policy;
+  let policy = st.policy;
   const state = { assistant: st.project.assistant, mode: st.project.mode };
   const view = el('div', {});
   body.append(view);
   foot.append(el('button', { type: 'button', textContent: 'Close', onclick: () => box.close() }), el('span', { className: 'note', textContent: 'The server says what may be chosen; the project chooses what it uses.' }));
-  const reload = async (auth = false) => { st = await aiStatus(true, auth); state.assistant = st.project.assistant; state.mode = st.project.mode; draw(); };
+  const reload = async (auth = false) => {
+    st = await aiStatus(true, auth);
+    policy = st.policy;   // the switches of the server too: they went back to what they were when the window opened
+    state.assistant = st.project.assistant;
+    state.mode = st.project.mode;
+    draw();
+  };
 
   const save = async (change) => {
     const next = { ...state, ...change };
@@ -1487,7 +1500,18 @@ export async function openAiSettings() {
   }
 
   function policySection() {
-    const toggles = [['codexEnabled', 'Codex integration enabled'], ['allowServerAccount', 'Allow Codex using the server-user account'], ['allowDeviceId', 'Allow project-isolated Device ID authentication'], ['allowInheritance', 'Allow system-user Codex config / AGENTS.md inheritance'], ['allowManual', 'Allow Manual execution mode'], ['allowAuto', 'Allow Auto execution mode'], ['allowUnsafe', 'Allow Unsafe / Auto-all execution mode'], ['unsafeNoSandbox', 'Unsafe / Auto-all also removes the sandbox (not recommended: Codex can then touch anything this server user can)']];
+    const toggles = [
+      ['codexEnabled', 'Codex integration enabled'],
+      ['allowServerAccount', 'Allow Codex using the server-user account'],
+      ['allowDeviceId', 'Allow project-isolated Device ID authentication'],
+      ['allowInheritance', 'Allow system-user Codex config / AGENTS.md inheritance'],
+      ['allowManual', 'Allow Manual execution mode'],
+      ['allowAuto', 'Allow Auto execution mode'],
+      ['allowUnsafe', 'Allow Unsafe / Auto-all execution mode'],
+      ['unsafeNoSandbox', 'Unsafe / Auto-all also removes the sandbox (not recommended: Codex can then touch anything this server user can)'],
+      ['allowOwnTools',
+        'Codex keeps its own tools: the tool servers, apps, plugins, browser and computer use set up in its own configuration (AMPLE cannot check what those do)'],
+    ];
     const modelBox = el('div', { className: 'ai-model', id: 'ai-model' }, [el('span', { className: 'tx-hint', textContent: 'Reading the models of Codex...' })]);
     api.get('/api/ai/models').then((r) => {
       const current = policy.model || r.default || 'gpt-6-luna';
@@ -1504,7 +1528,18 @@ export async function openAiSettings() {
         el('label', { className: 'tx-opt' }, [el('span', {}, [el('b', { textContent: 'Reasoning effort' }), el('small', { textContent: 'How much Codex thinks before it answers: more is slower and uses more of your Codex usage.' })]), effortSelect]),
         r.error ? el('p', { className: 'tx-hint', textContent: r.error }) : el('span'));
     }).catch(() => modelBox.replaceChildren(el('p', { className: 'tx-hint', textContent: 'The list of models could not be read.' })));
-    return el('details', { className: 'ai-policy', id: 'ai-policy' }, [el('summary', { textContent: 'Server capabilities (what projects on this server may choose)' }), modelBox,
+    const sessions = el('select', {
+      id: 'ai-sessions-select', 'aria-label': 'More than one Codex task',
+      onchange: async (e) => { try { await api.post('/api/ai/policy', { sessionsTogether: e.target.value === 'together' }); await reload(true); } catch (error) { say(error); } },
+    }, [el('option', { value: 'wait', textContent: 'Wait for each other' }), el('option', { value: 'together', textContent: 'At the same time, separate sessions' })]);
+    sessions.value = policy.sessionsTogether ? 'together' : 'wait';
+    const sessionsBox = el('label', { className: 'tx-opt' }, [el('span', {}, [el('b', { textContent: 'More than one Codex task' }),
+      el('small', {
+        textContent: 'At the same time is faster, but now and then Codex may ask you to sign in again. '
+          + 'Your songs are safe both ways: a proposal made from an older file is never written over a newer one.',
+      })]), sessions]);
+    return el('details', { className: 'ai-policy', id: 'ai-policy' }, [
+      el('summary', { textContent: 'Server capabilities (what projects on this server may choose)' }), modelBox, sessionsBox,
       el('p', { className: 'tx-hint', textContent: 'These switches only say what a project MAY select. They do not choose anything for a project, and when one is turned off nothing falls back to another identity or mode. A project can turn a switch off here, but turning it on again (or choosing the Codex program) is done by the administrator of this machine in the policy file, so that the page of a project cannot widen what it may do.' }),
       ...toggles.map(([key, label]) => el('label', { className: 'tx-opt' }, [el('input', { type: 'checkbox', checked: !!policy[key], disabled: !policy[key], title: policy[key] ? '' : 'Allowing more is done by the administrator in the policy file of this machine', 'data-policy': key, onchange: async (e) => { try { await api.post('/api/ai/policy', { [key]: e.target.checked }); await reload(true); } catch (error) { say(error); } } }), el('span', {}, [el('b', { textContent: label })])]))]);
   }

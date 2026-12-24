@@ -86,9 +86,32 @@ public static class BuildParallelism
         if (projectRoot is not null && MemoryGbOfProject(projectRoot) is { } own) return own <= 0 ? 0 : (long)(own * Gb);
 
         GCMemoryInfo info = GC.GetGCMemoryInfo();
-        long total = info.TotalAvailableMemoryBytes, used = info.MemoryLoadBytes;
+        if (info.Index == 0)
+        {
+            // before the first collection the runtime reports no load at all, so a busy machine would look empty: one young collection measures it
+            GC.Collect(0, GCCollectionMode.Forced, blocking: true);
+            info = GC.GetGCMemoryInfo();
+        }
+
+        long hardLimit = GC.GetConfigurationVariables().TryGetValue("GCHeapHardLimit", out object? limit) && limit is long l ? l : 0;
+        return FreeBudget(info.TotalAvailableMemoryBytes, info.MemoryLoadBytes, info.TotalCommittedBytes, hardLimit);
+    }
+
+    /// <summary>
+    /// The budget from what the runtime reports: <see cref="MemoryShare"/> of the free memory, at least a tenth of the total. Under a heap limit
+    /// (<c>DOTNET_GCHeapHardLimit</c>, or its percent) the total is the limit while the load is still the machine's, so the free part is the limit less
+    /// what the heap has taken (2026-12-22: under a limit of 8 GB on a machine with 19 GB in use the build made one block at a time, 55 s instead of 12 s).
+    /// </summary>
+    /// <param name="total">The memory the runtime may use (the machine's, its container's, or the heap limit).</param>
+    /// <param name="load">The memory in use on the machine.</param>
+    /// <param name="committed">The memory the heap of this process has taken.</param>
+    /// <param name="hardLimit">The heap limit, or 0 for none.</param>
+    /// <returns>The bytes, or 0 when the total is not known.</returns>
+    internal static long FreeBudget(long total, long load, long committed, long hardLimit)
+    {
         if (total <= 0) return 0;
-        long free = Math.Max(total - used, total / 10);   // a machine that reports nearly everything in use still builds, one block at a time
+        long free = hardLimit > 0 ? hardLimit - committed : total - load;
+        free = Math.Max(free, total / 10);   // a machine that reports nearly everything in use still builds, one block at a time
         return (long)(free * MemoryShare);
     }
 
@@ -102,7 +125,7 @@ public static class BuildParallelism
     {
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(ProjectFile(projectRoot)));
+            using JsonDocument doc = JsonDocument.Parse(Ample.Audio.IO.AtomicFile.ReadShared(ProjectFile(projectRoot)));
             return doc.RootElement.TryGetProperty("settings", out JsonElement settings) && settings.TryGetProperty("build", out JsonElement build)
                 && build.TryGetProperty("memoryGb", out JsonElement value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
         }
@@ -119,7 +142,7 @@ public static class BuildParallelism
     {
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(ProjectFile(projectRoot)));
+            using JsonDocument doc = JsonDocument.Parse(Ample.Audio.IO.AtomicFile.ReadShared(ProjectFile(projectRoot)));
             return doc.RootElement.TryGetProperty("settings", out JsonElement settings) && settings.TryGetProperty("build", out JsonElement build) && build.TryGetProperty("parallelism", out JsonElement number) && number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out int value) && value > 0 ? value : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)

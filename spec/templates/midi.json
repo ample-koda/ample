@@ -97,6 +97,17 @@
       "doc": "Length of the MIDI block in bars."
     },
     {
+      "name": "placements",
+      "type": "text",
+      "default": "continue",
+      "kind": "choice",
+      "options": [
+        "continue",
+        "restart"
+      ],
+      "doc": "What a second placement of the block does (at 1 for 4, 9 for 4). continue: the file goes on, so bar 9 plays bar 9 of it. restart: the file begins again at every placement, for the notes and for the block's own audio."
+    },
+    {
       "name": "limiter",
       "type": "text",
       "default": "soft",

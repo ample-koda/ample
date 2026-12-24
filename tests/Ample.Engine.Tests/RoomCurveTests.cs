@@ -54,6 +54,7 @@ public sealed class RoomCurveTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_delay_time_that_moves_bends_the_pitch_of_the_echo_as_a_tape_does()
     {
         // the time grows by 100 ms in a bar (16000 samples): the read pointer moves 1600 samples slower, so the echo sounds 10 % lower (440 -> 396 Hz)

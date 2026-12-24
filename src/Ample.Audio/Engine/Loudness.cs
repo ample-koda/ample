@@ -22,7 +22,7 @@ public static class Loudness
     {
         ArgumentNullException.ThrowIfNull(channels);
         if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
-        return channels[0].Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate, math))], sampleRate, math);
+        return TooShort(channels[0].Length, sampleRate, 400) ? null : IntegratedLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate, math))], sampleRate, math);
     }
 
     /// <summary>Gets the integrated loudness of mono float samples in -1..1 (the quality check of Ample.Storage measures with it: one function, Z26).</summary>
@@ -32,7 +32,7 @@ public static class Loudness
     public static double? IntegratedLufs(float[] samples, int sampleRate, SampleMath math)
     {
         ArgumentNullException.ThrowIfNull(samples);
-        return samples.Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([KWeight(ToDouble(samples), sampleRate, math)], sampleRate, math);
+        return TooShort(samples.Length, sampleRate, 400) ? null : IntegratedLufsOfWeighted([KWeight(ToDouble(samples), sampleRate, math)], sampleRate, math);
     }
 
     /// <summary>Gets the integrated loudness of channels that are already K-weighted (<see cref="KWeight(double[], int, SampleMath)"/>), or null when too short or below the gate.</summary>
@@ -43,12 +43,9 @@ public static class Loudness
     {
         SameLength(weighted);
         ArgumentNullException.ThrowIfNull(weighted);
-        int block = sampleRate * 400 / 1000, hop = sampleRate * 100 / 1000;
         int length = weighted[0].Length;
-        if (length < block || block <= 0 || hop <= 0)
-        {
-            return null;
-        }
+        if (TooShort(length, sampleRate, 400)) return null;
+        int block = (int)(sampleRate * 400L / 1000), hop = (int)(sampleRate * 100L / 1000);
 
         List<double> energies = [];
         for (int start = 0; start + block <= length; start += hop)
@@ -98,7 +95,7 @@ public static class Loudness
         ArgumentNullException.ThrowIfNull(channels);
         if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
         // legacy: a readout (the quality check), never a sample
-        return channels[0].Length < sampleRate * 3 ? null : ShortTermMaxLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate, SampleMath.Legacy))], sampleRate);
+        return TooShort(channels[0].Length, sampleRate, 3000) ? null : ShortTermMaxLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate, SampleMath.Legacy))], sampleRate);
     }
 
     /// <summary>Gets the highest short-term loudness of channels that are already K-weighted (see <see cref="ShortTermMaxLufs"/>).</summary>
@@ -108,11 +105,9 @@ public static class Loudness
     {
         SameLength(weighted);
         ArgumentNullException.ThrowIfNull(weighted);
-        int window = sampleRate * 3, hop = sampleRate / 10, length = weighted[0].Length;
-        if (length < window || hop <= 0)
-        {
-            return null;
-        }
+        int length = weighted[0].Length;
+        if (TooShort(length, sampleRate, 3000)) return null;
+        int window = sampleRate * 3, hop = sampleRate / 10;
 
         double[][] prefix = [.. weighted.Select(c =>
         {
@@ -226,6 +221,9 @@ public static class Loudness
 
         return y;
     }
+
+    // shorter than the window, or at a rate no sound has. The rate is a number of a file: in 32 bits a large one wraps around to a small window (SA-14).
+    private static bool TooShort(int length, int sampleRate, int windowMs) => sampleRate < 10 || length < sampleRate * (long)windowMs / 1000;
 
     // the channels of one measurement: at least one, all as long as the first (a sum over channels reads them at the same index)
     private static void SameLength(IReadOnlyList<double[]> channels)

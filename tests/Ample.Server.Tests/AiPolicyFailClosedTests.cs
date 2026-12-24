@@ -99,7 +99,7 @@ public sealed class AiPolicyFailClosedTests : IDisposable
         {
             Task[] writers = Enumerable.Range(0, 3).Select(w => Task.Run(() =>
             {
-                for (int i = 0; i < 700; i++)
+                for (int i = 0; i < 200; i++)   // every write goes to the disk: some 15 ms on Windows
                 {
                     AiPolicy.Update(Body(i % 2 == 0 ? "{\"allowManual\":false}" : "{\"effort\":\"low\"}"));
                 }

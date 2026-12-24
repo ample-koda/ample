@@ -10,6 +10,18 @@ export const CLIP_CONTROLLERS = ['cc', 'modwheel', 'volume', 'expression', 'pan'
 /** The controllers a midi-clip writes, by name. */
 export const clipControllers = (params) => CLIP_CONTROLLERS.filter((name) => String(params?.[name] ?? '').replace(/^"|"$/g, '').trim().length > 0);
 
+/** The controllers the build turns into gains on the take of every instrument (ClipControls.Apply), whatever block plays the clip. */
+export const CLIP_LEVELS = ['volume', 'expression', 'pan'];
+
+/** The levels a midi-clip writes, by name. The browser instruments play notes only, so a clip with one of these is heard from the built take (#3152). */
+export const clipLevels = (params) => clipControllers(params).filter((name) => CLIP_LEVELS.includes(name));
+
+/** Why the instruments of the browser do not play this clip as the build does, or null. */
+export const clipLevelProblem = (name, params) => {
+  const written = clipLevels(params);
+  return written.length ? `its clip ${name} writes ${written.join(', ')}, which the browser preview does not play` : null;
+};
+
 /** Why the notes of the MIDI file block `name` land elsewhere than in the build in this meter, or null (4 quarter notes a bar). */
 export const midiFileMeterProblem = (name, beatsPerBar) => beatsPerBar !== 4
   ? `the build reads the MIDI file of ${name} in bars of 4 quarter notes, not in the meter of the song` : null;

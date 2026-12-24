@@ -18,7 +18,7 @@ playlist
 `;
 
 test('plans the embedded built-in channels across playlist clips and named lanes', () => {
-  const plan = sequencePreviewPlan(sequence, 'lane1=bass lane2=lead', 1, 8);
+  const plan = sequencePreviewPlan(sequence, 'lane1=bass lane2=lead', 1, 8, 4);
   assert.ok(plan);
   assert.deepEqual(plan.lanes, [1, 2]);
   assert.deepEqual(plan.channels.map(({ channel, notes, lanes }) => [channel.name, lanes, notes.length, notes[0]]), [
@@ -28,8 +28,8 @@ test('plans the embedded built-in channels across playlist clips and named lanes
 });
 
 test('respects mute and solo and treats unsupported channel types as a whole-block fallback', () => {
-  assert.equal(sequencePreviewPlan(sequence.replace('channel bass bass vol=-6', 'channel bass bass mute=on vol=-6'), 'lane1=bass lane2=lead', 1, 8)?.channels[0].channel.name, 'lead');
-  assert.equal(sequencePreviewPlan(sequence.replace('channel bass bass vol=-6', 'channel bass gm file=font.sf2'), 'lane1=bass lane2=lead', 1, 8), null);
+  assert.equal(sequencePreviewPlan(sequence.replace('channel bass bass vol=-6', 'channel bass bass mute=on vol=-6'), 'lane1=bass lane2=lead', 1, 8, 4)?.channels[0].channel.name, 'lead');
+  assert.equal(sequencePreviewPlan(sequence.replace('channel bass bass vol=-6', 'channel bass gm file=font.sf2'), 'lane1=bass lane2=lead', 1, 8, 4), null);
 });
 
 test('keeps audio output budgeting proportional to all lane buffers', () => {
@@ -43,7 +43,7 @@ test('a range plans the notes far enough back for the longest note of the patter
   const text = 'sequencer 1\nchannel lead notes wave=square\npattern a bars=8\n  lead 1:0:28:69:96\nplaylist\n  clip a track=1 at=1 for=8\n';
   const rate = 8000, samplesPerBar = 16000;
   const render = async (firstBar, bars) => {
-    const planFirst = sequencePlanFirst(text, firstBar, samplesPerBar, rate), plan = sequencePreviewPlan(text, 'lane1=lead', planFirst, bars + firstBar - planFirst);
+    const planFirst = sequencePlanFirst(text, firstBar, samplesPerBar, rate, 4), plan = sequencePreviewPlan(text, 'lane1=lead', planFirst, bars + firstBar - planFirst, 4);
     const out = await renderSequenceChannels(plan, { gain: '0' }, rate, firstBar, bars, samplesPerBar, new AbortController().signal);
     return out.mix.channels[0];
   };
@@ -52,6 +52,6 @@ test('a range plans the notes far enough back for the longest note of the patter
   sameSamples(range, whole.slice(6 * samplesPerBar));
   // a short note ends with its release inside its bar: no bar before the range; a note up to the bar line rings into the next bar
   const one = (beats) => `sequencer 1\nchannel lead notes\npattern a bars=1\n  lead 1:0:${beats}:69:96\nplaylist\n  clip a track=1 at=1 for=8\n`;
-  assert.equal(sequencePlanFirst(one(1), 5, samplesPerBar, rate), 5);
-  assert.equal(sequencePlanFirst(one(4), 5, samplesPerBar, rate), 4);
+  assert.equal(sequencePlanFirst(one(1), 5, samplesPerBar, rate, 4), 5);
+  assert.equal(sequencePlanFirst(one(4), 5, samplesPerBar, rate, 4), 4);
 });

@@ -177,6 +177,7 @@ public sealed class BuildResourceTests(Xunit.Abstractions.ITestOutputHelper outp
     [InlineData(64, false)]
     [InlineData(16, true, true)]
     [InlineData(64, true, true)]
+    [Trait("Speed", "Slow")]
     public async Task What_a_build_writes_cold_unchanged_and_after_one_small_edit(int bars, bool distinct, bool varied = false)
     {
         using EngineRig r = await EngineRig.CreateAsync();
@@ -215,9 +216,11 @@ public sealed class BuildResourceTests(Xunit.Abstractions.ITestOutputHelper outp
 
     // Run each of these two in its own process (dotnet test --filter on one name) so that no other test adds to the process numbers.
     [Fact]
+    [Trait("Speed", "Slow")]
     public Task Memory_of_a_build_with_one_block_at_a_time() => MeasureMemoryAsync(1);
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public Task Memory_of_a_build_with_the_default_parallelism() => MeasureMemoryAsync(0);
 
     private async Task MeasureMemoryAsync(int parallelism)
@@ -309,6 +312,7 @@ public sealed class BuildResourceTests(Xunit.Abstractions.ITestOutputHelper outp
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_input_cache_keeps_a_closed_projects_bytes_until_the_project_is_dropped()
     {
         const double Mb = 1048576.0;

@@ -55,6 +55,104 @@ internal sealed class PluginLiveSession : IDisposable
     private string? failure;
     private byte[]? lastState;
     private long driverClaim;
+    private int stateIsNew;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> turnedAt = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> setHere = new(StringComparer.Ordinal);   // the last value came from the Studio, not from the window
+
+    /// <summary>Gets the notes that go to the plugin: those of the song and of the keys.</summary>
+    public PluginNotes Notes { get; } = new();
+
+    /// <summary>Whether a knob of the window moved less than a second ago.</summary>
+    /// <param name="key">The parameter.</param>
+    /// <returns>True when it did.</returns>
+    public bool TurnedLately(string key) =>
+        turnedAt.TryGetValue(key, out long at) && System.Diagnostics.Stopwatch.GetElapsedTime(at) < TimeSpan.FromSeconds(1);
+
+    /// <summary>Whether the last state that was read from the plugin, or loaded into it, is this one.</summary>
+    /// <param name="state">The state.</param>
+    /// <returns>True when loading it changes nothing.</returns>
+    public bool HasState(byte[] state) => Volatile.Read(ref lastState) is { } last && last.AsSpan().SequenceEqual(state) && !StateIsNew;
+
+    /// <summary>Loads a state into the running plugin.</summary>
+    /// <param name="state">The state.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>A task.</returns>
+    public async Task LoadStateAsync(byte[] state, CancellationToken cancellationToken)
+    {
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (State is PluginSessionState.Failed or PluginSessionState.Disposed) return;
+            if (await blocks.SetStateAsync(state, cancellationToken).ConfigureAwait(false)) Volatile.Write(ref lastState, state);
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    /// <summary>The song is about to ask for a block.</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>True when the keys had the plugin since the last one.</returns>
+    public async Task<bool> SongInAsync(CancellationToken cancellationToken)
+    {
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);   // not between the question of the keys and their block
+        try
+        {
+            return Notes.SongIn();
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    /// <summary>A new twin of the song takes the plugin: it starts from silence, but a key that is down plays on.</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>A task.</returns>
+    public async Task SongStartsAsync(CancellationToken cancellationToken)
+    {
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (State is PluginSessionState.Failed or PluginSessionState.Disposed) return;
+            if (Notes.SongStarts()) await blocks.ResetAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    /// <summary>Gives the keys a block, when the song asks for none and a key sounds.</summary>
+    /// <param name="frames">The frames.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The sound, or null when the keys need none here.</returns>
+    public async Task<float[]?> KeysBlockAsync(int frames, CancellationToken cancellationToken)
+    {
+        if (Notes.InSong) return null;
+        if (!Notes.KeysNeed)
+        {
+            Notes.Idle();
+            return null;
+        }
+
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (State is not (PluginSessionState.Ready or PluginSessionState.Running or PluginSessionState.Created) || Notes.InSong || !Notes.KeysWant()) return null;
+            (float[] audio, _) = await ProcessInTurnAsync(frames, [], null, null, PluginDriver.Keys, cancellationToken).ConfigureAwait(false);
+            Notes.Heard(audio);
+            return audio;
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    /// <summary>Gets a value indicating whether the state changed since it was last read (a preset of the window that the song does not have yet).</summary>
+    public bool StateIsNew => Volatile.Read(ref stateIsNew) != 0;
 
     /// <summary>Initializes a new instance of the <see cref="PluginLiveSession"/> class.</summary>
     /// <param name="key">What it is keyed by.</param>
@@ -81,14 +179,23 @@ internal sealed class PluginLiveSession : IDisposable
     /// <summary>Asks the plugin in the rendering process for its state (what the window made).</summary>
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>The state, or null when the plugin has none.</returns>
-    public async Task<byte[]?> GetStateAsync(CancellationToken cancellationToken)
+    public async Task<byte[]?> GetStateAsync(CancellationToken cancellationToken) => (await StateForKeysAsync(cancellationToken).ConfigureAwait(false)).State;
+
+    /// <summary>As <see cref="GetStateAsync"/>, with the parameters the state does not hold yet: set by the Studio, and waiting for the
+    /// next block (while the song stands still nobody asks for one).</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The state and the keys.</returns>
+    internal async Task<(byte[]? State, IReadOnlySet<string> Waiting)> StateForKeysAsync(CancellationToken cancellationToken)
     {
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            Volatile.Write(ref stateIsNew, 0);   // before the question: a change while it is answered counts again
+            HashSet<string> waiting = Changes.Waiting();
+            waiting.IntersectWith(setHere.Keys);   // a turn of its own window that waits is older than the preset the window chose
             byte[]? read = await blocks.GetStateAsync(cancellationToken).ConfigureAwait(false);
             if (read is { Length: > 0 }) Volatile.Write(ref lastState, read);   // kept for a restart: the state the window made comes back with the plugin
-            return read;
+            return (read, waiting);
         }
         finally
         {
@@ -165,6 +272,8 @@ internal sealed class PluginLiveSession : IDisposable
                 WindowEdited(id, value, gesture);
                 break;
             case "stateDirty":
+                Volatile.Write(ref stateIsNew, 1);
+                PluginFollow.StateChanged(Key.Document, Key.Block, StateForKeysAsync);
                 EditorStateChanged?.Invoke();
                 break;
             case "gui.size":
@@ -241,6 +350,8 @@ internal sealed class PluginLiveSession : IDisposable
     public bool SetParam(string key, double value)
     {
         lastValues[key] = value;
+        setHere[key] = 0;
+        PluginFollow.Turned(Key.Document, Key.Block, key, value);
         return Changes.TryWrite(key, value);
     }
 
@@ -256,6 +367,9 @@ internal sealed class PluginLiveSession : IDisposable
         // an edit that comes after the end of the session is dropped: nobody plays it and nobody listens
         if (State is PluginSessionState.Disposed) return;
         lastValues[key] = value;
+        setHere.TryRemove(key, out _);
+        turnedAt[key] = System.Diagnostics.Stopwatch.GetTimestamp();
+        PluginFollow.Turned(Key.Document, Key.Block, key, value);
         if (!EditorInProcess) Changes.TryWrite(key, value);
         Edited?.Invoke(key, value, gesture);
     }
@@ -285,52 +399,72 @@ internal sealed class PluginLiveSession : IDisposable
     /// <param name="input">Interleaved stereo input, or null.</param>
     /// <param name="key">Interleaved stereo key, or null.</param>
     /// <param name="cancellationToken">Cancels it.</param>
+    /// <param name="who">Who asks: the song or the keys; null when nobody shares the plugin.</param>
     /// <returns>The main audio and the audio of the extra outputs.</returns>
     public async Task<(float[] Audio, IReadOnlyList<float[]> Aux)> ProcessWithAuxAsync(
-        int frames, JsonArray events, float[]? input, float[]? key, CancellationToken cancellationToken)
+        int frames, JsonArray events, float[]? input, float[]? key, CancellationToken cancellationToken, PluginDriver? who = null)
     {
         ArgumentNullException.ThrowIfNull(events);
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            PluginSessionState now = State;
-            if (now == PluginSessionState.Failed) throw new AmpleException("AMP5270", Failure ?? "The plugin stopped.");
-            if (now is PluginSessionState.Disposed or PluginSessionState.Suspended) throw new InvalidOperationException("The plugin session is not running.");
-            int at = 0;
-            while (Changes.TryRead(out string id, out double value)) events.Insert(at++, new JsonObject { ["at"] = 0, ["type"] = "param", ["id"] = id, ["value"] = value });
-            Volatile.Write(ref state, (int)PluginSessionState.Running);
-            float[] audio;
-            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(HangAfter);
-            try
-            {
-                audio = await blocks.ProcessAsync(frames, events, input, key, limit.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && limit.IsCancellationRequested)
-            {
-                Fail(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"plugin stopped: no answer in {(int)HangAfter.TotalMilliseconds} ms"));
-                throw new AmpleException("AMP5270", Failure ?? "The plugin stopped.");
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // any other fault of the plugin (known or not) fails the session: the twins play their fallback and a restart can follow
-                Fail("plugin stopped: " + ex.Message);
-                throw;
-            }
-
-            // a value that is not a number means the plugin is broken: the block plays its take
-            foreach (float sample in audio)
-            {
-                if (float.IsFinite(sample)) continue;
-                Fail("plugin stopped: it gave a value that is not a number");
-                throw new AmpleException("AMP5270", Failure ?? "The plugin stopped.");
-            }
-
-            return (audio, blocks.LastAux);
+            return await ProcessInTurnAsync(frames, events, input, key, who, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             turn.Release();
+        }
+    }
+
+    private async Task<(float[] Audio, IReadOnlyList<float[]> Aux)> ProcessInTurnAsync(
+        int frames, JsonArray events, float[]? input, float[]? key, PluginDriver? who, CancellationToken cancellationToken)
+    {
+        PluginSessionState now = State;
+        if (now == PluginSessionState.Failed) throw new AmpleException("AMP5270", Failure ?? "The plugin stopped.");
+        if (now is PluginSessionState.Disposed or PluginSessionState.Suspended) throw new InvalidOperationException("The plugin session is not running.");
+        TellTurns(events);
+        if (who is { } driver) events = Notes.Merge(events, driver, frames);
+        int at = 0;
+        while (Changes.TryRead(out string id, out double value)) events.Insert(at++, new JsonObject { ["at"] = 0, ["type"] = "param", ["id"] = id, ["value"] = value });
+        Volatile.Write(ref state, (int)PluginSessionState.Running);
+        float[] audio;
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(HangAfter);
+        try
+        {
+            audio = await blocks.ProcessAsync(frames, events, input, key, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && limit.IsCancellationRequested)
+        {
+            Fail(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"plugin stopped: no answer in {(int)HangAfter.TotalMilliseconds} ms"));
+            throw new AmpleException("AMP5270", Failure ?? "The plugin stopped.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // any other fault of the plugin (known or not) fails the session: the twins play their fallback and a restart can follow
+            Fail("plugin stopped: " + ex.Message);
+            throw;
+        }
+
+        // a value that is not a number means the plugin is broken: the block plays its take
+        foreach (float sample in audio)
+        {
+            if (float.IsFinite(sample)) continue;
+            Fail("plugin stopped: it gave a value that is not a number");
+            throw new AmpleException("AMP5270", Failure ?? "The plugin stopped.");
+        }
+
+        return (audio, blocks.LastAux);
+    }
+
+    // a knob of the Studio comes with the events of the twin of the song: a copy for the keys hears of it too
+    private void TellTurns(JsonArray events)
+    {
+        foreach (JsonNode? e in events)
+        {
+            if (e is not JsonObject turn || turn["type"] is not JsonValue type || !type.TryGetValue(out string? what) || what != "param") continue;
+            if (turn["id"] is not JsonValue id || !id.TryGetValue(out string? key) || key is null) continue;
+            if (turn["value"] is JsonValue value && value.TryGetValue(out double to)) PluginFollow.Turned(Key.Document, Key.Block, key, to);
         }
     }
 
@@ -451,7 +585,7 @@ internal sealed record SessionBlocks(PluginLiveSession Session) : IPluginBlocks
     public async Task<float[]> ProcessAsync(int frames, JsonArray events, CancellationToken cancellationToken)
     {
         if (Retired) throw new OperationCanceledException("a newer twin pumps this plugin");
-        (float[] audio, IReadOnlyList<float[]> aux) = await Session.ProcessWithAuxAsync(frames, events, null, null, cancellationToken).ConfigureAwait(false);
+        (float[] audio, IReadOnlyList<float[]> aux) = await Session.ProcessWithAuxAsync(frames, events, null, null, cancellationToken, PluginDriver.Song).ConfigureAwait(false);
         LastAux = aux;   // read under the turn: the extra outputs of this block, not of a block another caller of the session made after it
         return audio;
     }
@@ -469,6 +603,7 @@ internal sealed record SessionBlocks(PluginLiveSession Session) : IPluginBlocks
     public void Dispose()
     {
         // borrowed: the set of sessions ends the plugin
+        if (!Retired) Session.Notes.SongOut();
     }
 }
 
@@ -530,6 +665,11 @@ internal sealed class PluginLiveSessions : IDisposable
 
     /// <summary>Raised with the block and one line when a plugin of the project stopped or runs again. Not on the audio thread.</summary>
     public event Action<string, string>? Said;
+
+    /// <summary>Says one line about a plugin of the project.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="line">The line.</param>
+    public void Say(string block, string line) => Said?.Invoke(block, line);
 
     /// <summary>Marks the set as listened to by the host (the first call says true), so a host that asks again does not subscribe twice.</summary>
     /// <returns>True the first time.</returns>

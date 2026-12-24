@@ -42,12 +42,14 @@ async function groupTwo(page) {
   await page.keyboard.press('Control+g');
 }
 
-test('grouping two blocks hides them behind a group with ports and leaves the source unchanged', async ({ page }) => {
+test('grouping two blocks hides them behind a group with ports and changes only the view block of the source', async ({ page }) => {
   const before = (await state(page)).text;
   await groupTwo(page);
   await expect(page.locator('.node.grp')).toHaveCount(1);
   await expect(node(page, 'bass')).toHaveCount(0);
-  expect((await state(page)).text).toBe(before);
+  const after = (await state(page)).text;
+  expect(after).toContain('  group group-1 {');
+  expect(after.slice(0, after.indexOf('view {')).trimEnd()).toBe(before.trimEnd());
 });
 
 test('double-click opens the group, the breadcrumb goes back', async ({ page }) => {
@@ -63,6 +65,7 @@ test('double-click opens the group, the breadcrumb goes back', async ({ page }) 
 test('ungroup puts the blocks back and the source round trip is identical', async ({ page }) => {
   const before = (await state(page)).text;
   await groupTwo(page);
+  await expect(page.locator('.node.grp')).toHaveCount(1);   // else "no group" below also holds before the group is there
   await page.keyboard.press('Control+Shift+g');
   await expect(page.locator('.node.grp')).toHaveCount(0);
   await expect(node(page, 'bass')).toBeVisible();

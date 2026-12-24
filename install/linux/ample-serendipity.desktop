@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AMPLE Serendipity
+GenericName=Music Studio
+Comment=Write, build and play AMPLE songs
+Comment[nl]=AMPLE-songs schrijven, bouwen en afspelen
+Exec=ample-serendipity
+Icon=ample-serendipity
+Terminal=false
+Categories=AudioVideo;Audio;Midi;Sequencer;
+StartupNotify=true
+StartupWMClass=ample.serendipity.exe

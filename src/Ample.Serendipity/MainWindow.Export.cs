@@ -4,7 +4,10 @@ using Ample.Core.Abstractions;
 
 namespace Ample.Serendipity;
 
-/// <summary>H5: Build &gt; Export the song audio (Ctrl+R): builds the song, writes the audio to the exports folder with a modal that shows progress and has a Stop that cancels, then shows the file in the Solution Explorer.</summary>
+/// <summary>
+/// H5: Build &gt; Export the song audio (Ctrl+R): builds the song, writes the audio to the exports folder
+/// with a modal that shows progress and has a Stop that cancels, then shows the file in the Project panel.
+/// </summary>
 public partial class MainWindow
 {
     private void ExportSongClick(object sender, RoutedEventArgs e) => _ = ExportSongAsync(ActiveSong ?? lastSong);
@@ -23,8 +26,9 @@ public partial class MainWindow
         return imports;
     }
 
-    private async Task ExportSongAsync(SongDocument? song)
+    private async Task ExportSongAsync(SongDocument? song, ExportFormat? wanted = null)
     {
+        if (RefusedInLook("Export")) return;
         if (session is null) return;
         if (song is null) { Status.Text = "Open a song to export its audio."; return; }
         // the person chooses the file (also outside the project), then how to write it, before anything is built
@@ -33,7 +37,7 @@ public partial class MainWindow
         {
             Title = "Export the song audio",
             Filter = ExportOptions.FilterFor(ExportEngines.FlacAvailable(SongExport.FindFfmpeg())),
-            FilterIndex = ExportOptions.FilterIndexOf(settings.Export.Last()),
+            FilterIndex = ExportOptions.FilterIndexOf(wanted ?? settings.Export.Last()),
             InitialDirectory = Directory.Exists(exports) ? exports : session.ProjectRoot,
             FileName = Path.GetFileNameWithoutExtension(song.Path),
             AddExtension = true,
@@ -82,7 +86,7 @@ public partial class MainWindow
                 window?.Encoding(p, written);
             }), ticket.Token);
             if (current != session) return;
-            if (current.InProject(target) is not null) Explorer.Reveal(target);   // a file inside the project shows in the Solution Explorer
+            if (current.InProject(target) is not null) Explorer.Reveal(target);   // a file inside the project shows in the Project panel
             Say("Exported to " + target + "." + note);
         }
         catch (OperationCanceledException)

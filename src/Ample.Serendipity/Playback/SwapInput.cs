@@ -69,6 +69,7 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         ArgumentNullException.ThrowIfNull(branch);
         if (at < Frame) return false;
         branch.SeekTo(at);
+        branch.ReadAs(Current);   // what is rendered ahead above the swap is ahead of this branch too
         Next set = new(branch, at, wantsFloat && branch.GiveFloat(), Math.Max(0, fade));
         Volatile.Write(ref next, set);
         if (at >= Frame) return true;

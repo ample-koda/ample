@@ -27,7 +27,8 @@ public sealed class BuildStats
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
     private const double Alpha = 0.3;
     private const double MinimumPace = 0.0001;   // a pace of nothing would make every later estimate nothing
-    private const int StereoBytesPerSecond = 44100 * 4;
+    private const int StereoBytesPerSecond = 44100 * 4;   // a 16-bit stereo take
+    private const int FloatStereoBytesPerSecond = 44100 * 8;   // a float stereo take (takes float)
     private static readonly HashSet<string> Heavy = new(StringComparer.Ordinal) { "gm", "midi-render", "voice-clone", "ai-voice", "ace-music", "choir", "lyrics", "import-audio", "stretch", "pitch" };
 
     private readonly string path;
@@ -78,13 +79,21 @@ public sealed class BuildStats
         return stats;
     }
 
-    /// <summary>Estimates a build of the given blocks (their types) in a song of the given length.</summary>
-    public BuildEstimate Estimate(IReadOnlyCollection<string> blockTypes, double songSeconds)
+    /// <summary>
+    /// Estimates a build of the given blocks (their types) in a song of the given length. A type with no measured bytes yet counts a stereo take:
+    /// 4 bytes per frame, or 8 when the song stores float takes.
+    /// </summary>
+    /// <param name="blockTypes">The types of the blocks that render.</param>
+    /// <param name="songSeconds">The length of the song.</param>
+    /// <param name="floatTakes">Whether the song stores float takes (<c>takes float</c>); no default, so every caller says it.</param>
+    /// <returns>The estimate.</returns>
+    public BuildEstimate Estimate(IReadOnlyCollection<string> blockTypes, double songSeconds, bool floatTakes)
     {
         double bytes = 0, seconds = 0;
+        int guess = floatTakes ? FloatStereoBytesPerSecond : StereoBytesPerSecond;
         foreach (string type in blockTypes)
         {
-            bytes += songSeconds * bytesPerSecond.GetValueOrDefault(type, StereoBytesPerSecond);
+            bytes += songSeconds * bytesPerSecond.GetValueOrDefault(type, guess);
             seconds += songSeconds * Pace(type);
         }
 
@@ -246,8 +255,8 @@ public sealed class BuildStats
     }
 
     /// <summary>Estimates a build of these steps on this many workers: the same space as the sum of the blocks, and the time of the schedule (<see cref="Wall"/>) instead of the sum.</summary>
-    public BuildEstimate Estimate(IReadOnlyList<RenderStep> steps, double songSeconds, int workers) =>
-        Estimate([.. steps.Select(s => s.Type)], songSeconds) with { Seconds = songSeconds * Wall(steps, workers) };
+    public BuildEstimate Estimate(IReadOnlyList<RenderStep> steps, double songSeconds, int workers, bool floatTakes) =>
+        Estimate([.. steps.Select(s => s.Type)], songSeconds, floatTakes) with { Seconds = songSeconds * Wall(steps, workers) };
 
     private void Save()
     {

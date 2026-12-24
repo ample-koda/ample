@@ -151,6 +151,12 @@ test('Ctrl+B duplicates the selection right behind itself, unless it would pass 
   assert.equal(duplicateRows(m, rowsOf(m), 1500), m);
 });
 
+test('a repeat at a place of its own keeps the shape, and is refused when it would pass the clip end', () => {
+  const m = mk('1:0:500:60:96 1:1500:500:64:90');
+  assert.deepEqual(rowsOf(duplicateRows(m, rowsOf(m), END, 4000)).map((r) => [r.at, r.pitch]), [[0, 60], [1500, 64], [4000, 60], [5500, 64]]);
+  assert.equal(duplicateRows(m, rowsOf(m), 5999, 4000), m);
+});
+
 test('adjustRows changes velocity or fine tune of every segment, keeps ranges and does nothing when nothing changes', () => {
   const t = mk('1:3000:1000:60:100;tie=0 2:0:1000:60:100;tie=0');
   const up = adjustRows(t, rowsOf(t), (n) => ({ velocity: n.velocity + 40 }));

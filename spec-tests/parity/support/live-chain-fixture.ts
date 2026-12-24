@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addTemplateBlock, openApp } from '../../../web/tests/support';
+import { addServerDrums, addTemplateBlock, openApp } from '../../../web/tests/support';
 
 /** A mono WAV of a 440 Hz sine (2 s), used as the built take of a source block. */
 export function wavFixture(seconds = 2, hz = 440, amplitude = 9000) {
@@ -29,12 +29,12 @@ export async function connect(page, fromId: string, toId: string, inPort = 0) {
 }
 
 /**
- * Opens the app, puts a drums block `src` (counted as built) in front of the given effects in a row, and starts the live chain that ends at the last one.
+ * Opens the app, puts a drums block `src` with a kit of samples (counted as built) in front of the given effects in a row, and starts the live chain that ends at the last one.
  * Returns once the chain plays. Effects are [template, id] pairs.
  */
 export async function startedChain(page, effects: Array<[string, string]>, wav = wavFixture(), before?: () => Promise<void>) {
   await openApp(page, { reset: false });
-  await addTemplateBlock(page, 'drums', 'src');
+  await addServerDrums(page, 'src');   // a drums block the browser cannot make itself, so the chain plays the take stood in below (#3022)
   for (const [tpl, id] of effects) await addTemplateBlock(page, tpl, id);
   let previous = 'src';
   for (const [, id] of effects) {

@@ -2,6 +2,8 @@
 // value; without this table an unwritten parameter would show the bottom of the knob (rate 0.1, gain -60 dB) instead of what the block really does.
 // The values are those of spec/templates/speech.json (a node test compares them); the flite voice sits lower and has its own pitch.
 
+import { quoteLiteral } from './string-literal.mjs';
+
 /** The default of each knob of the speech panel, as the text the source would hold. */
 export const SPEECH_DEFAULTS = {
   rate: '1', gain: '0 dB', pitch_hz: '105 Hz', pitch_range: '11 Hz', fit_max_rate: '2', reference_midi: '60', reference_hz: '105 Hz',
@@ -44,3 +46,44 @@ export function linesToDrop(engine, params) {
   if (engine === 'flite') return [];
   return ['voice', 'pitch_range', 'lead_trim', 'pause_scale', 'brightness', 'lexicon', 'spell'].filter((name) => params?.[name] !== undefined);
 }
+
+const remove = (name) => ({ name, remove: true });
+
+/**
+ * What a choice of voice writes: [{ name, value } | { name, remove: true }]. The key is the engine, with the voice behind it for a clustergen voice of flite (flite:slt);
+ * plain flite is kal16. The lines that the new voice refuses go, and so does a pitch that only said the pitch of the other voice.
+ */
+export function voiceChanges(key, params, usePhonemes = false, textDraft = '') {
+  const [engine, voice = 'kal16'] = String(key).split(':'), flite = engine === 'flite', clustergen = flite && FLITE_CG_VOICES.includes(voice);
+  const pitch = Number.parseFloat(String(params.pitch_hz ?? '')), range = Number.parseFloat(String(params.pitch_range ?? ''));
+  const items = [{ name: 'engine', value: quoteLiteral(engine) }];
+  if (clustergen) {
+    items.push({ name: 'voice', value: quoteLiteral(voice) });
+    // a clustergen voice has the pitch and the range of its recording
+    if (pitch === 95 || pitch === 105) items.push(remove('pitch_hz'));
+    if (range === 11) items.push(remove('pitch_range'));
+    if (usePhonemes) items.push(...withoutPhonemes(textDraft));   // it speaks text and sings words, but has no phonemes
+    return items;
+  }
+  if (flite) {
+    if (params.voice !== undefined) items.push(remove('voice'));   // kal16 is what a block without one has
+    if (!Number.isFinite(pitch) || pitch === 105) items.push({ name: 'pitch_hz', value: FLITE_PITCH_DEFAULT });   // it sits lower than the other engines
+    return items;
+  }
+  if (pitch === 95) items.push({ name: 'pitch_hz', value: SPEECH_DEFAULTS.pitch_hz });
+  items.push(...linesToDrop(engine, params).map(remove));
+  // the tags in the text belong to flite as well: the words stay, the tags go
+  if (params.text !== undefined && withoutTags(params.text) !== String(params.text)) items.push({ name: 'text', value: withoutTags(params.text) });
+  return items;
+}
+
+/** What a choice of mode writes: phonemes exist in text mode only, so words mode takes their line out and brings the text back. */
+export const modeChanges = (mode, usePhonemes, textDraft = '') => [{ name: 'mode', value: quoteLiteral(mode) }, ...(mode === 'words' && usePhonemes ? withoutPhonemes(textDraft) : [])];
+
+/** What the text field writes: the field in use, and the other one goes (the renderer refuses both). An empty field takes only its own line out. */
+export function fieldChanges(usePhonemes, value) {
+  const [used, other] = usePhonemes ? ['phonemes', 'text'] : ['text', 'phonemes'];
+  return value === '' ? [remove(used)] : [{ name: used, value: quoteLiteral(value) }, remove(other)];
+}
+
+const withoutPhonemes = (textDraft) => [remove('phonemes'), ...(textDraft === '' ? [] : [{ name: 'text', value: quoteLiteral(textDraft) }])];

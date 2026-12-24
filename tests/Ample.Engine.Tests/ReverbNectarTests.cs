@@ -153,6 +153,7 @@ public sealed class ReverbNectarTests
     [InlineData(0.2267, 0.402)]
     [InlineData(0.086, 0.1)]
     [InlineData(0.086, 1)]
+    [Trait("Speed", "Slow")]
     public void The_tail_falls_with_the_measured_T60_in_every_octave_from_500_Hz_up_within_7_percent(double decay, double size)
     {
         NectarKnobs k = Open with { Decay = decay, Size = size };
@@ -186,6 +187,7 @@ public sealed class ReverbNectarTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Damping_0_is_heard_in_the_tail_as_the_measured_extra_rate()
     {
         // a third of an octave of one impulse response has few modes: both sides together

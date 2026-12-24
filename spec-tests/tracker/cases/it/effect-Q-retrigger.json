@@ -1,0 +1,23 @@
+{
+ "name": "effect-Q-retrigger",
+ "says": "the note starts again, softer each time, and counts on over the rows",
+ "id": [],
+ "text": [
+  "tracker 1", "format it", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 empty",
+  "sample 4 file \"s/loop.wav\" rate 44100 volume 64 loop 0..64 ping-pong",
+  "sample 5 file \"s/long.wav\" rate 8363 volume 64 sustain 0..64", "sample 6 file \"s/long.wav\" rate 16726 volume 64",
+  "sample 7 file \"s/tiny.wav\" rate 8363 volume 64", "sample 8 file \"s/long.wav\" rate 8363 volume 64 pan 32",
+  "sample 9 file \"s/long.wav\" rate 8363 volume 32 sustain 0..64", "sample 10 file \"s/long.wav\" rate 8363 volume 64 global 32",
+  "sample 11 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 32 depth 32 sweep 16",
+  "sample 12 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 0 depth 32 sweep 16",
+  "sample 13 file \"s/long.wav\" rate 8363 volume 64 loop 0..32 sustain 0..40", "pattern 0 rows 3 {", "  0 1 C-5 01 ... Q13",
+  "  1 1 ... .. ... Q00", "  2 1 C-5 01 ... Q13", "}", "sequence 1 { 0 } speed 5"
+ ],
+ "ticks": 15,
+ "expect": [
+  {"channel": 1, "field": "new", "from": 0, "values": [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]},
+  {"channel": 1, "field": "volume", "from": 0, "values": [64, 64, 64, 63, 63, 63, 62, 62, 62, 61, 64, 64, 64, 63, 63]}
+ ],
+ "changes": ["it-retrigger"]
+}

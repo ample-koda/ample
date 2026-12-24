@@ -4,5 +4,7 @@
     <InternalsVisibleTo Include="Ample.Engine.Tests" />
     <InternalsVisibleTo Include="Ample.Serendipity.Tests" />
     <ProjectReference Include="../Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
+    <!-- the text of a module inside a song: its issues, colours, completion and names (TrackerLanguage) -->
+    <ProjectReference Include="../Ample.Tracker/Ample.Tracker.csproj" />
   </ItemGroup>
 </Project>

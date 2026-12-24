@@ -1,0 +1,668 @@
+{
+ "about": "The curve of one input of a mixer or bus (gain2, pan2), of one input of a send (level2), and of a whole mix (gain of a bus, fader) as Q15 numbers per sample, 1000 samples in a bar at 1000 samples a second. Both sides: src/Ample.Audio/Engine/ChannelCurves.cs and web/lib/mix-channels.mjs. Worked out by hand from the rules in plan/nectar/handover/channel-curves.md, not taken from either program.",
+ "samplesPerBar": 1000,
+ "rate": 1000,
+ "cases": [
+  {
+   "name": "the shape of a point counts: hold keeps the level up to the next point",
+   "params": {
+    "gain2": "auto(1:0 dB hold, 3:-6 dB)"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "at": [
+    0,
+    500,
+    1999,
+    2000,
+    5000
+   ],
+   "gain": [
+    32768,
+    32768,
+    32768,
+    16423,
+    16423
+   ]
+  },
+  {
+   "name": "a level goes in a straight line in the gain, and stays after the last point",
+   "params": {
+    "gains": "0 -3",
+    "gain2": "auto(1:0 dB, 3:-6 dB)"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "gain": [
+    32768,
+    32760,
+    28682,
+    24596,
+    16432,
+    16423,
+    16423,
+    16423
+   ]
+  },
+  {
+   "name": "before the first point the first value holds",
+   "params": {
+    "gain2": "auto(2:-6, 3:0)"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "gain": [
+    16423,
+    16423,
+    16423,
+    16423,
+    32751,
+    32768,
+    32768,
+    32768
+   ]
+  },
+  {
+   "name": "a mix that starts at bar 2 reads the curve from there",
+   "params": {
+    "gain2": "auto(1:0, 3:-6)"
+   },
+   "input": 2,
+   "firstBar": 2,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "gain": [
+    24596,
+    24588,
+    20510,
+    16423,
+    16423,
+    16423,
+    16423,
+    16423
+   ]
+  },
+  {
+   "name": "points in seconds, and two decimals",
+   "params": {
+    "gain2": "auto(0.5s:-1.25, 2s:-12.5)"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "gain": [
+    28376,
+    28376,
+    28376,
+    21508,
+    7785,
+    7771,
+    7771,
+    7771
+   ]
+  },
+  {
+   "name": "an lfo starts low",
+   "params": {
+    "gain2": "lfo(2, -12, 0)"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "gain": [
+    8231,
+    8255,
+    20499,
+    32768,
+    8256,
+    8231,
+    20499,
+    32768
+   ]
+  },
+  {
+   "name": "a pan from left to right",
+   "params": {
+    "pan": "c r",
+    "pan2": "auto(1:-32, 3:32)"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "left": [
+    32768,
+    32752,
+    24576,
+    16384,
+    17,
+    0,
+    0,
+    0
+   ],
+   "right": [
+    0,
+    16,
+    8192,
+    16384,
+    32751,
+    32768,
+    32768,
+    32768
+   ]
+  },
+  {
+   "name": "a pan with decimals, and a level with it",
+   "params": {
+    "gain2": "auto(1:-6, 2:0)",
+    "pan2": "auto(1:-12.5, 3:4)"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "gain": [
+    16423,
+    16439,
+    24595,
+    32768,
+    32768,
+    32768,
+    32768,
+    32768
+   ],
+   "left": [
+    32768,
+    32767,
+    32239,
+    31709,
+    30652,
+    30650,
+    30650,
+    30650
+   ],
+   "right": [
+    25576,
+    25579,
+    27374,
+    29172,
+    32764,
+    32768,
+    32768,
+    32768
+   ]
+  }
+ ],
+ "texts": [
+  {
+   "name": "the own value goes before the item",
+   "params": {
+    "gains": "\"0 -3 -6\"",
+    "gain2": "-9 dB"
+   },
+   "gain": [
+    "0",
+    "-9 dB",
+    "-6",
+    "0"
+   ]
+  },
+  {
+   "name": "without own values the lists hold",
+   "params": {
+    "gains": "0 -3",
+    "pan": "l"
+   },
+   "gain": [
+    "0",
+    "-3",
+    "0"
+   ],
+   "pan": [
+    "l",
+    "c",
+    "c"
+   ]
+  },
+  {
+   "name": "an own pan",
+   "params": {
+    "pan": "l r",
+    "pan2": "-12"
+   },
+   "pan": [
+    "l",
+    "-12"
+   ]
+  },
+  {
+   "name": "the levels of a send",
+   "params": {
+    "levels": "-6, -9",
+    "level1": "-3 dB"
+   },
+   "level": [
+    "-3 dB",
+    "-9",
+    "-12"
+   ]
+  }
+ ],
+ "names": [
+  [
+   "gain2",
+   "gain",
+   2
+  ],
+  [
+   "pan16",
+   "pan",
+   16
+  ],
+  [
+   "gain17",
+   null,
+   0
+  ],
+  [
+   "gain0",
+   null,
+   0
+  ],
+  [
+   "gain02",
+   null,
+   0
+  ],
+  [
+   "gains",
+   null,
+   0
+  ],
+  [
+   "gain",
+   null,
+   0
+  ],
+  [
+   "pan",
+   null,
+   0
+  ],
+  [
+   "panorama",
+   null,
+   0
+  ],
+  [
+   "level4",
+   "level",
+   4
+  ],
+  [
+   "levels",
+   null,
+   0
+  ]
+ ],
+ "refused": [
+  "fadein(1, 4)",
+  "auto(1:loud)"
+ ],
+ "sends": [
+  {
+   "name": "a level from nothing to 0 dB: -60 dB is 0, and the way there is a straight line in the level",
+   "params": {
+    "level2": "auto(1:-60, 3:0)"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "curve": true,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "level": [
+    0,
+    16,
+    8192,
+    16384,
+    32751,
+    32768,
+    32768,
+    32768
+   ]
+  },
+  {
+   "name": "12 dB is the most",
+   "params": {
+    "level1": "auto(1:0, 2:20)"
+   },
+   "input": 1,
+   "firstBar": 1,
+   "curve": true,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "level": [
+    32768,
+    32865,
+    81610,
+    130452,
+    130452,
+    130452,
+    130452,
+    130452
+   ]
+  },
+  {
+   "name": "a take that starts at bar 2",
+   "params": {
+    "levels": "-3 -3",
+    "level2": "auto(1:0 dB, 3:-6 dB)"
+   },
+   "input": 2,
+   "firstBar": 2,
+   "curve": true,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "level": [
+    24596,
+    24588,
+    20510,
+    16423,
+    16423,
+    16423,
+    16423,
+    16423
+   ]
+  },
+  {
+   "name": "an own number goes before the list",
+   "params": {
+    "levels": "-3 -3",
+    "level2": "-6 dB"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "curve": false,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "level": [
+    16423,
+    16423,
+    16423,
+    16423,
+    16423,
+    16423,
+    16423,
+    16423
+   ]
+  },
+  {
+   "name": "the list, and -12 dB where it says nothing",
+   "params": {
+    "levels": "-3"
+   },
+   "input": 2,
+   "firstBar": 1,
+   "curve": false,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "level": [
+    8231,
+    8231,
+    8231,
+    8231,
+    8231,
+    8231,
+    8231,
+    8231
+   ]
+  }
+ ],
+ "wholes": [
+  {
+   "name": "the gain of a bus",
+   "type": "bus",
+   "params": {
+    "gain": "auto(1:0, 3:-6)"
+   },
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "whole": [
+    32768,
+    32760,
+    28682,
+    24596,
+    16432,
+    16423,
+    16423,
+    16423
+   ]
+  },
+  {
+   "name": "the gain of a bus and a fixed fader",
+   "type": "bus",
+   "params": {
+    "gain": "auto(1:0, 3:-6)",
+    "fader": "75 %"
+   },
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "whole": [
+    24576,
+    24570,
+    21511,
+    18447,
+    12324,
+    12317,
+    12317,
+    12317
+   ]
+  },
+  {
+   "name": "the fader of a mixer: a straight line in the knob",
+   "type": "mixer",
+   "params": {
+    "fader": "auto(1:100, 3:0)"
+   },
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "whole": [
+    32768,
+    32752,
+    24576,
+    16384,
+    16,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "a number and a fader that moves",
+   "type": "bus",
+   "params": {
+    "gain": "-6",
+    "fader": "auto(1:100, 3:0)"
+   },
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "whole": [
+    16423,
+    16414,
+    12317,
+    8211,
+    8,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "both move, from bar 2",
+   "type": "bus",
+   "params": {
+    "gain": "auto(1:0, 3:-6)",
+    "fader": "auto(1:100, 3:0)"
+   },
+   "firstBar": 2,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "whole": [
+    12298,
+    12281,
+    5127,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

@@ -24,12 +24,13 @@ internal static class ScoreOmr
         Directory.CreateDirectory(scratch);
         try
         {
-            ProcessStartInfo info = new(Exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            ProcessStartInfo info = new() { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (string a in new[] { "-batch", "-export", "-output", scratch, source }) info.ArgumentList.Add(a);
 
             ExternalProcessResult result;
             try
             {
+                info.FileName = Ample.Core.Abstractions.ProgramSearch.Full(Exe);
                 result = ExternalProcess.Run(info, 180_000);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)

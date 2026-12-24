@@ -79,6 +79,20 @@ public sealed record InstalledPlugin(
 
     /// <summary>Gets what was left out or changed while reading the plugin (never silent).</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>Gets a VST3 plugin as the old host has it (<see cref="Ample.Language.Vst3Host"/>), or null: another format, or it is not scanned that way.</summary>
+    public InstalledPlugin? Old { get; init; }
+
+    /// <summary>Gets whether this is a VST3 plugin as the old host has it.</summary>
+    public bool OldHost { get; init; }
+
+    /// <summary>The plugin with the host a block of a song asks for (<see cref="Ample.Language.Vst3Host"/>), or null when it cannot be used with that host here.</summary>
+    /// <param name="legacy">Whether the block gets the old host.</param>
+    /// <returns>The plugin.</returns>
+    public InstalledPlugin? With(bool legacy) => Foreign?.Format != "vst3" || OldHost == legacy ? this : legacy ? Old : null;
+
+    /// <summary>Gets the name its toolprint is kept under in a project (<see cref="Ample.Language.Vst3Host.PrintName"/>), also what tells two running plugins apart.</summary>
+    public string PrintName => Foreign?.Format == "vst3" ? Ample.Language.Vst3Host.PrintName(Id, OldHost) : Id;
 }
 
 /// <summary>A plugin of another maker (CLAP, legacy 2.x, VST3) that a glue hosts: where the file is and what a scan said about it.</summary>

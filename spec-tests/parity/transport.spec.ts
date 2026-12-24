@@ -60,5 +60,5 @@ test('Loop is in the header, the chosen bars can be played from it, and the song
   await expect.poll(async () => (await playerState(page)).playing).toBe(true);
   await page.click('#btn-stop');
   await page.locator('#save-ctl-top button').last().click();
-  await expect(page.locator('#menu div', { hasText: 'Download the song audio (WAV)' })).toBeVisible();
+  await expect(page.locator('#menu div', { hasText: 'Export the song as WAV' })).toBeVisible();
 });

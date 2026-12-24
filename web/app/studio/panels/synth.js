@@ -1,13 +1,17 @@
 // The synth 2.0 editor (ID06 c): presets, add and remove sections, the curves of the envelopes, LFOs and filters, the modulation matrix as a table and a box for
 // every option. Text stays the source: an option is one section edit (commit of "<section path>.<option>"), a preset, an add or a remove is one text change.
-// A synth without sections gives no panel here, so the generic parameter list of the 1.x synth stays.
+// A synth without sections gives no panel here, so the generic parameter list of the 1.x synth stays. A sampler with sections has the same panel, without the patches.
 import { S, applyText } from '../../store.js';
 import { el, toast } from '../../ui.js';
+import { curveValue } from '../../knob-tape.js';
 import {
-  NEW_SECTIONS, PRESETS, MATRIX_COLUMNS, addNested, addSection, applyPreset, blockSections, envelopeCurve, filterDb, lfoLevel, number, optionNames, removeSection,
+  PRESETS, MATRIX_COLUMNS, addNested, addSection, applyPreset, blockSections, envelopeCurve, filterDb, lfoLevel, newSectionsOf, number, optionNames, removeSection,
   shownOptions,
 } from '../../../lib/synth-editing.mjs';
 import { plot, svg } from './helpers.js';
+import { sectionCurve } from '../../../lib/automation-model.mjs';
+import { firstCurveValue, isChannelCurve } from '../../../lib/mix-channels.mjs';
+import { knob } from '../knob.js';
 import { registerStudioPanel } from './registry.js';
 
 const headerOf = (block) => S.doc?.blocks.find((b) => b.name === block)?.line;
@@ -33,6 +37,17 @@ function curvePoints(section) {
 }
 
 function optionBox(context, section, p, refresh) {
+  const path = `${section.path}.${p.name}`, range = context.block ? sectionCurve(context.type, path) : null;
+  if (range) {
+    // an option that can follow a curve is a knob with the menu of every control; a recording keeps its movement
+    const spec = S.tpl?.[context.type]?.sections?.find((s) => s.kind === section.kind)?.options?.find((o) => o.name === p.name), curve = isChannelCurve(p.value);
+    const standard = number(spec?.default, range.min), value = curve ? Number(firstCurveValue(p.value)) : p.value ? number(p.value, standard) : standard;
+    const target = { block: context.block, name: path };
+    return knob({ label: p.name, value, min: range.min, max: range.max, unit: range.unit, scale: range.log ? 'log' : 'linear', decimals: range.unit === 'Hz' ? 0 : 2,
+      disabled: context.readOnly, defaultValue: standard, learn: target,
+      format: curve ? (v) => (curveValue(target) === null ? 'curve' : `${v} ${range.unit}`) : undefined,
+      onCommit: (next) => Promise.resolve(context.commit(path, `${next}${range.unit ? ` ${range.unit}` : ''}`)).then(refresh) });
+  }
   const input = el('input', { value: p.value, disabled: context.readOnly, 'aria-label': `${p.name} of ${section.path}` });
   let sent = p.value;
   const send = () => {
@@ -99,13 +114,13 @@ function matrix(context, mods, lines, header, refresh, modSpec) {
     [el('h4', { textContent: 'Modulation matrix' }), el('table', {}, [head, ...rows]), ...more]);
 }
 
-export function synthPanel(context) {
+function sectionsPanel(context, type) {
   const lines = linesOf(), header = headerOf(context.block);
   if (header === undefined || !blockSections(lines, header).length) return null;
-  const panel = el('section', { className: 'studio-live-panel synth-controls', 'aria-label': 'Synth' });
+  const panel = el('section', { className: 'studio-live-panel synth-controls', 'aria-label': type === 'sampler' ? 'Sampler' : 'Synth' });
   const extra = new Map();   // per section path, the options added with the picker (kept while the panel is open)
   const draw = () => {
-    const specs = S.tpl?.synth?.sections ?? [], specOf = (kind) => specs.find((x) => x.kind === kind);
+    const specs = S.tpl?.[type]?.sections ?? [], specOf = (kind) => specs.find((x) => x.kind === kind);
     const now = linesOf(), at = headerOf(context.block);
     panel.replaceChildren();
     if (at === undefined) { panel.append(el('p', { className: 'note', textContent: 'The block is not in the song.' })); return; }
@@ -113,10 +128,10 @@ export function synthPanel(context) {
     const preset = el('select', { 'aria-label': 'Patch preset', disabled: context.readOnly }, Object.keys(PRESETS).map((p) => el('option', { value: p, textContent: p })));
     const use = el('button', { type: 'button', textContent: 'Use preset', disabled: context.readOnly, title: 'Replaces the sections of the block with the chosen patch.' });
     use.onclick = () => change(applyPreset(now, at, preset.value), draw);
-    const kind = el('select', { 'aria-label': 'Kind of section', disabled: context.readOnly }, Object.keys(NEW_SECTIONS).map((k) => el('option', { value: k, textContent: k })));
+    const kind = el('select', { 'aria-label': 'Kind of section', disabled: context.readOnly }, Object.keys(newSectionsOf(now, at)).map((k) => el('option', { value: k, textContent: k })));
     const add = el('button', { type: 'button', textContent: 'Add section', disabled: context.readOnly, title: 'Adds a section of the chosen kind after the last one.' });
     add.onclick = () => change(addSection(now, at, kind.value), draw);
-    panel.append(el('div', { className: 'studio-eq-controls' }, [preset, use, kind, add]));
+    panel.append(el('div', { className: 'studio-eq-controls' }, type === 'synth' ? [preset, use, kind, add] : [kind, add]));
     sections.filter((s) => s.kind !== 'mod').forEach((s) => panel.append(sectionCard(context, s, now, at, draw, specOf(s.kind), extra)));
     const mods = sections.filter((s) => s.kind === 'mod');
     if (mods.length) panel.append(matrix(context, mods, now, at, draw, specOf('mod')));
@@ -127,4 +142,8 @@ export function synthPanel(context) {
   return panel;
 }
 
+export const synthPanel = (context) => sectionsPanel(context, 'synth');
+export const samplerPanel = (context) => sectionsPanel(context, 'sampler');
+
 registerStudioPanel('synth', synthPanel);
+registerStudioPanel('sampler', samplerPanel);

@@ -27,6 +27,9 @@ Checked on a 13-part MIDI (2026-10-28): the sequence and the `midi-render` of th
 | --- | --- |
 | Parts and their program, pitches, start and length in beats, ties (joined), chords, rests, simple repeats (a backward repeat jumps back once) | Time signatures other than 4/4 (a bar here is four beats), tempo changes (the first tempo is used), MIDI controllers that the soundfont renderer does not play (all controllers are kept in the events row, the renderer plays 7, 11, 10, 64 and the pitch bend), first and second endings (played in written order), dynamics (all notes at velocity 90 for MusicXML, the written velocity for MIDI), grace notes, ornaments and articulation |
 
+A score has at most 10,000 bars, 1,000,000 notes (counted as they are played, so repeats count) and 1,000 parts. A file over that, or one with a duration, a pitch or
+a meter that cannot be, is refused with AMP5285 before anything is built.
+
 ## How to use it in a song
 1. Put the score file in the project (or fetch it with `ample_fetch_url`; Mutopia and similar sites offer MIDI and MusicXML).
 2. `ample_import_score { path: "scores/k525.mid", out: "sequences/k525.ampleseq" }`.

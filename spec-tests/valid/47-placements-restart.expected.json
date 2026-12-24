@@ -1,0 +1,35 @@
+{
+  "description": "placements restart: the notes begin again at every placement, so an instrument that is placed twice plays the same notes twice.",
+  "project": {
+    "name": "demo",
+    "tempo": 120,
+    "masterSeed": 424242
+  },
+  "blocks": [
+    {
+      "type": "midi-clip",
+      "name": "riff",
+      "class": "stable",
+      "version": "1.1"
+    },
+    {
+      "type": "synth",
+      "name": "bass",
+      "class": "stable",
+      "version": "2.0"
+    },
+    {
+      "type": "mixer",
+      "name": "mix",
+      "class": "stable",
+      "version": "1.0"
+    },
+    {
+      "type": "master",
+      "name": "out",
+      "class": "live",
+      "version": "1.0"
+    }
+  ],
+  "diagnostics": []
+}

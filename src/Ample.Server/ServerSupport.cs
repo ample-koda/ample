@@ -48,6 +48,9 @@ public sealed record ServerOptions(string ProjectRoot, string AmpleRoot, int Por
     /// <summary>Gets whether a project that has no song at all gets the demo song when this server opens it (<c>ample serve</c> and <c>ample open</c> turn it on; tests and helper servers do not).</summary>
     public bool SeedDemo { get; init; }
 
+    /// <summary>Gets what fetches a pack of the catalog (the command line gives the one of <c>ample packs install</c>), or null when this server fetches only the SoundFont.</summary>
+    public PackInstaller? PackInstaller { get; init; }
+
     /// <summary>Gets the self-reported agent when an agent started this server.</summary>
     public Ample.Storage.Projects.InstanceAgent? Agent { get; init; }
 }
@@ -108,12 +111,13 @@ public static class Problems
     /// <summary>Gets the HTTP status for a diagnostic code.</summary>
     public static int StatusOf(string code) => code switch
     {
-        "AMP5204" or "AMP5240" or "AMP5260" or "AMP5280" or "AMP5245" or "AMP5292" or "AMP5294" or "AMP5300" or "AMP5301" => 409,
+        "AMP5204" or "AMP5240" or "AMP5260" or "AMP5280" or "AMP5245" or "AMP5292" or "AMP5294" or "AMP5300" or "AMP5301" or "AMP5345" => 409,
         "AMP5302" or "AMP5305" => 422,
-        "AMP5223" or "AMP5243" or "AMP5210" or "AMP5290" or "AMP5291" or "AMP5303" => 404,
+        "AMP5223" or "AMP5243" or "AMP5210" or "AMP5290" or "AMP5291" or "AMP5303" or "AMP5349" => 404,
         "AMP5201" or "AMP5202" or "AMP5203" => 400,
-        "AMP5232" or "AMP5293" => 403,
+        "AMP5232" or "AMP5293" or "AMP5340" or "AMP5348" => 403,
         "AMP5296" => 422,
+        "AMP5346" => 413,
         _ => 400,
     };
 

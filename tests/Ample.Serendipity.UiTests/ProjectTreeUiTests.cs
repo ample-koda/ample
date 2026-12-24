@@ -8,7 +8,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>
-/// The Solution Explorer's file actions and the Debug build through the real window, with UI Automation patterns only (no real key or click): rename with
+/// The Project panel's file actions and the Debug build through the real window, with UI Automation patterns only (no real key or click): rename with
 /// the references following, choosing several rows and moving them into a folder after the question, delete after the question, the Length of a sound
 /// file, and a Debug build that waits at a breakpoint with the call stack and the variables, then goes on.
 /// </summary>
@@ -31,7 +31,7 @@ public sealed class ProjectTreeUiTests
 
     private static AutomationElement Row(StudioApp studio, string projectPath) =>
         Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByAutomationId("file:" + projectPath)), Wait, Poll).Result
-        ?? throw new TimeoutException("no row " + projectPath + " in the Solution Explorer" + studio.Dump());
+        ?? throw new TimeoutException("no row " + projectPath + " in the Project panel" + studio.Dump());
 
     private static Window Modal(StudioApp studio, string title) =>
         Retry.WhileNull(() => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == title), Wait, Poll).Result ?? throw new TimeoutException("no dialog " + title);

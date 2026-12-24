@@ -117,6 +117,7 @@ public sealed class NoteLinesTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_song_of_the_repository_parses_and_none_meets_the_new_rule()
     {
         int songs = 0;

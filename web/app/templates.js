@@ -4,9 +4,10 @@ import { api } from './api.js';
 import { S, flat, subscribe } from './store.js';
 import { $, ask, el, toast } from './ui.js';
 import { openBeatWizard } from './beat-wizard.js';
-import { deleteProjectTemplate, dragTemplate, listenTemplate, listProjectTemplates, templateEndpoints, openInsertTemplate, openSaveTemplate, selectedBlockNames } from './project-templates.js';
+import { deleteProjectTemplate, dragTemplate, listenTemplate, listProjectTemplates, openInsertTemplate, openSaveTemplate, selectedBlockNames } from './project-templates.js';
 import { queryFor, suggestions } from '../lib/template-suggest.mjs';
 import { HEADER_TAIL } from '../lib/block-header.mjs';
+import { templateEndpoints } from '../lib/template-model.mjs';
 
 const PAGE = 40;
 const state = { source: 'built-in', text: '', genre: '', kind: '', matchTempo: false, offset: 0, items: [], count: 0, projectItems: [], seq: 0, suggestion: '' };
@@ -27,7 +28,7 @@ function beatCard(item) {
 
 /** ▶ Listen (builds the template as a draft and plays it); with several blocks to hear, ‹ › picks which one. */
 function listenRow(t) {
-  const ends = templateEndpoints(t);
+  const ends = templateEndpoints(t.source);
   if (!ends.length) return el('span', { hidden: true });
   let at = 0, busy = false;
   const label = el('span', { className: 'tpl-listen-block', textContent: ends[0], hidden: ends.length < 2 });

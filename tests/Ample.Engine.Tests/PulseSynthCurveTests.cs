@@ -42,6 +42,7 @@ public sealed class PulseSynthCurveTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Curves))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_plays_a_curve_as_Build_does_over_the_whole_take(string label, string extra)
     {
         (EngineRig rig, AmpleDocument doc, Dictionary<string, byte[]> notes, short[][] take) = await Built(Song(extra));
@@ -56,6 +57,7 @@ public sealed class PulseSynthCurveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_curve_changes_the_sound_so_the_test_can_tell()
     {
         (EngineRig plain, _, _, short[][] flat) = await Built(Song(string.Empty));
@@ -71,6 +73,7 @@ public sealed class PulseSynthCurveTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Curves))]
+    [Trait("Speed", "Slow")]
     public async Task A_range_from_the_middle_of_a_curve_is_the_same_as_the_full_take_from_a_checkpoint_and_from_the_start(string label, string extra)
     {
         (EngineRig rig, AmpleDocument doc, Dictionary<string, byte[]> notes, short[][] take) = await Built(Song(extra));
@@ -96,6 +99,7 @@ public sealed class PulseSynthCurveTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Curves))]
+    [Trait("Speed", "Slow")]
     public async Task A_synth_placed_later_plays_its_curve_where_Build_puts_it(string label, string extra)
     {
         (EngineRig rig, AmpleDocument doc, Dictionary<string, byte[]> notes, short[][] take) = await Built(Song(extra, at: 5, clipBars: 8));
@@ -110,6 +114,7 @@ public sealed class PulseSynthCurveTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Curves))]
+    [Trait("Speed", "Slow")]
     public async Task The_planner_with_a_ledger_serves_every_bar_of_a_curve_as_Build_made_it(string label, string extra)
     {
         (EngineRig rig, AmpleDocument doc, Dictionary<string, byte[]> notes, short[][] take) = await Built(Song(extra));
@@ -132,6 +137,7 @@ public sealed class PulseSynthCurveTests(ITestOutputHelper output)
     [Theory]
     [InlineData("gain auto(1.5:-14.3, 5.25:-1.1, 9:-9.7)", "gain auto(1.5:-14.3, 5.25:-1.2, 9:-9.7)")]
     [InlineData("cutoff auto(1:420.5, 4.5:6100, 7.75:333.3, 11:2500)", "cutoff auto(1:420.5, 4.5:6100, 7.75:333.4, 11:2500)")]
+    [Trait("Speed", "Slow")]
     public async Task A_changed_curve_point_changes_the_key_of_every_bar_it_reaches(string before, string after)
     {
         (EngineRig a, AmpleDocument docA, Dictionary<string, byte[]> notesA, _) = await Built(Song("  " + before + "\n"));

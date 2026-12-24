@@ -4,6 +4,7 @@
 
 import { DEFAULTS, FORMANT_AT, formantsAt, llamaMaths, outputStage } from './clientside-delay-llama.mjs';
 import { REGISTER } from './sample-math.mjs';
+import { VIBRATO_HZ, vibrato, vibratoDepth } from './live-expression.mjs';
 
 const BANDWIDTHS = [32.5, 47.5, 62.5];
 
@@ -11,7 +12,7 @@ const BANDWIDTHS = [32.5, 47.5, 62.5];
 // { vowel, voice, mouth } shares its shape with every literal of those keys in the scope, and automation-model.mjs has one that holds objects, so
 // with it loaded (a page with a physical block) the fields held any value and each write boxed a number: 2.1 MB a second (#2744)
 class Controls {
-  constructor(vowel, voice, mouth) { this.vowel = vowel; this.voice = voice; this.mouth = mouth; }
+  constructor(vowel, voice, mouth) { this.vowel = vowel; this.voice = voice; this.mouth = mouth; this.bend = 0; }
 }
 const RING = 8192;
 
@@ -39,7 +40,7 @@ class Voice {
   // one sample: the envelope, the glide, the vibrato and, once a period, a new grain laid into the ring; what rings now goes into io[0]. The bend is
   // the stream's; no number is passed or returned and the sines and exps run on the register of the maths (#2744: the audio thread boxes none)
   step(sample, s, ctl, stream, M) {
-    const rate = this.rate, t = this.tables, bend = stream.bendSemitones, cores = M.cores;
+    const rate = this.rate, t = this.tables, bend = ctl.bend, cores = M.cores;
     if (!Number.isNaN(this.glideTo)) {
       const u = Math.min(1, (sample - this.glideStart) / Math.max(1, s.glideMs * rate / 1000));
       this.pitch = this.glideFrom + (this.glideTo - this.glideFrom) * (u * u * (3 - 2 * u));
@@ -90,6 +91,7 @@ export class LlamaStream {
   constructor(rate, seed = 1) {
     this.rate = rate; this.seed = seed; this.s = { ...DEFAULTS };
     this.sample = 0; this.events = []; this.held = []; this.bendSemitones = 0;
+    this.sway = new Float64Array(2);   // the vibrato of the modulation strip: how deep (semitones) and where in its wave (live-expression.mjs); no field of a number that is written per sample
     this.cur = new Controls(this.s.vowel, this.s.voice, this.s.mouth);
     this.tables = {};
     this.tune();
@@ -132,8 +134,10 @@ export class LlamaStream {
   /** at: seconds on the clock of render() (0 or in the past: at once). */
   noteOn(pitch, velocity = 96, at = 0, fine = 0) { this.add({ at, type: 'on', pitch, velocity, fine }); }
   noteOff(pitch, at = 0) { this.add({ at, type: 'off', pitch }); }
-  /** The pitch wheel: every voice is bent by this many semitones (it follows at once). */
-  bend(semitones) { this.bendSemitones = Number(semitones) || 0; }
+  /** The pitch wheel: every voice is bent by this many semitones (it follows in a few milliseconds, as vowel, voice and mouth do, so a turn makes no step). */
+  bend(semitones) { this.bendSemitones = Math.min(24, Math.max(-24, Number(semitones) || 0)); }
+  /** The modulation strip or the pressure on the keys, 0 to 127: a vibrato on top of the singer's own. */
+  modulate(value) { this.sway[0] = vibratoDepth(value); }
   allOff() { this.events = []; this.held = []; for (const v of this.voices) v.off(); }
   add(event) { this.events.push(event); this.events.sort((a, b) => a.at - b.at); }
   apply(event) {
@@ -142,7 +146,7 @@ export class LlamaStream {
       this.held.push({ pitch: event.pitch, velocity: event.velocity, fine: event.fine });
       for (const v of this.voices) v.on(event.pitch + (event.fine || 0) / 100, event.velocity, legato, this.s, this.sample);
     } else {
-      const i = this.held.findIndex((h) => h.pitch === event.pitch);
+      const i = this.held.findLastIndex((h) => h.pitch === event.pitch);
       if (i < 0) return;
       this.held.splice(i, 1);
       const top = this.held.at(-1);
@@ -161,6 +165,9 @@ export class LlamaStream {
       const time = blockTime + i / rate;
       while (this.events.length && this.events[0].at <= time) this.apply(this.events.shift());
       this.cur.vowel += (s.vowel - this.cur.vowel) * this.smooth; this.cur.voice += (s.voice - this.cur.voice) * this.smooth; this.cur.mouth += (s.mouth - this.cur.mouth) * this.smooth;
+      this.sway[1] = (this.sway[1] + VIBRATO_HZ / rate) % 1;
+      const wheel = this.sway[0] === 0 ? this.bendSemitones : this.bendSemitones + vibrato(this.sway[0], this.sway[1]);
+      this.cur.bend += (wheel - this.cur.bend) * this.smooth;
       let l = 0, r = 0;
       for (let n = 0; n < this.voices.length; n++) {
         const v = this.voices[n];

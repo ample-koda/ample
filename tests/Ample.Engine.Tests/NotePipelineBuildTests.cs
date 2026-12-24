@@ -31,7 +31,7 @@ public sealed class NotePipelineBuildTests
     public async Task A_baked_pipeline_builds_the_stored_notes()
     {
         string pipeline = Head + "midi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100 1:1:1:62:100\"\n}\n\nmidi-clip b at 1 for 1 {\n  notes a.notes\n    |> transpose(+3)\n}\n";
-        string baked = NoteBake.Bake(pipeline, EngineRig.Spec, "b", null, null, null, 100_000).Text;
+        string baked = NoteBake.Bake(pipeline, EngineRig.Spec, "b", null, null, new ParseOptions()).Text;
         string literal = Head + "midi-clip b at 1 for 1 {\n  notes \"1:0:1:63:100 1:1:1:65:100\"\n}\n";
         Assert.Equal(await NotesData(literal), await NotesData(baked));
     }
@@ -41,7 +41,7 @@ public sealed class NotePipelineBuildTests
     {
         string pipeline = Head + "midi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100\"\n}\n\nmidi-clip b at 1 for 1 {\n  notes a.notes\n    |> transpose(+3)\n}\n";
         using EngineRig rig = await EngineRig.CreateAsync();
-        BakeOutcome outcome = NoteBake.Bake(pipeline, EngineRig.Spec, "b", null, "bakes/b.notes", null, 100_000);
+        BakeOutcome outcome = NoteBake.Bake(pipeline, EngineRig.Spec, "b", null, "bakes/b.notes", new ParseOptions());
         Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "bakes"));
         await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, "bakes", "b.notes"), outcome.FileContent);
         using ModuleService modules = new(rig.ProjectRoot, (Ample.Storage.Library.Library?)null);

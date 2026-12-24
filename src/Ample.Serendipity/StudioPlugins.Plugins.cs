@@ -8,7 +8,7 @@ internal static partial class StudioPlugins
 {
     static partial void IsPlugin(string type, ref bool yes) => yes = type is "plugin-instrument" or "plugin-effect" or MiauwPlugin.BlockType;
 
-    static partial void ForBlock(BlockNode? block, ref SpecData spec) => spec = PluginCatalog.For(spec, block);
+    static partial void ForBlock(BlockNode? block, int songVersion, ref SpecData spec) => spec = PluginCatalog.For(spec, block, songVersion);
 
     // the plugin-instrument block is not offered for now (owner, 2026-11-29); a song that has it still works
     static partial void Hidden(string type, ref bool hidden) => hidden = type is "plugin-instrument" or "plugin-effect";

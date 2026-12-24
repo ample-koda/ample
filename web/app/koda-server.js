@@ -14,6 +14,7 @@ import { variantDrafts } from '../lib/koda-variants.mjs';
 import { saveRecoveryDraft } from '../lib/recovery-drafts.mjs';
 import { buildErrorsText } from '../lib/build-errors.mjs';
 import { kodaAttachments } from './attach.js';
+import { behaviour } from './workflow.js';
 
 const wait = (ms, signal) => new Promise((resolve, reject) => {
   const timer = setTimeout(resolve, ms);
@@ -100,6 +101,7 @@ async function runTask(subject, text, mode, signal, onGlance, onThought, resume 
       fromLine: subject.kind === 'code' ? subject.startLine : undefined, toLine: subject.kind === 'code' ? subject.endLine : undefined, block: subject.kind === 'code' ? subject.block?.name : subject.block,
       continueFrom: resume && hanging ? hanging : undefined,
       attachments: kodaAttachments().ids(),   // the pictures and files attached to this message (a screenshot of notes ...)
+      noteNames: behaviour('notes.names'),   // C5 of the person can be c4 of the song (SpokenNoteNames.cs)
       ...requestParts(),   // the model and thinking level of this Koda session (nothing: the setting of the assistant)
     });
     lastTask = task.id;
@@ -256,7 +258,7 @@ export const serverBackend = {
   async steer(text) {
     if (!lastTask) throw new Error('Koda is not working on anything.');
     if (kodaAttachments().busy()) throw new Error('Wait until the attached files are uploaded.');
-    await api.post(`/api/ai/tasks/${lastTask}/message`, { text, attachments: kodaAttachments().ids() });
+    await api.post(`/api/ai/tasks/${lastTask}/message`, { text, attachments: kodaAttachments().ids(), noteNames: behaviour('notes.names') });
     kodaAttachments().take();   // it was delivered: only now the files leave the tray (a failed send keeps them for the retry)
   },
   /** The person stops the turn that works: the conversation is kept and the next question goes on in it. */
@@ -279,7 +281,7 @@ export const serverBackend = {
   async continue(taskId, subject, text, { signal, onGlance, onThought } = {}) {
     let task;
     if (kodaAttachments().busy()) throw new KodaUnavailable('Wait until the attached files are uploaded.');
-    try { task = await api.post(`/api/ai/tasks/${taskId}/message`, { text, attachments: kodaAttachments().ids() }); } catch (error) { throw kodaFailure(error); }
+    try { task = await api.post(`/api/ai/tasks/${taskId}/message`, { text, attachments: kodaAttachments().ids(), noteNames: behaviour('notes.names') }); } catch (error) { throw kodaFailure(error); }
     kodaAttachments().take();   // delivered: the files leave the tray
     return resultOf(await follow(task, signal, onGlance, onThought, true), subject, text);
   },

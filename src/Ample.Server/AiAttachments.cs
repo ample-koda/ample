@@ -99,7 +99,13 @@ internal sealed partial class AiAttachments(string folder)
     {
         try
         {
-            System.Diagnostics.ProcessStartInfo start = new(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            System.Diagnostics.ProcessStartInfo start = new(Ample.Core.Abstractions.ProgramSearch.Full(exe))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
             foreach (string a in args)
             {
                 start.ArgumentList.Add(a);

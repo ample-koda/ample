@@ -75,7 +75,7 @@ internal static class VsCommands
         {
             string manifest = Path.Combine(projectFolder, ".ample", "project.json");
             if (!File.Exists(manifest)) return [];
-            string projectId = ProjectFile.Parse(await File.ReadAllTextAsync(manifest, token)).Id.ToString("D");
+            string projectId = (await ProjectFile.LoadAsync(manifest, token)).Id.ToString("D");
             InstanceRegistry registry = InstanceRegistry.ForCurrentUser(new SystemClock());
             if (await registry.FindAsync(projectId, token) is null || registry.ReadLaunchUrl(projectId) is not { Length: > 0 } launchUrl) return [];
             Uri launch = new(launchUrl);

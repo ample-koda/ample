@@ -53,7 +53,7 @@ public sealed record CodeAction(string Title, string NewText, bool Preferred)
 /// <param name="parse">Parses a text the way the song is parsed (with the components it can see).</param>
 /// <param name="projectFiles">The files of the project (relative, '/'), for file and sample-set values; null when not known.</param>
 /// <param name="special">Proposals that come before the language's own at a place (the attributes of a component file), or null.</param>
-public sealed class SongLanguage(
+public sealed partial class SongLanguage(
     SpecData spec, Func<string, AmpleDocument> parse, Func<IReadOnlyList<string>>? projectFiles = null, Func<string, int, int, (IReadOnlyList<CodeCompletion> Items, int WordStart)?>? special = null)
 {
     private readonly object gate = new();   // the editor asks from the thread pool while the check of the song tells a model from the UI thread
@@ -92,7 +92,9 @@ public sealed class SongLanguage(
     public (IReadOnlyList<CodeCompletion> Items, int WordStart) Complete(string text, int line, int col)
     {
         if (special?.Invoke(text, line, col) is { } first) return first;
+        if (TrackerFile is not null) return TrackerCompletions(TrackerLanguage.InFileAt(text, line, col), col);
         AmpleDocument doc = Model(text);
+        if (TrackerLanguage.CompletionAt(doc, line, col) is { } inTracker) return TrackerCompletions(inTracker, col);
         string raw = LineOf(text, line);
         int start = Math.Clamp(col - 1, 0, raw.Length);
         // I12: inside a call of the note language the values of the argument's type come first (the scales of walk(C, …), durations, note names)
@@ -103,7 +105,7 @@ public sealed class SongLanguage(
 
         while (start > 0 && IsWordChar(raw[start - 1])) start--;
         BlockNode? around = doc.Blocks.LastOrDefault(b => b.Line <= line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1));
-        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(doc, StudioPlugins.SpecFor(spec, around), line, col, SettingHints?.Invoke(), projectFiles?.Invoke());
+        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(doc, StudioPlugins.SpecFor(spec, around, AmpleVersions.Of(doc)), line, col, SettingHints?.Invoke(), projectFiles?.Invoke());
         List<CodeCompletion> result = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (CompletionItem item in items)
@@ -127,7 +129,8 @@ public sealed class SongLanguage(
     /// <param name="line">The line.</param>
     /// <param name="col">The column.</param>
     /// <returns>The markdown, or null.</returns>
-    public string? HoverMarkdown(string text, int line, int col) => Queries.HoverAt(Model(text), spec, line, col, SettingHints?.Invoke());
+    public string? HoverMarkdown(string text, int line, int col) =>
+        TrackerFile is not null ? TrackerLanguage.HoverInFile(text, line, col) : Queries.HoverAt(Model(text), spec, line, col, SettingHints?.Invoke());
 
     /// <summary>Gets or sets what the installed plugins accept in a <c>settings</c> line (completion and tooltip); null: none known.</summary>
     public Func<IReadOnlyList<SettingHint>>? SettingHints { get; init; }
@@ -142,6 +145,7 @@ public sealed class SongLanguage(
     /// <returns>The tooltip, or null.</returns>
     public DocTipContent? HoverTip(string text, int line, int col)
     {
+        if (TrackerFile is not null) return TrackerLanguage.HoverInFile(text, line, col) is { } help ? DocTip.Read(help) : null;
         AmpleDocument doc = Model(text);
         if (Queries.HoverAt(doc, spec, line, col, SettingHints?.Invoke()) is not { } markdown) return null;
         return DocTip.ForBlockType(markdown, (doc.Spec ?? spec).Templates) ?? DocTip.Read(markdown);
@@ -152,7 +156,7 @@ public sealed class SongLanguage(
     /// <param name="line">The line.</param>
     /// <param name="col">The column.</param>
     /// <returns>The details, or null.</returns>
-    public ValueDetail? ValueDetail(string text, int line, int col) => Queries.ValueDetailAt(Model(text), spec, line, col);
+    public ValueDetail? ValueDetail(string text, int line, int col) => TrackerFile is not null ? null : Queries.ValueDetailAt(Model(text), spec, line, col);
 
     /// <summary>Gives the call being typed and the parameter the caret is in (for the parameter help of a helper call).</summary>
     /// <param name="text">The text.</param>
@@ -162,7 +166,7 @@ public sealed class SongLanguage(
     public (string Label, IReadOnlyList<string> Parameters, int Active, string Documentation)? Signature(string text, int line, int col)
     {
         string[] lines = LineDiff.Lines(text);
-        if (line < 1 || line > lines.Length) return null;
+        if (TrackerFile is not null || line < 1 || line > lines.Length) return null;
         string current = lines[line - 1];
         string before = string.Join('\n', lines.Take(line - 1)) + (line > 1 ? "\n" : string.Empty) + current[..Math.Clamp(col - 1, 0, current.Length)];
         return Queries.SignatureAt(Model(text), before);
@@ -175,6 +179,8 @@ public sealed class SongLanguage(
     /// <returns>The place, or null.</returns>
     public CodeTarget? Definition(string text, int line, int col)
     {
+        if (TrackerDefinition(text, line, col) is { } inModule) return inModule;
+        if (TrackerFile is not null) return null;
         AmpleDocument doc = Model(text);
         if (Queries.FindDefinition(doc, line, col) is { } at) return new CodeTarget(at.Line, at.Col, at.EndCol);
         if (Queries.HelperAt(doc, line, col) is { } helper)
@@ -199,6 +205,7 @@ public sealed class SongLanguage(
     /// <returns>The places, in the order of the text with the declaration first; empty when the place is not a name.</returns>
     public IReadOnlyList<CodeTarget> References(string text, int line, int col)
     {
+        if (TrackerFile is not null) return [];
         AmpleDocument doc = Model(text);
         if (Queries.HelperAt(doc, line, col) is { } helper)
         {
@@ -217,6 +224,7 @@ public sealed class SongLanguage(
     /// <returns>The places, in the order of the text.</returns>
     public IReadOnlyList<(CodeTarget At, string Kind, string Name)> ClickableNames(string text)
     {
+        if (TrackerFile is not null) return [];
         AmpleDocument doc = Model(text);
         List<(CodeTarget, string, string)> found = [];
         HashSet<(int, int)> seen = [];
@@ -246,6 +254,8 @@ public sealed class SongLanguage(
     /// <returns>The name, or null when the place cannot be renamed.</returns>
     public (string Name, CodeTarget At)? RenameTarget(string text, int line, int col)
     {
+        if (TrackerName(text, line, col) is { } inModule) return inModule;
+        if (TrackerFile is not null) return null;
         AmpleDocument doc = Model(text);
         if (Queries.HelperAt(doc, line, col) is { } helper)
         {
@@ -268,6 +278,8 @@ public sealed class SongLanguage(
     /// <returns>The new text, or the reason it cannot be done.</returns>
     public (string? NewText, string? Error) Rename(string text, int line, int col, string newName)
     {
+        if (TrackerName(text, line, col) is not null) return RenameTracker(text, line, col, newName ?? string.Empty);
+        if (TrackerFile is not null) return (null, "There is no name here.");
         AmpleDocument doc = Model(text);
         if (RenameTarget(text, line, col) is not { } target) return (null, "There is no block or helper name here.");
         string name = newName ?? string.Empty;
@@ -283,6 +295,7 @@ public sealed class SongLanguage(
     /// <param name="caretCol">The column of the caret on the first line (0: not known), for "Bake this call".</param>
     public IReadOnlyList<CodeAction> Actions(string text, int firstLine, int lastLine, int caretCol = 0)
     {
+        if (TrackerFile is not null) return [];
         AmpleDocument doc = Model(text);
         string[] lines = LineDiff.Lines(text);
         List<CodeAction> actions = [];
@@ -324,6 +337,11 @@ public sealed class SongLanguage(
         BlockNode? block = doc.Blocks.FirstOrDefault(b => b.Line + 1 >= firstLine && b.Line + 1 <= lastLine && !b.Skipped);
         if (block is not null)
         {
+            if (SynthSectionEdits.Action(text, new SongEditContext(spec, t => string.Equals(t, text, StringComparison.Ordinal) ? doc : parse(t)), doc, block) is { } sections)
+            {
+                actions.Add(new CodeAction(sections.Title, LineActions.Apply(text, sections), false) { Id = sections.Id, Items = sections.Items, Question = sections.Question });
+            }
+
             bool dynamic = spec.Templates.TryGetValue(block.Type, out TemplateSpec? template) && template.Dynamic;
             foreach ((string flag, string title, bool dynamicOnly) in new[]
             {
@@ -353,13 +371,15 @@ public sealed class SongLanguage(
     /// <summary>Formats the whole text the way <c>ample format</c> does.</summary>
     /// <param name="text">The text.</param>
     /// <returns>The formatted text (the same text when nothing changes).</returns>
-    public string Format(string text) => Formatter.Format(text, spec);
+    public string Format(string text) => TrackerFile is not null ? Formatter.FormatTracker(text) : Formatter.Format(text, spec);
 
     /// <summary>Lists the blocks of the text as an outline (name, type, line).</summary>
     /// <param name="text">The text.</param>
     /// <returns>The blocks in the order of the text.</returns>
     public IReadOnlyList<(string Name, string Type, int Line)> Outline(string text) =>
-        [.. Queries.DocumentSymbols(Model(text)).Select(s => (s.Name, s.Type, s.Header.Line))];
+        TrackerFile is not null
+            ? [.. TrackerLanguage.Outline(text).Select(s => (s.Name, s.Kind, s.At.Line))]
+            : [.. Queries.DocumentSymbols(Model(text)).Select(s => (s.Name, s.Type, s.Header.Line))];
 
     /// <summary>Turns the markdown of a help text into plain text for a tooltip (no stars, no backticks, code fences dropped).</summary>
     /// <param name="markdown">The markdown.</param>

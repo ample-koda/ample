@@ -9,6 +9,7 @@ namespace Ample.Core.Tests;
 /// <summary>
 /// The SoundFont players (gm, midi, midi-render; W19): Build and the streaming twin share one voice stepper (<c>Sf2Voice</c>), and the renderers must give the
 /// very bytes they gave before the split. The digests (audio, send and chorus) were taken with the old renderers (2026-11-26) before the refactor.
+/// The rows that play the General MIDI pack have digests of the small pack (<see cref="MiniGmPack"/>) since 2026-12-24.
 /// </summary>
 public sealed class Sf2VoiceTests : IDisposable
 {
@@ -21,9 +22,7 @@ public sealed class Sf2VoiceTests : IDisposable
 
     public Sf2VoiceTests()
     {
-        string pack = Path.Combine(folder, "audio-packs", "licensed", "musescore-general");
-        Directory.CreateDirectory(pack);
-        File.WriteAllBytes(Path.Combine(pack, "MuseScore_General.sf2"), Sf2Songs.Rich());
+        MiniGmPack.Install(folder);
         File.WriteAllBytes(Path.Combine(folder, "rich.sf2"), Sf2Songs.Rich());
         File.WriteAllBytes(Path.Combine(folder, "plain.sf2"), Sf2Songs.Plain());
         File.WriteAllBytes(Path.Combine(folder, "song.mid"), SmfWriter.Write(Sf2Songs.Song(), SmfLimits.Standard));
@@ -31,6 +30,7 @@ public sealed class Sf2VoiceTests : IDisposable
 
     public void Dispose()
     {
+        MiniGmPack.Remove(folder);
         try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
@@ -80,18 +80,35 @@ public sealed class Sf2VoiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("midi", "file song.mid", "d364b8a95884774f")]
-    [InlineData("midi-render", "gain 4", "4e0ab73db1ad4483")]
+    [InlineData("midi", "file song.mid", "c4a8b5e535918be6")]
+    [InlineData("midi-render", "gain 4", "1997fbe61c8c1d75")]
     [InlineData("midi-render", "program 5|limiter off|file rich.sf2", "409e8098fa330883")]
     // channels mono: the bytes of before the parts could be stereo
-    [InlineData("midi", "file song.mid|channels mono", "29e3a67548936a1a")]
-    [InlineData("midi-render", "gain 4|channels mono", "cb0ea9df993499e4")]
+    [InlineData("midi", "file song.mid|channels mono", "878633b89c809703")]
+    [InlineData("midi-render", "gain 4|channels mono", "d794ae4258f06f1a")]
     [InlineData("midi-render", "program 5|limiter off|file rich.sf2|channels mono", "878633b89c809703")]
     public async Task A_midi_player_renders_the_same_bytes_as_before_the_shared_voice(string type, string parameters, string expected)
     {
         byte[]? sequence = type == "midi-render" ? SmfWriter.Write(Sf2Songs.Song(), SmfLimits.Standard) : null;
         Assert.Equal(expected, await Digest(Request(type, parameters, null, sequence)));
     }
+
+    [Fact]
+    public async Task A_midi_render_without_a_file_plays_the_small_pack_of_the_tests_and_not_a_pack_of_the_machine() =>
+        Assert.Equal(await Digest(MidiRender("gain 4|file rich.sf2")), await Digest(MidiRender("gain 4")));
+
+    /// <summary>The digests of the real General MIDI pack, which the rows above had until 2026-12-24: only a machine that has the pack can check them.</summary>
+    [PackFact("licensed/musescore-general/MuseScore_General.sf2")]
+    public async Task The_real_pack_renders_the_same_bytes_as_before_the_shared_voice()
+    {
+        MiniGmPack.Remove(folder);   // the library of the machine comes before the folder of the project
+        Assert.Equal("d364b8a95884774f", await Digest(Request("midi", "file song.mid", null)));
+        Assert.Equal("29e3a67548936a1a", await Digest(Request("midi", "file song.mid|channels mono", null)));
+        Assert.Equal("4e0ab73db1ad4483", await Digest(MidiRender("gain 4")));
+        Assert.Equal("cb0ea9df993499e4", await Digest(MidiRender("gain 4|channels mono")));
+    }
+
+    private RenderRequest MidiRender(string parameters) => Request("midi-render", parameters, null, SmfWriter.Write(Sf2Songs.Song(), SmfLimits.Standard));
 
     [Fact]
     public async Task A_midi_render_of_notes_renders_the_same_bytes_as_before_the_shared_voice() =>
@@ -109,7 +126,7 @@ public sealed class Sf2VoiceTests : IDisposable
         return block;
     }
 
-    private RenderRequest Request(string type, string parameters, string? notes, byte[]? sequence)
+    private RenderRequest Request(string type, string parameters, string? notes, byte[]? sequence = null)
     {
         Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal);
         if (notes is not null) inputs["notes"] = Encoding.UTF8.GetBytes(notes);

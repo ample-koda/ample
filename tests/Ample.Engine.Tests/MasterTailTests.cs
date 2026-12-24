@@ -47,6 +47,7 @@ public sealed class MasterTailTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Ample_2_without_the_option_has_the_tail_and_tail_off_is_the_old_length()
     {
         using EngineRig r = await EngineRig.CreateAsync();

@@ -23,7 +23,7 @@ public static class Fine
         or ("reverb", "size" or "decay" or "mix") or ("width", "width") or ("bitcrusher", "mix") or ("distortion", "mix" or "tone")
         or ("eq", "low_hz" or "high_hz") or ("deesser", "frequency") or ("duck", "release") or ("scratch", "depth" or "mix") or ("filter", "lfo_depth")
         or ("synth", "attack" or "decay" or "release" or "sustain" or "detune") or ("sampler", "release") or ("bass" or "piano" or "guitar" or "drums", "humanize")
-        or ("filter", "cutoff") or ("stretch", "speed") or ("pan", "pan") or ("drums", "swing") or ("guitar", "stagger") or ("pitch", "range");
+        or ("filter", "cutoff") or ("stretch", "speed") or ("pan", "pan") or ("drums" or "sequencer", "swing") or ("guitar", "stagger") or ("pitch", "range");
 
     /// <summary>The samples of a time given in hundredths of a millisecond (the same whole number as before for a whole millisecond).</summary>
     /// <param name="centiMs">The time in hundredths of a millisecond.</param>

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -9,10 +11,10 @@ namespace Ample.Serendipity;
 public sealed record PadPoint(double Seconds, double Vowel, double Mouth);
 
 /// <summary>
-/// The pure part of the Delay Llama window (plan/native-studio-gaps.md S1, web studio/panels/delay-llama.js): the vowel and the mouth of a block as places on the
+/// The pure part of the Delay Llama window (plan/native-studio-gaps.md S1, web/lib/llama-pad.mjs): the vowel and the mouth of a block as places on the
 /// pad (x is the vowel a e i o u, y the mouth from closed to open), what the Set mode writes, and the curves a recording writes.
 /// </summary>
-public static class LlamaPad
+public static partial class LlamaPad
 {
     /// <summary>The knobs of the window: parameter, label, lowest, highest, unit as written, and the default.</summary>
     public static IReadOnlyList<(string Name, string Label, double Min, double Max, string Unit, double Default)> Knobs { get; } =
@@ -27,15 +29,15 @@ public static class LlamaPad
     /// <returns>The place.</returns>
     public static double VowelOf(string? value)
     {
-        string t = Clean(value);
-        if (t.Length == 1 && "aeiou".Contains(char.ToLowerInvariant(t[0]), StringComparison.Ordinal)) return "aeiou".IndexOf(char.ToLowerInvariant(t[0]), StringComparison.Ordinal) / 4.0;
-        return Number(t) is { } n ? Math.Clamp(n / 100, 0, 1) : 0.5;
+        string t = Clean(value).ToLowerInvariant();
+        int letter = t.Length == 1 ? "aeiou".IndexOf(t[0], StringComparison.Ordinal) : -1;
+        return letter >= 0 ? letter / 4.0 : Math.Clamp(KnobValue(t, 50) / 100, 0, 1);
     }
 
-    /// <summary>The mouth of a value as a place from 0 (closed) to 1 (open); 0.6 when it is not a number.</summary>
+    /// <summary>The mouth of a value as a place from 0 (closed) to 1 (open); 0.6 when it does not start with a number.</summary>
     /// <param name="value">The value as written.</param>
     /// <returns>The place.</returns>
-    public static double MouthOf(string? value) => Number(Clean(value)) is { } n ? Math.Clamp(n / 100, 0, 1) : 0.6;
+    public static double MouthOf(string? value) => Math.Clamp(KnobValue(value, 60) / 100, 0, 1);
 
     /// <summary>Whether a value is a curve (<c>auto(...)</c>, <c>lfo(...)</c>, <c>env(...)</c>): the Set mode leaves it alone and its knob is off.</summary>
     /// <param name="value">The value as written.</param>
@@ -70,17 +72,26 @@ public static class LlamaPad
     /// <param name="tempo">The tempo.</param>
     /// <param name="beatsPerBar">Quarter beats per bar.</param>
     /// <returns>The value to write.</returns>
-    public static string CurveText(IReadOnlyList<PadPoint> points, bool vowel, double firstBar, double tempo, double beatsPerBar = 4)
+    public static string CurveText(IReadOnlyList<PadPoint> points, bool vowel, double firstBar, double tempo, double beatsPerBar = 4) =>
+        CurveText(points, vowel, seconds => firstBar + (seconds * tempo / (beatsPerBar * 60)));
+
+    /// <summary>The recorded points of one hand as a curve, with the bar of each moment told by the song (its later tempos and meters).</summary>
+    /// <param name="points">The points.</param>
+    /// <param name="vowel">The vowel, or the mouth.</param>
+    /// <param name="barAt">The bar (from 1, with a fraction) at a number of seconds from the start of the recording.</param>
+    /// <returns>The text of the value.</returns>
+    public static string CurveText(IReadOnlyList<PadPoint> points, bool vowel, Func<double, double> barAt)
     {
+        ArgumentNullException.ThrowIfNull(barAt);
         ArgumentNullException.ThrowIfNull(points);
         List<(double Bar, int Value)> kept = [];
         for (int i = 0; i < points.Count; i++)
         {
             PadPoint p = points[i];
-            int value = (int)Math.Round((vowel ? p.Vowel : p.Mouth) * 100);
-            double bar = Math.Round((firstBar + (p.Seconds * tempo / (beatsPerBar * 60))) * 100) / 100;
+            int value = (int)WebRounding.HalfUp((vowel ? p.Vowel : p.Mouth) * 100);
+            double bar = WebRounding.HalfUp(barAt(p.Seconds), 2);
             if (kept.Count == 0 || Math.Abs(value - kept[^1].Value) >= 4 || i == points.Count - 1)
-                kept.Add((kept.Count > 0 && bar <= kept[^1].Bar ? Math.Round((kept[^1].Bar + 0.01) * 100) / 100 : bar, value));
+                kept.Add((kept.Count > 0 && bar <= kept[^1].Bar ? WebRounding.HalfUp(kept[^1].Bar + 0.01, 2) : bar, value));
         }
 
         if (kept.Count == 0) return vowel ? "50" : "60";
@@ -94,22 +105,20 @@ public static class LlamaPad
     /// <returns>The number.</returns>
     public static double KnobValue(string? value, double fallback)
     {
-        string t = Clean(value);
-        int end = 0;
-        while (end < t.Length && (char.IsDigit(t[end]) || t[end] is '.' or '-' or '+')) end++;
-        return Number(t[..end]) ?? fallback;
+        Match found = StartNumber().Match(Clean(value));
+        return found.Success ? double.Parse(found.Value, NumberStyles.Float, CultureInfo.InvariantCulture) : fallback;
     }
 
     /// <summary>A knob value as it is written (a whole number with the unit of the knob).</summary>
     /// <param name="value">The number.</param>
     /// <param name="unit">The unit as written (" ms", "%", " dB" or empty).</param>
     /// <returns>The text.</returns>
-    public static string KnobText(double value, string unit) => ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture) + unit;
+    public static string KnobText(double value, string unit) => ((int)WebRounding.HalfUp(value)).ToString(CultureInfo.InvariantCulture) + unit;
 
-    private static string Whole(double place) => ((int)Math.Round(Math.Clamp(place, 0, 1) * 100)).ToString(CultureInfo.InvariantCulture);
+    private static string Whole(double place) => ((int)WebRounding.HalfUp(Math.Clamp(place, 0, 1) * 100)).ToString(CultureInfo.InvariantCulture);
 
     private static string Clean(string? value) => (value ?? string.Empty).Trim().Trim('"').Trim();
 
-    private static double? Number(string text) =>
-        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) ? n : null;
+    [GeneratedRegex(@"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex StartNumber();
 }

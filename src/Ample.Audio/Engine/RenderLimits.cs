@@ -25,4 +25,22 @@ public static class RenderLimits
                 "Use a faster tempo or fewer bars.");
         }
     }
+
+    /// <summary>The most bytes the sounds of one block may take together: 2 GiB.</summary>
+    public const long MaxOutputBytes = 1L << 31;
+
+    /// <summary>Refuses a render with several outputs that would not fit, before anything is allocated.</summary>
+    /// <param name="frames">The frames of one output.</param>
+    /// <param name="outputs">How many outputs there are.</param>
+    /// <param name="bytesPerFrame">The bytes of a frame of one output (8 for stereo floats, 4 for stereo 16 bit).</param>
+    /// <exception cref="AmpleException">AMP5815.</exception>
+    public static void CheckOutputs(long frames, int outputs, int bytesPerFrame)
+    {
+        long one = Math.Max(0, frames) * bytesPerFrame;
+        if (one <= Array.MaxLength - 64 && one * outputs <= MaxOutputBytes) return;
+        throw new AmpleException(
+            "AMP5815",
+            FormattableString.Invariant($"{outputs} outputs of {frames} frames take {one * outputs / 1048576} MB; one block may give 2048 MB. ")
+            + "Read fewer lanes of this block, give the others to a second tracker block, make the block shorter, or write takes 16.");
+    }
 }

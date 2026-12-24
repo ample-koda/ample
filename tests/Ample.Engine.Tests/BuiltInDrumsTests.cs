@@ -41,6 +41,7 @@ public sealed class BuiltInDrumsTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_legacy_sound_renders_byte_for_byte_as_in_0_1_31()
     {
         Assert.Equal(LegacyHash, await LegacyHashOf(("kit", "builtin")));

@@ -77,6 +77,7 @@ public sealed class ConformanceTests
 
     [Theory]
     [MemberData(nameof(Invalid))]
+    [Trait("Speed", "Slow")]
     public void Invalid_programs_produce_exactly_the_expected_diagnostics(string file)
     {
         using IDisposable? gate = file.StartsWith("AMP6020", StringComparison.Ordinal) ? SyntaxGate.Use(SyntaxFeatures.None) : null;   // every feature is shipped: this one shows a feature that is off

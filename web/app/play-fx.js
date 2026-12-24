@@ -4,8 +4,9 @@
 import { api } from './api.js';
 import { onPlayer, peaksOf, playerState } from './player.js';
 import { S, flat } from './store.js';
+import { songTime } from './song-time.js';
 import { onGraphPainted } from './canvas.js';
-import { activity, fxKind, levelAt, linkKey, localBar, noteReferences, secondsPerBar, songBar, takeTime } from '../lib/block-activity.mjs';
+import { activity, fxKind, levelAt, peakAt, linkKey, localBar, noteReferences, secondsPerBar, songBar, takeTime } from '../lib/block-activity.mjs';
 
 const STORE_KEY = 'ample.playfx';
 const SILENT = 0.012;   // a block whose own sound is quieter than this is not lit, even inside its parts
@@ -87,7 +88,7 @@ async function loadLevels() {
 
 const levelOf = (id, bar) => {
   const entry = levels.get(S.build?.takes?.[id]);
-  return entry && entry !== 'none' ? levelAt(entry, bar, S.doc?.project?.tempo, entry.firstBar, 0.5, flat().nodes.find((n) => n.id === id)?.parts) : null;
+  return entry && entry !== 'none' ? levelAt(entry, bar, songTime(), entry.firstBar, 0.5, flat().nodes.find((n) => n.id === id)?.parts) : null;
 };
 
 /** Starts or ends a session: a playback is followed only as long as it is still the song in the studio. Returns the session or null. */
@@ -138,7 +139,7 @@ function apply(nodes, links, lvl = new Map()) {
   const w = world();
   if (!w) return;
   scrubRefs.clear();
-  const beat = secondsPerBar(S.doc?.project?.tempo) / 4;
+  const time = songTime(), beat = (time?.lengthOf?.(Math.max(1, Math.floor(state.bar || 1)), 1) ?? secondsPerBar(time)) / 4;
   w.style.setProperty('--fx-beat', `${beat.toFixed(4)}s`);
   const phase = `${(-(playerState().time % (beat * 8))).toFixed(3)}s`;   // every motion repeats in 1, 2, 4 or 8 beats, so one phase puts them all in step with the music
   const flatIds = new Set(flat().nodes.map((n) => n.id));
@@ -204,7 +205,7 @@ function scrub(bar) {
   sectionHeads(bar);
   const w = world();
   if (!w) return;
-  const tempo = S.doc?.project?.tempo;
+  const tempo = songTime();
   for (const id of applied.nodes) {
     const entry = levels.get(S.build?.takes?.[id]);
     if (!entry || entry === 'none') continue;
@@ -238,7 +239,7 @@ function tick(st) {
   if (!enabled || !visible()) { if (state.active) clear(); return; }
   const s = follow(st);
   if (!s) { if (state.active) clear(); return; }
-  const tempo = S.doc?.project?.tempo, firstBar = s.take ? firstBars.get(s.take) : s.firstBar;
+  const tempo = songTime(), firstBar = s.take ? firstBars.get(s.take) : s.firstBar;
   const bar = songBar(st.time, tempo, firstBar);
   const key = `${s.take}|${Math.floor(bar / STEP)}|${S.doc?.version ?? ''}`;
   if (key === lastKey) { scrub(bar); return; }
@@ -254,11 +255,24 @@ function tick(st) {
 export function songBarNow() {
   const st = playerState(), s = follow(st);
   if (!s) return null;
-  return songBar(st.time, S.doc?.project?.tempo, s.take ? firstBars.get(s.take) : s.firstBar);
+  return songBar(st.time, songTime(), s.take ? firstBars.get(s.take) : s.firstBar);
 }
 
-/** The level (0..1) of every block that sounds at the bar that is playing, or null when nothing is followed (the mixer strips read it for their meters). */
-export const blockLevels = () => (state.active ? state.lvl : null);
+let meters = { key: '', lvl: null };
+/**
+ * The level (0..1) of every block that sounds at the bar that is playing, or null when nothing is followed (the mixer strips read it for their meters). It does not depend on the lights of
+ * the board: the mixer is also there without the board, as in the lanes.
+ */
+export function blockLevels() {
+  const st = playerState();
+  if (st.peaks) return new Map([...st.peaks].map(([id, peaks]) => [id, peakAt(peaks, st.time)]));   // the browser made the song: no block has a take of it
+  if (state.active) return state.lvl;
+  const s = follow(st);
+  if (!s) return null;
+  const bar = songBar(st.time, songTime(), s.take ? firstBars.get(s.take) : s.firstBar), key = `${s.take}|${Math.floor(bar / STEP)}|${S.doc?.version ?? ''}|${levels.size}`;
+  if (meters.key !== key) meters = { key, lvl: compute(bar, s.target).lvl };
+  return meters.lvl;
+}
 
 /** Starts the lights (called once when the Studio starts). */
 export function initPlayLights() {

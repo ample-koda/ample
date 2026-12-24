@@ -20,7 +20,7 @@ public sealed record MiniFrame(double X0, double Y0, double Scale)
 }
 
 /// <summary>
-/// The minimap of the board, as the web draws it (drawMini in web/app/canvas.js): every card as a small block in a frame around all of them with a margin of 300, the links as
+/// The minimap of the board, twin of web/lib/mini-map.mjs: every card as a small block in a frame around all of them with a margin of 300, the links as
 /// lines, and the part the view shows as a rectangle; a press or drag on it centres the view there. Pure: the board draws and handles the mouse.
 /// </summary>
 public static class MiniMap

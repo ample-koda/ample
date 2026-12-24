@@ -116,6 +116,31 @@ internal sealed class InputBlobs(long budgetBytes)
         return freed;
     }
 
+    /// <summary>
+    /// Lets go of every take that was read, while the program goes on. Only the reference goes: a block that reads one of these arrays now keeps it until it is done, and a load
+    /// that still runs is left alone, so its readers get their bytes. A later build reads what it needs again.
+    /// </summary>
+    /// <returns>The bytes that were let go.</returns>
+    public long Release()
+    {
+        lock (order)
+        {
+            long freed = 0;
+            foreach ((string id, long length) in order)
+            {
+                freed += length;
+                if (loads.TryGetValue(id, out Lazy<Task<byte[]>>? entry) && entry.IsValueCreated && entry.Value.IsCompleted)
+                {
+                    loads.TryRemove(new KeyValuePair<string, Lazy<Task<byte[]>>>(id, entry));
+                }
+            }
+
+            order.Clear();
+            held = 0;
+            return freed;
+        }
+    }
+
     /// <summary>Lets go of everything (the build is over).</summary>
     public void Clear()
     {

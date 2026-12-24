@@ -14,7 +14,7 @@ public partial class MainWindow
 {
     private readonly TakePlayer listenPlayer = new("listen");
     private readonly DispatcherTimer listenMarksTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
-    private (string Block, int FirstBar, double BarSeconds, double Quarters, IReadOnlyList<(double From, double To)>? Heard)? listenMarking;
+    private (string Block, int FirstBar, double BarSeconds, ProjectInfo? Project, IReadOnlyList<(double From, double To)>? Heard)? listenMarking;
 
     // J1.1: what sounds lights up in the source while a block plays (the web's listen-highlight), mapped back through the trimmed silence
     private void ShowListenMarks()
@@ -28,8 +28,8 @@ public partial class MainWindow
 
         double t = listenPlayer.Position.TotalSeconds;
         if (m.Heard is { } heard) t = ListenSegments.TakeTimeAt(heard, t);
-        double songBar = m.FirstBar + (t / m.BarSeconds);
-        doc.ShowListenMarks(ListenHighlight.Marks(doc.Text, m.Block, songBar, m.FirstBar, m.Quarters));
+        double songBar = SongPlaces.Changes(m.Project) ? SongPlaces.BarsAt(m.Project, SongPlaces.SecondsAt(m.Project, m.FirstBar) + t) : m.FirstBar + (t / m.BarSeconds);
+        doc.ShowListenMarks(ListenHighlight.Marks(doc.Text, m.Block, songBar, m.FirstBar, SongPlaces.BeatsIn(m.Project, (int)songBar)));
     }
     private readonly DispatcherTimer listenPause = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private SongDocument? listenDoc;     // the song whose bar listens (one at a time)
@@ -332,7 +332,7 @@ public partial class MainWindow
                 listenPlayer.Volume = PictureRun ? 0f : (float)settings.Playback.ListenVolume;   // a picture run makes no sound
                 listenPlayer.SetLoop(null);
                 listenPlayer.Play(stream, TimeSpan.Zero);
-                if (ListenModel.LoopOf(job, tempo, beats, listenPlayer.Length) is { } loop) listenPlayer.Position = loop.From;
+                if (ListenModel.LoopOf(job, parsed.Project, listenPlayer.Length) is { } loop) listenPlayer.Position = loop.From;
             }
 
             listenPlayer.ReleaseWhenDone(listenStream);
@@ -341,7 +341,7 @@ public partial class MainWindow
             if (job.Key.StartsWith("block:", StringComparison.Ordinal))
             {
                 int firstBar = parsed.Blocks.FirstOrDefault(b => b.Name == job.Block)?.Parts.Select(p => p.At).DefaultIfEmpty(1).Min() ?? 1;
-                listenMarking = (job.Block, firstBar, barSeconds, beats, heardParts);
+                listenMarking = (job.Block, firstBar, barSeconds, parsed.Project, heardParts);
                 if (!listenMarksTimer.IsEnabled)
                 {
                     listenMarksTimer.Tick -= ListenMarksTick;
@@ -354,7 +354,7 @@ public partial class MainWindow
                 listenMarking = null;
                 doc.ShowListenMarks([]);
             }
-            listenPlayer.SetLoop(ListenModel.LoopOf(job, tempo, beats, listenPlayer.Length));
+            listenPlayer.SetLoop(ListenModel.LoopOf(job, parsed.Project, listenPlayer.Length));
             doc.Listen.ShowStatus("Playing " + job.Label + (same ? " (change plays next loop)" : string.Empty) + ". " + message + skipped);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)   // E4: also an AmpleException of the build; it is said, never lost

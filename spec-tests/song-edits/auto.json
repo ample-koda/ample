@@ -1,0 +1,671 @@
+{
+  "about": "A curve on a parameter. Format and runners: docs/song-edits.md.",
+  "cases": [
+    {
+      "name": "a flat curve starts at the default when nothing is written",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "midi-clip c at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth pad {",
+          "  cutoff auto(1:8000, 16:8000)",
+          "  from c.notes -> notes",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a flat curve starts at the value that is written",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  cutoff 2400 Hz",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "midi-clip c at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth pad {",
+          "  from c.notes -> notes",
+          "  cutoff auto(1:2400, 16:2400)",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a value in another unit counts in the unit of the parameter",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  cutoff 2.4 kHz",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "midi-clip c at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth pad {",
+          "  from c.notes -> notes",
+          "  cutoff auto(1:2400, 16:2400)",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "the value until the first point is held",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff",
+        "points": [
+          {
+            "bar": 3,
+            "value": 400
+          },
+          {
+            "bar": 5,
+            "value": 4000
+          }
+        ]
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  cutoff 2400 Hz",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "midi-clip c at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth pad {",
+          "  from c.notes -> notes",
+          "  cutoff auto(1:2400 hold, 3:400, 5:4000)",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "points come in order and keep their way to the next one",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff",
+        "points": [
+          {
+            "bar": 4.5,
+            "value": 300
+          },
+          {
+            "bar": 1,
+            "value": 2400,
+            "shape": "exp 40"
+          }
+        ]
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  cutoff 2400 Hz",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "midi-clip c at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth pad {",
+          "  from c.notes -> notes",
+          "  cutoff auto(1:2400 exp 40, 4.5:300)",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a flat curve on a parameter that follows a curve already changes nothing",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  cutoff auto(1:200, 5:4000)",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "same": true,
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a value with decimals keeps them",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "gain"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  gain -6.5 dB",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "midi-clip c at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth pad {",
+          "  from c.notes -> notes",
+          "  gain auto(1:-6.5, 16:-6.5)",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a point outside the range is refused",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff",
+        "points": [
+          {
+            "bar": 1,
+            "value": 30
+          }
+        ]
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "cutoff goes from 40 to 20000 Hz (found 30)."
+      }
+    },
+    {
+      "name": "a point before the song is refused",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff",
+        "points": [
+          {
+            "bar": 0,
+            "value": 400
+          }
+        ]
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The bars of a curve go from 1 to 99999."
+      }
+    },
+    {
+      "name": "a parameter that is read once is refused",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "wave"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "wave cannot follow a curve: the block reads it once, when the song is built."
+      }
+    },
+    {
+      "name": "a block that is not there is refused",
+      "op": {
+        "type": "auto.set",
+        "block": "zz",
+        "param": "cutoff"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "There is no block named \"zz\"."
+      }
+    },
+    {
+      "name": "a way to the next point that is not one is refused",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff",
+        "points": [
+          {
+            "bar": 1,
+            "value": 400,
+            "shape": "wobble"
+          }
+        ]
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "\"wobble\" is no way to the next point (linear, hold, exp, s, sine, square, saw, pulse, stairs)."
+      }
+    },
+    {
+      "name": "a value with more decimals than a curve holds is not rounded",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "gain"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  gain -6.125 dB",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "gain of pad is -6.125, and a curve holds two decimals: a flat curve would change the sound. Round the value first."
+      }
+    },
+    {
+      "name": "a placed block gets a curve as long as itself",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "cutoff"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad at 9 for 4 {",
+        "  from c.notes -> notes",
+        "  cutoff 2400 Hz",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "midi-clip c at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth pad at 9 for 4 {",
+          "  from c.notes -> notes",
+          "  cutoff auto(1:2400, 4:2400)",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an option inside a section that follows curves",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "filter1.cutoff"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  osc 1 { wave saw }",
+        "  filter 1 { type lowpass  cutoff 900 Hz }",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "midi-clip c at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth pad {",
+          "  from c.notes -> notes",
+          "  osc 1 { wave saw }",
+          "  filter 1 { type lowpass  cutoff auto(1:900, 16:900) }",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "pad"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an option inside a section that is read once for every note",
+      "op": {
+        "type": "auto.set",
+        "block": "pad",
+        "param": "osc1.level"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "midi-clip c at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth pad {",
+        "  from c.notes -> notes",
+        "  osc 1 { wave saw }",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "osc1.level cannot follow a curve: it is read once for every note. Move it with a modulation slot (mod)."
+      }
+    }
+  ]
+}

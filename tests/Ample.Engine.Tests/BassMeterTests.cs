@@ -18,7 +18,7 @@ public sealed class BassMeterTests
     public void A_bass_strikes_once_per_beat_of_the_meter_from_ample_3(int version, double beats, int strikes)
     {
         RenderRequest r = Request(version, beats);
-        Assert.Equal(strikes, SampledInstruments.BassStrikes(r));
+        Assert.Equal(strikes, SampledInstruments.BassStrikes(r, 1));
         int beat = (int)(r.SamplesPerBar / r.BeatsPerBar);
         if (version >= 3) Assert.True((strikes - 1) * beat < r.SamplesPerBar, "every strike of ample 3 falls inside its own bar");
     }
@@ -28,9 +28,9 @@ public sealed class BassMeterTests
     {
         RenderRequest r = Request(AmpleVersions.Current, 3.0);
         int beat = (int)(r.SamplesPerBar / r.BeatsPerBar);
-        Assert.True(SampledInstruments.BassStrikes(r) * beat <= r.SamplesPerBar);
+        Assert.True(SampledInstruments.BassStrikes(r, 1) * beat <= r.SamplesPerBar);
         RenderRequest old = Request(2, 3.0);
-        Assert.True(SampledInstruments.BassStrikes(old) * beat > old.SamplesPerBar, "ample 2 keeps its fourth strike on the next bar (its sound)");
+        Assert.True(SampledInstruments.BassStrikes(old, 1) * beat > old.SamplesPerBar, "ample 2 keeps its fourth strike on the next bar (its sound)");
     }
 
     private static RenderRequest Request(int version, double beats)

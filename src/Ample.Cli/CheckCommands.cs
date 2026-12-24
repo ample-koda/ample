@@ -48,7 +48,7 @@ internal static class CheckCommands
 
     private static Command Fmt(TextWriter output)
     {
-        Argument<string> file = new("file") { Description = "The .amplet file." };
+        Argument<string> file = new("file") { Description = "The .amplet or .ampletracker file." };
         Option<bool> check = new("--check") { Description = "Do not write; exit code 1 when the file is not formatted." };
         Option<string?> root = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Command command = new("fmt", "Rewrites a song file into the canonical form.") { file, check, root };
@@ -61,6 +61,7 @@ internal static class CheckCommands
                 return 2;
             }
 
+            if (TrackerCommands.IsText(path)) return TrackerCommands.FormatFile(output, path, parse.GetValue(check));
             SpecData spec = Load(parse.GetValue(root));
             string text = File.ReadAllText(path);
             string formatted = Formatter.Format(text, spec);
@@ -140,7 +141,8 @@ internal static class CheckCommands
                     takesNew = b => names.Count == 0 || names.Contains(b.Name);
                 }
 
-                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported, null, Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path)), takesNew);
+                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported, null, Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path)), takesNew,
+                    Ample.Audio.Engine.SequencerBends.Resolver(ProjectFolderOf(path)));
             }
             catch (InvalidOperationException refused)
             {
@@ -150,13 +152,25 @@ internal static class CheckCommands
             }
 
             output.WriteLine($"{path}: written for AMPLE {plan.From}, current is AMPLE {plan.To}.");
-            foreach (UpgradeStep step in plan.Steps) output.WriteLine($"  step {step.From} -> {step.From + 1}: {step.Title} (blocks: {string.Join(", ", step.TouchedTypes.Order())})");
+            foreach (UpgradeStep step in plan.Steps)
+            {
+                string types = step.AppliesToEveryType ? "every block" : string.Join(", ", step.TouchedTypes.Order());
+                output.WriteLine($"  step {step.From} -> {step.From + 1}: {step.Title} (blocks: {types})");
+            }
             IReadOnlySet<string> stale = AmpleVersions.StaleTypes(Load(parse.GetValue(root)), plan.From);
             if (stale.Count > 0) output.WriteLine($"  blocks that changed since AMPLE {plan.From}: {string.Join(", ", stale.Order())}");
+            // what each choice writes into its block, exactly, for both: the lines of the text that change
+            Func<string, int, int> shifts = Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path));
+            IReadOnlyList<ChoiceDiff> edits = plan.Choices.Count == 0 ? [] : AmpleMigration.ChoiceDiffs(migrateText, migrateSpec, imported, shifts,
+                Ample.Audio.Engine.SequencerBends.Resolver(ProjectFolderOf(path)));
             foreach (SoundChoice choice in plan.Choices)
             {
                 string how = choice.NewSound ? "takes the new sound" : "keeps its sound (--new-sound " + choice.Block + " takes the new one)";
                 output.WriteLine($"  sound choice: {choice.Block} {how}: {choice.Step.Title}");
+                if (choice.Question.Length > 0) output.WriteLine($"      {choice.Question}");
+                if (edits.FirstOrDefault(e => e.Block == choice.Block && ReferenceEquals(e.Step, choice.Step)) is not { } edit) continue;
+                foreach (string line in edit.Lines(false)) output.WriteLine($"      keep old sound:  {line}");
+                foreach (string line in edit.Lines(true)) output.WriteLine($"      new sound:       {line}");
             }
 
             if (!plan.Changed)
@@ -167,8 +181,8 @@ internal static class CheckCommands
 
             foreach (LineChange change in plan.Changes)
             {
-                if (change.Before.Length > 0) output.WriteLine($"  {change.Line,4} - {change.Before}");
-                if (change.After.Length > 0) output.WriteLine($"  {change.Line,4} + {change.After}");
+                if (change.HasBefore) output.WriteLine($"  {change.Line,4} - {change.Before}");
+                if (change.HasAfter) output.WriteLine($"  {change.Line,4} + {change.After}");
             }
 
             if (!parse.GetValue(write))
@@ -208,8 +222,8 @@ internal static class CheckCommands
 
         foreach (LineChange change in plan.Changes)
         {
-            if (change.Before.Length > 0) output.WriteLine($"  {change.Line,4} - {change.Before}");
-            if (change.After.Length > 0) output.WriteLine($"  {change.Line,4} + {change.After}");
+            if (change.HasBefore) output.WriteLine($"  {change.Line,4} - {change.Before}");
+            if (change.HasAfter) output.WriteLine($"  {change.Line,4} + {change.After}");
         }
 
         if (plan.Sealed) output.WriteLine("The file has a seal: after this it no longer matches the file. Seal the component again (`ample component seal`) when you are happy with it.");
@@ -232,7 +246,7 @@ internal static class CheckCommands
     );
 
     /// <summary>The project folder of a song: the folder above it that has .ample, or the folder of the song (project files such as a note bake are relative to it).</summary>
-    private static string ProjectFolderOf(string path)
+    internal static string ProjectFolderOf(string path)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         for (string? up = folder; up is not null; up = Path.GetDirectoryName(up))
@@ -253,19 +267,15 @@ internal static class CheckCommands
             return 2;
         }
 
+        if (TrackerCommands.IsText(path)) return TrackerCommands.CheckFile(output, path, strict: false, string.Equals(format, "json", StringComparison.Ordinal), CancellationToken.None);
         string folder = ProjectFolderOf(path);
         AmpleDocument doc;
         if (Ample.Language.ComponentRegistry.IsComponentFile(path))
         {
             // a file of components has no project line; its imports are found from the project folder, like the editor does
-            ParseOptions componentOptions = new()
-            {
-                RequireProjectLine = false,
-                ComponentFile = true,
-                ProjectStrict = Ample.Engine.Modules.ModuleService.ProjectStrictAt(folder),
-                ReadFile = target => { string full = Path.GetFullPath(Path.Combine(folder, target)); return File.Exists(full) ? File.ReadAllText(full) : null; },
-            };
-            doc = Parser.Parse(File.ReadAllText(path), Load(root), componentOptions);
+            using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(folder, new Ample.Audio.IO.SystemClock());
+            modules.ObservationSession = session;
+            doc = Parser.Parse(File.ReadAllText(path), Load(root), modules.ComponentFileOptions());
         }
         else
         {

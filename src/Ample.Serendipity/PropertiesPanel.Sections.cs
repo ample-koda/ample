@@ -16,6 +16,8 @@ public sealed partial class PropertiesPanel
             "drum-voice" => ("Drum voice editor", "Drum voice…", (d, n) => d.OpenDrumVoiceEditor(n)),
             "synth" => ("Synth editor", "Editor…", (d, n) => d.OpenSynthEditor(n)),
             "sampler" => ("Sampler editor", "Editor…", (d, n) => d.OpenSamplerEditor(n)),
+            "opl" => ("OPL sound", "OPL…", (d, n) => d.OpenOplEditor(n)),
+            "tracker" => ("Tracker", "Tracker…", (d, n) => d.OpenTracker(n)),
             _ => (string.Empty, string.Empty, null),
         };
         // every synth block gets the button: the parsed model may not be ready yet, and the editor says when the block has no sections (a 1.x synth)
@@ -148,7 +150,8 @@ public sealed partial class PropertiesPanel
                 }
 
                 // an option with no effect with the other options as they are is greyed and kept in its place
-                FrameworkElement cell = OptionCard.Cell(r, Send, Act, false, accent, OptionCard.Hear(blockName, FuseChainHost.Preview));
+                FrameworkElement cell = OptionCard.Cell(
+                    r, Send, Act, false, accent, OptionCard.Hear(blockName, FuseChainHost.Preview), SongLearn.For(song, blockName), song, blockName);
                 if (!r.Enabled)
                 {
                     cell.IsEnabled = false;
@@ -220,7 +223,7 @@ public sealed partial class PropertiesPanel
         HashSet<string> extra = cardAdded[group.Path];
         actions.Children.Add(OptionCard.Picker([.. group.Rows.Where(r => shown.All(x => x.Name != r.Name))], name => { extra.Add(name); Render(); }));
 
-        if (!raw && PowerRow(group) is { } powerRow) actions.Children.Add(OptionCard.PowerKey(powerRow, Send));
+        if (!raw && PowerRow(group) is { } powerRow) actions.Children.Add(OptionCard.PowerKey(powerRow, Send, SongLearn.For(song, blockName)));
         Border card = Skin.Card(KindOf(group), group.Path, actions, content, accent);
         System.Windows.Automation.AutomationProperties.SetName(card, "Section " + group.Path);
         card.Margin = new Thickness(4, 4, 4, 6);

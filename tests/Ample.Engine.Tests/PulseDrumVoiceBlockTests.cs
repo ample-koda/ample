@@ -86,6 +86,7 @@ public sealed class PulseDrumVoiceBlockTests
 
     [Theory]
     [MemberData(nameof(Drums))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_makes_the_voices_and_plays_the_take_bit_for_bit_in_any_buffer_size(string drums)
     {
         Built built = await BuildAsync(Song(drums));
@@ -169,6 +170,7 @@ public sealed class PulseDrumVoiceBlockTests
 
     // rule 7 (twins): a default written is the sound of leaving it out; a value that is given changes the sound
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_voice_that_writes_its_defaults_on_a_synth_kit_plays_as_one_that_does_not()
     {
         Built written = await BuildAsync(Song("  kit synth:pad\n  voice kick { gain 0 dB  pan 0 % }\n"));

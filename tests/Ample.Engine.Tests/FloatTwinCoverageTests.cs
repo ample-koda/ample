@@ -38,7 +38,7 @@ public sealed class FloatTwinCoverageTests
     private static readonly string[] Measured = ["convolution", "vocoder", "talkbox", "normalize", "denoise"];
 
     /// <summary>The instruments that need a source or sample set to make their twin (the empty probe block cannot): checked by the instrument twin tests.</summary>
-    private static readonly string[] NeedsSource = ["sampler", "drum-voice", "ambience", "macro", "delay-llama", "sequencer"];
+    private static readonly string[] NeedsSource = ["sampler", "drum-voice", "ambience", "macro", "delay-llama", "sequencer", "tracker"];
 
     private static bool FloatPath(IStreamingEffect twin) =>
         twin is IFloatStreamingEffect { GivesFloat: true } f && f.TakesFloat(true) && (twin is not IKeyedStreamingEffect || twin is IFloatKeyedStreamingEffect);
@@ -77,12 +77,12 @@ public sealed class FloatTwinCoverageTests
         }
     }
 
-    private static IStreamingInstrument? InstrumentOf(string type, TemplateSpec template, StreamTiming timing)
+    private static IStreamingInstrument? InstrumentOf(string type, TemplateSpec template, StreamTiming timing, string root)
     {
         try
         {
             BlockNode node = EngineRig.Parse(P.Header() + $"{type} inst at 1 for 2 {{\n}}\n").Blocks.Single(b => b.Name == "inst");
-            return StreamingInstruments.Create(node, template, System.Text.Encoding.UTF8.GetBytes(Notes), timing, 2, 1, Path.GetTempPath());
+            return StreamingInstruments.Create(node, template, System.Text.Encoding.UTF8.GetBytes(Notes), timing, 2, 1, root);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -91,8 +91,11 @@ public sealed class FloatTwinCoverageTests
     }
 
     [Fact]
-    public void Every_live_twin_of_a_float_block_has_a_float_path_and_every_other_type_is_named()
+    [Trait("Speed", "Slow")]
+    public async Task Every_live_twin_of_a_float_block_has_a_float_path_and_every_other_type_is_named()
     {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        rig.UseMiniGmPack();   // gm, midi and midi-render play the General MIDI pack by default
         StreamTiming timing = new(1, 88200, 44100, 44100, 4, AmpleVersions.Current, false, true);
         List<string> withoutFloat = [], withoutTwin = [], listedWithTwin = [];
         foreach (string type in TakePrecision.Types.Order(StringComparer.Ordinal))
@@ -105,7 +108,7 @@ public sealed class FloatTwinCoverageTests
                 if (!FloatPath(twin!)) withoutFloat.Add($"{type} ({form}): {twin!.GetType().Name}");
             }
 
-            IStreamingInstrument? instrument = InstrumentOf(type, template, timing);
+            IStreamingInstrument? instrument = InstrumentOf(type, template, timing, rig.ProjectRoot);
             if (instrument is not null)
             {
                 any = true;

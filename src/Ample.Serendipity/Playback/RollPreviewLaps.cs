@@ -88,4 +88,5 @@ public sealed class RollPreviewLaps
 /// <param name="Wav">The sound.</param>
 /// <param name="Seconds">The length of a lap.</param>
 /// <param name="BarSeconds">The length of a bar.</param>
-public sealed record RollPreviewSound(byte[] Wav, double Seconds, double BarSeconds);
+/// <param name="Map">The song line from the bar where the clip starts, when the tempo or the meter changes; null when a bar is always as long.</param>
+public sealed record RollPreviewSound(byte[] Wav, double Seconds, double BarSeconds, Ample.Language.ProjectInfo? Map = null);

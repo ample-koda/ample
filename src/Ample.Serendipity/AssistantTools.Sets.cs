@@ -74,7 +74,8 @@ public sealed partial class AssistantTools
         foreach (string file in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
         {
             string relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-            if (AssistantWorkspace.IsAllowedPath(relative) && Path.GetExtension(file).ToLowerInvariant() is ".amplet" or ".amplec" or ".ampleseq" && new FileInfo(file).Length <= MaxSongBytes)
+            if (AssistantWorkspace.IsAllowedPath(relative) && Path.GetExtension(file).ToLowerInvariant() is ".amplet" or ".amplec" or ".ampleseq" or ".ampletracker"
+                && new FileInfo(file).Length <= MaxSongBytes)
             {
                 texts.Add((relative, File.ReadAllText(file)));
             }

@@ -59,6 +59,27 @@ public sealed class BuildLogTests
         Assert.Equal(7, log.LinesAfter(0).Count);
     }
 
+    // Misses has every block that was not in the cache, also one that was stopped
+    [Fact]
+    public void A_stopped_build_counts_what_was_cancelled_apart_and_has_no_failure()
+    {
+        BuildLog log = new();
+        BuildRun run = log.Begin("song.amplet", "Build and play", Noon);
+        run.End(new BuildReport(
+            [
+                new BlockResult("notes", "rendered", "t1", null, 0.01),
+                new BlockResult("keys", "cancelled", null, "The build was cancelled before this block completed."),
+                new BlockResult("master", "cancelled", null, "Required input 'audio' from 'keys' was cancelled."),
+            ],
+            null,
+            0,
+            3)
+        { ElapsedSeconds = 2.6 });
+        BuildLogLine last = log.LinesAfter(0)[^1];
+        Assert.Equal(("warning", "Stopped after 2.6 s: 0 from the cache, 1 rendered, 2 cancelled."), (last.Level, last.Text));
+        Assert.DoesNotContain(log.LinesAfter(0), l => l.Level == "error");
+    }
+
     [Fact]
     public void A_block_that_rendered_again_says_why_and_where_its_time_went()
     {

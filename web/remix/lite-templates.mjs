@@ -84,7 +84,63 @@ master out {
 }
 `;
 
+/** What follows the composition line of the Beat: the same text as src/Ample.Storage/Projects/Templates/beat.body.txt (StarterSongTests keeps the two equal). */
+export const BEAT_BODY = `
+# Beat: four drum channels without steps, with a bass and a synth. They play into the mixer.
+# Click a step in the channel rack, or write it here: x is a hit, X an accent, o a soft one and . a rest. Sixteen steps are one bar.
+drums beat at 1 for 4 {
+  kit ample-circuit
+  pattern kick:................ clap:................ hat:................ snare:................
+}
+
+# The bass, as notes (bar:beat:length:pitch:velocity). Open it in the piano roll to change it.
+midi-clip bassNotes at 1 for 4 {
+  notes 1:0:0.5:33:110 1:1.5:0.5:33:95 1:2.5:0.5:36:100 2:0:0.5:29:110 2:1.5:0.5:29:95 2:2.5:0.5:33:100 3:0:0.5:36:110 3:1.5:0.5:36:95 3:2.5:0.5:40:100 4:0:0.5:31:110 4:1.5:0.5:31:95 4:2.5:0.5:35:100
+}
+synth bass at 1 for 4 {
+  wave saw
+  attack 3 ms
+  decay 180 ms
+  sustain 55
+  release 90 ms
+  cutoff 900 Hz
+  gain -10 dB
+  from bassNotes.notes -> notes
+}
+
+# The synth: one long chord a bar.
+midi-clip chordNotes at 1 for 4 {
+  notes 1:0:4:57:80 1:0:4:60:80 1:0:4:64:80 2:0:4:53:80 2:0:4:57:80 2:0:4:60:80 3:0:4:55:80 3:0:4:60:80 3:0:4:64:80 4:0:4:55:80 4:0:4:59:80 4:0:4:62:80
+}
+synth keys at 1 for 4 {
+  wave triangle
+  attack 20 ms
+  decay 300 ms
+  sustain 60
+  release 400 ms
+  detune 8
+  cutoff 2600 Hz
+  gain -16 dB
+  from chordNotes.notes -> notes
+}
+
+# The mixer sets how loud each one is (a gain in dB for every input), and the master is what you hear. Five inputs are free for what you add.
+mixer console {
+  inputs 8
+  gains "0 0 0 0 0 0 0 0"
+  from beat.audio -> audio1
+  from bass.audio -> audio2
+  from keys.audio -> audio3
+}
+
+master out {
+  from console.audio -> audio
+}
+`;
+
 /** The text of a new song: the composition line and the starter body. */
 // the current ample N (AmpleVersions.Current, CURRENT_AMPLE of web/lib/drum-kit-names.mjs; a node test keeps them equal)
 export const LITE_AMPLE = 4;
 export const songTemplate = (name, { tempo = 100, seed = 1 } = {}) => `composition "${name}" { ample ${LITE_AMPLE}  tempo ${tempo}  master-seed ${seed} }\n${STARTER_BODY}`;
+/** The text of a new song with a beat: empty steps to click, a bass and a synth (the start of the Nectar workflow, tempo 130 like SongTemplates). */
+export const beatTemplate = (name, { tempo = 130, seed = 1 } = {}) => `composition "${name}" { ample ${LITE_AMPLE}  tempo ${tempo}  master-seed ${seed} }\n${BEAT_BODY}`;

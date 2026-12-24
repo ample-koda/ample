@@ -112,6 +112,37 @@ public static class MenuMirror
         }
     }
 
+    /// <summary>A second menu bar with the same menus (a song window): the badge and the menus fold into » as in the first.</summary>
+    /// <param name="menu">The main menu.</param>
+    /// <returns>The bar.</returns>
+    public static Menu Bar(Menu menu)
+    {
+        ArgumentNullException.ThrowIfNull(menu);
+        MenuFold? row = null;
+        Menu bar = new() { Background = System.Windows.Media.Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center, Padding = menu.Padding, ItemsPanel = menu.ItemsPanel };
+        System.Windows.Automation.AutomationProperties.SetName(bar, "Song window menus");
+        foreach (MenuItem item in menu.Items.OfType<MenuItem>())
+        {
+            MenuItem copy = BarFold.GetIsOverflow(item) ? new() { Header = item.Header, ToolTip = item.ToolTip, Items = { new Separator() } } : Mirror(item);
+            copy.Padding = item.Padding;
+            System.Windows.Automation.AutomationProperties.SetName(copy, AutomationName(item));
+            if (item.Header is Image badge) copy.Header = new Image { Source = badge.Source, Height = 22, Stretch = badge.Stretch };
+            if (BarFold.GetIsOverflow(item))
+            {
+                BarFold.SetIsOverflow(copy, true);
+                copy.SubmenuOpened += (_, e) =>
+                {
+                    row ??= System.Windows.Media.VisualTreeHelper.GetParent(copy) as MenuFold;
+                    if (ReferenceEquals(e.OriginalSource, copy) && row is not null) Fill(copy, row.Folded);
+                };
+            }
+
+            bar.Items.Add(copy);
+        }
+
+        return bar;
+    }
+
     /// <summary>
     /// The access key of a folded menu (Alt+H while Help is in ») opens » with that menu open inside it, so the key works at every width. The key goes to
     /// the » item instead of the folded item, which lies outside the row and would open its menu at the edge of the screen.

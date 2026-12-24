@@ -10,12 +10,12 @@ public sealed class NoteWhyTests
     [Fact]
     public void A_pipeline_gives_its_notes_and_the_step_of_every_note()
     {
-        (string Text, IReadOnlyList<string> Steps) made = NoteBake.Made(Song, Corpus.Spec, "b", null, 100_000)!.Value;
+        (string Text, IReadOnlyList<string> Steps) made = NoteBake.Made(Song, Corpus.Spec, "b", new ParseOptions())!.Value;
         int count = made.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         Assert.Equal(count, made.Steps.Count);
         Assert.Contains(made.Steps, s => s.StartsWith("echo#", StringComparison.Ordinal));
         Assert.Contains(made.Steps, s => s.Length == 0);   // the source notes: no step says anything
-        Assert.Null(NoteBake.Made(Song, Corpus.Spec, "a", null, 100_000));   // plain notes are no pipeline
+        Assert.Null(NoteBake.Made(Song, Corpus.Spec, "a", new ParseOptions()));   // plain notes are no pipeline
     }
 
     [Fact]

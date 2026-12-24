@@ -3,14 +3,17 @@
    The prose in docs/language/03-syntax.md contains the same grammar; validate-spec checks they are equal. *)
 
 file        = { line } ;
-line        = blank | comment | composition | features | settings | lint | layout | view | use | helper-decl | type-decl | const-decl | error-declaration | component | import-line | block ;   (* the declarations after use: at the start of a line, see below *)
+line        = blank | comment | composition | timeline | features | settings | lint | layout | view | use | helper-decl | type-decl | const-decl | error-declaration | component | import-line | block ;   (* the declarations after use: at the start of a line, see below *)
 blank       = eol ;
 comment     = "#" , { any-char } , eol ;
 ignore      = "#" , "ample-ignore" , rule-code , { [ "," ] , rule-code } , eol ;
 check       = "#" , "ample-check:" , ( "disable" | "enable" | "disable-line" | "disable-next-line" ) , rule-code , { "," , rule-code } , [ "--" , { any-char } ] , eol ;
 
 composition = ( "composition" | "project" ) , string , "{" , { setting } , "}" , eol ;   (* "project" is the old word: still read, with AMP1117 *)
-setting     = "ample" , integer | "tempo" , number | "meter" , integer , "/" , integer | "master-seed" , integer | "takes" , "float" | "strict" , ( "on" | "off" ) ;   (* any order; tempo and master-seed once each, ample and meter at most once *)
+setting     = "ample" , integer | "tempo" , number | "meter" , integer , "/" , integer | "master-seed" , integer | "takes" , "float" | "strict" , ( "on" | "off" ) | later ;   (* any order; tempo and master-seed once each, ample and meter at most once *)
+later       = "tempo" , number , "at" , integer , [ ":" , ( number | integer , "/" , integer ) ] , [ "over" , integer ]
+            | "meter" , integer , "/" , integer , "at" , integer ;   (* from ample 4: any number of them; a bar from 1, a quarter note in it from 1, bars on the way *)
+timeline    = "timeline" , "{" , eol , { later , eol | comment | blank } , "}" , eol ;   (* the same entries, one on a line; not with later entries on the composition line *)
 features    = "features" , "{" , { feature-pair } , "}" , eol ;
 feature-pair = module , ( "on" | "off" ) | "assist" , assist-level ;
 module      = "quality" | "credits" | "signing" | "secrets" | "lyrics" | "git-mirror" ;
@@ -46,12 +49,13 @@ placement   = "at" , part , { "," , part } ;
 part        = integer , "for" , ( integer | "auto" ) , [ "as" , name ] ;
 flag        = "bake" | "lock" | "refresh" | "disabled" ;
 freeze      = "freeze" , ( "seeds" | "plan" ) ;
-block-line  = blank | comment | parameter | from | expanded-midi-notes | notes-expression | random-stream | embedded-sequence | drum-pattern ;
+block-line  = blank | comment | parameter | from | expanded-midi-notes | notes-expression | random-stream | embedded-sequence | source-body | drum-pattern ;
 expanded-midi-notes = "notes" , "{" , eol , { comment | midi-note | note-line } , "}" , eol ;
 notes-expression = "notes" , expression , eol , { { blank | comment } , "|>" , pipe-stage , eol } ;   (* a note pipeline: docs/language/12-note-pipelines.md; a pipe line continues the expression, so do braces and parentheses that are still open; the expression may also be a plain list of note entries, 1:0:1:60:100 1:1:1:62:100 *)
 random-stream = "random-stream" , whitespace , identifier , whitespace , expression , eol ;   (* a named random cursor of a clip: docs/language/13-randomness.md *)
 embedded-sequence = "sequence" , "{" , eol , { sequence-line } , "}" , eol ;
 sequence-line = { any-char-except-eol } , eol ;
+source-body = "source" , "{" , eol , { sequence-line } , "}" , eol ;   (* a tracker block: the text of a module, docs/language/21-tracker-text.md; the brace that closes it stands under "source" *)
 drum-pattern = "pattern" , "{" , eol , { blank | comment | pattern-line } , "}" , eol ;   (* a drums block, ample 2: DrumPatternBlock *)
 pattern-line = pattern-voice , { ";" , pattern-voice } , [ comment ] , eol ;
 pattern-voice = identifier , step-group , { ( whitespace | [ whitespace ] , "|" , [ whitespace ] ) , step-group } , { whitespace , voice-option } ;
@@ -61,7 +65,7 @@ midi-note   = "note" , "{" , eol , { comment | midi-note-field } , "}" , eol ;
 midi-note-field = identifier , value-text , eol ;
 note-line   = "note" , value-text , eol ;   (* ample 2, one note with named fields: note A2  at 1:0  len 1  vel 100; NoteLines *)
 parameter   = identifier , value-text , eol ;
-from        = "from" , name , "." , name , "->" , name , eol ;
+from        = "from" , name , "." , name , "->" , name , [ "disabled" ] , eol ;   (* "disabled" switches the connection off without removing it, see docs/language/04-types-and-ports.md *)
 
 name        = identifier | string ;
 identifier  = letter-or-digit-or-dash-or-underscore , { letter-or-digit-or-dash-or-underscore } ;
@@ -161,7 +165,7 @@ argument      = identifier , "=" , argument | range | expression ;   (* interval
 range         = binary , ( ".." | "..=" ) , binary ;   (* ".." is half-open, "..=" includes the end *)
 pipe-stage    = call | bake-stage | audio-stage ;
 bake-stage    = "bake" , name , [ "{" , { any-char } , "}" ] ;   (* the note bake stage, see docs/language/12-note-pipelines.md *)
-bake-value    = "bake" , binary , "as" , binary , [ "#" , hash-text ] , [ "override" ] ;   (* a value bake, see docs/language/14-helpers-types-and-dynamic.md section 8 *)
+bake-value    = "bake" , binary , "as" , binary , [ "@" , hash-text ] , [ "override" ] ;   (* a value bake, see docs/language/14-helpers-types-and-dynamic.md section 8 *)
 editable      = "editable" , "{" , { any-char } , "}" ;   (* notes the author edits by hand inside a derived value, see docs/language/12-note-pipelines.md *)
 
 (* A component file, docs/language/19-components.md. Its first line states the version; the rest is declarations. A song may hold the same declarations. *)

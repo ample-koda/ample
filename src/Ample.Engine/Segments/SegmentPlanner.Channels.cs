@@ -32,6 +32,7 @@ internal sealed partial class SegmentPlanner
     {
         BlockNode block = Block(name);
         if (InstrumentLike(block)) return Channels(block) == 1;
+        if (PlaysTake(name)) return Takes![name].Length == 1;   // the take is what plays: its own channels, nothing under it is made to find out
         if (block.Type is "crossfade" or "vocoder") return false;   // not a chain of one input: stereo, as Fuse takes a block it does not follow
         if (block.Type == "join") return ChannelMode.Of(block, doc) == "mono";   // Build writes a stereo file; only the channel mode makes it mono
         return StreamingEffects.MonoAfter(block.Type, Text(block), OutputOf(name), InputMono(block), ChannelMode.Of(block, doc), SectionsOf(block));

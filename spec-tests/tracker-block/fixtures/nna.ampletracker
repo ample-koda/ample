@@ -1,0 +1,26 @@
+tracker 1
+title "New notes"
+format it
+speed 6  tempo 125
+flags instruments
+channel 1 "Lead"
+channel 2 "Bass"
+channel 3 "Drum"
+channel 4 "Empty"
+sample 1 "pluck" file "samples/pluck.wav" rate 44100 volume 64
+sample 2 "saw" file "samples/saw.wav" rate 44100 volume 64 loop 0..200
+sample 3 "tick" file "samples/tick.wav" rate 44100 volume 64
+instrument 1 "Lead" {
+  map C-0..B-9 = 2
+  nna continue  dct none  dca cut  fadeout 32
+  volume-envelope on sustain 1..1 { 0:64 20:40 60:0 }
+}
+pattern 0 "A" rows 32 {
+   0  1 C-4 01 v40
+   4  1 E-4 01 v40
+   8  1 G-4 01 v40
+  12  1 C-5 01 v40
+  16  1 E-5 01 v40
+  20  1 G-5 01 v40
+}
+sequence 1 "Main" { 0 }

@@ -22,6 +22,7 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | bitcrusher~crushed | -232.8 dB (exact) | - |
 | bitcrusher~derez5 | -85.9 dB (exact) | - |
 | bitcrusher~pockey2 | -89.0 dB (exact) | - |
+| bus~channel-curve | -65.4 dB (exact) | - |
 | bus~fader-fixed | -63.5 dB (exact) | - |
 | bus~fader-nectar | -73.8 dB (exact) | - |
 | chop | -232.9 dB (exact) | - |
@@ -162,6 +163,7 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | mda-subsynth | -232.8 dB (exact) | - |
 | mda-subsynth~divide | -237.0 dB (exact) | - |
 | mda-subsynth~oscillator | -234.8 dB (exact) | - |
+| mixer~channel-curve | -75.9 dB (exact) | - |
 | mixer~fader-fixed | -68.0 dB (exact) | - |
 | mixer~fader-linear | -79.0 dB (exact) | - |
 | modal | -220.1 dB (exact) | - |
@@ -175,6 +177,12 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | normalize | -88.6 dB (exact) | - |
 | normalize~limit-max-gain | -235.8 dB (exact) | - |
 | normalize~limit-on | -238.1 dB (exact) | - |
+| opl | -209.2 dB (exact) | - |
+| opl~bend-notes | -207.6 dB (exact) | - |
+| opl~bytes-few-voices | -216.5 dB (exact) | - |
+| opl~off | -Infinity dB (unknown) | - |
+| opl~operators | -205.2 dB (exact) | - |
+| opl~organ-depths | -211.8 dB (exact) | - |
 | orbitkick | -228.5 dB (exact) | -228.5 dB (exact) |
 | orbitkick~brief | -232.5 dB (exact) | -232.5 dB (exact) |
 | pan | -84.5 dB (exact) | -84.5 dB (exact) |
@@ -266,6 +274,8 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | sampler~bend | -215.8 dB (exact) | - |
 | sampler~choke-group-self | -223.3 dB (exact) | - |
 | sampler~choke-self | -223.3 dB (exact) | - |
+| sampler~duplicate-cut | -224.9 dB (exact) | - |
+| sampler~duplicate-off | -224.9 dB (exact) | - |
 | sampler~filter | -221.5 dB (exact) | - |
 | sampler~fit-keep-pitch | -216.6 dB (exact) | - |
 | sampler~fit-resample | -214.6 dB (exact) | - |
@@ -279,6 +289,8 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | sampler~loop-forward | -223.6 dB (exact) | - |
 | sampler~mod-targets | -222.3 dB (exact) | - |
 | sampler~nectar-env-law | -224.5 dB (exact) | - |
+| sampler~new-note-cut | -223.3 dB (exact) | - |
+| sampler~new-note-fade | -223.4 dB (exact) | - |
 | sampler~pan | -223.3 dB (exact) | - |
 | sampler~region-reverse | -221.8 dB (exact) | - |
 | sampler~release-sample | -224.7 dB (exact) | - |
@@ -299,9 +311,12 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | sampler~slices-points | -215.1 dB (exact) | - |
 | sampler~slices-transients | -221.1 dB (exact) | - |
 | sampler~slices-transients-count | -222.8 dB (exact) | - |
+| sampler~sustain-loop | -225.4 dB (exact) | - |
+| sampler~sustain-loop-alone | -225.7 dB (exact) | - |
 | sampler~tracking | -223.5 dB (exact) | - |
 | sampler~tune | -223.7 dB (exact) | - |
 | sampler~tune-slices | -218.2 dB (exact) | - |
+| sampler~tuning | -223.4 dB (exact) | - |
 | sampler~zone-group-names | -224.3 dB (exact) | - |
 | sampler~zone-groups | -224.3 dB (exact) | - |
 | sampler~zone-loop | -225.3 dB (exact) | - |
@@ -342,6 +357,9 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | synth~nectar-right-phase | -88.9 dB (exact) | - |
 | synth~nectar-right-random | -87.7 dB (exact) | - |
 | synth~nectar-svf | -88.5 dB (exact) | - |
+| synth~new-note-cut | -86.7 dB (exact) | - |
+| synth~new-note-fade | -86.9 dB (exact) | - |
+| synth~new-note-off | -87.2 dB (exact) | - |
 | synth~one-cutoff-curve | -232.2 dB (exact) | - |
 | synth~one-cutoff-decimal-curve | -232.0 dB (exact) | - |
 | synth~one-gain-curve | -234.1 dB (exact) | - |
@@ -360,6 +378,7 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | synth~random-sources | -89.1 dB (exact) | - |
 | synth~tie-off-grid-join | -80.4 dB (exact) | - |
 | synth~tie-off-grid-legacy | -81.1 dB (exact) | - |
+| synth~tuning | -87.0 dB (exact) | - |
 | talkbox | -70.6 dB (exact) | - |
 | talkbox~limit | -64.1 dB (exact) | - |
 | talkbox~options | -59.8 dB (close) | - |

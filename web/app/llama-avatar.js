@@ -3,22 +3,21 @@
 // Drag it where you want it, double-click or double-tap to put it away again. Where it stands and whether it is out is remembered per block in this browser only. @ample:delay-llama
 
 import { auraOf, createLlama, SCHEMES } from './llama-art.js';
-import { S, flat, saveViewSoon } from './store.js';
+import { S, flat, saveSizeSoon } from './store.js';
 import { sizes } from './geometry.js';
 import { showMenu } from './ui.js';
 import { playerState } from './player.js';
 import { outputLevels } from './playback-volume.js';
 import { absolute, parse } from '../lib/notes-model.mjs';
-import { barBeats } from '../lib/meter.mjs';
+import { songPlaces } from './song-time.js';
+import { snapLlama } from '../lib/view-lines.mjs';
 
 const clean = (v) => String(v ?? '').replace(/^"|"$/g, '').trim();
 const SIZE = () => (innerWidth <= 700 ? { width: 110, height: 112 } : { width: 150, height: 152 });
 
 // The size of a llama (0.5 to 1.25 in steps of 0.05, mostly meant to make it smaller): kept in the SONG, in its view block as `size "llama:<block>" <scale>`, 1 everywhere by default
-const SCALE_MIN = 0.5, SCALE_MAX = 1.25;
-const snapScale = (v) => Math.min(SCALE_MAX, Math.max(SCALE_MIN, Math.round(v * 20) / 20));
 const sizeKey = (block) => `llama:${block}`;
-const scaleOf = (block) => snapScale(Number(sizes[sizeKey(block)]) || 1);
+const scaleOf = (block) => snapLlama(Number(sizes[sizeKey(block)]) || 1);
 function applyScale(host, block) { const k = scaleOf(block); host.style.transformOrigin = '0 0'; host.style.transform = k === 1 ? '' : `scale(${k})`; }
 
 /** Four corners scale the llama in steps of 0.05; the opposite corner stays where it is. The size goes into the song (a step that can be undone). */
@@ -35,7 +34,7 @@ function startLlamaResize(block) {
     if (next === 1) delete sizes[sizeKey(block)]; else sizes[sizeKey(block)] = next;
     applyScale(host, block);
     if (anchor) { const x = corner.includes('l') ? anchor.x - base.width * next : anchor.x, y = corner.includes('t') ? anchor.y - base.height * next : anchor.y; host.style.left = `${x}px`; host.style.top = `${y}px`; avatar.pos = { x, y }; write(block, { ...read(block), x, y }); }
-    saveViewSoon(); frame();
+    saveSizeSoon(sizeKey(block)); frame();
   };
   const finish = () => { cancelAnimationFrame(loopId); box.remove(); avatar.resizing = false; document.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', frame); };
   const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(); } };
@@ -45,7 +44,7 @@ function startLlamaResize(block) {
     const anchor = { x: corner.includes('l') ? r.right : r.left, y: corner.includes('t') ? r.bottom : r.top };
     const d0 = Math.max(8, Math.hypot(e.clientX - anchor.x, e.clientY - anchor.y)), handle = e.currentTarget;
     handle.setPointerCapture?.(e.pointerId);
-    const move = (ev) => { const next = snapScale(from * Math.hypot(ev.clientX - anchor.x, ev.clientY - anchor.y) / d0); if (next !== scaleOf(block)) change(next, anchor, corner); };
+    const move = (ev) => { const next = snapLlama(from * Math.hypot(ev.clientX - anchor.x, ev.clientY - anchor.y) / d0); if (next !== scaleOf(block)) change(next, anchor, corner); };
     const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); };
     handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
   };
@@ -182,7 +181,6 @@ function tick(now) {
   const rest = !st.playing && [...open.values()].every((a) => a.groove < 0.02);
   if (now - lastTick < (rest ? 2.5 : 1) * FRAME_MS() - 2) { frame = requestAnimationFrame(tick); return; }
   lastTick = now;
-  const tempo = Number(S.doc?.project?.tempo) || 120;
   // all the reads first, then the writes
   if (moved || now - readAt > 500) { for (const [block, avatar] of open) avatar.box = blockBox(block); moved = false; readAt = now; }
   // the groove: the loudness of what leaves the speakers, and its jumps (a kick makes the llama bounce)
@@ -190,10 +188,10 @@ function tick(now) {
   level += (now01 - level) * 0.35;
   average += (level - average) * 0.04;
   pulse = Math.max(pulse * 0.88, Math.max(0, level - average) * 3);
-  const firstBar = S.range?.firstBar || 1, bar = 1 + (st.time * tempo / (barBeats() * 60)) + (firstBar - 1);
+  const firstBar = S.range?.firstBar || 1, places = songPlaces(), bar = places.barsAt(places.secondsAt(firstBar) + st.time);
   for (const [block, avatar] of open) {
     const singer = st.playing ? singerOf(block) : null;
-    const singing = singer && !st.auditionBlock ? noteAt(singer, (bar - 1) * barBeats() * singer.ppq) : null;
+    const singing = singer && !st.auditionBlock ? noteAt(singer, places.quartersAt(bar) * singer.ppq) : null;
     if (singing) avatar.llama.set({ pitch: singing.pitch, vowel: singer.vowel(bar), mouth: singer.mouth(bar), level: 0.35 + 0.65 * (singing.velocity / 127), vibrato: singer.vibrato });
     else avatar.llama.set({ pitch: null, level: 0 });
     // between the notes (and while it is not its turn) it grooves on the sound: a bounce on the beats and a slow sway; at rest only a very small sway

@@ -20,6 +20,7 @@ public sealed class NestingDepthTests
 
     [Theory]
     [MemberData(nameof(Shapes))]
+    [Trait("Speed", "Slow")]
     public void A_very_deep_or_very_long_expression_is_an_error_and_not_the_end_of_the_process(string expression)
     {
         string text = "helper deep() -> Int {\n  return " + expression + "\n}\n";

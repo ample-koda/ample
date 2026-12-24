@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -15,12 +16,15 @@ namespace Ample.Serendipity;
 /// <param name="Tokens">The text of every step as the song writes it (NT11: x7, r3, x?30), widened like the cells; a cell that still shows the level of its step is written back as this text.</param>
 public sealed record DrumVoice(string Name, string Steps, int Length, bool Mute = false, int Level = 0, int Pan = 0, int Swing = -1, int Tune = 0, IReadOnlyList<string>? Tokens = null)
 {
+    /// <summary>Gets the steps behind the grid that is shown, as they are written; they are written back behind it (<see cref="StepPatterns.GridWidth"/>).</summary>
+    public string Rest { get; init; } = string.Empty;
+
     /// <summary>Two voices are the same when every field is, the tokens compared by their texts.</summary>
     /// <param name="other">The other voice.</param>
     /// <returns>True when they are the same.</returns>
     public bool Equals(DrumVoice? other) =>
         other is not null && Name == other.Name && Steps == other.Steps && Length == other.Length && Mute == other.Mute && Level == other.Level && Pan == other.Pan
-        && Swing == other.Swing && Tune == other.Tune && (Tokens is null ? other.Tokens is null : other.Tokens is not null && Tokens.SequenceEqual(other.Tokens));
+        && Swing == other.Swing && Tune == other.Tune && Rest == other.Rest && (Tokens is null ? other.Tokens is null : other.Tokens is not null && Tokens.SequenceEqual(other.Tokens));
 
     /// <inheritdoc />
     public override int GetHashCode() => HashCode.Combine(Name, Steps, Length, Mute, Level, Pan, Swing, Tune);
@@ -49,15 +53,32 @@ public static partial class StepPatterns
     };
 
     /// <summary>The steps of a bar for a meter: 16 in 4/4, 12 in 3/4 and 6/8, 20 in 5/4.</summary>
-    public static int StepsPerBar(double beatsPerBar) => Math.Max(1, (int)Math.Round(4 * beatsPerBar));
+    public static int StepsPerBar(double beatsPerBar) => Math.Max(1, (int)WebRounding.HalfUp(4 * beatsPerBar));
 
-    /// <summary>The width of the grid of a drums block: its steps parameter (1 to 64), else the steps of a bar.</summary>
+    /// <summary>The width of the grid of a drums block: its steps parameter (a whole number, 1 to 64), else the steps of a bar.</summary>
     public static int StepsOfBlock(string? text, double beatsPerBar)
     {
         string bare = (text ?? string.Empty).Trim().Trim('"').Trim();
-        return double.TryParse(bare, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) && Math.Round(n) >= 1
-            ? (int)Math.Min(64, Math.Round(n))
+        return int.TryParse(bare, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= 1   // as the build reads it (DrumPatternBlock.StepsPerBar)
+            ? Math.Min(DrumPatternBlock.MaxStepsPerBar, n)
             : StepsPerBar(beatsPerBar);
+    }
+
+    /// <summary>The most steps a grid shows: a longer pattern keeps the rest of its steps as they are written.</summary>
+    public const int MostSteps = 1024;
+
+    /// <summary>The width of the grid of a pattern: the whole bars of its longest voice, so that a pattern of several bars is shown and written back whole.</summary>
+    /// <param name="text">The pattern, or its name.</param>
+    /// <param name="bar">The steps of a bar.</param>
+    /// <param name="version">The AMPLE version of the song.</param>
+    /// <returns>The steps.</returns>
+    public static int GridWidth(string? text, int bar, int version = Ample.Language.AmpleVersions.Current)
+    {
+        string value = (text ?? string.Empty).Trim().Trim('"');
+        int longest = Separators().Split(Named.TryGetValue(value, out string? named) ? named : value)
+            .Where(p => p.Contains(':', StringComparison.Ordinal))
+            .Select(p => Ample.Language.DrumGrid.Parse(p[(p.IndexOf(':', StringComparison.Ordinal) + 1)..].Split('@')[0], out _, version)?.Count ?? 0).DefaultIfEmpty(1).Max();
+        return bar * Math.Clamp((longest + bar - 1) / bar, 1, Math.Max(1, MostSteps / bar));
     }
 
     /// <summary>A grid padded or repeated to the width (a shorter grid repeats, as the engine plays it).</summary>
@@ -97,7 +118,7 @@ public static partial class StepPatterns
                     else if (Option(option, 'p', true) is int p) pan = Math.Clamp(p, -32, 32);
                     else if (Option(option, 's', false) is int s) swing = Math.Clamp(s, 0, 60);
                     else if (Option(option, 't', true) is int t) tune = Math.Clamp(t, -24, 24);
-                    else return ([], null, $"\"{option}\" is not an option of {name} (m, l<dB>, p<pan>, s<swing> or t<semitones>)");
+                    else return ([], null, $"\"{option}\" is not an option of {part[..colon]} (m, l<dB>, p<pan>, s<swing> or t<semitones>)");
                 }
 
                 steps = steps[..at];
@@ -105,10 +126,12 @@ public static partial class StepPatterns
 
             // NT11: a step can be more than one character (x7, r3, x?30); the editor shows its level and keeps the text of every step it does not change
             IReadOnlyList<Ample.Language.DrumStep>? cells = Ample.Language.DrumGrid.Parse(steps, out string? gridError, version);
-            if (cells is null) return ([], null, $"the grid of {name} may only hold {Ample.Language.DrumGrid.Allowed}: {gridError}");
+            if (cells is null) return ([], null, $"the grid of {part[..colon]} may only hold {Ample.Language.DrumGrid.Allowed}: {gridError}");
             string levels = string.Concat(cells.Select(c => c.Level));
             string[] tokens = [.. Enumerable.Range(0, width).Select(i => cells.Count == 0 ? "." : cells[i % cells.Count].Text)];
-            voices.Add(new DrumVoice(name, Full(levels, width), Math.Min(width, Math.Max(1, cells.Count)), mute, level, pan, swing, tune, tokens));
+            voices.Add(new DrumVoice(name, Full(levels, width), Math.Min(width, Math.Max(1, cells.Count)), mute, level, pan, swing, tune,
+                tokens)
+            { Rest = string.Concat(cells.Skip(width).Select(c => c.Text)) });
         }
 
         return voices.Count == 0 ? ([], null, "the pattern is empty") : (voices, named, null);
@@ -135,7 +158,8 @@ public static partial class StepPatterns
     public static string FormatDrums(IEnumerable<DrumVoice> voices, int version = Ample.Language.AmpleVersions.Current) => string.Join(' ', (voices ?? []).Select(v =>
     {
         string options = OptionsOf(v);
-        return $"{v.Name}:{Ample.Language.DrumGrid.Merge(v.Steps[..Math.Min(v.Length, v.Steps.Length)], v.Tokens, version)}" + (options.Length > 0 ? "@" + options : string.Empty);
+        return $"{v.Name}:{Ample.Language.DrumGrid.Merge(v.Steps[..Math.Min(v.Length, v.Steps.Length)], v.Tokens, version)}"
+            + (v.Tokens is { } shown && v.Length >= shown.Count ? v.Rest : string.Empty) + (options.Length > 0 ? "@" + options : string.Empty);
     }));
 
     /// <summary>A grid with one cell changed to the next value of a cycle.</summary>
@@ -166,7 +190,7 @@ public static partial class StepPatterns
     public static (IReadOnlyList<string> Bars, string? Error) ParseStrum(string? text, int width)
     {
         List<string> bars = [];
-        foreach (string b in (text ?? string.Empty).Trim().Trim('"').Split(['|', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (string b in (text ?? string.Empty).Trim().Trim('"').Split(['|', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
             if (b.Length > width && b.Length % width == 0) bars.AddRange(Enumerable.Range(0, b.Length / width).Select(i => b.Substring(i * width, width)));
             else bars.Add(b);
@@ -183,9 +207,11 @@ public static partial class StepPatterns
     private static int? Option(string option, char letter, bool signed)
     {
         if (option.Length < 2 || option[0] != letter) return null;
-        string number = option[1..];
-        NumberStyles style = signed ? NumberStyles.AllowLeadingSign : NumberStyles.None;
-        return int.TryParse(number, style, CultureInfo.InvariantCulture, out int v) && number.All(c => char.IsAsciiDigit(c) || (signed && c == '-')) ? v : null;
+        string number = option[1..], digits = signed && number[0] == '-' ? number[1..] : number;
+        if (digits.Length == 0 || !digits.All(char.IsAsciiDigit)) return null;
+        // the build reads no number of a million or more (Decibels.Hundredths), so the editor does not either: it is no option, never a held value
+        double value = double.Parse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        return Math.Abs(value) < 1_000_000 ? (int)value : null;
     }
 
     [GeneratedRegex("[\\s|;]+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]

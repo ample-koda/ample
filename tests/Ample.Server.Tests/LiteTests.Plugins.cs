@@ -13,7 +13,7 @@ public sealed partial class LiteTests
     {
         string text = "composition \"t\" { ample 1  tempo 120  master-seed 1 }\n" + blocks;
         AmpleDocument doc = Parser.Parse(text, spec);
-        Assert.Equal("AMPL911", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(new Dictionary<string, string> { ["a.amplet"] = text }, doc, spec, Limits)).Code);
+        Assert.Equal("AMPL911", Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(new Dictionary<string, string> { ["a.amplet"] = text }, doc, spec, Limits)).Code);
     }
 
     // the plugin settings are free text: an ample 1 song keeps a ";" in them, as 0.1.32 read the rest of the line (the template marks it "prose")

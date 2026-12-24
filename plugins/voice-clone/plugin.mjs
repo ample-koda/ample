@@ -87,7 +87,12 @@ serve({
     const pythonSetting = enginePython ? engineSetting : explicitPython ? 'voice-clone.python' : model === 'chatterbox' && fs.existsSync(sharedPython) ? 'the shared voice-clone venv under the model root' : null;
     const dependencyKey = `${path.resolve(python)}|${model}|${auto}`;
     const dependenciesCached = verifiedDependencies.has(dependencyKey);
-    const payload = { seed: String(params.seed), sample: inputPath, output: outputPath, model, text, language, referenceText, autoDetect: auto, modelRoot: s.modelRoot || '', ffmpeg: s.ffmpeg || 'ffmpeg', dependenciesCached, explicitPython, pythonSetting, engineSetting, keepWarmS: Number(s.keepWarmS) || 0, pressureMb: Number(s.pressureMb) || 1024, minFreeMb: Number(s.minFreeMb) || 1000 };
+    const payload = {
+      seed: String(params.seed), sample: inputPath, output: outputPath, model, text, language, referenceText, autoDetect: auto,
+      allowDownloads: s.allowDownloads === true, modelRoot: s.modelRoot || '', ffmpeg: s.ffmpeg || 'ffmpeg',
+      dependenciesCached, explicitPython, pythonSetting, engineSetting,
+      keepWarmS: Number(s.keepWarmS) || 0, pressureMb: Number(s.pressureMb) || 1024, minFreeMb: Number(s.minFreeMb) || 1000,
+    };
     if (payload.keepWarmS > 0) await runWarm(python, payload, dependencyKey, ctx, s.timeoutS || 1800);
     else await new Promise((resolve, reject) => {
       const child = spawn(python, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });

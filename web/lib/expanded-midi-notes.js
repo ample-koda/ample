@@ -15,21 +15,21 @@ function timeValue(value, ppq) {
 }
 
 const EXT_RANGES = {
-  pan: [-100, 100], fine: [-100, 100], rel: [0, 5000], cut: [0, 100], slide: [0, 1], port: [0, 2000], tie: [0, 2_000_000],
+  pan: [-100, 100], fine: [-100, 100], rel: [0, 5000], cut: [0, 100], slide: [0, 1], port: [0, 2000], bend: [-2400, 2400], tie: [0, 2_000_000],
   x: [0, 100], y: [0, 100], pressure: [0, 100], timbre: [0, 100], gain: [-240, 120],
 };
 
-/** Validates the `;key=value` pairs after a note entry (PR06); a known key outside its range fails, an unknown key only needs a valid integer. */
+/** Validates the `;key=value` pairs after a note entry (PR06); a known key outside its range fails, a key that the engine does not know may say anything. */
 function validExtensions(text) {
   let hasTie = false;
   for (const pair of text.split(';')) {
     const curve = /^([a-z]+)=(auto\([-0-9.:,]{1,250}\))$/.exec(pair), lane = curve && CURVE_LANES.find((l) => l.key === curve[1]);
     if (lane) { if (!parseCurve(curve[2], lane.min, lane.max)) return false; continue; }
-    const m = /^([a-z]+)=(-?\d+)$/.exec(pair);
+    const m = /^([^=]+)=(.*)$/.exec(pair);
     if (!m) return false;
     if (CURVE_LANES.some((l) => l.key === m[1])) return false;
     const range = EXT_RANGES[m[1]];
-    if (range && (Number(m[2]) < range[0] || Number(m[2]) > range[1])) return false;
+    if (range && !(/^[-+]?\d+$/.test(m[2]) && Number(m[2]) >= range[0] && Number(m[2]) <= range[1])) return false;
     if (m[1] === 'tie') { if (hasTie) return false; hasTie = true; }
   }
   return true;

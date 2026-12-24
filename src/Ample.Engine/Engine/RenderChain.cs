@@ -69,12 +69,14 @@ internal sealed class RenderChainRenderer(IBlockRenderer source, RenderChain cha
 
     public async ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest request, CancellationToken cancellationToken)
     {
+        // each stage reads the request in the form of its own block: in a song with later tempos or meters the curves and notes are put on the clock per block (RenderClock)
+        RenderRequest first = RenderClock.Prepare(request);
         // every stage (the source, then each effect on top of the ones before it) is shared with the other endpoints of the build that ask for exactly the same stage (issue 298)
         bool sharing = share is not null && StageShare.CanShare(request);
         string key = sharing ? $"{source.Id}@{source.Version}|{BuildEngine.Fingerprint(request.Block)}|{request.Seed}|{StageShare.RequestKey(request)}" : string.Empty;
         IReadOnlyList<RenderOutput> outputs = sharing
-            ? await share!.GetAsync(key, () => source.RenderAsync(request, cancellationToken).AsTask()).ConfigureAwait(false)
-            : await source.RenderAsync(request, cancellationToken).ConfigureAwait(false);
+            ? await share!.GetAsync(key, () => source.RenderAsync(first, cancellationToken).AsTask()).ConfigureAwait(false)
+            : await source.RenderAsync(first, cancellationToken).ConfigureAwait(false);
         List<JsonElement> metadata = [.. outputs.Where(o => o.MetadataJson is not null).Select(o => JsonSerializer.Deserialize<JsonElement>(o.MetadataJson!))];
         string sourcePort = request.Template.Outputs.First(p => p.Type == "audio").Name;
         byte[] audio = outputs.FirstOrDefault(o => o.Role == sourcePort)?.Data ?? throw new AmpleException("AMP5251", "The render source produced no audio.");
@@ -83,7 +85,8 @@ internal sealed class RenderChainRenderer(IBlockRenderer source, RenderChain cha
             cancellationToken.ThrowIfCancellationRequested();
             TemplateSpec template = spec.Templates[effect.Type];
             ulong seed = SeedFor(effect);
-            RenderRequest stage = request with { Block = effect, Template = template, Inputs = new Dictionary<string, byte[]> { ["in"] = audio }, Seed = seed };
+            RenderRequest stage = RenderClock.Prepare(
+                request with { Block = effect, Template = template, Inputs = new Dictionary<string, byte[]> { ["in"] = audio }, Seed = seed });
             if (sharing)
             {
                 key = $"{key}>{renderers[effect.Type].Id}@{renderers[effect.Type].Version}|{BuildEngine.Fingerprint(effect)}|{seed}";

@@ -108,15 +108,15 @@ test('a part of the sequencer or of AMPLE Jam is a subject with its window, name
   assert.equal(subjectName(partSubject({ area: 'AMPLE Jam', label: 'Draw', block: 'hum-copy' })), 'Draw (AMPLE Jam of hum-copy)');
 });
 
-test('a proposal that only changes the sequence kept in a block is staged in the editor; one that changes more is not', async () => {
-  const { stagedSequence } = await import('../koda-sequence.mjs');
-  const { withEmbedded } = await import('../embedded-seq.mjs');
+test('the sequence that a proposal keeps in a block is read from it; no sequence, or a block that is not in both songs, gives nothing', async () => {
+  const { proposedSequence, sameSong } = await import('../koda-sequence.mjs');
   const plain = 'sequencer sq at 1 for 4 {\n  gain -3\n}\n\nvolume v at 1 for 4 {\n  gain -6\n}';
-  const base = withEmbedded(plain, 0, 'one');
-  const next = withEmbedded(base, 0, 'two');
-  assert.deepEqual(stagedSequence(base, next, 'sq'), { text: 'two' });
-  assert.equal(stagedSequence(base, next.replace('gain -6', 'gain -9'), 'sq'), null);
-  assert.doesNotThrow(() => stagedSequence(plain, next, 'sq'));   // no sequence in the base: it must not throw
+  const next = plain.replace('  gain -3\n', '  gain -3\n  sequence {\n    two\n  }\n');
+  assert.equal(proposedSequence(plain, next, 'sq'), 'two');
+  assert.equal(proposedSequence(next, plain, 'sq'), null);
+  assert.equal(proposedSequence(plain.replace(' sq ', ' other '), next, 'sq'), null);
+  assert.equal(sameSong(next, `${next}\n`), true);
+  assert.equal(sameSong(next, next.replace('gain -6', 'gain -9')), false);
 });
 
 test('what a new sequence takes away from the old one is named', async () => {
@@ -130,14 +130,8 @@ test('what a new sequence takes away from the old one is named', async () => {
   assert.equal(lostAnything(sequenceLoss(before, before)), false);
 });
 
-test('what a new sequence took away can be put back, the rest of the new sequence stays', async () => {
-  const { restoreLost, sequenceLoss, lostAnything } = await import('../seq-loss.mjs');
-  const before = { channels: [{ name: 'kick' }, { name: 'gm' }], patterns: [{ name: 'groove', rows: { kick: 'x', gm: '1:0:1:36:96' } }], clips: [{}] };
-  const after = { channels: [{ name: 'kick' }, { name: 'bell' }], patterns: [{ name: 'groove', rows: { kick: 'x', bell: '1:0:1:80:90' } }, { name: 'new', rows: {} }], clips: [{}] };
-  const fixed = restoreLost(before, after);
-  assert.deepEqual(fixed.channels.map((c) => c.name), ['kick', 'bell', 'gm']);
-  assert.equal(fixed.patterns[0].rows.gm, '1:0:1:36:96');
-  assert.equal(fixed.patterns[0].rows.bell, '1:0:1:80:90');
-  assert.equal(fixed.patterns.length, 2);
-  assert.equal(lostAnything(sequenceLoss(before, fixed)), false);
+test('a block type without a description is named with the right article', async () => {
+  const { typeSubject } = await import('../koda-context.mjs');
+  assert.equal(explainLocally(typeSubject({ id: 'eq' }), {}).text, 'An eq block.');
+  assert.equal(explainLocally(typeSubject({ id: 'synth' }), {}).text, 'A synth block.');
 });

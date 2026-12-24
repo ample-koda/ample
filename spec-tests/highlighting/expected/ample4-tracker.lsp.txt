@@ -1,0 +1,39 @@
+1  keyword:composition string:"tracker" keyword:ample number:4 keyword:tempo number:125 keyword:tempo number:140 keyword:at number:9 keyword:over number:2 keyword:meter number:7 operator:/ number:8 keyword:at number:17 keyword:master-seed number:1
+3  comment:# a module inside the song: ever~92
+4  type:tracker variable+declaration:lamp keyword:at number:1 keyword:for number:8
+5  property:source
+6  keyword:tracker number:1
+7  keyword:title string:"Signal lamp" comment:# a remark
+8  keyword:artist string:"Nobody"
+9  keyword:format property:it
+10  keyword:profile property:impulse-tracker-2.14 property:+plugin-default-program-and-bank~33
+11  keyword:flags property:stereo property:linear-slides property:instruments
+12  keyword:speed number:6 property:tempo number:125 property:volume number:96
+13  keyword:rows-per-beat number:4 property:rows-per-measure number:16
+14  keyword:channel number:1 string:"Bass" property:pan number:96 property:volume number:60 property:color number:#3A8FD0
+15  keyword:channel number:2 string:"Lead" property:pan number:160 property:muted
+16  keyword:sample number:1 string:"saw" property:file string:"samples/saw.wav" property:rate number:44100 property:volume number:64 property:loop number:0..200 property:vibrato property:speed number:5 property:depth number:6 property:sweep number:30 property:wave property:sine
+17  keyword:sample number:2 string:"bell" property:opl number:21 number:31 number:4F number:00 number:F2 number:D2 number:52 number:73 number:00 number:00 number:0C number:00 property:rate number:8363 property:volume number:64
+18  keyword:instrument number:1 string:"Bass"
+19  property:map type:C-0..B-4 number:1
+20  property:map type:C-5..B-9 number:2
+21  property:nna property:continue property:dct property:off property:dca property:cut property:fadeout number:32
+22  property:volume-envelope property:on property:sustain number:1..1 number:0:64 number:20:40 number:60:0
+24  keyword:macros
+25  property:sfx number:0 string:"F0F000z"
+27  keyword:message
+28  string:| A line that anybody wrote.
+30  keyword:pattern number:0 string:"Intro" property:rows number:16
+31  number:0 number:1 type:C-4 variable:01 property:v40 operator:A06 number:2 type:C#5 variable:01 property:p32 operator:G10
+32  number:4 number:1 type:=== variable:.. property:... operator:... number:2 type:^^^
+33  number:8 number:1 type:... variable:.. property:d02 operator:Z40 number:2 type:~~~
+34  number:12 number:1 type:D-4 variable:01
+36  keyword:sequence number:1 string:"Main" number:0 number:0
+38  property:lanes property:lane1 operator:= number:1 property:lane2 operator:= number:2
+39  property:mute number:2
+40  property:separation number:80
+43  type:tracker variable+declaration:outside
+44  property:file operator:/
+47  type:mixer variable+declaration:mix
+48  keyword:from variable:lamp property:audio operator:-> property:audio1
+49  keyword:from variable:outside property:audio operator:-> property:audio2

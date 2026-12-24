@@ -1,20 +1,22 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
-/// <summary>A point of an automation curve: a bar (1 first, may have decimals), a whole value and the way the curve goes from it to the next point.</summary>
+/// <summary>A point of an automation curve: a bar (1 first, may have decimals), a value and the way the curve goes from it to the next point.</summary>
 /// <param name="Bar">The bar.</param>
 /// <param name="Value">The value.</param>
 /// <param name="Shape">The shape words after the value (<c>exp 40</c>, <c>sine 4</c>), empty for a straight line.</param>
-public sealed record AutoPoint(double Bar, int Value, string Shape = "");
+public sealed record AutoPoint(double Bar, double Value, string Shape = "");
 
 /// <summary>The range of an automatable parameter.</summary>
 /// <param name="Min">The lowest value.</param>
 /// <param name="Max">The highest value.</param>
 /// <param name="Unit">The unit (dB, Hz, %…).</param>
 /// <param name="Log">Whether the value axis is logarithmic (a cutoff).</param>
-public sealed record AutoRange(double Min, double Max, string Unit, bool Log = false);
+/// <param name="Decimals">The decimals a value of its curve can have in the song (a clip bend: 2). Dragging sets whole values; the ones that are not touched stay.</param>
+public sealed record AutoRange(double Min, double Max, string Unit, bool Log = false, int Decimals = 0);
 
 /// <summary>
 /// The pure part of the automation editor (plan/native-studio-gaps.md I5, the twin of <c>web/lib/automation-model.mjs</c>): the automatable parameters, reading and
@@ -23,8 +25,8 @@ public sealed record AutoRange(double Min, double Max, string Unit, bool Log = f
 public static partial class AutomationModel
 {
     /// <summary>
-    /// The automatable parameters by block type: a part of the web's <c>AUTOMATABLE</c>, with the same ranges as the templates
-    /// (<c>MixerFaderKnobTests.Every_range_of_the_native_map_is_the_web_maps_and_agrees_with_its_template</c> fails when one differs).
+    /// The parameters that had a curve before the templates said which ones can (<see cref="Targets"/>): what <see cref="RangeOf"/> gives when the template is not at hand. A part of
+    /// the web's <c>AUTOMATABLE</c>, with the ranges of the templates (<c>MixerFaderKnobTests.Every_range_of_the_native_map_is_the_web_maps_and_agrees_with_its_template</c>).
     /// </summary>
     public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, AutoRange>> Automatable = new Dictionary<string, IReadOnlyDictionary<string, AutoRange>>(StringComparer.Ordinal)
     {
@@ -42,18 +44,27 @@ public static partial class AutomationModel
         ["bitcrusher"] = Map(("mix", new AutoRange(0, 100, "%"))),
         ["pitch"] = Map(("semitones", new AutoRange(-24, 24, "st"))),
         ["delay-llama"] = Map(("vowel", new AutoRange(0, 100, "%")), ("voice", new AutoRange(0, 100, "%")), ("mouth", new AutoRange(0, 100, "%"))),
-        ["midi-clip"] = Map(("bend", new AutoRange(-100, 100, "%"))),
+        ["midi-clip"] = Map(("bend", new AutoRange(-100, 100, "%", Decimals: 2))),
     };
+
+    /// <summary>The parameters of a block type that can get a curve, as its template says (<see cref="CurveTargets"/>).</summary>
+    /// <param name="template">The template, or null.</param>
+    /// <returns>The parameters; those that are read at each note come last.</returns>
+    public static IReadOnlyList<CurveTarget> Targets(TemplateSpec? template) => CurveTargets.Of(template);
 
     /// <summary>The range of a parameter for a block with these values: a pitch curve with a range set is in percent of that range.</summary>
     /// <param name="type">The block type.</param>
     /// <param name="name">The parameter.</param>
     /// <param name="values">The block's parameters as written.</param>
-    public static AutoRange? RangeOf(string type, string name, IReadOnlyDictionary<string, string>? values = null)
+    /// <param name="template">The template of the block: it says which parameters follow a curve. Without it only the first ones are known.</param>
+    public static AutoRange? RangeOf(string type, string name, IReadOnlyDictionary<string, string>? values = null, TemplateSpec? template = null)
     {
-        if (!Automatable.TryGetValue(type ?? string.Empty, out IReadOnlyDictionary<string, AutoRange>? names) || !names.TryGetValue(name ?? string.Empty, out AutoRange? range)) return null;
+        AutoRange? range = template is not null
+            ? CurveTargets.Find(template, name) is { } target ? new AutoRange(target.Min, target.Max, target.Unit, target.Log, CurveTargets.Decimals) : null
+            : Automatable.GetValueOrDefault(type ?? string.Empty)?.GetValueOrDefault(name ?? string.Empty);
+        if (range is null) return null;
         if (type == "pitch" && name == "semitones" && values?.TryGetValue("range", out string? r) == true
-            && double.TryParse(r.Trim().Trim('"'), NumberStyles.Float, CultureInfo.InvariantCulture, out double span) && span > 0)
+            && Ample.Language.Decibels.Hundredths(r, 0) > 0)
         {
             return new AutoRange(-100, 100, "%");
         }
@@ -67,7 +78,8 @@ public static partial class AutomationModel
 
     /// <summary>The points of an auto(…) text sorted by bar, or null when it is something else or a point cannot be placed on the bars (seconds).</summary>
     /// <param name="text">The value.</param>
-    public static IReadOnlyList<AutoPoint>? Parse(string? text)
+    /// <param name="decimals">The decimals a value can have (<see cref="AutoRange.Decimals"/>).</param>
+    public static IReadOnlyList<AutoPoint>? Parse(string? text, int decimals = 0)
     {
         Match m = AutoText().Match(text ?? string.Empty);
         if (!m.Success) return null;
@@ -77,7 +89,7 @@ public static partial class AutomationModel
             Match pm = PointText().Match(part);
             if (!pm.Success) return null;
             if (!double.TryParse(pm.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double bar) || bar < 1) return null;
-            if (!int.TryParse(pm.Groups[2].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)) return null;
+            if (Value(pm.Groups[2].Value, decimals) is not { } value) return null;
             string shape = string.Join(' ', pm.Groups[3].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             if (shape.Length > 0 && !Ample.Audio.Engine.AutomationShapes.TryParse(shape, out _, out _)) return null;
             points.Add(new AutoPoint(bar, value, shape == "linear" ? string.Empty : shape));
@@ -86,29 +98,40 @@ public static partial class AutomationModel
         return points.Count == 0 ? null : [.. points.OrderBy(p => p.Bar)];
     }
 
+    // a whole number the engine can keep; with decimals a number in the steps the engine reads
+    private static double? Value(string text, int decimals)
+    {
+        if (int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int whole)) return whole;
+        const NumberStyles styles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+        if (decimals <= 0 || !decimal.TryParse(text, styles, CultureInfo.InvariantCulture, out decimal fine) || Math.Abs(fine) >= 1_000_000) return null;
+        return (double)Math.Round(fine, decimals, MidpointRounding.AwayFromZero) + 0.0;   // never -0
+    }
+
     /// <summary>True for an auto(…) curve the editor cannot show: it must be edited as text, never replaced by a flat line.</summary>
     /// <param name="text">The value.</param>
-    public static bool Unreadable(string? text) => AutoStart().IsMatch(text ?? string.Empty) && Parse(text) is null;
+    /// <param name="decimals">The decimals a value can have.</param>
+    public static bool Unreadable(string? text, int decimals = 0) => AutoStart().IsMatch(text ?? string.Empty) && Parse(text, decimals) is null;
 
     /// <summary>Writes points back: one per bar position (a later point on the same place wins), a bar to at most 4 decimals.</summary>
     /// <param name="points">The points.</param>
     public static string Format(IEnumerable<AutoPoint> points)
     {
         SortedDictionary<double, AutoPoint> byBar = [];
-        foreach (AutoPoint p in points ?? []) byBar[Math.Max(1, Math.Round(p.Bar * 10000) / 10000)] = p;
-        return "auto(" + string.Join(", ", byBar.Select(kv => kv.Key.ToString("0.####", CultureInfo.InvariantCulture) + ":" + kv.Value.Value.ToString(CultureInfo.InvariantCulture)
+        foreach (AutoPoint p in points ?? []) byBar[Math.Max(1, WebRounding.HalfUp(p.Bar, 4))] = p;
+        return "auto(" + string.Join(", ", byBar.Select(kv => kv.Key.ToString("0.####", CultureInfo.InvariantCulture) + ":" + kv.Value.Value.ToString("0.##", CultureInfo.InvariantCulture)
             + (kv.Value.Shape.Length > 0 ? " " + kv.Value.Shape : string.Empty))) + ")";
     }
 
-    /// <summary>The starting points of a parameter that is a plain value: that value from bar 1 to the last shown bar.</summary>
+    /// <summary>The starting points of a parameter that is a plain value: its leading number, with the decimals a point can hold, from bar 1 to the last shown bar.</summary>
     /// <param name="valueText">The value as written.</param>
     /// <param name="fallback">The value when it is no number.</param>
     /// <param name="bars">The bars shown.</param>
-    public static IReadOnlyList<AutoPoint> StartingPoints(string? valueText, double fallback, int bars)
+    /// <param name="decimals">The decimals a value can have (<see cref="AutoRange.Decimals"/>).</param>
+    public static IReadOnlyList<AutoPoint> StartingPoints(string? valueText, double fallback, int bars, int decimals = 0)
     {
-        string digits = new([.. (valueText ?? string.Empty).Where(c => char.IsAsciiDigit(c) || c is '.' or '-' or '+' or 'e' or 'E')]);
-        double v = double.TryParse(digits, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) ? n : fallback;
-        int value = (int)Math.Round(v);
+        double v = double.TryParse(LeadingNumber().Match(valueText ?? string.Empty).Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double n)
+            && double.IsFinite(n) ? n : fallback;
+        double value = decimals > 0 ? WebRounding.HalfUp(v, decimals) : WebRounding.HalfUp(v);
         return [new AutoPoint(1, value), new AutoPoint(Math.Max(2, bars), value)];
     }
 
@@ -188,9 +211,13 @@ public static partial class AutomationModel
         List<(double Bar, double Value)> path = [(a.Bar, a.Value)];
         if (a.Shape.Length > 0 && Ample.Audio.Engine.AutomationShapes.TryParse(a.Shape, out Ample.Audio.Engine.SegmentShape shape, out _))
         {
-            foreach ((long sample, int value) in Ample.Audio.Engine.AutomationShapes.Expand((long)Math.Round(a.Bar * 1000), a.Value, (long)Math.Round(b.Bar * 1000), b.Value, shape))
+            // the engine works a shape out in whole numbers: in hundredths when a value has decimals
+            int scale = a.Value == Math.Floor(a.Value) && b.Value == Math.Floor(b.Value) ? 1 : 100;
+            (long from, long to) = ((long)WebRounding.HalfUp(a.Bar * 1000), (long)WebRounding.HalfUp(b.Bar * 1000));
+            (int start, int end) = ((int)WebRounding.HalfUp(a.Value * scale), (int)WebRounding.HalfUp(b.Value * scale));
+            foreach ((long sample, int value) in Ample.Audio.Engine.AutomationShapes.Expand(from, start, to, end, shape))
             {
-                path.Add((sample / 1000.0, value));
+                path.Add((sample / 1000.0, value / (double)scale));
             }
         }
 
@@ -230,7 +257,7 @@ public static partial class AutomationModel
     /// <returns>The tension.</returns>
     public static int TensionFor(string kind, double fraction, double share)
     {
-        int x = (int)Math.Round(Math.Clamp(fraction, 0.02, 0.98) * 65536), target = (int)Math.Round(Math.Clamp(share, 0, 1) * 65536);
+        int x = (int)WebRounding.HalfUp(Math.Clamp(fraction, 0.02, 0.98) * 65536), target = (int)WebRounding.HalfUp(Math.Clamp(share, 0, 1) * 65536);
         int Share(int t) => kind == "s" ? Ample.Audio.Engine.AutomationShapes.SCurve(x, t) : Ample.Audio.Engine.AutomationShapes.Exp(x, t);
         int best = 0;
         long bestError = long.MaxValue;
@@ -243,15 +270,29 @@ public static partial class AutomationModel
         return best;
     }
 
-    /// <summary>The value on a range for a place from 0 (bottom) to 1 (top), as a whole number inside the range.</summary>
+    /// <summary>
+    /// A value as a gesture writes it: whole numbers on a wide range, and on a small one (a Q, a ratio, 0 to 1) the decimals the engine reads, so that a curve is no staircase.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="range">The range.</param>
+    /// <returns>The value inside the range.</returns>
+    public static double Rounded(double value, AutoRange range)
+    {
+        ArgumentNullException.ThrowIfNull(range);
+        double span = range.Max - range.Min;
+        double steps = range.Decimals == 0 || span >= 200 ? 1 : range.Decimals == 1 || span >= 20 ? 10 : 100;
+        return Math.Clamp(WebRounding.HalfUp(value * steps) / steps, Math.Ceiling(range.Min * steps) / steps, Math.Floor(range.Max * steps) / steps);
+    }
+
+    /// <summary>The value on a range for a place from 0 (bottom) to 1 (top), inside the range and rounded as a gesture is (<see cref="Rounded"/>).</summary>
     /// <param name="range">The range.</param>
     /// <param name="part">The place.</param>
-    public static int ValueOfPart(AutoRange range, double part)
+    public static double ValueOfPart(AutoRange range, double part)
     {
         ArgumentNullException.ThrowIfNull(range);
         double n = Math.Clamp(part, 0, 1);
         double v = range.Log && range.Min > 0 ? range.Min * Math.Pow(range.Max / range.Min, n) : range.Min + (n * (range.Max - range.Min));
-        return (int)Math.Round(Math.Clamp(v, range.Min, range.Max));
+        return Rounded(Math.Clamp(v, range.Min, range.Max), range);
     }
 
     /// <summary>The place (0 bottom, 1 top) of a value on a range.</summary>
@@ -271,7 +312,7 @@ public static partial class AutomationModel
     public static (int First, int Bars) PreviewWindow(double center, int total, int size = 8)
     {
         int bars = total > 0 ? Math.Max(1, Math.Min(size, total)) : Math.Max(1, size);
-        int first = (int)Math.Round(center - (bars / 2.0), MidpointRounding.AwayFromZero);
+        int first = (int)WebRounding.HalfUp(center - (bars / 2.0));
         if (total > 0) first = Math.Min(first, total - bars + 1);
         return (Math.Max(1, first), bars);
     }
@@ -284,9 +325,14 @@ public static partial class AutomationModel
     [GeneratedRegex(@"^\s*auto\(", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex AutoStart();
 
+    [GeneratedRegex(@"^\s*""?\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LeadingNumber();
+
     [GeneratedRegex(@"^\s*auto\((.*)\)\s*\z", RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
     private static partial Regex AutoText();
 
-    [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*:\s*([+-]?\d+)\s*(?:dB|Hz|%)?(?:\s+((?:linear|hold|exp|s|sine|square|saw|pulse|stairs)\b[^,]*))?\z", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(
+        @"^(\d+(?:\.\d+)?)\s*:\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:dB|Hz|%)?(?:\s+((?:linear|hold|exp|s|sine|square|saw|pulse|stairs)\b[^,]*))?\z",
+        RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PointText();
 }

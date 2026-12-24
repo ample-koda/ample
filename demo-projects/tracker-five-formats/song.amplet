@@ -1,0 +1,36 @@
+# The same eight rows in five module formats, one after the other. Every block plays its file as it is.
+# Select a block and choose Export: AMPLE shows what each of the other formats could not hold.
+composition "Five formats" { ample 4  tempo 125  master-seed 1 }
+
+tracker mod_file at 1 for 1 {
+  file "trackers/tune.mod"
+}
+
+tracker s3m_file at 3 for 1 {
+  file "trackers/tune.s3m"
+}
+
+tracker xm_file at 5 for 1 {
+  file "trackers/tune.xm"
+}
+
+tracker it_file at 7 for 1 {
+  file "trackers/tune.it"
+}
+
+tracker mptm_file at 9 for 1 {
+  file "trackers/tune.mptm"
+}
+
+mixer mix {
+  inputs 6
+  from mod_file.audio -> audio1
+  from s3m_file.audio -> audio2
+  from xm_file.audio -> audio3
+  from it_file.audio -> audio4
+  from mptm_file.audio -> audio5
+}
+
+master out {
+  from mix.audio -> audio
+}

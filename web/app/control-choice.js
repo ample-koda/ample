@@ -1,11 +1,7 @@
 // Steer a parameter with a control: a list of the controls in the song (the blocks that make one), written as a connection (from block.output -> parameter).
 import { ask, el } from './ui.js';
 import { S, edit, editAll, flat } from './store.js';
-
-/** The controls of the song: [{ block, output, label }] (an output of a block whose type starts with control). */
-export function controlsOf(nodes) {
-  return nodes.flatMap((n) => n.outs.filter((o) => String(o[1]).startsWith('control')).map((o) => ({ block: n.id, output: o[0], type: o[1], label: `${n.title}.${o[0]}${o[1] === 'control' ? '' : ` (${String(o[1]).slice(8, -1)})`}` })));
-}
+import { controlsOf, steeredBy } from '../lib/control-choices.mjs';
 
 /**
  * Opens the chooser for one parameter of a block and writes the answer.
@@ -13,9 +9,8 @@ export function controlsOf(nodes) {
  * @param {string} parameter The parameter.
  */
 export async function chooseControl(node, parameter) {
-  const nodes = flat().nodes;
-  const controls = controlsOf(nodes).filter((c) => c.block !== node.id);
-  const current = (S.doc?.blocks || []).find((b) => b.name === node.id)?.froms?.find((f) => f.input === parameter);
+  const controls = controlsOf(flat().nodes, node.id);
+  const current = steeredBy((S.doc?.blocks || []).find((b) => b.name === node.id), parameter);
   if (!controls.length) { await ask('No control yet', 'Add a follow, curve or map block first: it makes the control that can steer this parameter.', [{ label: 'OK', value: true, primary: true }]); return; }
   const select = el('select', { 'aria-label': 'Control' }, controls.map((c) => el('option', { value: `${c.block}\u0000${c.output}`, textContent: c.label, selected: current && current.block === c.block && current.output === c.output })));
   const buttons = [{ label: 'Cancel', value: false }];

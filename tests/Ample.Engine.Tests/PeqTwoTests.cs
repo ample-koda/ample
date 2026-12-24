@@ -242,6 +242,7 @@ public sealed class PeqTwoTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Linear_phase_refuses_a_curve_and_a_dynamic_band_unless_follow_curves_is_on_and_says_which_option()
     {
         short[] t = Tone(1000, 8000);
@@ -267,6 +268,7 @@ public sealed class PeqTwoTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Following_linear_phase_moves_the_gain_with_the_curve_and_keeps_the_sound_in_time()
     {
         short[] t = Tone(1000, 8000);
@@ -288,6 +290,7 @@ public sealed class PeqTwoTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Following_linear_phase_reads_a_dynamic_band_at_the_grid_like_the_minimum_phase_one()
     {
         string band = "  band 7 { hz 1000 Hz  gain 6 dB  dynamic above  threshold -40 dB  ratio 4  attack 5 ms  release 50 ms }\n";
@@ -337,6 +340,7 @@ public sealed class PeqTwoTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Eight_moving_bands_on_a_long_block_are_refused_before_any_work_and_one_band_is_not()
     {
         const int Long = 5_000_000;   // 312 s at 16 kHz, quality low: two parts, 19,533 filters each

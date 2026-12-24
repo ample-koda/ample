@@ -155,34 +155,33 @@ public static class RollTools
 
     /// <summary>
     /// The notes text of a clip with notes of a tool added and some taken out (arpeggiate replaces the chord it was made from): the other entries, also the ones the roll does not
-    /// read, stay as written.
+    /// read, stay as written. A new note over a bar line is written as tied pieces.
     /// </summary>
     /// <param name="text">The notes text (with or without quotes).</param>
     /// <param name="beatsPerBar">The beats of a bar.</param>
     /// <param name="add">The notes to add.</param>
     /// <param name="remove">The notes to take out (matched by start, length and pitch).</param>
     /// <returns>The new text, without quotes.</returns>
-    public static string WithNotes(string text, double beatsPerBar, IEnumerable<ToolNote> add, IEnumerable<ToolNote>? remove = null)
+    public static string WithNotes(string text, RollBars beatsPerBar, IEnumerable<ToolNote> add, IEnumerable<ToolNote>? remove = null)
     {
         ArgumentNullException.ThrowIfNull(add);
-        double bar = beatsPerBar > 0 ? beatsPerBar : 4;
-        (List<RollNote> notes, List<string> unread) = NotesText.Parse(text ?? string.Empty);
+        ArgumentNullException.ThrowIfNull(beatsPerBar);
+        (List<RollNote> parsed, List<string> unread) = NotesText.Parse(text ?? string.Empty);
+        List<EditNote> notes = RollTies.Read(parsed, beatsPerBar);
         foreach (ToolNote gone in remove ?? [])
         {
-            int at = notes.FindIndex(n => Math.Abs(NotesText.Start(n, bar) - gone.Start) < 1e-6 && Math.Abs(n.Length - gone.Length) < 1e-6 && n.Pitch == gone.Pitch);
+            int at = notes.FindIndex(n => Math.Abs(n.Start - gone.Start) < 1e-6 && Math.Abs(n.Length - gone.Length) < 1e-6 && n.Pitch == gone.Pitch);
             if (at >= 0) notes.RemoveAt(at);
         }
 
         foreach (ToolNote n in add)
         {
-            int barIndex = (int)Math.Floor((Math.Max(0, n.Start) / bar) + 1e-9);
-            RollNote note = new(barIndex + 1, Math.Max(0, n.Start) - (barIndex * bar), Math.Max(1e-6, n.Length), Math.Clamp(n.Pitch, 0, 127), Math.Clamp(n.Velocity, 1, 127));
-            // a note with a channel, bank or program keeps them: written as it was read, after the notes the roll edits
-            if (n.Extra.Length > 0) unread.Add(NotesText.Format([note], []) + n.Extra);
-            else notes.Add(note);
+            // over a bar line the note becomes tied pieces; one with a channel, bank or program keeps them
+            (double start, double length) = RollTies.Settle(Math.Max(0, n.Start), Math.Max(1e-6, n.Length));
+            notes.Add(new EditNote(start, length, Math.Clamp(n.Pitch, 0, 127), Math.Clamp(n.Velocity, 1, 127)) { Voice = RollTies.VoiceOnly(n.Extra) });
         }
 
-        return NotesText.Format(notes, unread);
+        return NotesText.Format(RollTies.Write(notes, beatsPerBar), unread);
     }
 
     // the seeded random of the web tools (a sine hash): a preview tool, not a render, so it need not give the same bytes everywhere

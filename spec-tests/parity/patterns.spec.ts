@@ -61,6 +61,27 @@ test('a new pattern, a section song and a changed grid are written as text and t
   await expect.poll(async () => String(await param('song'))).toBe('pattern*2');
 });
 
+test('a step and a mute of the Patterns view keep the keys when the view is drawn again', async ({ page }) => {
+  const before = (await api('/api/doc?path=song.amplet')).text as string;
+  await page.evaluate(async () => (await import('/app/patternview.js' as string)).openPatternView('kit'));
+  const step = page.locator('#pt-grid .seqrow[data-voice="kick"] .seqc[data-step="1"]'), mute = page.locator('#pt-grid .seqrow[data-voice="snare"] .seqm');
+  await step.focus();
+  await page.keyboard.press('Enter');
+  await expect(step).toHaveAttribute('data-value', 'x');
+  await expect(step).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(step).toHaveAttribute('data-value', 'X');
+  await mute.focus();
+  await page.keyboard.press('Enter');
+  await expect(mute).toHaveClass(/on/);
+  await expect(mute).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(mute).not.toHaveClass(/on/);
+  // back, for the tests after this one
+  const doc = await api('/api/doc?path=song.amplet');
+  await api('/api/doc', { method: 'PUT', body: { path: 'song.amplet', baseVersion: doc.version, text: before } });
+});
+
 test('the Patterns view shows the same grid, chooser and sections, and a sample dropped on a lane sets the map', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   await page.locator('#seq-open-view').click();

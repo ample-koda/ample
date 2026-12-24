@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -15,7 +16,7 @@ public sealed partial class PlaylistView
     private Rect? MinimapRect()
     {
         double width = ActualWidth - HeaderWidth, height = ActualHeight;
-        return width >= 120 && height > RulerHeight + 100 && MinimapMath.Shown(width, barWidth, layout.SongBars, scrollBars)
+        return width >= 120 && height > RulerHeight + 100 && MinimapMath.Shown(width, barWidth, axis.Measures(layout.SongBars), scrollBars)
             ? new Rect(HeaderWidth, height - MinimapMath.Height, width, MinimapMath.Height)
             : null;
     }
@@ -24,13 +25,14 @@ public sealed partial class PlaylistView
     {
         if (MinimapRect() is not { } map) return;
         int bars = Math.Max(1, layout.SongBars);
-        double k = map.Width / bars;
+        double measures = axis.Measures(bars), k = map.Width / measures;
+        double At(double bar0) => axis.Measures(bar0) * k;
         dc.PushClip(new RectangleGeometry(map));
         dc.DrawRectangle(Back, null, map);
         for (int i = 0; i < sections.Count; i++)
         {
             SongSection s = sections[i];
-            Rect band = new(map.X + ((s.At - 1) * k), map.Y, Math.Max(0, (s.Last - s.At + 1) * k), map.Height);
+            Rect band = new(map.X + At(s.At - 1), map.Y, Math.Max(0, At(s.Last) - At(s.At - 1)), map.Height);
             dc.DrawRectangle(SectionFills[i % SectionFills.Length], null, band);
         }
 
@@ -39,12 +41,12 @@ public sealed partial class PlaylistView
         {
             foreach (var clip in layout.Lines[i].Clips)
             {
-                Rect band = new(map.X + ((clip.At - 1) * k), map.Y + 2 + (i * rowHeight), Math.Max(1, clip.Length * k), Math.Max(1, rowHeight - 0.5));
+                Rect band = new(map.X + At(clip.At - 1), map.Y + 2 + (i * rowHeight), Math.Max(1, At(clip.At - 1 + clip.Length) - At(clip.At - 1)), Math.Max(1, rowHeight - 0.5));
                 dc.DrawRectangle(Accent, null, band);
             }
         }
 
-        (double left, double size) = MinimapMath.Window(map.Width, barWidth, bars, scrollBars);
+        (double left, double size) = MinimapMath.Window(map.Width, barWidth, measures, scrollBars);
         dc.DrawRectangle(null, SelectedPen, new Rect(map.X + left + 0.75, map.Y + 0.75, Math.Max(1, size - 1.5), map.Height - 1.5));
         dc.DrawLine(Divider, new Point(map.X, map.Y + 0.5), new Point(w, map.Y + 0.5));
         dc.Pop();
@@ -76,7 +78,7 @@ public sealed partial class PlaylistView
     private void MinimapGo(Point at)
     {
         double width = Math.Max(1, ActualWidth - HeaderWidth);
-        scrollBars = MinimapMath.ScrollFor(at.X - HeaderWidth, width, barWidth, Math.Max(1, layout.SongBars));
+        scrollBars = MinimapMath.ScrollFor(at.X - HeaderWidth, width, barWidth, axis.Measures(Math.Max(1, layout.SongBars)));
         ClampScroll();
         InvalidateVisual();
     }

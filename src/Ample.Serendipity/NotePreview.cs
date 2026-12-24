@@ -54,10 +54,8 @@ public sealed class NotePreview : IDisposable
             {
                 if (!Open()) return;
                 if (Volatile.Read(ref voices) >= MaxVoices) return;
-                double frequency = 440.0 * Math.Pow(2, (Math.Clamp(pitch, 0, 127) - 69) / 12.0);
-                float level = (float)(0.18 * Math.Clamp(velocity, 1, 127) / 127.0);
                 Interlocked.Increment(ref voices);
-                mixer!.AddMixerInput(new Tone(mixer.WaveFormat, frequency, level, seconds));
+                mixer!.AddMixerInput(ToneOf(mixer.WaveFormat, pitch, velocity, seconds));
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException or NAudio.MmException)
             {
@@ -190,6 +188,15 @@ public sealed class NotePreview : IDisposable
             return true;
         }
     }
+
+    /// <summary>The tone of a pitch as it is played.</summary>
+    /// <param name="format">The format of the output.</param>
+    /// <param name="pitch">The MIDI pitch (0-127).</param>
+    /// <param name="velocity">How loud (1-127).</param>
+    /// <param name="seconds">How long.</param>
+    /// <returns>The sound.</returns>
+    internal static ISampleProvider ToneOf(WaveFormat format, int pitch, int velocity, double seconds) =>
+        new Tone(format, 440.0 * Math.Pow(2, (Math.Clamp(pitch, 0, 127) - 69) / 12.0), (float)(0.18 * Math.Clamp(velocity, 1, 127) / 127.0), Math.Clamp(seconds, 0.05, 30));
 
     /// <summary>One preview note: a sine with a little of its octave, a 5 ms attack and a decay to silence at the end. It ends by returning fewer samples.</summary>
     private sealed class Tone : ISampleProvider

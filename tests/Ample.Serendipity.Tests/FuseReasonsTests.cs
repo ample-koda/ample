@@ -35,18 +35,18 @@ public sealed class FuseReasonsTests
         Assert.Equal(string.Empty, FuseReasons.PluginInstrument("lead", "vendor.synth", installed: true));
         SpecData spec = SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
         BlockNode lead = new() { Type = "plugin-instrument", Name = "lead" };
-        Assert.Equal(string.Empty, FuseReasons.Of(spec, lead));   // names no plugin: no reason (the matrix of capabilities.md is unchanged)
+        Assert.Equal(string.Empty, FuseReasons.Of(spec, lead, AmpleVersions.Current));   // names no plugin: no reason (the matrix of capabilities.md is unchanged)
     }
 
     [Fact]
     public void Speech_and_generated_blocks_say_why_they_play_from_their_take()
     {
         SpecData spec = SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
-        Assert.Contains("speech", FuseReasons.Of(spec, new BlockNode { Type = "speech", Name = "says" }), StringComparison.Ordinal);
-        Assert.Contains("generated", FuseReasons.Of(spec, new BlockNode { Type = "acestep", Name = "ai" }), StringComparison.Ordinal);
-        Assert.Equal(string.Empty, FuseReasons.Of(spec, new BlockNode { Type = "volume", Name = "v" }));
+        Assert.Contains("speech", FuseReasons.Of(spec, new BlockNode { Type = "speech", Name = "says" }, AmpleVersions.Current), StringComparison.Ordinal);
+        Assert.Contains("generated", FuseReasons.Of(spec, new BlockNode { Type = "acestep", Name = "ai" }, AmpleVersions.Current), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, FuseReasons.Of(spec, new BlockNode { Type = "volume", Name = "v" }, AmpleVersions.Current));
         TemplateSpec? plugged = spec.Templates.Values.FirstOrDefault(t => t.Plugin is { Length: > 0 });
-        if (plugged is not null) Assert.Contains("plugin", FuseReasons.Of(spec, new BlockNode { Type = plugged.Id, Name = "p" }), StringComparison.Ordinal);
+        if (plugged is not null) Assert.Contains("plugin", FuseReasons.Of(spec, new BlockNode { Type = plugged.Id, Name = "p" }, AmpleVersions.Current), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -54,7 +54,7 @@ public sealed class FuseReasonsTests
     public void Speech_says_it_is_rendered_once_and_not_live(string type)
     {
         SpecData spec = SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
-        string reason = FuseReasons.Of(spec, new BlockNode { Type = type, Name = "b" });
+        string reason = FuseReasons.Of(spec, new BlockNode { Type = type, Name = "b" }, AmpleVersions.Current);
         Assert.Contains("rendered once", reason, StringComparison.Ordinal);
         Assert.Contains("not computed frame by frame", reason, StringComparison.Ordinal);
         (string kind, string note) = FuseCapabilities.Of(spec, type);

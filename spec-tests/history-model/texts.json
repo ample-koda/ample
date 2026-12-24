@@ -1,0 +1,23 @@
+{
+"shortId": [
+  {"id":null,"text":"-"},
+  {"id":"","text":"-"},
+  {"id":"n1","text":"n1"},
+  {"id":"node:0123456789abcdef","text":"01234567"},
+  {"id":"0123456789","text":"01234567"},
+  {"id":"node:","text":""}
+],
+"time": [
+  {"at":null,"text":"-"},
+  {"at":"","text":"-"},
+  {"at":"2026-12-22T09:16:46.1234567+00:00","text":"2026-12-22 09:16"},
+  {"at":"2026-12-22","text":"2026-12-22"},
+  {"at":"x","text":"x"}
+],
+"peekSongs": [
+  {"paths":["b.amplet","a.amplet","c.amplet","notes.txt"],"current":"b.amplet","songs":["b.amplet","a.amplet","c.amplet"]},
+  {"paths":["songs/B.amplet","songs/a.AMPLET"],"current":"new.amplet","songs":["songs/a.AMPLET","songs/B.amplet"]},
+  {"paths":["notes.txt"],"current":"x.amplet","songs":[]},
+  {"paths":["a.amplet"],"current":null,"songs":["a.amplet"]}
+]
+}

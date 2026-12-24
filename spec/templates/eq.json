@@ -166,18 +166,21 @@
       "options": [
         {
           "name": "gain",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "The gain, -12 to 12 dB. Empty: the option low. Takes a curve (auto, lfo, env)."
         },
         {
           "name": "hz",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "The corner of the low shelf, 40 to 2000 Hz. Empty: the option low_hz. Takes a curve (auto, lfo, env)."
         },
         {
           "name": "q",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "How steep or narrow the band is, 0.1 to 18. Empty: 0.7071. Takes a curve (auto, lfo, env)."
@@ -190,18 +193,21 @@
       "options": [
         {
           "name": "gain",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "The gain, -12 to 12 dB. Empty: the option mid. Takes a curve (auto, lfo, env)."
         },
         {
           "name": "hz",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "The centre of the mid band, 20 to 20000 Hz. Empty: halfway between the two corners on a log scale. Takes a curve (auto, lfo, env)."
         },
         {
           "name": "q",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "How steep or narrow the band is, 0.1 to 18. Empty: 0.8. Takes a curve (auto, lfo, env)."
@@ -214,18 +220,21 @@
       "options": [
         {
           "name": "gain",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "The gain, -12 to 12 dB. Empty: the option high. Takes a curve (auto, lfo, env)."
         },
         {
           "name": "hz",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "The corner of the high shelf, 1000 to 12000 Hz. Empty: the option high_hz. Takes a curve (auto, lfo, env)."
         },
         {
           "name": "q",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "How steep or narrow the band is, 0.1 to 18. Empty: 0.7071. Takes a curve (auto, lfo, env)."

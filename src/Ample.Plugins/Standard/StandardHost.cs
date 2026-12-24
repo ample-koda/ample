@@ -298,6 +298,7 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
         PluginInstrumentRenderer.Host ??= new StandardHost();
         PluginLiveInstrument.Install();
         PluginEffectTwins.Install();
+        TrackerPluginHosting.Install();
     }
 
     /// <inheritdoc/>
@@ -309,17 +310,21 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
         ArgumentNullException.ThrowIfNull(block);
         string id = Value(block, "plugin"), wanted = Value(block, "version");
         IReadOnlyList<InstalledPlugin> plugins = Installable();
-        InstalledPlugin? plugin = StandardPlugins.Pick(plugins, id, wanted);
-        StoredToolprint? stored = PluginToolprints.Read(projectRoot, id);
+        bool legacy = Vst3Host.IsLegacy(block, AmpleVersions.Current);   // a built block is carried to the current version: an older song says it in the line
+        InstalledPlugin? plugin = StandardPlugins.Pick(plugins, id, wanted)?.With(legacy);
+        StoredToolprint? stored = PluginToolprints.Read(projectRoot, Vst3Host.PrintName(id, legacy));
         if (plugin is null)
         {
-            string why = StandardPlugins.Missing(plugins, id, wanted);
+            string why = Missing(plugins, id, wanted, legacy);
             return stored is null ? throw new AmpleException("AMP5001", why) : new StoredTakeRenderer(block.Type, stored, "AMP5001: MISSING. " + why);
         }
 
         if (plugin.Kind != (block.Type == PluginSchema.EffectType ? "effect" : "instrument"))
         {
-            throw new AmpleException("AMP5351", $"{plugin.Name} is {(plugin.Kind == "effect" ? "an effect" : "an instrument")}, so it is not a {block.Type} block.");
+            throw new AmpleException("AMP5351", $"{plugin.Name} is {(plugin.Kind == "effect" ? "an effect" : "an instrument")}, so it is not a {block.Type} block."
+                + (Vst3Host.IsVst3(block) && !legacy
+                    ? $" Up to ample 3 AMPLE took VST3 plugins for the other kind: change the block type, or write {Vst3Host.Parameter} {Vst3Host.Legacy} to keep that."
+                    : string.Empty));
         }
 
         if (!PluginApprovals.Current.Allows(plugin))
@@ -341,17 +346,18 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
     }
 
     /// <inheritdoc/>
-    public PluginStatusInfo Status(BlockNode block, string projectRoot)
+    public PluginStatusInfo Status(BlockNode block, string projectRoot, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
         string id = Value(block, "plugin"), wanted = Value(block, "version");
         IReadOnlyList<InstalledPlugin> plugins = Installable();
-        InstalledPlugin? plugin = StandardPlugins.Pick(plugins, id, wanted);
-        StoredToolprint? stored = PluginToolprints.Read(projectRoot, id);
+        bool legacy = Vst3Host.IsLegacy(block, songVersion);
+        InstalledPlugin? plugin = StandardPlugins.Pick(plugins, id, wanted)?.With(legacy);
+        StoredToolprint? stored = PluginToolprints.Read(projectRoot, Vst3Host.PrintName(id, legacy));
         if (plugin is null)
         {
             bool known = plugins.Any(p => p.Id == id);
-            return new PluginStatusInfo(known ? "version" : "missing", StandardPlugins.Missing(plugins, id, wanted) + (stored is null ? " No take is stored." : " The stored take plays."));
+            return new PluginStatusInfo(known ? "version" : "missing", Missing(plugins, id, wanted, legacy) + (stored is null ? " No take is stored." : " The stored take plays."));
         }
 
         if (!PluginApprovals.Current.Allows(plugin))
@@ -388,6 +394,13 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
             : $"The block pins {pinned}, the installed {plugin.Name} {plugin.Version} is sha256:{have}. It is not run; use the pinned file or change the hash line.";
     }
 
+    // why there is no plugin for a block: not installed, or a VST3 file that could not be scanned with the host the block gets
+    private static string Missing(IReadOnlyList<InstalledPlugin> plugins, string id, string wanted, bool legacy) =>
+        StandardPlugins.Pick(plugins, id, wanted) is null
+            ? StandardPlugins.Missing(plugins, id, wanted)
+            : $"The plugin '{id}' is on this computer, but it is not scanned for a block with {Vst3Host.Parameter} {(legacy ? Vst3Host.Legacy : Vst3Host.Fixed)}: "
+                + "scan the plugin folders again (Settings, Plugins).";
+
     private static string Outdated(StoredToolprint stored, InstalledPlugin plugin) =>
         $"Made with {stored.Name} {stored.VersionText}, here {plugin.Name} {plugin.Version}. The stored take is kept; render again with this version to change it.";
 
@@ -401,7 +414,7 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
 
     // the settings { } section holds the parameters of the plugin; the lines of the block itself (plugin, version, preset ...) are never read from it
     private static Parameter? FromSettings(BlockNode block, string name) =>
-        name is "plugin" or "version" or "hash" or "preset" or "settings" or "state" or "tail" or "gain" or "voice"
+        name is "plugin" or "version" or "hash" or Vst3Host.Parameter or "preset" or "settings" or "state" or "tail" or "gain" or "voice"
             ? null
             : block.Sections.FirstOrDefault(s => s.Kind == "settings")?.Parameters.LastOrDefault(p => p.Name == name || "param-" + p.Name == name);
 }

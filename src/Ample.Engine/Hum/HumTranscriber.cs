@@ -103,6 +103,7 @@ public static class HumTranscriber
             int body = i + 8;
             if (id == "fmt ")
             {
+                if (body + 16 > wav.Length) throw new AmpleException("AMP5470", "The WAV file has a damaged chunk.");
                 format = BitConverter.ToInt16(wav, body);
                 channels = BitConverter.ToInt16(wav, body + 2);
                 rate = BitConverter.ToInt32(wav, body + 4);
@@ -110,7 +111,7 @@ public static class HumTranscriber
             }
             else if (id == "data")
             {
-                if (format != 1 || bits != 16 || channels is < 1 or > 2 || rate < 8000)
+                if (format != 1 || bits != 16 || channels is < 1 or > 2 || rate is < 8000 or > 768_000)
                 {
                     throw new AmpleException("AMP5470", "Only 16-bit PCM WAV files (mono or stereo) can be turned into a melody.");
                 }
@@ -131,6 +132,8 @@ public static class HumTranscriber
                 return (samples, rate);
             }
 
+            // a negative size goes back and is read for ever, a long one points past the end (SA-14)
+            if (size < 0 || size > wav.Length - body) throw new AmpleException("AMP5470", "The WAV file has a damaged chunk.");
             i = body + size + (size & 1);
         }
 

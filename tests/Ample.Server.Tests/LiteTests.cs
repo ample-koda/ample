@@ -6,6 +6,7 @@ using Ample.Audio.IO;
 using Ample.Language;
 using Ample.Server.Lite;
 using Ample.Storage.Projects;
+using Ample.Testing;
 
 namespace Ample.Server.Tests;
 
@@ -29,7 +30,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
     private LiteRejectedException SpeechRefused(string text)
     {
         AmpleDocument doc = Parser.Parse(text, spec);
-        return Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = text }, doc, spec, LiteLimits.Default));
+        return Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = text }, doc, spec, LiteLimits.Default));
     }
 
     private const string SpeechHeader = "composition \"t\" { ample 1 tempo 120 master-seed 1 }\n";
@@ -84,7 +85,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
     {
         // 8 short sentences without a placement: the build gives each one bar (about 1.2 s of speech in a 2 s bar), 16 s together
         string text = SpeechHeader + string.Concat(Enumerable.Range(0, 8).Select(i => $"speech s{i} {{\n text \"I am a robot.\"\n}}\n"));
-        LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = text }, Parser.Parse(text, spec), spec, LiteLimits.Default);
+        LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = text }, Parser.Parse(text, spec), spec, LiteLimits.Default);
 
         // a long text has a long block: 240 words (about 90 seconds) are over the 60 seconds of one block
         string many = SpeechHeader + "speech a {\n text \"" + string.Join(' ', Enumerable.Repeat("the quick brown fox jumps over", 40)) + "\"\n}\n";
@@ -98,7 +99,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
     {
         // a short sentence is accepted; a long text without a placement is longer than the 60 seconds of one block; a tight memory limit refuses a long text in a short placement
         string one = SpeechHeader + "speech a {\n engine \"flite\"\n text \"I am a robot.\"\n}\n";
-        LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = one }, Parser.Parse(one, spec), spec, LiteLimits.Default);
+        LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = one }, Parser.Parse(one, spec), spec, LiteLimits.Default);
 
         string many = SpeechHeader + "speech a {\n engine \"flite\"\n text \"" + string.Join(' ', Enumerable.Repeat("the quick brown fox jumps over", 40)) + "\"\n}\n";
         LiteRejectedException long_ = SpeechRefused(many);
@@ -107,7 +108,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         string words = string.Join(' ', Enumerable.Repeat("the quick brown fox jumps over", 12));
         string shortSpan = SpeechHeader + $"speech a at 1 for 1 {{\n engine \"flite\"\n text \"{words}\"\n}}\n";
         LiteLimits tight = LiteLimits.Default with { MaxSpeechPeakBytes = 6L * 1024 * 1024 };
-        Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = shortSpan }, Parser.Parse(shortSpan, spec), spec, tight));
+        Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = shortSpan }, Parser.Parse(shortSpan, spec), spec, tight));
     }
 
     [Fact]
@@ -115,10 +116,10 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
     {
         // two blocks of 30 s (15 bars at 120 bpm), both placed: the 30 s words are spoken in one block each
         string two = SpeechHeader + "speech a at 1 for 15 {\n text \"hello\"\n}\nspeech b at 16 for 15 {\n text \"hello\"\n}\n";
-        LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = two }, Parser.Parse(two, spec), spec, LiteLimits.Default);
+        LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = two }, Parser.Parse(two, spec), spec, LiteLimits.Default);
 
         LiteLimits tight = LiteLimits.Default with { MaxSpeechPeakBytes = 20L * 1024 * 1024 };
-        LiteRejectedException error = Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = two }, Parser.Parse(two, spec), spec, tight));
+        LiteRejectedException error = Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = two }, Parser.Parse(two, spec), spec, tight));
         Assert.Equal("AMPL924", error.Code);
         Assert.Equal(413, error.Status);
         Assert.Contains("MiB", error.Message, StringComparison.Ordinal);
@@ -131,15 +132,15 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         string words = string.Join(' ', Enumerable.Repeat("the quick brown fox jumps over", 12));
         LiteLimits tight = LiteLimits.Default with { MaxSpeechPeakBytes = 6L * 1024 * 1024 };
         string shortSpan = SpeechHeader + $"speech a at 1 for 1 {{\n text \"{words}\"\n}}\n";   // a 2 s placement, 26 s of text
-        LiteRejectedException refused = Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(
+        LiteRejectedException refused = Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(
             new Dictionary<string, string> { ["song.amplet"] = shortSpan }, Parser.Parse(shortSpan, spec), spec, tight));
         Assert.Contains("MiB", refused.Message, StringComparison.Ordinal);
 
         // the same text and span: about 32 MiB as text (under 40) and about 64 MiB as words (over 40) (words also keep the audio of every word)
         LiteLimits between = LiteLimits.Default with { MaxSpeechPeakBytes = 40L * 1024 * 1024 };
-        LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = shortSpan }, Parser.Parse(shortSpan, spec), spec, between);
+        LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = shortSpan }, Parser.Parse(shortSpan, spec), spec, between);
         string asWords = SpeechHeader + $"speech a at 1 for 1 {{\n mode \"words\"\n text \"{words}\"\n}}\n";
-        Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = asWords }, Parser.Parse(asWords, spec), spec, between));
+        Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = asWords }, Parser.Parse(asWords, spec), spec, between));
     }
 
     [Fact]
@@ -152,7 +153,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
 
         // exactly 60 s (30 bars) is allowed
         string text = SpeechHeader + "speech a at 1 for 1, 30 for 1 {\n text \"hello\"\n}\n";
-        LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = text }, Parser.Parse(text, spec), spec, LiteLimits.Default);
+        LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = text }, Parser.Parse(text, spec), spec, LiteLimits.Default);
     }
 
     [Fact]
@@ -186,7 +187,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         string text = File.ReadAllText(Path.Combine(folder!, "docs", "examples", "26-funky-speech", "funky-speech.amplet"));
         AmpleDocument doc = Parser.Parse(text, spec);
 
-        LitePolicy.CheckSong(new Dictionary<string, string> { ["funky-speech.amplet"] = text }, doc, spec, LiteLimits.Default);
+        LiteCheck.Song(new Dictionary<string, string> { ["funky-speech.amplet"] = text }, doc, spec, LiteLimits.Default);
     }
 
     private const string Song = "composition \"t\" { ample 1  tempo 120  master-seed 1 }\n\nmidi-clip m at 1 for 1 {\n  notes 1:0:1:60:100 1:1:1:64:100\n}\n\nsynth s at 1 for 1 {\n  from m.notes -> notes\n}\n\nmaster out {\n  from s.audio -> audio\n}\n";
@@ -198,7 +199,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
             + "speech a at 1 for 1 {\n text \"hello\"\n}\n"
             + "speech b at 1 for 1 {\n text \"hello\"\n}\n";
         AmpleDocument doc = Parser.Parse(text, spec);
-        LiteRejectedException error = Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(
+        LiteRejectedException error = Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(
             new Dictionary<string, string> { ["song.amplet"] = text }, doc, spec, Limits with { MaxSpeechBlocks = 1 }));
 
         Assert.Equal("AMPL924", error.Code);
@@ -211,10 +212,10 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         string SongWith(int count) => SpeechHeader + string.Concat(Enumerable.Range(0, count)
             .Select(i => $"speech s{i} at 1 for 1 {{\n text \"hello\"\n}}\n"));
         string sixteen = SongWith(128);
-        LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = sixteen },
+        LiteCheck.Song(new Dictionary<string, string> { ["song.amplet"] = sixteen },
             Parser.Parse(sixteen, spec), spec, LiteLimits.Default);
         string seventeen = SongWith(129);
-        LiteRejectedException error = Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(
+        LiteRejectedException error = Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(
             new Dictionary<string, string> { ["song.amplet"] = seventeen }, Parser.Parse(seventeen, spec), spec, LiteLimits.Default));
         Assert.Equal("AMPL924", error.Code);
         Assert.Contains("128 speech blocks", error.Message, StringComparison.Ordinal);
@@ -310,17 +311,38 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
     public void Plain_paths_are_accepted() => Assert.Equal("samples/kit/kick.wav", LitePolicy.CleanPath("samples/kit/kick.wav", Limits));
 
     [Fact]
+    public void Every_module_extension_goes_into_a_project_and_none_past_the_module_limit()
+    {
+        byte[] module = TrackerSongs.ModuleFile(s => s.Format == Ample.Tracker.TrackerFormat.Mod);
+        foreach (string extension in Parser.TrackerExtensions.Where(e => e != ".ampletracker"))
+        {
+            string path = "modules/song" + extension;
+            LiteCheck.Files("a.amplet", [Text("a.amplet", Song), new LiteFile(path, module)], Limits);
+            LiteLimits small = Limits with { MaxModuleBytes = module.Length - 1 };
+            Assert.Equal("AMPL905", Assert.Throws<LiteRejectedException>(
+                () => LiteCheck.Files("a.amplet", [Text("a.amplet", Song), new LiteFile(path, module)], small)).Code);
+            Assert.Equal("AMPL904", Assert.Throws<LiteRejectedException>(
+                () => LiteCheck.Files("a.amplet", [Text("a.amplet", Song), new LiteFile(path, new byte[100])], Limits)).Code);
+        }
+
+        // the page keeps to the same number before it sends anything (web/remix/lite-paths.mjs)
+        Assert.Equal(8L * 1024 * 1024, LiteLimits.Default.MaxModuleBytes);
+        Assert.Equal(8L * 1024 * 1024, LiteLimits.Public.MaxModuleBytes);
+    }
+
+    [Fact]
     public void Types_sizes_counts_and_the_song_are_checked_before_anything_is_written()
     {
-        Assert.Equal("AMPL904", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckFiles("a.amplet", [Text("a.amplet", Song), new LiteFile("run.exe", [1])], Limits)).Code);
-        Assert.Equal("AMPL904", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckFiles("a.amplet", [Text("a.amplet", Song), new LiteFile("clip.mp3", [1])], Limits)).Code);
-        Assert.Equal("AMPL905", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckFiles("a.amplet", [Text("a.amplet", new string('x', 600 * 1024))], Limits)).Code);
-        Assert.Equal("AMPL906", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckFiles("a.amplet", [Text("a.amplet", Song), new LiteFile("b.wav", new byte[20 * 1024 * 1024]), new LiteFile("c.wav", new byte[20 * 1024 * 1024]), new LiteFile("d.wav", new byte[20 * 1024 * 1024]), new LiteFile("e.wav", new byte[20 * 1024 * 1024])], Limits)).Code);
-        Assert.Equal("AMPL902", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckFiles("f0.amplet", [.. Enumerable.Range(0, 201).Select(i => Text($"f{i}.amplet", Song))], Limits)).Code);
-        Assert.Equal("AMPL903", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckFiles("a.amplet", [Text("a.amplet", Song), Text("A.amplet", Song)], Limits)).Code);
-        Assert.Equal("AMPL908", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckFiles("b.amplet", [Text("a.amplet", Song)], Limits)).Code);
-        Assert.Equal("AMPL907", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckFiles("a.txt", [Text("a.txt", Song)], Limits)).Code);
-        LitePolicy.CheckFiles("a.amplet", [Text("a.amplet", Song), new LiteFile("samples/k.wav", new byte[100])], Limits);
+        Assert.Equal("AMPL904", Assert.Throws<LiteRejectedException>(() => LiteCheck.Files("a.amplet", [Text("a.amplet", Song), new LiteFile("run.exe", [1])], Limits)).Code);
+        Assert.Equal("AMPL904", Assert.Throws<LiteRejectedException>(() => LiteCheck.Files("a.amplet", [Text("a.amplet", Song), new LiteFile("clip.mp3", [1])], Limits)).Code);
+        Assert.Equal("AMPL905", Assert.Throws<LiteRejectedException>(() => LiteCheck.Files("a.amplet", [Text("a.amplet", new string('x', 600 * 1024))], Limits)).Code);
+        LiteFile[] five = [Text("a.amplet", Song), .. "bcde".Select(name => new LiteFile($"{name}.wav", new byte[20 * 1024 * 1024]))];
+        Assert.Equal("AMPL906", Assert.Throws<LiteRejectedException>(() => LiteCheck.Files("a.amplet", five, Limits)).Code);
+        Assert.Equal("AMPL902", Assert.Throws<LiteRejectedException>(() => LiteCheck.Files("f0.amplet", [.. Enumerable.Range(0, 201).Select(i => Text($"f{i}.amplet", Song))], Limits)).Code);
+        Assert.Equal("AMPL903", Assert.Throws<LiteRejectedException>(() => LiteCheck.Files("a.amplet", [Text("a.amplet", Song), Text("A.amplet", Song)], Limits)).Code);
+        Assert.Equal("AMPL908", Assert.Throws<LiteRejectedException>(() => LiteCheck.Files("b.amplet", [Text("a.amplet", Song)], Limits)).Code);
+        Assert.Equal("AMPL907", Assert.Throws<LiteRejectedException>(() => LiteCheck.Files("a.txt", [Text("a.txt", Song)], Limits)).Code);
+        LiteCheck.Files("a.amplet", [Text("a.amplet", Song), new LiteFile("samples/k.wav", new byte[100])], Limits);
     }
 
     [Theory]
@@ -335,7 +357,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
     {
         string text = "composition \"t\" { ample 1  tempo 120  master-seed 1 }\n" + blocks;
         AmpleDocument doc = Parser.Parse(text, spec);
-        Assert.Equal(code, Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(new Dictionary<string, string> { ["a.amplet"] = text }, doc, spec, Limits)).Code);
+        Assert.Equal(code, Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(new Dictionary<string, string> { ["a.amplet"] = text }, doc, spec, Limits)).Code);
     }
 
     [Theory]
@@ -351,8 +373,8 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         string song = "composition \"t\" { ample 1  tempo 120  master-seed 1 }\n";
         AmpleDocument doc = Parser.Parse(song, spec);
         Dictionary<string, string> texts = new() { ["a.amplet"] = song, ["score.ampleseq"] = "sequencer 1\n" + channel + "\npattern p bars=1\nplaylist\n  clip p track=1 at=1 for=1\n" };
-        if (allowed) LitePolicy.CheckSong(texts, doc, spec, Limits);
-        else Assert.Equal("AMPL912", Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(texts, doc, spec, Limits)).Code);
+        if (allowed) LiteCheck.Song(texts, doc, spec, Limits);
+        else Assert.Equal("AMPL912", Assert.Throws<LiteRejectedException>(() => LiteCheck.Song(texts, doc, spec, Limits)).Code);
     }
 
     [Fact]

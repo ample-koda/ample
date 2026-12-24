@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changedSources, planChain, tunable, upstreamOf } from '../live-chain-model.mjs';
+import { changedSources, movingMixFader, planChain, tunable, upstreamOf } from '../live-chain-model.mjs';
 
 const node = (id, tpl) => ({ id, tpl, params: {} });
 const link = (from, to, inName = 'in') => ({ from, to, type: 'audio', inName });
@@ -33,17 +33,72 @@ test('a bitcrusher with a curve on bits or downsample and a synth with a detune 
   assert.deepEqual(plan.items.map((i) => [i.id, i.kind]), [['lead', 'source']]);
 });
 
-test('a bus whose gain follows a curve plays its built take', () => {
+// #3152: the build turns these three into gains on the take of every instrument; the browser instruments play notes only
+test('an instrument whose clip writes a volume, expression or pan plays its built take, also through a midi block', () => {
+  const kinds = (tpl, clip, params = {}) => planChain({
+    nodes: [{ id: 'clip', tpl: 'midi-clip', params: clip }, { id: 'up', tpl: 'transpose', params: {} }, { id: 'lead', tpl, params }],
+    links: [{ from: 'clip', to: 'up', type: 'midi', inName: 'notes' }, { from: 'up', to: 'lead', type: 'midi', inName: 'notes' }],
+    target: 'lead',
+    takeOf: (id) => (id === 'lead' ? 'tl' : undefined),
+  }).items.map((i) => [i.id, i.kind]);
+  for (const [tpl, params] of [['synth', {}], ['piano', {}], ['bass', {}], ['guitar', { set: 'a/b' }], ['sampler', { file: 'x.wav' }], ['gm', {}]]) {
+    assert.deepEqual(kinds(tpl, {}, params), [['lead', 'local']], `${tpl} without levels`);
+    for (const clip of [{ volume: '-6' }, { expression: 'auto(1:0, 2:-12)' }, { pan: '"-35"' }]) {
+      assert.deepEqual(kinds(tpl, clip, params), [['lead', 'source']], `${tpl} ${JSON.stringify(clip)}`);
+    }
+  }
+  assert.deepEqual(kinds('piano', { modwheel: '50' }), [['lead', 'local']], 'a piano ignores the wheel in the build too');
+  assert.deepEqual(kinds('gm', { modwheel: '50' }), [['lead', 'source']], 'a gm plays it');
+});
+
+test('a delay, reverb or distortion with a curve on a value the live graph reads once plays its built take (the curves of RoomCurves, as StreamingEffects)', () => {
+  const takeWith = (id) => (id === 'fx' ? 'tfx' : takeOf(id));
+  const kinds = (tpl, params) => planChain({ nodes: [node('piano', 'piano'), { id: 'fx', tpl, params }], links: [link('piano', 'fx')], target: 'fx', takeOf: takeWith })
+    .items.map((i) => [i.id, i.kind]);
+  const curved = { delay: ['time', 'feedback'], reverb: ['size', 'decay'], distortion: ['drive', 'tone', 'level', 'mix'] };
+  for (const [tpl, names] of Object.entries(curved)) {
+    assert.deepEqual(kinds(tpl, { mix: '40' }), [['piano', 'source'], ['fx', 'effect']], tpl + ' without a curve');
+    for (const name of names) {
+      for (const curve of ['auto(1:20, 3:90)', 'auto(0s:20, 2s:90)', 'lfo(2, 20, 90)']) {
+        for (const word of [{}, { curves: 'follow' }, { curves: 'ample-legacy-v0.3.0' }]) {
+          assert.deepEqual(kinds(tpl, { [name]: curve, ...word }), [['fx', 'source']], `${tpl} ${name} ${curve} ${JSON.stringify(word)}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(kinds('distortion', { mix: 'fadein(1, 2)' }), [['fx', 'source']]);
+});
+
+test('an effect with a curve the live graph does not follow plays its take; the curves it follows run live', () => {
+  const takeWith = (id) => (id === 'fx' ? 'tfx' : takeOf(id));
+  const kinds = (tpl, params) => planChain({ nodes: [node('piano', 'piano'), { id: 'fx', tpl, params }], links: [link('piano', 'fx')], target: 'fx', takeOf: takeWith })
+    .items.map((i) => [i.id, i.kind]);
+  const curve = 'auto(1:-12, 3:0)';
+  // read once by the graph (a curve is its default there): eq gains, the dynamics, a delay's mix, a chorus
+  for (const [tpl, name] of [['eq', 'low'], ['peq', 'band2_gain'], ['compressor', 'threshold'], ['gate', 'threshold'], ['deesser', 'threshold'], ['limiter', 'ceiling'],
+    ['delay', 'mix'], ['reverb', 'mix'], ['chorus', 'mix'], ['filter', 'cutoff'], ['volume', 'left_gain']]) {
+    assert.deepEqual(kinds(tpl, { [name]: curve }), [['fx', 'source']], `${tpl} ${name}`);
+  }
+  // followed by the graph itself: a volume's gain and fader (volume-auto.mjs), a pan (live-pan-auto.mjs), a convolution's mix and level
+  for (const [tpl, name] of [['volume', 'gain'], ['volume', 'fader'], ['pan', 'pan'], ['convolution', 'mix'], ['convolution', 'level']]) {
+    assert.deepEqual(kinds(tpl, { [name]: curve }), [['piano', 'source'], ['fx', 'effect']], `${tpl} ${name}`);
+  }
+});
+
+test('a bus whose gain follows a curve is summed live; in a song with later tempos its built take plays', () => {
   const bus = (gain) => [node('piano', 'piano'), { id: 'b', tpl: 'bus', params: { gain } }, node('lim', 'compressor')];
   const links = [link('piano', 'b', 'in1'), link('b', 'lim')];
   assert.deepEqual(planChain({ nodes: bus('-6'), links, target: 'lim', takeOf }).items.map((i) => [i.id, i.kind]), [['piano', 'source'], ['b', 'sum'], ['lim', 'effect']]);
   const curved = planChain({ nodes: bus('auto(1:-12, 3:0)'), links, target: 'lim', takeOf: (id) => (id === 'b' ? 'tb' : takeOf(id)) });
-  assert.deepEqual(curved.items.map((i) => [i.id, i.kind]), [['b', 'source'], ['lim', 'effect']]);
+  assert.deepEqual(curved.items.map((i) => [i.id, i.kind]), [['piano', 'source'], ['b', 'sum'], ['lim', 'effect']]);
+  const mapped = planChain({ nodes: bus('auto(1:-12, 3:0)'), links, target: 'lim', takeOf: (id) => (id === 'b' ? 'tb' : takeOf(id)), mapped: true });
+  assert.equal(mapped.items.find((i) => i.id === 'b').kind, 'source');
 });
 
 test('unbuilt sources, loops and unconnected effects say why', () => {
   // the short refusal, nothing after it (#2052)
-  assert.equal(planChain({ nodes: [node('drums', 'drums'), node('d', 'delay')], links: [link('drums', 'd')], target: 'd', takeOf }).reason, 'Build drums first.');
+  const sampleKit = { ...node('drums', 'drums'), params: { kit: 'pack:big-rusty' } };   // a kit made of voices plays in the browser; a sample kit needs its take
+  assert.equal(planChain({ nodes: [sampleKit, node('d', 'delay')], links: [link('drums', 'd')], target: 'd', takeOf }).reason, 'Build drums first.');
   assert.match(planChain({ nodes: [node('a', 'delay'), node('b', 'delay')], links: [link('a', 'b'), link('b', 'a')], target: 'a', takeOf }).reason, /loop/);
   assert.match(planChain({ nodes: [node('d', 'delay')], links: [], target: 'd', takeOf }).reason, /no sound coming in/);
 });
@@ -74,6 +129,11 @@ test('built-in drums, a sampler with its notes and buffer operations on a source
   // a sample kit plays the built take instead; an operation after an effect is made in the browser from the sound before it (issue 73)
   const kit = planChain({ nodes: [{ id: 'beat', tpl: 'drums', params: { kit: 'kit/tape' } }], links: [], target: 'beat', takeOf: () => 't' });
   assert.equal(kit.items[0].kind, 'source');
+  // the old kit and the kits made of voices are made in the browser; a sample kit or a pack is the server's
+  const kind = (params) => planChain({ nodes: [{ id: 'beat', tpl: 'drums', params }], links: [], target: 'beat', takeOf: () => 't' }).items[0].kind;
+  const voiceKits = [{}, { kit: 'ample-circuit' }, { kit: '808' }, { kit: 'chip' }, { kit: 'ample-legacy-v0.1.32' }, { kit: 'builtin' }];
+  for (const params of voiceKits) assert.equal(kind(params), 'local', JSON.stringify(params));
+  for (const params of [{ kit: 'pack:big-rusty' }, { kit: 'samples/mykit' }]) assert.equal(kind(params), 'source', JSON.stringify(params));
   const afterEffect = planChain({ nodes: [{ id: 'src', tpl: 'piano', params: {} }, { id: 'e', tpl: 'eq', params: {} }, { id: 'c', tpl: 'cut', params: {} }], links: [link('src', 'e'), link('e', 'c')], target: 'c', takeOf: (id) => (id === 'c' ? 'tc' : 'ts') });
   assert.deepEqual(afterEffect.items.map((i) => `${i.id}:${i.kind}`), ['src:source', 'e:effect', 'c:local']);   // no take of the cut is needed
 });
@@ -370,10 +430,20 @@ test('a volume whose fader follows a control or an expression says it is not hea
   assert.equal(plain.notes.some((n) => /fader/.test(n)), false);
 });
 
+test('a mixer with a control on the level or pan of one input plays its take: by an expression and by a cable', () => {
+  const mix = (params = {}) => ({ id: 'mix', tpl: 'mixer', params }), links = [link('piano', 'mix', 'in1')], wire = { from: 'c1', to: 'mix', type: 'control', inName: 'gain1' };
+  assert.equal(movingMixFader(mix(), 'mix', links), false);
+  assert.equal(movingMixFader(mix({ gain1: 'auto(1:0, 3:-6)' }), 'mix', links), false);   // a curve is played by the graph
+  assert.equal(movingMixFader(mix({ pan1: 'c1.level * 20' }), 'mix', links), true);
+  assert.equal(movingMixFader(mix(), 'mix', [...links, wire]), true);
+  assert.equal(movingMixFader(mix(), 'mix', [...links, { ...wire, disabled: true }]), false);
+  assert.equal(movingMixFader({ id: 'mix', tpl: 'send', params: { level1: '-30 * c1.level' } }, 'mix', links), true);
+});
+
 test('the live chain makes a synth 2.0 with the twin of the 2.0 engine, the one of the "Build and play preview" (ID15)', async () => {
   const { readFileSync } = await import('node:fs');
   const text = readFileSync(new URL('../../app/live-local.js', import.meta.url), 'utf8');
-  assert.match(text, /if \(item\.voice === 'synth2'\) return synthTwoAudio\(/);
+  assert.match(text, /if \(item\.voice === 'synth2'\) return bent\(await synthTwoAudio\(/);   // bent: a bend of the notes goes over the sound of the twin
   assert.match(text, /async function synthTwoAudio\([^)]*\) \{[\s\S]*?await previewSynth2\(\{/);
 });
 

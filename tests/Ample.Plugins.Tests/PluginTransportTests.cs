@@ -124,14 +124,47 @@ public sealed class PluginTransportTests
     }
 
     [Fact]
-    public void The_tempo_is_the_one_of_the_song_in_every_block_because_a_song_has_one_tempo()
+    public void The_tempo_is_the_same_in_every_block_of_a_song_with_one_tempo()
     {
-        // a regression test, not a new behaviour: a song has a single tempo (the project's tempo, FixedAudio.SamplesPerBar) and no tempo map exists in the
-        // document, so Build, the instrument twin and the effect twin all take the tempo from one PluginTimeline and every block says the same
+        // Build, the instrument twin and the effect twin all take the tempo from one PluginTimeline
         PluginTimeline timeline = new(120, 4, 22050, 0);
 
         Assert.Equal(120.0, (double)timeline.At(0)["tempo"]!, 9);
         Assert.Equal(120.0, (double)timeline.At(88200L * 40)["tempo"]!, 9);
+    }
+
+    [Fact]
+    [Trait("Tracker", "T-17")]
+    public void In_a_song_with_later_tempos_and_meters_every_block_says_what_holds_at_its_own_frame()
+    {
+        // 120 bpm in 4/4, 140 bpm from bar 3, 7/8 from bar 4: bar 3 starts at 176,400, bar 4 at 252,000 and bar 5 at 318,150
+        Ample.Language.AmpleDocument song = Ample.Language.Parser.Parse(
+            "composition \"x\" { ample 4  tempo 120  tempo 140 at 3  meter 4/4  meter 7/8 at 4  master-seed 1 }\n",
+            Ample.Language.SpecData.FromFiles(Directory.GetFiles(Path.Combine(Ample.Testing.RepoRoot.Folder, "spec"), "*.json", SearchOption.AllDirectories)
+                .ToDictionary(f => Path.GetRelativePath(Path.Combine(Ample.Testing.RepoRoot.Folder, "spec"), f).Replace('\\', '/'), File.ReadAllText)));
+        Ample.Language.SongClock clock = Ample.Language.SongClock.Of(song.Project, 44100);
+        PluginTimeline timeline = new(120, 4, 22050, 0) { Song = clock };
+
+        void Says(long frame, double tempo, int num, int den, double beats)
+        {
+            JsonObject e = timeline.At(frame);
+            Assert.Equal(tempo, (double)e["tempo"]!, 9);
+            Assert.Equal((num, den), ((int)e["num"]!, (int)e["den"]!));
+            Assert.Equal(beats, (double)e["beats"]!, 4);
+            Assert.Equal(frame, (long)e["frame"]!);
+        }
+
+        Says(0, 120, 4, 4, 0);
+        Says(176399, 120, 4, 4, 176399 / 22050.0);
+        Says(176400, 140, 4, 4, 8);
+        Says(252000, 140, 7, 8, 12);
+        Says(318150, 140, 7, 8, 15.5);
+
+        // a block that starts at bar 3 counts from there
+        PluginTimeline placed = timeline with { Song = clock.From(3) };
+        Assert.Equal(140.0, (double)placed.At(0)["tempo"]!, 9);
+        Assert.Equal(0.0, (double)placed.At(0)["beats"]!, 9);
+        Assert.Equal(7, (int)placed.At(75600)["num"]!);
     }
 
     [Fact]
@@ -191,6 +224,17 @@ public sealed class PluginTransportTests
         Assert.Equal(74, number);
         Assert.Equal(64, value);
         Assert.InRange(at, 0, 88199);
+    }
+
+    [Fact]
+    public void A_clip_level_with_decimals_reaches_no_plugin_and_its_curve_stops_no_build_from_ample_4()
+    {
+        static byte[] Notes(string mark) => Encoding.UTF8.GetBytes(
+            "{\"notes\":[],\"controls\":[{\"cc\":7,\"value\":\"auto(1:-3.5, 2:0)\",\"unit\":\"db\"" + mark + "},{\"cc\":74,\"value\":\"64\",\"unit\":\"raw\"}]}");
+
+        Assert.Equal(74, Assert.Single(PluginExpression.Of(Notes(",\"decimals\":true"), 1, 88200, 44100, 88200)).Number);
+        // ample 3: the curve of the level is refused, as it was
+        Assert.Equal("AMP5371", Assert.Throws<Ample.Core.Abstractions.AmpleException>(() => PluginExpression.Of(Notes(string.Empty), 1, 88200, 44100, 88200)).DiagnosticCode);
     }
 
     [Fact]

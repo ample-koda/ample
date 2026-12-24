@@ -192,6 +192,21 @@ public sealed class RemoteStudioTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task The_rules_of_the_server_project_hold_here_after_they_were_fetched()
+    {
+        static IEnumerable<(int, string, string)> Of(AmpleDocument d) => d.Diagnostics.Select(x => (x.Line, x.Code, x.Message));
+        Ample.Testing.RuledProject.WriteSettings(remoteRoot, Ample.Testing.RuledProject.Rules);
+        using RemoteFuseProject remote = Remote();
+        Assert.NotEmpty(Ample.Testing.RuledProject.Missing(Of(remote.Parse(Ample.Testing.RuledProject.Song))));
+        await remote.Documents.FetchSettingsAsync();
+        Assert.Empty(Ample.Testing.RuledProject.Missing(Of(remote.Parse(Ample.Testing.RuledProject.Song))));
+
+        Ample.Testing.RuledProject.WriteSettings(remoteRoot, string.Empty);   // the server lets go of a rule: so does the mirror at the next connection
+        await remote.Documents.FetchSettingsAsync();
+        Assert.Equal(Ample.Testing.RuledProject.Problems.Count, Ample.Testing.RuledProject.Missing(Of(remote.Parse(Ample.Testing.RuledProject.Song))).Count);
+    }
+
+    [Fact]
     public async Task The_notes_of_a_remote_data_build_come_with_the_bars_of_the_song()
     {
         using RemoteFuseProject remote = Remote();
@@ -240,6 +255,7 @@ public sealed class RemoteStudioTests : IAsyncLifetime, IDisposable
     {
         string root = Path.Combine(folder, "mirror-links");
         Directory.CreateDirectory(root);
+        Assert.Throws<InvalidDataException>(() => RemoteDocuments.LocalPath(root, ".ample/source-control.json"));   // a server never says whether it is on
         Assert.Equal(Path.Combine(root, "components", "a.amplec"), RemoteDocuments.LocalPath(root, "components/a.amplec"));
         string outside = Path.Combine(folder, "outside");
         Directory.CreateDirectory(outside);

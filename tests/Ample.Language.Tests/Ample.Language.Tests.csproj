@@ -6,5 +6,6 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
     <ProjectReference Include="../../src/Ample.Language/Ample.Language.csproj" />
+    <!-- the colours of the Visual Studio extension: the file has no dependency on Visual Studio, so it is compared with the tracker here -->
   </ItemGroup>
 </Project>

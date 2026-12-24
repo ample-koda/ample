@@ -1178,9 +1178,8 @@ public sealed class PulseProject : IFuseProject
         try
         {
             if (OrderDoc(now) is not { } doc) return (long.MaxValue, int.MaxValue);
-            (int _, int samplesPerBar) = Ample.Engine.Engine.BuildEngine.Clock(doc);
             (int startBar, int size) = Reach(doc, block);
-            long start = (long)(startBar - 1) * samplesPerBar;
+            long start = Ample.Engine.Engine.BuildEngine.SongClockOf(doc).BarStart(startBar);
             return (Math.Max(0, start - Playhead()), size);
         }
         catch (Ample.Core.Abstractions.AmpleException)

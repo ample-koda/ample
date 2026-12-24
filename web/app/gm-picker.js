@@ -85,5 +85,6 @@ export function attachGmPicker(input, { hear, stopHear, pick }) {
     } else if (event.key === 'Enter' && list && active >= 0) { event.preventDefault(); choose(Number(rows[active].dataset.program)); }
   });
   input.addEventListener('blur', () => setTimeout(() => { if (list && document.activeElement !== input) close(); }, 120));
-  return { close };
+  /** The sound was chosen elsewhere (the buttons of a device): an open list marks it and brings it into view. */
+  return { close, show(program) { if (list && rows[program] && active !== program) { rows.forEach((row) => { row.hidden = false; }); setActive(program, false); } } };
 }

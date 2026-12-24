@@ -177,12 +177,13 @@ public sealed partial class CodeEditor
     }
 
     // the question before a big expand: only when the action writes more items than the limit
-    private bool MayRun(int items, string? question, int line) =>
-        items <= expandAskAbove || question is null || (AskLineAction?.Invoke(question) ?? AskBesideLine(question, line));
+    private bool MayRun(int items, string? question, int line, bool sections = false) =>
+        items <= expandAskAbove || question is null || (AskLineAction?.Invoke(question) ?? AskBesideLine(question, line, sections));
 
     // the Studio's question window, put under the line it is about (or above it), never over it
-    private bool AskBesideLine(string question, int line) =>
-        StudioMessage.Ask(null, "Expand notes", question, ["Expand", "Cancel"], StudioMessageKind.Question, 1, LineScreenRect(line)) == 0;
+    private bool AskBesideLine(string question, int line, bool sections) =>
+        StudioMessage.Ask(null, sections ? "Make it a synth with sections" : "Expand notes", question, [sections ? "Make it" : "Expand", "Cancel"],
+            StudioMessageKind.Question, 1, LineScreenRect(line)) == 0;
 
     /// <summary>The rect of a line (1-based) on the screen in DIPs, the width of the text view; null when it is not shown.</summary>
     /// <param name="line">The line number.</param>

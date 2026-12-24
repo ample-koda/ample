@@ -49,20 +49,9 @@ public sealed class PhysicalFileSystem : IFileSystem
     /// <inheritdoc />
     public void Move(string source, string destination, bool overwrite)
     {
-        // On Windows a replace fails with "access denied" while a reader (a GET of the same file, a virus scanner) has the destination open for a moment; the same call a few
-        // milliseconds later works. Replacing the project file under load returned a 500 for that.
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                File.Move(source, destination, overwrite);
-                return;
-            }
-            catch (Exception ex) when (overwrite && attempt < 8 && ex is UnauthorizedAccessException or IOException && File.Exists(destination) && File.Exists(source))
-            {
-                Thread.Sleep(20 * attempt);
-            }
-        }
+        // a replace waits for a reader of the destination: replacing the project file under load returned a 500 for that
+        if (overwrite) AtomicFile.MoveOver(source, destination);
+        else File.Move(source, destination, overwrite: false);
     }
 
     /// <inheritdoc />

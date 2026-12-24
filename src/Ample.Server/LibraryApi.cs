@@ -64,7 +64,9 @@ internal static class LibraryApi
     internal static async Task<IResult> Relocate(ProjectSession s, EventBus? events, HttpContext c)
     {
         JsonElement b = await Body(c);
-        Ample.Storage.Library.Mount m = s.Library.Relocate(Str(b, "mount"), Str(b, "path"), b.TryGetProperty("force", out JsonElement f) && f.ValueKind == JsonValueKind.True);
+        string folder = ServerPaths.Folder(Str(b, "path"), "library folder");
+        bool force = b.TryGetProperty("force", out JsonElement f) && f.ValueKind == JsonValueKind.True;
+        Ample.Storage.Library.Mount m = s.Library.Relocate(Str(b, "mount"), folder, force);
         Ample.Storage.Library.ScanReport report = s.Library.Scan(m.Id, c.RequestAborted);
         events!.Publish("library.changed", new { kind = "relocate" });
         return Ok(new { mount = m, report, library = LibraryView(s) });
@@ -278,7 +280,7 @@ internal static class LibraryApi
     {
         List<AmpleDocument> songs = [];
         List<Ample.Language.ModuleUsage> modules = [];
-        Ample.Engine.Modules.ModuleService service = new(s.Root, s.Library, s.Manifest.Id.ToString("D"));
+        Ample.Engine.Modules.ModuleService service = s.Modules();
         foreach (string f in Ample.Audio.IO.LinkWalk.Files(s.Root, "*.amplet")
             .Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
         {

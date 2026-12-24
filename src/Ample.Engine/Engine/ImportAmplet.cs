@@ -39,7 +39,7 @@ internal static class ImportAmplet
     /// (this one and every song it imports, depth first) its path and its text with modules and components expanded, line ends made LF. It cannot see a
     /// sample file inside the song; that needs a build.
     /// </summary>
-    public static string Recipe(string projectRoot, SpecData spec, BlockNode block, double? songTempo = null)
+    public static string Recipe(string projectRoot, SpecData spec, BlockNode block, double? songTempo = null, SongTimeline? later = null)
     {
         ArgumentNullException.ThrowIfNull(block);
         System.Text.StringBuilder text = new();
@@ -47,6 +47,12 @@ internal static class ImportAmplet
         text.Append("tempo:").Append(Value(block, "tempo"));
         // tempo song plays at this song's tempo: a new tempo here makes a bake stale
         if (Value(block, "tempo") == "song" && songTempo is { } bpm) text.Append(' ').Append(bpm.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        if (Value(block, "tempo") == "song" && later is not null)
+        {
+            // the later tempos of this song too, and where the block stands in them
+            text.Append(" later:").Append(later).Append(" from:").Append(OriginOf(block).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         text.Append('\n');
         // the part of the song that plays (review of ample#704): written only when set, so the recipe of a block without them stays what it was
         foreach (string name in (string[])["left", "right", "bars", "section"])
@@ -121,7 +127,7 @@ internal static class ImportAmplet
     /// The line of a baked import-amplet block (plan 4.7 states): null when its recipe is the current one or not written; AMP5405 when the song changed
     /// since the bake (a warning, or info when <c>override</c> pins it); AMP5400 when the song is gone (the baked take still plays).
     /// </summary>
-    public static string? Baked(string projectRoot, SpecData spec, BlockNode block, double? songTempo = null)
+    public static string? Baked(string projectRoot, SpecData spec, BlockNode block, double? songTempo = null, SongTimeline? later = null)
     {
         ArgumentNullException.ThrowIfNull(block);
         string written = Value(block, "recipe");
@@ -131,7 +137,7 @@ internal static class ImportAmplet
         string current;
         try
         {
-            current = Recipe(projectRoot, spec, block, songTempo);
+            current = Recipe(projectRoot, spec, block, songTempo, later);
         }
         catch (AmpleException ex)
         {
@@ -178,7 +184,7 @@ internal static class ImportAmplet
                 string recipe;
                 try
                 {
-                    recipe = Recipe(projectRoot, spec, block, doc.Project?.Tempo);
+                    recipe = Recipe(projectRoot, spec, block, doc.Project?.Tempo, doc.Project?.Timeline);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
                 {
@@ -193,6 +199,9 @@ internal static class ImportAmplet
 
         return edits.Count == 0 ? text : Edits.Apply(text, edits);
     }
+
+    // the bar of this song where the imported one begins
+    private static int OriginOf(BlockNode block) => block.Parts.Count > 0 ? block.Parts.Min(p => p.At) : 1;
 
     private static string Value(BlockNode block, string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim() ?? string.Empty;
 
@@ -225,11 +234,12 @@ internal static class ImportAmplet
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="block">The import-amplet block.</param>
     /// <param name="outer">The options of the outer build: its intent (bake or preview) and its parse of a song.</param>
-    /// <param name="cancellationToken">Stops the inner build.</param>
     /// <param name="song">The composition line of this song, to say when the imported song has another tempo or meter (AMP5406); null: not said.</param>
+    /// <param name="layers">The project layers this song was read with: the imported song gets the same.</param>
+    /// <param name="cancellationToken">Stops the inner build.</param>
     /// <returns>The take of the inner output.</returns>
     public static async Task<Inner> BuildAsync(BuildEngine engine, Takebank bank, SpecData spec, string projectRoot, BlockNode block, BuildOptions outer,
-        CancellationToken cancellationToken, ProjectInfo? song = null)
+        ProjectInfo? song, ProjectLayers? layers, CancellationToken cancellationToken)
     {
         string file = FileOf(block);
         string full = EngineFiles.Resolve(projectRoot, file);   // AMP5201-AMP5203: relative, inside the project, no link out, not the private folder
@@ -257,8 +267,8 @@ internal static class ImportAmplet
         }
         else
         {
-            using Ample.Engine.Modules.ModuleService modules = new(projectRoot, (Ample.Storage.Library.Library?)null);
-            doc = modules.ParseExpanded(text, spec);
+            using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.ForImportedSong(projectRoot, layers);
+            doc = modules.ParseExpanded(text, spec, cancellationToken);
         }
 
         // the inner song builds as its own ample N says: never guessed, never this song's version
@@ -282,7 +292,7 @@ internal static class ImportAmplet
 
         // tempo song: the parsed song gets this song's tempo (its text is not touched, so a title or a comment cannot be changed by mistake)
         double? tempo = Value(block, "tempo") == "song" ? song?.Tempo : null;
-        if (tempo is { } t && doc.Project is { } line) doc = doc.WithProject(line with { Tempo = t });
+        if (tempo is not null && doc.Project is { } line) doc = doc.WithProject(SongTimeline.Follow(line, song!, OriginOf(block)));
         (BlockNode source, string role) = OutputOf(doc, spec, block, file, pair ? "left" : "output");
         (BlockNode Block, string Role)? right = pair ? OutputOf(doc, spec, block, file, "right") : null;
         (int First, int End)? part = PartOf(block, text, file);
@@ -337,13 +347,16 @@ internal static class ImportAmplet
         int stated = AmpleVersions.Of(doc);
         string[] steps = [.. AmpleVersions.Steps.Where(s => s.From >= stated).Select(s => s.Title)];
         // the block types of this song that a step reads differently: the song still sounds as it did (each step writes the old word)
-        IReadOnlySet<string> touched = AmpleVersions.TouchedTypes(stated);
-        string[] types = [.. doc.Blocks.Select(b => b.Type).Where(touched.Contains).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        IReadOnlySet<string> touched = AmpleVersions.TouchedTypes(stated, AmpleVersions.StepsFor(doc.Lines));
+        bool everyType = AmpleVersions.TouchesEveryType(stated);
+        string[] types = [.. doc.Blocks.Where(b => touched.Contains(b.Type) || (everyType && CurveCalls.HasSpaced(b))).Select(b => b.Type)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         string? older = types.Length == 0 ? null
             : $"AMP5407: '{file}' is ample {stated}; built as ample {stated} (carried to {AmpleVersions.Current}, same sound): {string.Join(", ", types)}.";
         string? note = string.Join('\n', new[] { Differs(file, doc.Project, song), older }.OfType<string>()) is { Length: > 0 } lines ? lines : null;
         // the hash names what was built: the text, and the tempo when the block gave it
         string built = tempo is { } bpm ? text + "\ntempo:" + bpm.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : text;
+        if (tempo is not null && song?.Timeline is not null) built += "\ntimeline:" + doc.Project?.Timeline;
         string hash = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(built)));
         string provenance = System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -362,6 +375,13 @@ internal static class ImportAmplet
         string? cut = part is { } p
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{p.First} {p.End} {tempoMilli} {doc.Project?.MeterNumerator ?? 4} {doc.Project?.MeterDenominator ?? 4}")
             : null;
+        if (part is { } q && doc.Project?.Timeline is not null)
+        {
+            // bars of several lengths: the part as frames of the take
+            SongClock clock = BuildEngine.SongClockOf(doc, outer.Intent);
+            cut = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"frames {clock.BarStart(q.First)} {clock.BarStart(q.End)}");
+        }
+
         return new Inner(takeId, role, file, hash, provenance, note, cut, rightTake);
     }
 
@@ -375,8 +395,9 @@ internal static class ImportAmplet
     /// <param name="songTempo">The tempo of this song (for <c>tempo song</c>), or null.</param>
     /// <param name="parse">How the host parses a song for play.</param>
     /// <param name="why">Why it cannot play live; empty when it can.</param>
+    /// <param name="later">The later tempos and meters of this song (for <c>tempo song</c>), or null.</param>
     /// <returns>The path, text, parsed song, the output block and port it plays, and the first bar of the inner song that plays.</returns>
-    public static ImportedSong? ForPlay(string projectRoot, SpecData spec, BlockNode block, double? songTempo, Func<string, AmpleDocument> parse, out string why)
+    public static ImportedSong? ForPlay(string projectRoot, SpecData spec, BlockNode block, double? songTempo, Func<string, AmpleDocument> parse, out string why, SongTimeline? later = null)
     {
         ArgumentNullException.ThrowIfNull(parse);
         try
@@ -397,7 +418,7 @@ internal static class ImportAmplet
                 return null;
             }
 
-            if (Value(block, "tempo") == "song" && songTempo is { } t && doc.Project is { } line && line.Tempo != t)
+            if (Value(block, "tempo") == "song" && songTempo is { } t && doc.Project is { } line && (line.Tempo != t || later is not null || line.Timeline is not null))
             {
                 // v1: Pulse builds a late source of the song from its text, at the song's own tempo; another tempo plays the take the build makes
                 why = $"{block.Name} plays '{file}' at this song's tempo ({t.ToString(System.Globalization.CultureInfo.InvariantCulture)}): it plays from its take.";
@@ -421,8 +442,7 @@ internal static class ImportAmplet
     /// The bars of the inner song that play (plan 4.5, decision 4): <c>bars a..b</c> (half-open, as the bars operator: 9..17 is bars 9 to 16) or
     /// <c>section "Name"</c> of the song's view, or null for the whole song. A part is cut from the full build, never built as a shorter song.
     /// </summary>
-    // One grid: a song has one tempo and one meter (language page 17), so a bar of the imported song is FixedAudio.SamplesPerBar of its composition line.
-    // If songs ever change tempo or meter inside, the part has to take its bar positions from the inner build instead.
+    // a bar of the imported song is FixedAudio.SamplesPerBar of its composition line, or in a song with later tempos or meters what its clock says (BuildAsync)
     private static (int First, int End)? PartOf(BlockNode block, string text, string file)
     {
         string bars = Value(block, "bars").Trim('"'), section = Value(block, "section").Trim('"');
@@ -461,9 +481,11 @@ internal static class ImportAmplet
     private static string? Differs(string file, ProjectInfo? inner, ProjectInfo? song)
     {
         if (inner is null || song is null) return null;
-        bool tempo = inner.Tempo != song.Tempo, meter = inner.MeterNumerator != song.MeterNumerator || inner.MeterDenominator != song.MeterDenominator;
+        bool later = !Equals(inner.Timeline, song.Timeline), tempo = later || inner.Tempo != song.Tempo;
+        bool meter = later || inner.MeterNumerator != song.MeterNumerator || inner.MeterDenominator != song.MeterDenominator;
         if (!tempo && !meter) return null;
-        string Of(ProjectInfo p) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{p.Tempo:0.###} bpm in {p.MeterNumerator}/{p.MeterDenominator}");
+        string Of(ProjectInfo p) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{p.Tempo:0.###} bpm in {p.MeterNumerator}/{p.MeterDenominator}")
+            + (p.Timeline is null ? string.Empty : " with changes on the way");
         return $"AMP5406: '{file}' plays at its own {Of(inner)}; this song is {Of(song)}.";
     }
 
@@ -528,9 +550,10 @@ public static class ImportAmpletRecipes
     /// <param name="songTempo">The tempo of this song, or null.</param>
     /// <param name="parse">How the host parses a song for play.</param>
     /// <param name="why">Why not; empty when it plays live.</param>
+    /// <param name="later">The later tempos and meters of this song (for <c>tempo song</c>), or null.</param>
     /// <returns>The song, or null.</returns>
-    public static ImportedSong? ForPlay(string projectRoot, SpecData spec, BlockNode block, double? songTempo, Func<string, AmpleDocument> parse, out string why) =>
-        ImportAmplet.ForPlay(projectRoot, spec, block, songTempo, parse, out why);
+    public static ImportedSong? ForPlay(string projectRoot, SpecData spec, BlockNode block, double? songTempo, Func<string, AmpleDocument> parse, out string why, SongTimeline? later = null) =>
+        ImportAmplet.ForPlay(projectRoot, spec, block, songTempo, parse, out why, later);
 }
 
 /// <summary>A song an import-amplet block plays live.</summary>

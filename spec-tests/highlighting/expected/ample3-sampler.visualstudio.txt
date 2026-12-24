@@ -1,0 +1,23 @@
+1  ample.keyword:composition ample.string:"Old song sampler-nectar a2" ample.punctuation:{ ample.directive:ample ample.number:3 ample.keyword:takes ample.number:16 ample.keyword:tempo ample.number:100 ample.keyword:master-seed ample.number:2515 ample.punctuation:}
+3  ample.comment:# exact-songs (#2519): sampler-n~204
+5  ample.comment:# sampler 2.0 with the nectar Fa~230
+6  ample.comment:# Sound file: files/hits.wav, a ~173
+8  ample.blocktype:midi-clip ample.declaration:phrase ample.keyword:at ample.number:1 ample.keyword:for ample.number:2 ample.punctuation:{
+9  ample.property:bars ample.number:2
+10  ample.property:notes ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:60 ample.punctuation:: ample.number:100 ample.number:1 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:64 ample.punctuation:: ample.number:90 ample.number:2 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:67 ample.punctuation:: ample.number:100 ample.number:2 ample.punctuation:: +7 0faa1cf0
+11 x4  ample.punctuation:}
+13  ample.blocktype:sampler ample.declaration:hits ample.keyword:at ample.number:1 ample.keyword:for ample.number:2 ample.punctuation:{
+14  ample.property:math
+15  ample.property:file ample.operator:/ ample.punctuation:.
+16  ample.property:root ample.number:60
+17  ample.property:mode
+18  ample.property:gain ample.number:-6 ample.unit:dB
+19  ample.property:filter ample.number:1 ample.punctuation:{
+20  ample.property:type
+21  ample.property:model
+22  ample.property:cutoff ample.number:2400 ample.unit:Hz
+23  ample.property:resonance ample.number:40
+25  ample.keyword:from ample.declaration:phrase ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+28  ample.blocktype:master ample.declaration:master ample.punctuation:{
+29  ample.property:tail ample.keyword:off
+30  ample.keyword:from ample.declaration:hits ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio

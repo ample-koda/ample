@@ -1,3 +1,5 @@
+using Ample.Testing;
+
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The on-screen keyboard (todo K1, agent OS): the maths of web/lib/virtual-keys.mjs, the take as clip notes, and the panel without a song.</summary>
@@ -48,12 +50,13 @@ public sealed class KeyboardTests
     [Fact]
     public void The_computer_keys_start_at_the_first_c_shown()
     {
-        Assert.Equal(48, VirtualKeys.ComputerKeyPitch('A', 48));
-        Assert.Equal(49, VirtualKeys.ComputerKeyPitch('w', 48));
-        Assert.Equal(60, VirtualKeys.ComputerKeyPitch('K', 48));
-        Assert.Equal(60, VirtualKeys.ComputerKeyPitch('A', 50));   // the first C at or above the first key
-        Assert.Null(VirtualKeys.ComputerKeyPitch('Q', 48));
-        Assert.Null(VirtualKeys.ComputerKeyPitch('P', 120));   // past 127
+        int? One(string place, int first) => TypingLayout.Pitch(TypingLayout.ScanOf(place)!.Value, TypingLayout.OneRow, first);
+        Assert.Equal(48, One("KeyA", 48));
+        Assert.Equal(49, One("KeyW", 48));
+        Assert.Equal(60, One("KeyK", 48));
+        Assert.Equal(60, One("KeyA", 50));   // the first C at or above the first key
+        Assert.Null(One("KeyQ", 48));
+        Assert.Null(One("KeyP", 120));   // past 127
     }
 
     [Fact]
@@ -70,7 +73,7 @@ public sealed class KeyboardTests
     {
         RunSta(() =>
         {
-            KeyboardWindow window = new(() => null) { OwnSound = (_, _) => Task.CompletedTask };   // no sound device in a test
+            KeyboardPanel window = new(new KeyboardHost(() => null) { OwnSound = (_, _) => Task.CompletedTask });   // no sound device in a test
             Assert.Equal("C3 – C5", window.RangeText);
             window.Octave(1);
             Assert.Equal((60, 84), (window.First, window.Last));
@@ -80,7 +83,7 @@ public sealed class KeyboardTests
             Assert.True(window.IsSounding(62));
             window.NoteOff(62);
             Assert.False(window.IsSounding(62));
-            window.Close();
+            window.Closed();
         });
     }
 
@@ -135,21 +138,36 @@ public sealed class KeyboardTests
         Ample.Audio.Streaming.BentStepper warm = default;
         warm.Next(2, step, 0);   // the first call is compiled: that may allocate
         calls = 0;
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int last = 0;
-        for (int i = 0; i < 100; i++) last = stepper.Next(2, step, 0);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Measure(() =>
+        {
+            stepper = default;   // a fresh stepper per pass, so a pass that is tried again counts the same calls
+            calls = 0;
+            return () =>
+            {
+                List<(long Frame, long Bytes)> counted = [];
+                for (int i = 0; i < 100; i++)
+                {
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    last = stepper.Next(2, step, 0);
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (bytes != 0) counted.Add((i, bytes));
+                }
+
+                return new AudioThreadBytes.Pass(counted, string.Empty);
+            };
+        }));
         Assert.Equal(200, calls);   // twice as fast: an octave up
         Assert.Equal(1990, last);
     }
 
     [Fact]
-    public void The_keys_sound_transposed_and_on_the_scale_of_the_bigger_keyboard()
+    public void The_keys_sound_transposed_and_the_bar_of_the_range_shows_when_there_is_height()
     {
         RunSta(() =>
         {
             List<int> heard = [];
-            KeyboardWindow window = new(() => null) { OwnSound = (p, _) => { heard.Add(p); return Task.CompletedTask; } };
+            KeyboardPanel window = new(new KeyboardHost(() => null) { OwnSound = (p, _) => { heard.Add(p); return Task.CompletedTask; } });
             window.TransposeBy(2);
             window.NoteOn(60, 100);
             Assert.Equal([62], heard);
@@ -157,9 +175,15 @@ public sealed class KeyboardTests
             window.NoteOff(60);
             window.TransposeBy(30);
             Assert.Equal(24, window.Transpose);
-            window.Big(true);
-            Assert.True(window.IsBig);
-            window.Close();
+            foreach ((double height, bool full) in new[] { (180.0, false), (239.0, false), (240.0, true) })
+            {
+                window.Measure(new System.Windows.Size(900, height));
+                window.Arrange(new System.Windows.Rect(0, 0, 900, height));
+                window.UpdateLayout();
+                Assert.Equal(full, window.IsFull);
+            }
+
+            window.Closed();
         });
     }
     private static void RunSta(Action body)

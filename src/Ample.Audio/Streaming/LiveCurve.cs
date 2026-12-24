@@ -4,7 +4,7 @@ namespace Ample.Audio.Streaming;
 
 /// <summary>Where a take sits in the song, for a twin of an automated value (W59).</summary>
 /// <param name="FirstBar">The first bar of the take (1-based), as the build gave it to the block.</param>
-/// <param name="SamplesPerBar">The samples of one bar at the song's rate.</param>
+/// <param name="SamplesPerBar">The samples of one bar at the song's rate; a song with later tempos or meters has no such number (<see cref="Song"/>).</param>
 /// <param name="SongRate">The rate the build renders at.</param>
 /// <param name="DeviceRate">The rate the take is played at (frames handed to the twin count at this rate).</param>
 /// <param name="BeatsPerBar">The beats of a bar (a note value of a synced delay is a part of a whole note of four beats).</param>
@@ -21,14 +21,47 @@ public sealed record StreamTiming(
     bool FloatTakes,
     bool FloatAll)
 {
+    private readonly int samplesPerBar = SamplesPerBar;
+
+    /// <summary>Gets the samples of one bar at the song's rate. In a song with later tempos or meters there is no such number: a twin that asks is refused (AMP5820).</summary>
+    public int SamplesPerBar
+    {
+        get => Song is null ? samplesPerBar : throw new Ample.Core.Abstractions.AmpleException("AMP5820", "A live block does not follow a tempo map.");
+        init => samplesPerBar = value;
+    }
+
+    /// <summary>
+    /// Gets the clock of a song with later tempos or meters, from the bar where the take starts, or null. Only the blocks of
+    /// <see cref="RenderClock.PlaysLive"/> run live in such a song; their curves are read on this clock.
+    /// </summary>
+    public Ample.Language.SongClock? Song { get; init; }
+
+    /// <summary>Gets the song sample the take starts at, from its own bar 1.</summary>
+    public long FirstSample => FirstBar == 1 ? 0 : (long)(FirstBar - 1) * SamplesPerBar;
+
+    /// <summary>Whether the bar lines lie at the same places as in another timing.</summary>
+    /// <param name="other">The other timing.</param>
+    /// <returns>True when a note at a beat is at the same frame in both.</returns>
+    public bool SameBars(StreamTiming other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return samplesPerBar == other.samplesPerBar && BeatsPerBar == other.BeatsPerBar && (Song?.Identity ?? string.Empty) == (other.Song?.Identity ?? string.Empty);
+    }
+
+    // a curve as its reader takes it: the text with its places in seconds, and then a bar length nobody asks (every place is in seconds)
+    internal (string Text, int Bar) Clocked(string text) => Song is { } song ? (ClockText.Rewrite(text, song), 1) : (text, samplesPerBar);
+
     /// <summary>Gets the take mode of the song (<see cref="TakePrecision.ModeOf"/>).</summary>
     public FloatMode FloatMode => TakePrecision.ModeOf(FloatTakes, FloatAll);
+
+    /// <summary>Gets the tempo of the song in thousandths of a bpm, or 0 when the caller does not know it (a tracker that follows the song needs it exactly).</summary>
+    public long TempoMilli { get; init; }
 
     /// <summary>The song sample of a frame of the take.</summary>
     /// <param name="takeFrame">The frame of the take at the device rate.</param>
     /// <returns>The sample from the start of the song, at the song's rate.</returns>
     public long SongSample(long takeFrame) =>
-        ((long)(FirstBar - 1) * SamplesPerBar) + (DeviceRate == SongRate ? takeFrame : takeFrame * SongRate / Math.Max(1, DeviceRate));
+        FirstSample + (DeviceRate == SongRate ? takeFrame : takeFrame * SongRate / Math.Max(1, DeviceRate));
 }
 
 /// <summary>
@@ -54,7 +87,8 @@ internal sealed class LiveCurve
         if (timing is null) return null;
         try
         {
-            if (Automation.ParseSamples(text, timing.SamplesPerBar, timing.SongRate, 100).Any(p => p.Value % 100 != 0))
+            (string read, int bar) = timing.Clocked(text);
+            if (Automation.ParseSamples(read, bar, timing.SongRate, 100).Any(p => p.Value % 100 != 0))
             {
                 return Of(text, timing, v => Math.Clamp(v, min * 100, max * 100), fades: false, scale: 100);
             }
@@ -97,10 +131,11 @@ internal sealed class LiveCurve
         {
             if (Fades.Is(text))
             {
-                return fades ? new LiveCurve(Fades.Parse(text), timing) { FadeScale = fadeScale } : null;
+                return fades ? new LiveCurve(Fades.Parse(timing.Clocked(text).Text), timing) { FadeScale = fadeScale } : null;
             }
 
-            IReadOnlyList<(long Sample, int Value)> points = Automation.ParseSamples(text, timing.SamplesPerBar, timing.SongRate, scale);
+            (string read, int bar) = timing.Clocked(text);
+            IReadOnlyList<(long Sample, int Value)> points = Automation.ParseSamples(read, bar, timing.SongRate, scale);
             if (points.Count == 0) return null;
             return new LiveCurve([.. points.Select(p => p.Sample)], [.. points.Select(p => gainOf(p.Value))]);
         }
@@ -128,7 +163,8 @@ internal sealed class LiveCurve
         {
             IReadOnlyList<(int Bar, int Value)> points = Automation.Parse(text, 100);
             if (points.Count == 0) return null;
-            return new LiveCurve([.. points.Select(p => (long)(p.Bar - 1) * timing.SamplesPerBar)], [.. points.Select(p => Math.Clamp(p.Value, 0, 10000))]);
+            return new LiveCurve(
+                [.. points.Select(p => timing.Song is { } song ? song.BarStart(p.Bar) : (long)(p.Bar - 1) * timing.SamplesPerBar)], [.. points.Select(p => Math.Clamp(p.Value, 0, 10000))]);
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {

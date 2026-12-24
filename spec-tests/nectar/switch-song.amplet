@@ -1,0 +1,48 @@
+# A song as somebody makes it in Nectar: a rack with steps, a clip that is drawn again, a kept sequence, an effect, a curve, and every sound in the mixer. The tests of
+# "switching back" open it in both ways of working (nectar-switch.spec.ts, WorkflowSwitchTests.cs, NectarSongBytesTests.cs). It needs no sound pack.
+composition "switch" { ample 4  tempo 120  master-seed 3 }
+
+drums beat at 1 for 8 {
+  kit ample-circuit
+  pattern kick:x...x...x...x... hat:..x...x...x...x. snare:....x.......x...
+}
+
+midi-clip riff at 1 for 4, 5 for 4 {
+  notes "1:0:1:45:96 1:3:1:48:96;bend=200;tie=0 2:0:2:48:96;bend=200;tie=0 3:0:1:41:96 4:0:1:43:96"
+  placements restart
+}
+
+synth bass at 1 for 4, 5 for 4 {
+  wave saw
+  cutoff 900 Hz
+  gain auto(1:-14, 3:-8, 4:-10)
+  from riff.notes -> notes
+}
+
+reverb room {
+  from bass.audio -> audio
+}
+
+sequencer band at 1 for 8 {
+  gain -12 dB
+  sequence {
+    sequencer 1
+    channel lead notes wave=square
+    pattern a bars=2
+      lead 1:0:1:69:90 1:2:1:72:90 2:1:1:76:90
+    playlist
+      clip a track=1 at=1 for=8
+  }
+}
+
+mixer console {
+  inputs 4
+  gains "0 -3 -6 0"
+  from beat.audio -> audio1
+  from room.audio -> audio2
+  from band.audio -> audio3
+}
+
+master out {
+  from console.audio -> audio
+}

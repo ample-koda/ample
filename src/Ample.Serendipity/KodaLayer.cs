@@ -16,8 +16,12 @@ public sealed record KodaSubject(string File, string Block, string Selection)
     /// <summary>The longest piece of selected text that goes along with a question.</summary>
     public const int MaxSelection = 4000;
 
+    /// <summary>Where in the block or the file, when that is said exactly (the rows and channels of a tracker); <see cref="Selection"/> is what stands there. Empty otherwise.</summary>
+    public string Place { get; init; } = string.Empty;
+
     /// <summary>The line that names the subject in the bubble, so it is never a surprise what Koda looks at.</summary>
-    public string Label => Block.Length > 0 ? $"Looking at the block {Block} in {File}"
+    public string Label => Place.Length > 0 ? $"Looking at {Place} in {(Block.Length > 0 ? Block : File)}"
+        : Block.Length > 0 ? $"Looking at the block {Block} in {File}"
         : Selection.Length > 0 ? $"Looking at the selected text in {File}"
         : File.Length > 0 ? $"Looking at {File}" : "No song is open";
 
@@ -25,7 +29,13 @@ public sealed record KodaSubject(string File, string Block, string Selection)
     public string Ask(string question)
     {
         string text = question.Trim();
-        if (Block.Length > 0) text += $"\n\n(The person is looking at the block `{Block}` in ./project/{File}.)";
+        if (Place.Length > 0)
+        {
+            text += $"\n\n(The person is looking at {Place} of {(Block.Length > 0 ? $"the tracker block `{Block}` in " : "the tracker file ")}./project/{File}. "
+                + "Rows and patterns count from 0, channels from 1. In a text that begins with tracker-cells, row 0 and channel 1 are the first ones of that place:\n"
+                + (Selection.Length > MaxSelection ? Selection[..MaxSelection] + "…" : Selection) + "\n)";
+        }
+        else if (Block.Length > 0) text += $"\n\n(The person is looking at the block `{Block}` in ./project/{File}.)";
         else if (Selection.Length > 0) text += $"\n\n(The person selected this text in ./project/{File}:\n{(Selection.Length > MaxSelection ? Selection[..MaxSelection] + "…" : Selection)}\n)";
         else if (File.Length > 0) text += $"\n\n(The person is looking at ./project/{File}.)";
         return text;
@@ -411,6 +421,8 @@ public sealed partial class KodaLayer : StackPanel
     /// <summary>Gets or sets what Koda is looking at now (read when the bubble opens and when a question is sent).</summary>
     public Func<KodaSubject>? Subject { get; set; }
 
+    private KodaSubject? asked;
+
     /// <summary>Gets or sets what Koda can read without an assistant: the parsed song in view and the block types (for the answers from the documentation).</summary>
     public Func<(Ample.Language.AmpleDocument? Song, Ample.Language.SpecData? Spec)>? Knowledge { get; set; }
 
@@ -424,6 +436,28 @@ public sealed partial class KodaLayer : StackPanel
         OpenBubble();
         Explain();
     }
+
+    /// <summary>Opens the bubble on something that another part of the Studio points at (rows of a tracker) and asks a question about it at once.</summary>
+    /// <param name="subject">What it is about; it holds until the bubble is closed.</param>
+    /// <param name="text">The question.</param>
+    /// <param name="changes">Whether it asks for a change: a draft that the person accepts, as Do this… does.</param>
+    public void AskAbout(KodaSubject subject, string text, bool changes)
+    {
+        if (Visibility != Visibility.Visible) return;
+        if (task is { Active: true })
+        {
+            question.Text = text;   // one question at a time: this one waits in the box
+            question.Focus();
+            return;
+        }
+
+        OpenBubble(subject);
+        doNext = changes && Backend is not null;
+        Ask(text);
+    }
+
+    // what the bubble was opened on, or else what is in view
+    private KodaSubject SubjectNow() => asked ?? Subject?.Invoke() ?? new KodaSubject(string.Empty, string.Empty, string.Empty);
 
     /// <summary>Gets or sets whether the assistant of the window works on something (Koda's face is sleepy then, and its question waits for it).</summary>
     public Func<bool>? AssistantBusy { get; set; }
@@ -630,9 +664,10 @@ public sealed partial class KodaLayer : StackPanel
         else OpenBubble();
     }
 
-    private void OpenBubble()
+    private void OpenBubble(KodaSubject? about = null)
     {
-        KodaSubject now = Subject?.Invoke() ?? new KodaSubject(string.Empty, string.Empty, string.Empty);
+        asked = about;
+        KodaSubject now = SubjectNow();
         subjectText.Text = now.Label;
         bubble.Visibility = Visibility.Visible;
         face.Emotion = KodaMood.For(task, AssistantBusy?.Invoke() == true);
@@ -642,6 +677,7 @@ public sealed partial class KodaLayer : StackPanel
 
     private void CloseBubble()
     {
+        asked = null;
         bubble.Visibility = Visibility.Collapsed;
         if (task is { Active: false }) Forget();
     }
@@ -649,7 +685,7 @@ public sealed partial class KodaLayer : StackPanel
     /// <summary>What Koda says by itself, from the documentation of the block types and the state of the song; nothing is asked of a model.</summary>
     private void Explain()
     {
-        KodaSubject now = Subject?.Invoke() ?? new KodaSubject(string.Empty, string.Empty, string.Empty);
+        KodaSubject now = SubjectNow();
         (Ample.Language.AmpleDocument? song, Ample.Language.SpecData? spec) = Knowledge?.Invoke() ?? (null, null);
         subjectText.Text = now.Label;
         bubble.Visibility = Visibility.Visible;
@@ -761,7 +797,7 @@ public sealed partial class KodaLayer : StackPanel
         }
 
         if (task is { } earlier) _ = EndAsync(Backend, earlier.Id);
-        KodaSubject now = Subject?.Invoke() ?? new KodaSubject(string.Empty, string.Empty, string.Empty);
+        KodaSubject now = SubjectNow();
         subjectText.Text = now.Label;
         answerText.Foreground = TextBrush;
         answerText.Text = "One moment, I am looking…";

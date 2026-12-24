@@ -1,0 +1,15 @@
+{
+ "name": "pitch-factor",
+ "says": "a factor of the pitch changes the pitch and not the time",
+ "id": ["KP-03"],
+ "text": [
+  "tracker 1", "format it", "tempo 128", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "pattern 0 rows 1 {", "  0 1 C-5 01", "}", "sequence 1 { 0 } speed 6"
+ ],
+ "ticks": 6,
+ "options": {"pitchFactor": [3, 2]},
+ "expect": [
+  {"channel": 0, "field": "frame", "from": 0, "values": [0, 861, 1722, 2583, 3445, 4306]},
+  {"channel": 1, "field": "hertz", "from": 0, "values": [12544.5, 12544.5, 12544.5, 12544.5, 12544.5, 12544.5]}
+ ]
+}

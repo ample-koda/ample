@@ -49,7 +49,8 @@ public static class TimelineClipEdits
         Part? hit = b.Parts.Where((p, i) => i != partIndex && p.At < at + part.Length && at < p.At + p.Length).FirstOrDefault();
         if (hit is not null) return (null, $"The copy would lie over the clip at bar {hit.At} of \"{block}\": move that clip first.");
         string copy = ", " + at.ToString(CultureInfo.InvariantCulture) + " for " + part.Length.ToString(CultureInfo.InvariantCulture);
-        return (Edits.Apply(text, [new TextEdit(b.Line + 1, range.End + 1, b.Line + 1, range.End + 1, copy)]), null);
+        IReadOnlyList<TextEdit> notes = Edits.NotesFollow(doc, b, [.. b.Parts, new Part(at, part.Length, string.Empty)]);   // notes that begin again at every clip
+        return (Edits.Apply(text, [new TextEdit(b.Line + 1, range.End + 1, b.Line + 1, range.End + 1, copy), .. notes]), null);
     }
 
     private static (BlockNode Block, Part Part, (int AtStart, int AtEnd, int LenStart, int LenEnd, int End) Range, string Raw)? Find(AmpleDocument doc, string block, int partIndex)

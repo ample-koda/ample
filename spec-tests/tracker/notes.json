@@ -1,0 +1,245 @@
+{
+ "about": "Made by tools/tracker-oracle/notes.py.",
+ "songs": [
+  {
+   "name": "two-notes",
+   "says": "a note lasts until the next one, and that one until it is cut",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01",
+    "  4 1 D-5 01 v32", "  8 1 ^^^", "}", "sequence 1 { 0 } speed 6"
+   ],
+   "events": [[0, 21168, 1, 1, 60, 0, 127, 0, false], [21168, 21168, 1, 1, 62, 0, 64, 0, false]],
+   "tracks": [{"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:96:60:127 1:96:96:62:64"}],
+   "tempo": [[0, 1250000, 4]],
+   "losses": []
+  },
+  {
+   "name": "over-the-bar",
+   "says": "a note over a bar line is written as two pieces with one tie",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 32 {", "  8 1 A-4 01", "  24 1 ===",
+    "}", "sequence 1 { 0 } speed 6"
+   ],
+   "events": [[42336, 84672, 1, 1, 57, 0, 127, 0, false]],
+   "tracks": [{"channel": 1, "instrument": 1, "name": "bass", "text": "1:192:192:57:127;tie=1 2:0:192:57:127;tie=1"}]
+  },
+  {
+   "name": "two-sounds",
+   "says": "every instrument of a channel gets a track",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01", "  4 1 E-5 02",
+    "  8 1 ^^^", "}", "sequence 1 { 0 } speed 6"
+   ],
+   "events": [[0, 21168, 1, 1, 60, 0, 127, 0, false], [21168, 21168, 1, 2, 64, 0, 127, 0, false]],
+   "tracks": [
+    {"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:96:60:127"},
+    {"channel": 1, "instrument": 2, "name": "lead", "text": "1:96:96:64:127"}
+   ]
+  },
+  {
+   "name": "one-track",
+   "says": "or a channel stays one track",
+   "text": [
+    "tracker 1", "format it", "channel 1 \"left hand\" pan 128",
+    "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01", "  4 1 E-5 02",
+    "  8 1 ^^^", "}", "sequence 1 { 0 } speed 6"
+   ],
+   "options": {"splitByInstrument": false},
+   "tracks": [{"channel": 1, "instrument": 0, "name": "left hand", "text": "1:0:96:60:127 1:96:96:64:127"}]
+  },
+  {
+   "name": "other-grid",
+   "says": "another number of ticks, another bar and another tempo",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01", "  1 1 D-5 01",
+    "  13 1 ^^^", "}", "sequence 1 { 0 } speed 6"
+   ],
+   "options": {"ppq": 480, "beatsPerBar": 3, "tempoTenThousandths": 1200000},
+   "tracks": [{"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:115:60:127 1:115:1325:62:127;tie=2 2:0:58:62:127;tie=2"}]
+  },
+  {
+   "name": "sides",
+   "says": "the pan of a channel goes with its notes",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 0", "channel 2 pan 192", "channel 3 pan 64",
+    "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {",
+    "  0 1 C-5 01 | 2 C-5 01 | 3 C-5 01", "  1 1 ^^^ | 2 ^^^ | 3 ^^^", "}", "sequence 1 { 0 } speed 6"
+   ],
+   "events": [[0, 5292, 1, 1, 60, 0, 127, -100, false], [0, 5292, 2, 1, 60, 0, 127, 50, false], [0, 5292, 3, 1, 60, 0, 127, -50, false]],
+   "tracks": [
+    {"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:24:60:127;pan=-100"},
+    {"channel": 2, "instrument": 1, "name": "bass", "text": "1:0:24:60:127;pan=50"},
+    {"channel": 3, "instrument": 1, "name": "bass", "text": "1:0:24:60:127;pan=-50"}
+   ]
+  },
+  {
+   "name": "slide",
+   "says": "a pitch that moves is one note with a curve; its pieces are tied",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01",
+    "  1 1 ... .. ... F04", "  3 1 ^^^", "}", "sequence 1 { 0 } speed 3"
+   ],
+   "events": [[0, 3528, 1, 1, 60, 0, 127, 0, false], [3528, 882, 1, 1, 60, 25, 127, 0, true], [4410, 3528, 1, 1, 61, -50, 127, 0, true]],
+   "tracks": [{"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:72:60:127;pitchcurve=auto(0:0,0.333333:25,0.416667:50)"}],
+   "tempo": [[0, 2500000, 4]],
+   "losses": []
+  },
+  {
+   "name": "arpeggio",
+   "says": "a chord in one note is a curve",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01 ... J47",
+    "  1 1 ... .. ... ...", "  2 1 ^^^", "}", "sequence 1 { 0 } speed 3"
+   ],
+   "events": [
+    [0, 882, 1, 1, 60, 0, 127, 0, false], [882, 882, 1, 1, 64, 0, 127, 0, true], [1764, 882, 1, 1, 67, 0, 127, 0, true],
+    [2646, 2646, 1, 1, 60, 0, 127, 0, true]
+   ],
+   "tracks": [
+    {"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:48:60:127;pitchcurve=auto(0:0,0.083333:400,0.166667:700,0.25:0)"}
+   ],
+   "losses": []
+  },
+  {
+   "name": "small-bend",
+   "says": "a curve stays within the range that the person chose, and that is told",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01 ... J47",
+    "  1 1 ... .. ... ...", "  2 1 ^^^", "}", "sequence 1 { 0 } speed 3"
+   ],
+   "options": {"bendRange": 6},
+   "tracks": [
+    {"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:48:60:127;pitchcurve=auto(0:0,0.083333:400,0.166667:600,0.25:0)"}
+   ],
+   "losses": [["bends over the range", 1, 1]]
+  },
+  {
+   "name": "under-continue",
+   "says": "a note that goes on under the next one keeps its own length",
+   "text": [
+    "tracker 1", "format it", "flags instruments", "channel 1 pan 128",
+    "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "instrument 1 \"bass\" {", "  map C-0..B-9 = 1",
+    "  nna continue", "  fadeout 32", "}", "pattern 0 rows 4 {", "  0 1 C-5 01", "  2 1 E-5 01", "  3 1 ... .. ... ...", "}",
+    "sequence 1 { 0 } speed 6"
+   ],
+   "events": [[0, 21168, 1, 1, 60, 0, 127, 0, false], [10584, 10584, 1, 1, 64, 0, 127, 0, false]],
+   "tracks": [{"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:96:60:127 1:48:48:64:127"}]
+  },
+  {
+   "name": "under-off",
+   "says": "a note that the next one releases ends there",
+   "text": [
+    "tracker 1", "format it", "flags instruments", "channel 1 pan 128",
+    "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "instrument 1 \"bass\" {", "  map C-0..B-9 = 1",
+    "  nna off", "  fadeout 32", "}", "pattern 0 rows 4 {", "  0 1 C-5 01", "  2 1 E-5 01", "  3 1 ... .. ... ...", "}",
+    "sequence 1 { 0 } speed 6"
+   ],
+   "events": [[0, 10584, 1, 1, 60, 0, 127, 0, false], [10584, 10584, 1, 1, 64, 0, 127, 0, false]],
+   "tracks": [{"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:48:60:127 1:48:48:64:127"}]
+  },
+  {
+   "name": "tempo",
+   "says": "every change of tempo or speed is a step in beats per minute",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01",
+    "  4 1 ... .. ... T96", "  8 1 ... .. ... A03", "}", "sequence 1 { 0 } speed 6"
+   ],
+   "tempo": [[0, 1250000, 4], [21168, 1500000, 4], [38808, 3000000, 4]]
+  },
+  {
+   "name": "losses",
+   "says": "what a list of notes cannot say is counted by its kind",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01 ... O02",
+    "  1 1 ... .. v20 D0F", "  2 1 ... .. ... P04", "  3 1 ... .. ... Z20", "  4 1 C-5 01 ... S91", "  5 1 ... .. p20 ...", "}",
+    "sequence 1 { 0 } speed 6"
+   ],
+   "losses": [
+    ["starts inside a sample", 1, 1], ["changes of volume inside a note", 1, 1], ["changes of pan inside a note", 2, 1],
+    ["filter and MIDI macros", 1, 1], ["surround", 1, 1]
+   ]
+  },
+  {
+   "name": "control-volume",
+   "says": "the volume of a channel, tick by tick",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 4 {", "  0 1 C-5 01",
+    "  1 1 ... .. ... D01", "}", "sequence 1 { 0 } speed 3"
+   ],
+   "control": {"kind": "Volume", "a": 1, "b": 0, "steps": [[0, 1000], [3528, 984], [4410, 969]]}
+  },
+  {
+   "name": "control-pan",
+   "says": "the pan of a channel",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 4 {", "  0 1 C-5 01",
+    "  2 1 ... .. ... X40", "}", "sequence 1 { 0 } speed 3"
+   ],
+   "control": {"kind": "Pan", "a": 1, "b": 0, "steps": [[0, 500], [5292, 250]]}
+  },
+  {
+   "name": "control-row",
+   "says": "how far the pattern is",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 4 {", "  0 1 C-5 01", "}",
+    "sequence 1 { 0 } speed 3"
+   ],
+   "control": {"kind": "Row", "a": 0, "b": 0, "steps": [[0, 0], [2646, 333], [5292, 667], [7938, 1000]]}
+  },
+  {
+   "name": "control-beat",
+   "says": "a line from 1000 down to the next beat",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 8 {", "  0 1 C-5 01", "}",
+    "sequence 1 { 0 } speed 3"
+   ],
+   "control": {
+    "kind": "Beat",
+    "a": 0,
+    "b": 0,
+    "steps": [
+     [0, 1000], [882, 917], [1764, 833], [2646, 750], [3528, 667], [4410, 583], [5292, 500], [6174, 417], [7056, 333],
+     [7938, 250], [8820, 167], [9702, 83], [10584, 1000], [11466, 917], [12348, 833], [13230, 750], [14112, 667], [14994, 583],
+     [15876, 500], [16758, 417], [17640, 333], [18522, 250], [19404, 167], [20286, 83]
+    ]
+   }
+  },
+  {
+   "name": "control-global",
+   "says": "the volume of the song",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 4 {", "  0 1 C-5 01 ... V40", "}",
+    "sequence 1 { 0 } speed 3"
+   ],
+   "control": {"kind": "Global", "a": 0, "b": 0, "steps": [[0, 500]]}
+  },
+  {
+   "name": "control-macro",
+   "says": "the value of the last Zxx",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 4 {", "  0 1 C-5 01",
+    "  1 1 ... .. ... Z7F", "}", "sequence 1 { 0 } speed 3"
+   ],
+   "control": {"kind": "Macro", "a": 1, "b": 0, "steps": [[0, 0], [2646, 1000]]}
+  }
+ ]
+}

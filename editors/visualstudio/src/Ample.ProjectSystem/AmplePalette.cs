@@ -1,6 +1,7 @@
 #pragma warning disable VSSDK007
 using System.ComponentModel.Composition;
 using System.Windows.Media;
+using Ample.Language.Highlighting;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Text.Classification;
@@ -9,28 +10,36 @@ using Microsoft.VisualStudio.Utilities;
 namespace Ample.VisualStudio;
 
 /// <summary>
-/// The colours of the AMPLE editor for Visual Studio: one set for a dark and one for a light theme (the palette of the Studio's
+/// The colours of the AMPLE editor for Visual Studio: one set for a dark and one for a light theme (the palette of the web
 /// editor), each kind of token a classification that the person can still change in Tools > Options > Environment > Fonts and Colors.
 /// The person can switch the palette off: then Visual Studio's own colours (from the TextMate grammar) show.
 /// </summary>
 internal static class AmplePalette
 {
-    internal const string Comment = "ample.comment";
-    internal const string Str = "ample.string";
-    internal const string Number = "ample.number";
-    internal const string Keyword = "ample.keyword";
-    internal const string Directive = "ample.directive";
-    internal const string BlockType = "ample.blocktype";
-    internal const string Declaration = "ample.declaration";
-    internal const string Reference = "ample.reference";
-    internal const string Property = "ample.property";
-    internal const string Operator = "ample.operator";
-    internal const string Punctuation = "ample.punctuation";
-    internal const string Version = "ample.version";
+    internal const string Comment = AmpleTokens.Comment;
+    internal const string Str = AmpleTokens.Str;
+    internal const string Number = AmpleTokens.Number;
+    internal const string Unit = AmpleTokens.Unit;
+    internal const string Keyword = AmpleTokens.Keyword;
+    internal const string Directive = AmpleTokens.Directive;
+    internal const string Control = AmpleTokens.Control;
+    internal const string BlockType = AmpleTokens.BlockType;
+    internal const string Declaration = AmpleTokens.Declaration;
+    internal const string Reference = AmpleTokens.Reference;
+    internal const string Property = AmpleTokens.Property;
+    internal const string Function = AmpleTokens.Function;
+    internal const string Helper = AmpleTokens.Helper;
+    internal const string HelperDeclaration = AmpleTokens.HelperDeclaration;
+    internal const string Variable = AmpleTokens.Variable;
+    internal const string Constant = AmpleTokens.Constant;
+    internal const string Operator = AmpleTokens.Operator;
+    internal const string Punctuation = AmpleTokens.Punctuation;
+    internal const string Version = AmpleTokens.Version;
 
     internal static readonly string[] All =
     [
-        Comment, Str, Number, Keyword, Directive, BlockType, Declaration, Reference, Property, Operator, Punctuation, Version,
+        Comment, Str, Number, Unit, Keyword, Directive, Control, BlockType, Declaration, Reference, Property, Function, Helper, Constant, Operator, Punctuation, Version,
+        HelperDeclaration, Variable,
     ];
 
     private static readonly string SettingFile = System.IO.Path.Combine(
@@ -71,19 +80,13 @@ internal static class AmplePalette
         return (back.R * 299 + back.G * 587 + back.B * 114) / 1000 < 128;
     }
 
-    /// <summary>The colour of one kind of token in the current theme (the values of the Studio's editor theme: data, audio, studio, midi, dim, accent, warn).</summary>
-    internal static Color ColorOf(string kind, bool dark) => kind switch
+    /// <summary>The colour of one kind of token in the current theme: the colours of the web editor (spec/highlighting.json).</summary>
+    internal static Color ColorOf(string kind, bool dark)
     {
-        Keyword or Directive => dark ? Rgb(0xc0, 0x8c, 0xff) : Rgb(0x70, 0x40, 0xa0),                  // --data
-        BlockType or Property => dark ? Rgb(0x5f, 0xb3, 0xff) : Rgb(0x1c, 0x75, 0xd6),                 // --audio
-        Declaration or Number => dark ? Rgb(0xf5, 0xc5, 0x42) : Rgb(0xb8, 0x86, 0x0b),                 // --studio
-        Str or Reference => dark ? Rgb(0x7e, 0xd5, 0x6f) : Rgb(0x1f, 0x9d, 0x4d),                      // --midi
-        Operator => dark ? Rgb(0x5f, 0xb3, 0xff) : Rgb(0x1c, 0x75, 0xd6),                              // --acc
-        Version => dark ? Rgb(0xf0, 0xc8, 0x69) : Rgb(0x9a, 0x5a, 0x00),                                // --warn
-        _ => dark ? Rgb(0x8a, 0x97, 0xa4) : Rgb(0x59, 0x62, 0x6c),                                     // --dim: comments and punctuation
-    };
-
-    private static Color Rgb(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
+        HighlightLook look = AmpleTokens.LookOf(kind);
+        int rgb = dark ? look.Rgb : look.LightRgb;
+        return Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+    }
 }
 
 /// <summary>The base of the colour definitions: takes the colour of its kind for the current theme and follows theme changes.</summary>
@@ -91,12 +94,13 @@ internal abstract class AmpleFormat : ClassificationFormatDefinition
 {
     private readonly string kind;
 
-    protected AmpleFormat(string kind, string displayName, bool bold = false, bool italic = false)
+    protected AmpleFormat(string kind, string displayName)
     {
         this.kind = kind;
         DisplayName = displayName;
-        IsBold = bold;
-        IsItalic = italic;
+        HighlightLook look = AmpleTokens.LookOf(kind);
+        IsBold = AmpleTokens.IsBold(look);
+        IsItalic = look.Italic;
         // never ask the theme while this part is being composed (that can run on a background thread while the UI thread waits for it):
         // start with the dark colours, then take the real theme on the UI thread
         ForegroundColor = AmplePalette.ColorOf(kind, true);
@@ -129,10 +133,17 @@ internal static class AmpleClassificationTypes
     [Export] [Name(AmplePalette.Operator)] internal static ClassificationTypeDefinition OperatorType = null!;
     [Export] [Name(AmplePalette.Punctuation)] internal static ClassificationTypeDefinition PunctuationType = null!;
     [Export] [Name(AmplePalette.Version)] internal static ClassificationTypeDefinition VersionType = null!;
+    [Export] [Name(AmplePalette.Unit)] internal static ClassificationTypeDefinition UnitType = null!;
+    [Export] [Name(AmplePalette.Control)] internal static ClassificationTypeDefinition ControlType = null!;
+    [Export] [Name(AmplePalette.Function)] internal static ClassificationTypeDefinition FunctionType = null!;
+    [Export] [Name(AmplePalette.Helper)] internal static ClassificationTypeDefinition HelperType = null!;
+    [Export] [Name(AmplePalette.HelperDeclaration)] internal static ClassificationTypeDefinition HelperDeclarationType = null!;
+    [Export] [Name(AmplePalette.Variable)] internal static ClassificationTypeDefinition VariableType = null!;
+    [Export] [Name(AmplePalette.Constant)] internal static ClassificationTypeDefinition ConstantType = null!;
 }
 
 [Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Comment)] [Name("AMPLE comment")] [UserVisible(true)]
-internal sealed class AmpleCommentFormat() : AmpleFormat(AmplePalette.Comment, "AMPLE comment", italic: true);
+internal sealed class AmpleCommentFormat() : AmpleFormat(AmplePalette.Comment, "AMPLE comment");
 
 [Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Str)] [Name("AMPLE string")] [UserVisible(true)]
 internal sealed class AmpleStringFormat() : AmpleFormat(AmplePalette.Str, "AMPLE string");
@@ -144,10 +155,10 @@ internal sealed class AmpleNumberFormat() : AmpleFormat(AmplePalette.Number, "AM
 internal sealed class AmpleKeywordFormat() : AmpleFormat(AmplePalette.Keyword, "AMPLE keyword");
 
 [Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Directive)] [Name("AMPLE directive")] [UserVisible(true)]
-internal sealed class AmpleDirectiveFormat() : AmpleFormat(AmplePalette.Directive, "AMPLE directive", bold: true);
+internal sealed class AmpleDirectiveFormat() : AmpleFormat(AmplePalette.Directive, "AMPLE directive");
 
 [Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.BlockType)] [Name("AMPLE block type")] [UserVisible(true)]
-internal sealed class AmpleBlockTypeFormat() : AmpleFormat(AmplePalette.BlockType, "AMPLE block type", bold: true);
+internal sealed class AmpleBlockTypeFormat() : AmpleFormat(AmplePalette.BlockType, "AMPLE block type");
 
 [Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Declaration)] [Name("AMPLE block name")] [UserVisible(true)]
 internal sealed class AmpleDeclarationFormat() : AmpleFormat(AmplePalette.Declaration, "AMPLE block name");
@@ -166,3 +177,24 @@ internal sealed class AmplePunctuationFormat() : AmpleFormat(AmplePalette.Punctu
 
 [Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Version)] [Name("AMPLE version")] [UserVisible(true)]
 internal sealed class AmpleVersionFormat() : AmpleFormat(AmplePalette.Version, "AMPLE version");
+
+[Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Unit)] [Name("AMPLE unit")] [UserVisible(true)]
+internal sealed class AmpleUnitFormat() : AmpleFormat(AmplePalette.Unit, "AMPLE unit");
+
+[Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Control)] [Name("AMPLE control word")] [UserVisible(true)]
+internal sealed class AmpleControlFormat() : AmpleFormat(AmplePalette.Control, "AMPLE control word");
+
+[Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Function)] [Name("AMPLE built-in function")] [UserVisible(true)]
+internal sealed class AmpleFunctionFormat() : AmpleFormat(AmplePalette.Function, "AMPLE built-in function");
+
+[Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Helper)] [Name("AMPLE helper")] [UserVisible(true)]
+internal sealed class AmpleHelperFormat() : AmpleFormat(AmplePalette.Helper, "AMPLE helper");
+
+[Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.HelperDeclaration)] [Name("AMPLE helper declaration")] [UserVisible(true)]
+internal sealed class AmpleHelperDeclarationFormat() : AmpleFormat(AmplePalette.HelperDeclaration, "AMPLE helper declaration");
+
+[Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Variable)] [Name("AMPLE variable declaration")] [UserVisible(true)]
+internal sealed class AmpleVariableFormat() : AmpleFormat(AmplePalette.Variable, "AMPLE variable declaration");
+
+[Export(typeof(EditorFormatDefinition))] [ClassificationType(ClassificationTypeNames = AmplePalette.Constant)] [Name("AMPLE note name or constant")] [UserVisible(true)]
+internal sealed class AmpleConstantFormat() : AmpleFormat(AmplePalette.Constant, "AMPLE note name or constant");

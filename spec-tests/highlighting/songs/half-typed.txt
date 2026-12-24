@@ -1,0 +1,180 @@
+# every kind of token of a song (ample 4), for the highlighting corpus; it is read, never buil
+# every kind of token of a song (ample 4), for the highlighting corpus; it is read, never built
+composition "every token" { ample 4  takes float  tempo 92.5  meter 7/8  master-seed 424242  str
+features { quality on
+settings { pulse.mode exa
+e.mode exact  pulse.buffer 500 }
+li
+import "lib/loops.amplec" as l
+
+/* a block comme
+   over two lines with
+/** Doc co
+omment. @param n the notes */
+type Mode = Not
+error Broken extends Error { Int
+let root = D#
+let root = D#3
+let ga
+dynamic helper now(Int hour = 3) -> I
+
+helper riff(Notes source, Int copies = 
+  # commen
+  var i = 
+= 0
+  whi
+    i = i + 
+  }
+  if (copi
+    fo
+      emit source |> transpose(+12) |> shift(n * 1bar)   # C#4 is a note, this is a comm
+t(n * 1bar)   # C#4 is a note, this is a comment
+    }
+  } els
+    fail("no copies", hint="write
+pies", hint="write 2")
+  }
+  try 
+  let r = 
+5, -3]}
+  let v = bake riff2(r.a) 
+  let q = copies is In
+  return sou
+n source as Notes
+}
+
+midi-clip tune at 1 for 4, 9 for auto
+o as "again" {
+  ke
+  random-stream 
+  notes walk(D#, phrygian, steps=8, step=0.25beat) |> merge(riff([C4, F#2, Bb3
+an, steps=8, step=0.25beat) |> merge(riff([C4, F#2, Bb3], copies=3))
+    |> bars(1
+    |> strum(12
+    |> bak
+ bake take1 {
+      notes 1:
+    }
+}
+midi-clip field
+  no
+    note A2  at 1
+ at 1:0  len 1  vel 100
+  }
+}
+drums beats bake lock 
+ms beats bake lock {
+  kit ample-ci
+  leve
+  pattern 
+ern {
+    kick X...x... | x7..r3x?50   level -2 d
+    hat x
+  }
+  pat
+}
+synth
+for 8 freeze seeds {
+  osc 1 { w
+  env amp 
+    attack 5 m
+attack 5 ms
+    rele
+  }
+  gain auto(1:0, 5:-6, 9
+o(1:0, 5:-6, 9:0)
+  cutoff 110 H
+  tail 1ba
+  size def
+default
+  from tune.notes -
+  from "lead synth".au
+}
+meter l
+  from beats.a
+}
+ko
+  ti
+  // not a comment of the l
+// not a comment of the language
+  from tune.notes -> sour
+}
+sequen
+ seq disabled {
+  seq
+    a: x.
+  }
+}
+master ou
+  type wid
+ype wide
+  version 
+  from loop.audio 
+}
+use 
+  amoun
+}
+layout be
+view
+  sect
+on "Drop" at 33 for 32
+  group 
+    title "Rhyt
+    member b
+r beats
+    x 20
+  }
+  size be
+size beats 2
+  pin beat
+  line beats 
+  order b
+ beats out
+}
+
+ample 
+ample 4
+/** A component with every kind of declara
+#[DisplayName("Every token"), Cat
+#[Tags("a", "b # no
+# not a comment"), Hidden]
+component koda.test.every
+  id "koda.test.
+  requires ko
+ires koda.fx, koda.notes
+  input sou
+    optional tr
+    fallback
+lback silence
+  }
+  inpu
+  #[MinVa
+B), MaxValue(6dB), Editor(knob)]
+  proper
+  private dynami
+  property cut: Co
+ontrol<Hz> = 80Hz
+  output n
+  output audio: Audi
+  ui {
+    row {
+      knob level label 
+    }
+    meter aud
+  }
+  process 
+rocess {
+    let wet = audio |> filter(type=hi
+    emit wet -> au
+    for i in 0..=3 { emit source |> shift(i 
+ source |> shift(i * 1beat) -> notes }
+  }
+  deprecated { message "use the other"  replacement koda.tes
+  migrate 1 -> 2 { rename level
+ { rename level gain }
+}
+helper up(Notes n) -> Notes
+/* a comment that ends
+# c */ helper after(Int n) -> Notes { emit n }
+/* and one with a "quote
+it" x # */ let y = 3

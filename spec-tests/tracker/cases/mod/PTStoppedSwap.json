@@ -1,0 +1,18 @@
+{
+ "name": "PTStoppedSwap",
+ "says": "a looped sample starts by its number alone after one that has ended",
+ "id": [],
+ "text": [
+  "tracker 1", "format mod", "profile protracker-2.3", "channel 1", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32 finetune 2", "sample 3 file \"s/loop.wav\" rate 8363 volume 48 loop 0..64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 empty",
+  "sample 6 file \"s/long.wav\" rate 8363 volume 64 finetune 1", "sample 7 file \"s/loop.wav\" rate 8363 volume 32 loop 0..64",
+  "pattern 0 rows 4 {", "  0 1 C-6 04", "  1 1 ... ..", "  2 1 ... 03", "  3 1 ... ..", "}", "sequence 1 { 0 } speed 6"
+ ],
+ "ticks": 24,
+ "expect": [
+  {"channel": 1, "field": "level", "from": 6, "values": [0, 0, 0, 0, 0, 0]},
+  {"channel": 1, "field": "sample", "from": 18, "values": [3, 3, 3, 3, 3, 3]},
+  {"channel": 1, "field": "level", "from": 23, "values": [0.75]}
+ ]
+}

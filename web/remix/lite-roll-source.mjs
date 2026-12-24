@@ -1,7 +1,10 @@
 // Where the notes of a song are written, for the note editor of Remix: the midi-clip blocks of a .amplet text, and for each the `notes` line (the compact form
 // "bar:beat:length:pitch:velocity ..."). Pure text work with offsets, so the page can replace just that value and nothing else in the file.
 
+import { ClipBars } from '../lib/clip-bars.mjs';
 import { barBeats, setBarBeatsFromText } from '../lib/meter.mjs';
+import { SongPlaces } from '../lib/song-places.mjs';
+import { readSongTimeline } from '../lib/song-timeline.mjs';
 import { collapse, rewrite } from '../lib/note-lines.mjs';
 
 const HEADER = /^(\s*)midi-clip\s+("[^"]*"|\S+)(?:\s+(?:stable|pinned|live)(?:@\S+)?)?(?:\s+at\s+(\d+)\s+for\s+(\d+))?\s*\{\s*$/;   // the class word is the pre-release form
@@ -53,7 +56,13 @@ export function findClips(text) {
       if (opens && notes && depth === 1) depth++;
       if (/^\s*(chords|melody)\s/.test(body) && depth === 1 && !clip.hasNotes) clip.why = 'This clip is written with chords or a melody: edit it as text.';
     }
+    clip.at = header[3] ? Number(header[3]) : 1;
     clips.push(clip);
+  }
+  const song = readSongTimeline(text);
+  if (song?.entries.length) {   // later tempos or meters: the bars and the seconds of a clip are those of the place where it starts
+    const project = { ...song.project, timeline: song.entries }, places = new SongPlaces(project);
+    for (const clip of clips) Object.assign(clip, { clipBars: ClipBars.of(project, clip.at), places: places.from(clip.at) });
   }
   return clips;
 }
@@ -102,6 +111,7 @@ function evaluate(expr, byName, seen) {
  * the line uses a step this page does not compute (the roll then says to read it as text). `names` are the clips it was built from, in order.
  */
 export function composedNotes(clips, clip) {
+  if (clip.clipBars && !clip.clipBars.even) return null;
   const byName = new Map(clips.map((c) => [c.name, c]));
   try {
     const events = evaluate(clip.value, byName, new Set([clip.name])).sort((a, b) => a.at - b.at);

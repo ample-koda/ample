@@ -87,6 +87,28 @@ public sealed class ComponentServiceTests : IDisposable
     }
 
     [Fact]
+    public void A_service_of_a_saved_state_reads_every_text_of_the_project_from_it()
+    {
+        using ModuleService now = Service(Comp(process: "for i in 0..copies {\n      emit source |> shift(i * 2bars)\n    }"));   // changed since
+        string pinned = Assert.IsType<string>(now.LockWithNewComponents(now.Expand(Song(), EngineRig.Spec)));
+        File.WriteAllText(Path.Combine(folder, LockFile.FileName), pinned);   // the lock of today pins the code of today
+
+        using ModuleService then = new(folder, (Ample.Storage.Library.Library?)null) { SavedState = new Dictionary<string, string> { ["components/fx.amplec"] = Comp() } };
+        AmpleDocument doc = then.ParseExpanded(Song(), EngineRig.Spec);
+        Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
+        Assert.Contains("2:0", doc.Blocks.First(b => b.Name == "twice").Parameters.First(p => p.Name == "notes").Value);   // one bar on, as it was then
+        Assert.DoesNotContain(doc.Diagnostics, d => d.Code == "AMP2203");   // that state had no lock: the one of today says nothing about it
+
+        then.SavedState = new Dictionary<string, string> { ["components/fx.amplec"] = Comp(), [LockFile.FileName] = pinned };
+        Assert.Contains(then.ParseExpanded(Song(), EngineRig.Spec).Diagnostics, d => d.Code == "AMP2203");   // its own lock does
+
+        then.SavedState = new Dictionary<string, string>();
+        Assert.Null(then.ReadComponentFile("fx"));   // the project has it now, that state did not
+        then.SavedState = null;
+        Assert.NotNull(then.ReadComponentFile("fx"));
+    }
+
+    [Fact]
     public void The_editors_know_the_imported_components_as_block_types()
     {
         using ModuleService service = Service(Comp());

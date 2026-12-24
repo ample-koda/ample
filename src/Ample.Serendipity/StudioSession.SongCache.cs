@@ -161,7 +161,7 @@ public sealed partial class StudioSession
         try
         {
             await PackPlainTakesAsync(cancellationToken).ConfigureAwait(false);
-            if (!settings.AutoClean || settings.SoftLimitGb <= 0)
+            if (!settings.AutoClean || settings.SoftLimitGb <= 0 || StorageFolders.HasPending(ProjectRoot))
             {
                 return null;
             }

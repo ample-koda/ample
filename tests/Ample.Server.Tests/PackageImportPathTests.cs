@@ -19,6 +19,7 @@ public sealed class PackageImportPathTests
     [InlineData("../escape/pwned.txt")]
     [InlineData("a/../../escape/pwned.txt")]
     [InlineData(".ample/pwned.txt")]
+    [InlineData(".ample/source-control.json")]
     [InlineData("./.ample/pwned.txt")]
     [InlineData("sub/../.ample/pwned.txt")]
     [InlineData("/escape/pwned.txt")]

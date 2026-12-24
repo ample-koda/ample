@@ -144,7 +144,7 @@ public sealed class PulseRealSongBenchmarkTests(Xunit.Abstractions.ITestOutputHe
 
             BlockNode probe = instruments[0].Block;
             w.Restart();
-            int probeBars = Ample.Engine.Engine.BuildEngine.EffectiveBars(probe, parsed, session.ProjectRoot, session.Spec);
+            int probeBars = Ample.Engine.Engine.BuildEngine.EffectiveBars(probe, parsed, Ample.Audio.Engine.BuildFiles.Of(session.ProjectRoot, null), session.Spec);
             double barsMs = w.Elapsed.TotalMilliseconds;
             w.Restart();
             _ = Ample.Engine.Engine.BuildEngine.ModuleMidiFor(session.ProjectRoot, parsed, probe, null, FusePlan.TimingOf(parsed, rate), probeBars);

@@ -11,6 +11,7 @@ public class FliteMarkupParityTests
     private static readonly Lazy<string[][]> Lines = new(() => [.. File.ReadAllLines(EndToEndFixtures.Path("flite-x5-marks.tsv")).Select(l => l.Split('\t'))]);
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_marked_sentence_gives_the_samples_of_the_c_program_with_the_same_token_features()
     {
         Assert.Equal(320, Lines.Value.Length);

@@ -59,6 +59,7 @@ public sealed class PulseSendTests
     [InlineData("", "", OnlyThrough)]
     [InlineData("takes 16", "", Both)]   // a 16-bit input and a float one: Build's send still writes floats
     [InlineData("takes 16", "takes 16", Both)]
+    [Trait("Speed", "Slow")]
     public async Task An_ample_3_send_gives_Builds_floats_for_each_output_also_from_16_bit_inputs(string takesA, string takesB, string mixerInputs)
     {
         (EngineRig rig, _, BuildReport report, Planner planner) = await MadeAsync(Song(3, takesA, takesB, mixerInputs));

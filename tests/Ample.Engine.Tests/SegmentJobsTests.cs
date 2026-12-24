@@ -245,6 +245,51 @@ public sealed class SegmentJobsTests
         Assert.Equal(1, jobs.Published);
     }
 
+    [Fact]
+    public void A_seek_after_the_feed_asks_nothing_for_the_window_of_the_old_place()
+    {
+        SegmentStore store = new(1 << 24, Bar);
+        using SegmentScheduler scheduler = new(1);
+        FakePlanner planner = new(8 * Bar);
+        using SegmentJobs jobs = new(scheduler, store, planner, Key);
+        SegmentInput input = InputOf(store, 8);
+        Assert.Equal(SegmentFeed.Missing, input.Feed());   // bars 1-2 are missing at the old place
+        input.Seek(6 * Bar);   // before anybody asked for them
+        SegmentTicket? old = jobs.Ensure(Block, input, ReadsLead, SegmentClass.Interactive, 0);
+        Assert.True(old?.Wait(Patience) ?? true);
+        Assert.Equal(0, planner.Calls);   // no work for the place that was left
+        Assert.Null(old);
+        jobs.Pump(Block, input, ReadsLead, SegmentClass.Interactive, 0);
+        AssertPlays(input, 6 * Bar, 2 * (int)Bar);
+        Assert.Equal(1, jobs.Published);
+    }
+
+    [Fact]
+    public void A_seek_while_the_feed_works_out_a_key_goes_on_at_the_new_place()
+    {
+        SegmentStore store = new(1 << 24, Bar);
+        using SegmentScheduler scheduler = new(1);
+        FakePlanner planner = new(8 * Bar);
+        System.Collections.Concurrent.ConcurrentQueue<long> asked = new();
+        planner.OnRange = (r, _) => asked.Enqueue(r.From);
+        using SegmentJobs jobs = new(scheduler, store, planner, Key);
+        SegmentInput? input = null;
+        bool jumped = false;
+        input = new SegmentInput(store, (a, b) =>
+        {
+            if (!jumped)
+            {
+                jumped = true;
+                input!.Seek(6 * Bar);   // after the feed looked at the place, before it writes down what is missing there
+            }
+
+            return Key(Block, a, b);
+        }, 8 * Bar, 2);
+        jobs.Pump(Block, input, ReadsLead, SegmentClass.Interactive, 0);   // one pump, nobody else feeds the input
+        AssertPlays(input, 6 * Bar, 2 * (int)Bar);
+        Assert.All(asked, from => Assert.True(from >= 6 * Bar, $"frame {from} belongs to the place that was left"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -369,6 +414,12 @@ public sealed class SegmentJobsTests
         SegmentStore store = new(1L << 29, Frame);
         StateLedger ledger = new();
         Planner planner = new(EngineRig.Spec, doc, notes, Bars, PulseSegmentPlannerTests.FromStart, Start.Checkpoint, new Checkpoints(), store, ledger);
+        // the old pass is held after its fourth step until the seek is done, so how fast it runs does not count (it used to be past step 20 before the test looked)
+        using ManualResetEventSlim sought = new();
+        planner.Probe = at =>
+        {
+            if (at == "step" && ledger.Advanced >= 4) sought.Wait(Patience);
+        };
         using SegmentScheduler scheduler = new(2);
         SegmentJobs jobs = new(scheduler, store, planner, (b, a, z, obsolete) => planner.SegKey(b, a, z, obsolete));
         long length = planner.Length("echo");
@@ -390,9 +441,10 @@ public sealed class SegmentJobsTests
             input.Seek(37L * Frame);   // far: the key of its first segment needs the state at bar 37
             Await(() => ledger.Advanced >= 4);
             int atSeek = ledger.Advanced;
-            Assert.True(atSeek < 20, $"the state pass was already at {atSeek} steps: the test would prove nothing");
+            Assert.True(atSeek < 8, $"the state pass was not held: {atSeek} steps");
             long target = (6L * Frame) + 17;
             input.Seek(target);
+            sought.Set();
             short[] l = new short[2 * Frame], r = new short[2 * Frame];
             int got = 0;
             int advancedWhenFirstAudio = -1;
@@ -405,11 +457,14 @@ public sealed class SegmentJobsTests
             });
             Assert.Equal(0, PulseSegmentPlannerTests.Differ([l, r], want, target, target + l.Length));   // Build's own frames
             Assert.True(jobs.Cancelled >= 1, "nothing was cancelled");
-            // the pass for bar 37 needs about 2 steps per bar (the instrument and the effect); finishing it before serving bar 6 would be about 70 steps
-            Assert.True(advancedWhenFirstAudio <= atSeek + 12, $"the new place waited for the old pass: {advancedWhenFirstAudio} steps, {atSeek} when the seek came");
+            // the pass for bar 37 needs about 2 steps per bar (the instrument and the effect), 74 in all; the new place and its window of 4 bars end at bar 12, 24 steps
+            Assert.True(advancedWhenFirstAudio <= 30, $"the new place waited for the old pass: {advancedWhenFirstAudio} steps, {atSeek} when the seek came");
+            int last = planner.AdvancedBars.ToArray().Max(b => b.Bar);
+            Assert.True(last < 20, $"the old pass went on to bar {last}");
         }
         finally
         {
+            sought.Set();
             Volatile.Write(ref stop, true);
             feeder.Join();
         }

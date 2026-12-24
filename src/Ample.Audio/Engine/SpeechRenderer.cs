@@ -109,8 +109,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             ?? request.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
         string Text(string name) => Decode(Raw(name));
         // where the speech starts: a curve on rate, pitch, pause or brightness is read there (and at each word in words mode)
-        int firstActiveBar = request.ActiveBars.Count == 0 ? request.FirstBar : request.ActiveBars.Min();
-        int originSample = checked((firstActiveBar - request.FirstBar) * request.SamplesPerBar);
+        int originSample = checked((int)request.BarStart(FirstActiveBar(request)));
         (double Min, double Max) RangeOf(string name) => request.Template.ParameterSpecs.GetValueOrDefault(name) is { } spec
             ? (spec.Min ?? double.MinValue, spec.Max ?? double.MaxValue)
             : (double.MinValue, double.MaxValue);
@@ -198,7 +197,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         if (mode == "text" && !hasText && !hasPhonemes) throw new AmpleException("AMP5351", "Give text or phonemes to speak.");
         if (hasText && hasPhonemes) throw new AmpleException("AMP5351", "Provide either text or phonemes, not both.");
         if (mode == "words" && hasPhonemes) throw new AmpleException("AMP5351", "phonemes is only valid in text mode.");
-        int originBar = request.ActiveBars.Count == 0 ? request.FirstBar : request.ActiveBars.Min();
+        int originBar = FirstActiveBar(request);
         if (mode is not ("text" or "words")) throw new AmpleException("AMP5351", "The speech mode must be 'text' or 'words'.");
         if (engine == "flite" && hasPhonemes && !FliteSpeechEngine.IsClustergen(voice))
         {
@@ -273,14 +272,14 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         };
         // a curve on pitch_range or pause_scale is read at the start of each phrase (the text split at . , ? ! ; : and line breaks), flite text mode
         bool perPhrase = mode == "text" && engine == "flite" && (CurveOf("pitch_range") is not null || CurveOf("pause_scale") is not null);
-        SpeechResult speech = mode == "text" && request.ActiveBars.Count > 0
+        SpeechResult speech = mode == "text" && ActiveBars(request).Count > 0
             ? perPhrase ? RenderPhrases(speechRequest, inputText, originSample, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
             : engine == "flite" ? FliteSpeechEngine.Render(speechRequest, cancellationToken) : HumanicoSpeechEngine.Render(speechRequest, cancellationToken)
             : new([], request.SampleRate, [], IdentityOf(engine, voice));
         // ample 3: the word mix is summed in double with no rounding and no clip (wide, 16-bit scale); the engines' PCM stays 16-bit source data
         bool floating = InstrumentOut.Floats("speech", request);
-        double[]? wide = floating && mode == "words" && request.ActiveBars.Count > 0 ? new double[output.Length] : null;
-        SpeechWordsRender musical = mode == "words" && request.ActiveBars.Count > 0
+        double[]? wide = floating && mode == "words" && ActiveBars(request).Count > 0 ? new double[output.Length] : null;
+        SpeechWordsRender musical = mode == "words" && ActiveBars(request).Count > 0
             ? RenderWords(request, output, wide, inputText, rate, pitch, fitMaxRate, durationPolicy, engine,
                 maxWorkingSamples, maxNoteEvents, brightness, userLexicon, voice, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), memo, cancellationToken)
             : new([], []);
@@ -356,16 +355,23 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         _ => "retro/formant-2"
     };
 
+    // the bars in which the block speaks, as the song counts them (a song with later tempos or meters shows the block as one bar)
+    private static IReadOnlySet<int> ActiveBars(RenderRequest request) => request.Span?.Active ?? request.ActiveBars;
+
+    private static int FirstActiveBar(RenderRequest request) => ActiveBars(request) is { Count: > 0 } active ? active.Min() : request.FirstBar;
+
     private static void CopyText(RenderRequest request, short[] output, SpeechResult speech, CancellationToken token)
     {
-        int originBar = request.ActiveBars.Count == 0 ? request.FirstBar : request.ActiveBars.Min();
-        long speechStart = checked((long)(request.FirstBar - originBar) * request.SamplesPerBar);
+        IReadOnlySet<int> active = ActiveBars(request);
+        long speechStart = -request.BarStart(FirstActiveBar(request));
+        int absoluteBar = request.FirstBar;
+        long next = request.BarStart(absoluteBar + 1);
         for (int i = 0; i < output.Length; i++)
         {
             if ((i & 255) == 0) token.ThrowIfCancellationRequested();
-            int absoluteBar = request.FirstBar + i / request.SamplesPerBar;
+            while (i >= next) next = request.BarStart(++absoluteBar + 1);
             long source = speechStart + i;
-            if (request.ActiveBars.Contains(absoluteBar) && source >= 0 && source < speech.Samples.Length) output[i] = speech.Samples[(int)source];
+            if (active.Contains(absoluteBar) && source >= 0 && source < speech.Samples.Length) output[i] = speech.Samples[(int)source];
         }
     }
 

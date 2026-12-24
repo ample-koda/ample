@@ -255,6 +255,7 @@ public sealed class PulseSampleLocalKeyTests(ITestOutputHelper output)
     [Theory]
     [InlineData("  mode oneshot\n")]
     [InlineData("  mode hold\n  release 400 ms\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_sampler_through_the_planner_is_Builds_take(string extra)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

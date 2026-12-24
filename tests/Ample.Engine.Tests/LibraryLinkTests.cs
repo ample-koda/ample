@@ -10,7 +10,7 @@ namespace Ample.Core.Tests;
 [Trait("Category", "Library")]
 public sealed class LibraryLinkTests
 {
-    [Fact]
+    [FileLinkFact]
     public void A_scan_records_no_file_or_folder_link_that_leads_out_and_keeps_a_link_inside()
     {
         using LibraryRig r = new();
@@ -30,7 +30,7 @@ public sealed class LibraryLinkTests
         Assert.Equal(["drums/kick.wav", "same.wav"], paths);
     }
 
-    [Fact]
+    [FileLinkFact]
     public async Task A_file_that_became_a_link_out_after_the_scan_is_not_read()
     {
         using LibraryRig r = new();

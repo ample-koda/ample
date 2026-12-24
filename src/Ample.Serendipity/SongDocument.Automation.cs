@@ -13,8 +13,9 @@ public sealed partial class SongDocument
     public void EditAutomation(string block, string parameter)
     {
         AmpleDocument model = Parsed ?? session.Parse(Text);
-        if (model.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return;
-        string? now = node.Parameters.FirstOrDefault(p => p.Name == parameter)?.Value;
+        if (model.Blocks.FirstOrDefault(b => b.Name == block) is not { } written) return;
+        BlockNode node = CurveCalls.Seen(written, model);   // from ample 4 a spaced curve (auto (1:0)) is shown as the curve it is, and written back as auto(...)
+        string? now = CurveTargets.Written(node, parameter);
         if (now is not null && Ample.Audio.Engine.Fades.Is(now))
         {
             EditFade(block, parameter);   // a fade has its own editor
@@ -22,7 +23,8 @@ public sealed partial class SongDocument
         }
 
         Dictionary<string, string> values = node.Parameters.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal);
-        int bars = Math.Max(16, model.Blocks.SelectMany(b => b.Parts).Select(p => p.At + p.Length - 1).DefaultIfEmpty(16).Max());
+        TemplateSpec? shape = ComponentTemplates.For(model, node, session.Spec);
+        int bars = node.Parts.Count > 0 ? CurveBars.Length(model, node) : Math.Max(16, model.Blocks.SelectMany(b => b.Parts).Select(p => p.At + p.Length - 1).DefaultIfEmpty(16).Max());
         bool fadeable = FadeModel.FadeableParameter(node.Type) == parameter;
         string? result = AutomationEditorWindow.Ask(
             Window.GetWindow(this),
@@ -31,10 +33,13 @@ public sealed partial class SongDocument
             parameter,
             now,
             values,
+            shape,
+            CurveTargets.ValueNow(shape, node, parameter),
             bars,
             fadeable,
             curve => PreviewWith(block, parameter, curve),
-            value => FuseChainHost.Preview(block, parameter, value.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            // a point of a curve that is dragged is no knob: a recording does not hear it
+            value => FuseChainHost.Shared?.PreviewValue(block, parameter, value.ToString(System.Globalization.CultureInfo.InvariantCulture)) ?? false,
             line => StatusChanged?.Invoke(line));
         if (result is null) return;
         if (result == "fade")
@@ -125,11 +130,51 @@ public sealed partial class SongDocument
     // the automatable parameters of a block, for the card menu
     private IEnumerable<(string Header, string Gesture, Action Run)> AutomationItems(BlockNode block)
     {
-        if (!AutomationModel.Automatable.TryGetValue(block.Type, out IReadOnlyDictionary<string, AutoRange>? names)) yield break;
-        foreach (string name in names.Keys)
+        IReadOnlyList<CurveTarget> targets = [.. AutomationModel.Targets(ComponentTemplates.For(Parsed, block, session.Spec)).Where(t =>
+            !MixChannels.Has(block.Type) || MixChannels.Shown(block, t.Name))];
+        if (targets.Count > 3)
         {
-            string parameter = name;
-            yield return ($"Automate {parameter}…", string.Empty, () => EditAutomation(block.Name, parameter));
+            yield return ("Automate…", string.Empty, () => ShowAutomationMenu(block.Name, targets, null));   // many: one line with a list of its own
+            yield break;
         }
+
+        foreach (CurveTarget target in targets) yield return ($"Automate {target.Name}…", string.Empty, () => EditAutomation(block.Name, target.Name));
+    }
+
+    /// <summary>Shows the parameters of a block that can follow a curve, those that have one checked; the ones that are read at each note stand under a line of their own.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="targets">The parameters.</param>
+    /// <param name="under">The control it belongs to, or null for the mouse.</param>
+    internal void ShowAutomationMenu(string block, IReadOnlyList<CurveTarget> targets, UIElement? under)
+    {
+        System.Windows.Controls.ContextMenu menu = new()
+        {
+            PlacementTarget = under ?? this,
+            Placement = under is null ? System.Windows.Controls.Primitives.PlacementMode.MousePoint : System.Windows.Controls.Primitives.PlacementMode.Bottom,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(menu, "Automate " + block);
+        BlockNode? node = Parsed?.Blocks.FirstOrDefault(b => b.Name == block);
+        bool late = false;
+        foreach (CurveTarget target in targets)
+        {
+            if (!late && (target.Reads is "note" or "phrase"))
+            {
+                late = true;
+                menu.Items.Add(new System.Windows.Controls.Separator());
+                menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "Read at each note", IsEnabled = false });
+            }
+
+            System.Windows.Controls.MenuItem item = new()
+            {
+                Header = target.Name + "…",
+                IsChecked = AutomationModel.IsAutomation(CurveCalls.Canonical(node?.Parameters.LastOrDefault(p => p.Name == target.Name)?.Value ?? string.Empty)),
+                ToolTip = target.Reads is "note" or "phrase" ? "The value is read when a note begins: it does not move inside a long note" : null,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(item, "Automate " + target.Name);
+            item.Click += (_, _) => Dispatcher.BeginInvoke(new Action(() => EditAutomation(block, target.Name)));
+            menu.Items.Add(item);
+        }
+
+        menu.IsOpen = true;
     }
 }

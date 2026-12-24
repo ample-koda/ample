@@ -15,10 +15,11 @@ add('offline', 'Previews from a browser render when you stop moving; method reps
 T['delay-llama'] = ['live', ''];
 T['mda-epiano'] = ['live', ''];   // live notes from the engine of the build in a worklet (epiano-live.js); the build preview renders it too
 T['mda-dx10'] = ['live', ''];   // the same (dx10-live.js)
+T.opl = ['live', ''];   // the same (opl-live.js)
 add('offline', 'Plays from a render of the built sources; live moves are planned.', 'meter normalize');
 add('buffer', 'An edit of the decoded take; heard after a short re-render, live moves are planned.', 'cut fade shift join crossfade reverse splitter trim silence rewind scratch');
 add('source', 'A source: it plays the take it makes, there is nothing to move live.', 'import-audio import-amplet ambience click drum-voice');
-add('offline', 'A voice that plays from a browser render; live notes are planned.', 'synth bass piano sampler drums guitar sequencer macro');
+add('offline', 'A voice that plays from a browser render; live notes are planned.', 'synth bass piano sampler drums guitar sequencer tracker macro');
 // modal: the piano roll and the keyboard play it live (modal-worklet.mjs, the module of the build); a range still previews from a browser render
 T.modal = ['live', ''];
 add('midi', 'Changes notes; you hear it through the instrument after it.', 'transpose chord quantize midi-humanize arpeggiator strum marbles midi-clip');
@@ -48,6 +49,6 @@ export const whyNotLive = (id) => (T[id] || ['unknown', ''])[1];
 // Blocks that play live but whose window has its own preview path (the parametric EQ draws and plays itself, Delay Llama and the mda ePiano have
 // their own live engine), and blocks without a live graph
 // that the Advanced window still previews from a browser render of the input (denoise, and the master with its limiter and meter).
-const OWN_PREVIEW = new Set(['peq', 'delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'mda-piano']), RENDERED_LOCALLY = new Set(['denoise', 'master']);
+const OWN_PREVIEW = new Set(['peq', 'delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'mda-piano', 'opl']), RENDERED_LOCALLY = new Set(['denoise', 'master']);
 /** Whether the Advanced window previews this block in the browser on the take that feeds it (replaces the hard-coded set of the window, local-preview chunk 8.4). */
 export const hasLocalPreview = (id) => (liveClassOf(id) === 'live' && !OWN_PREVIEW.has(id)) || RENDERED_LOCALLY.has(id);

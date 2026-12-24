@@ -1,0 +1,88 @@
+1  comment:# every kind of token of a song ~95
+2  keyword:composition text:"every token" punctuation:{ ampleWord:ample number:4 keyword:takes keyword:tempo number:92.5 keyword:meter number:7 operator:/ number:8 keyword:master-seed number:424242 keyword:strict keyword:on punctuation:}
+3  keyword:features punctuation:{ parameter:quality keyword:on parameter:assist keyword:diff punctuation:}
+4  keyword:settings punctuation:{ parameter:pulse punctuation:. parameter:mode text:exact parameter:pulse punctuation:. parameter:buffer number:500 punctuation:}
+5  keyword:lint punctuation:{ parameter:L001 keyword:off parameter:L005 keyword:warning punctuation:}
+6  definition:import text:"lib/loops.amplec" operatorWord:as name:loops
+8  comment:/* a block comment
+9  comment:   over two lines with a # and a~42
+10  comment:/** Doc comment. @param n the no~38
+11  definition:type type:Mode operator:= type:Notes operator:| type:Int
+12  definition:error type:Broken operatorWord:extends type:Error punctuation:{ type:Int name:bar punctuation:}
+13  definition:let declaration:root operator:= constant:D#3
+14  definition:let declaration:gate operator:= number:0.5 unit:beat
+15  definition:dynamic definition:helper helperDeclaration:now punctuation:( type:Int name:hour operator:= number:3 punctuation:) operator:-> type:Int punctuation:{ function:currentTime punctuation:( punctuation:) punctuation:. property:hour operator:+ name:hour punctuation:}
+17  definition:helper helperDeclaration:riff punctuation:( type:Notes name:source punctuation:, type:Int name:copies operator:= number:2 punctuation:) operator:-> type:Notes punctuation:{
+18  comment:# comment after code
+19  definition:var declaration:i operator:= number:0
+20  control:while name:i operator:< name:copies control:max number:8 control:stop punctuation:{
+21  name:i operator:= name:i operator:+ number:1
+22 x20  punctuation:}
+23  control:if punctuation:( name:copies operator:> number:1 operator:&& literal:true punctuation:) punctuation:{
+24  control:for name:n control:in number:0 operator:.. name:copies punctuation:{
+25  control:emit name:source operator:|> function:transpose punctuation:( number:+12 punctuation:) operator:|> function:shift punctuation:( name:n operator:* number:1 unit:bar punctuation:) comment:# C#4 is a note, this is a comme~34
+27  punctuation:} control:else punctuation:{
+28  keyword:fail punctuation:( text:"no copies" punctuation:, parameter:hint operator:= text:"write 2" punctuation:)
+30  control:try punctuation:{ keyword:require punctuation:( name:copies operator:!= number:0 punctuation:, text:"zero" punctuation:) punctuation:} control:catch punctuation:( type:Error name:e punctuation:) punctuation:{ keyword:log punctuation:( name:e punctuation:. property:message punctuation:, parameter:level operator:= number:1 punctuation:) punctuation:} control:finally punctuation:{ +3 120046a6
+31  definition:let declaration:r operator:= punctuation:{ name:a punctuation:: number:1 punctuation:, text:"b" punctuation:: punctuation:[ number:1 punctuation:, number:2.5 punctuation:, number:-3 punctuation:] punctuation:}
+32  definition:let declaration:v operator:= operatorWord:bake helper:riff2 punctuation:( name:r punctuation:. property:a punctuation:) operatorWord:as number:3 punctuation:@ version:abc operatorWord:override
+33  definition:let declaration:q operator:= name:copies operatorWord:is type:Int operator:? number:1 punctuation:: number:0
+34  control:return name:source operatorWord:as type:Notes
+37  blockType:midi-clip name:tune keyword:at number:1 keyword:for number:4 punctuation:, number:9 keyword:for keyword:auto keyword:as text:"again" punctuation:{
+38  parameter:key constant:D# constant:minor
+39  parameter:random-stream name:walk function:stable punctuation:( text:"walk" punctuation:)
+40  parameter:notes function:walk punctuation:( constant:D# punctuation:, constant:phrygian punctuation:, parameter:steps operator:= number:8 punctuation:, parameter:step operator:= number:0.25 unit:beat punctuation:) operator:|> function:merge punctuation:( helper:riff punctuation:( punctuation:[ constant:C4 punctuation:, constant:F#2 punctuation:, constant:Bb3 punctuation:] punctuation:, parameter:copies +4 efc9938a
+41  operator:|> function:bars punctuation:( number:1 operator:..= number:4 punctuation:)
+42  operator:|> function:strum punctuation:( number:12 unit:ms punctuation:, parameter:ties operator:= name:restrike punctuation:)
+43  operator:|> operatorWord:bake name:take1 punctuation:{
+44  name:notes number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:60 punctuation:: number:100 punctuation:; parameter:tie operator:= number:1
+47  blockType:midi-clip name:fields punctuation:{
+48  parameter:notes punctuation:{
+49  parameter:note constant:A2 parameter:at number:1 punctuation:: number:0 parameter:len number:1 parameter:vel number:100
+52  blockType:drums name:beats keyword:bake keyword:lock punctuation:{
+53  parameter:kit
+54  parameter:level number:-3.5 unit:dB punctuation:; parameter:swing number:55 unit:%
+55  parameter:pattern punctuation:{
+56  parameter:kick text:X...x... operator:| text:x7..r3x?50 parameter:level number:-2 unit:dB parameter:pan number:10 unit:%
+57  parameter:hat text:x.x.x.x. punctuation:; parameter:snare text:....X... parameter:muted
+59  parameter:pattern parameter:kick punctuation:: text:X.....x. parameter:snare punctuation:: text:....x...
+60  parameter:pattern text:x...b...f...r...
+62  blockType:synth text:"lead synth" version:pinned@2.1 keyword:at number:1 keyword:for number:8 keyword:freeze keyword:seeds punctuation:{
+63  parameter:osc number:1 punctuation:{ parameter:wave parameter:level number:-6 unit:dB punctuation:}
+64  parameter:osc number:2 punctuation:{ parameter:wave parameter:unison punctuation:{ parameter:voices number:5 parameter:blend number:60 unit:% punctuation:} parameter:level number:2 punctuation:}
+65  parameter:mod number:1 punctuation:{ parameter:from parameter:to punctuation:. punctuation:. parameter:amount number:40 unit:% punctuation:}
+66  parameter:env punctuation:{
+67  parameter:attack number:5 unit:ms
+68  parameter:release number:200 unit:ms
+70  parameter:gain function:auto punctuation:( number:1 punctuation:: number:0 punctuation:, number:5 punctuation:: number:-6 punctuation:, number:9 punctuation:: number:0 punctuation:)
+71  parameter:cutoff number:110 unit:Hz operator:+ number:1100 operator:* name:level punctuation:. property:level
+72  parameter:tail number:1 unit:bar
+73  parameter:size keyword:default
+74  keyword:from name:tune punctuation:. property:notes operator:-> port:notes
+75  keyword:from text:"lead synth" punctuation:. property:audio operator:-> port:sidechain keyword:disabled
+77  blockType:meter name:level punctuation:{
+78  keyword:from name:beats punctuation:. property:audio operator:-> port:audio
+80  blockType:koda.techno.loopBars punctuation:@ version:^1.2 name:loop keyword:at number:1 keyword:for number:8 punctuation:{
+81  parameter:times number:8
+82  operator:/ operator:/
+83  keyword:from name:tune punctuation:. property:notes operator:-> port:source
+85  blockType:sequencer name:seq keyword:disabled punctuation:{
+86  parameter:sequence punctuation:{
+87  parameter:a punctuation:: text:x..x
+90  blockType:master name:out punctuation:{
+91  parameter:type
+92  parameter:version number:2
+93  keyword:from name:loop punctuation:. property:audio operator:-> port:audio
+95  keyword:use blockType:grooves/shuffle punctuation:@ version:1.0 keyword:as name:intro punctuation:{
+96  parameter:amount number:3
+98  keyword:layout name:beats number:120 number:-40
+99  keyword:view punctuation:{
+100  keyword:section text:"Drop" keyword:at number:33 keyword:for number:32
+101  keyword:group name:rhythm punctuation:{
+102  keyword:title text:"Rhythm"
+103  keyword:member name:beats
+104  keyword:x number:20
+106  keyword:size name:beats number:2
+107  keyword:pin name:beats
+108  keyword:line name:beats text:"Low end"
+109  keyword:order name:beats name:out

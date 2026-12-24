@@ -80,6 +80,7 @@ public sealed class PulseMeasuredTests
     [InlineData("normalize", 3, "")]
     [InlineData("normalize", 3, "  mode loudness\n  loudness -20\n")]
     [InlineData("denoise", 3, "")]
+    [Trait("Speed", "Slow")]
     public async Task The_planner_gives_the_take_of_Build_for_a_normalize_and_a_denoise(string type, int version, string extra)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

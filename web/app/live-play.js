@@ -8,6 +8,7 @@ import { rollPosition } from '../lib/roll-transport.mjs';
 import { PLAYBACK_LEVEL } from '../lib/clientside-note-preview.mjs';
 import { playbackOutput } from './playback-volume.js';
 import { getContext, resumeOnGesture, armGestureResume } from '../lib/audio-engine.mjs';
+import { liveExpression } from './live-expression.js';
 
 const AHEAD = 0.4;      // seconds scheduled in front of the clock
 const TICK = 80;        // milliseconds between two scheduling rounds
@@ -44,6 +45,7 @@ function playTone(ctx, out, e, at) {
   for (const w of v.waves) {
     const osc = ctx.createOscillator(), g = ctx.createGain();
     osc.type = w.type; osc.frequency.value = hz(e.pitch) * (w.ratio || 1); osc.detune.value = w.detune || 0;
+    if (e.live) liveExpression(ctx).follow(osc.detune, osc);
     g.gain.value = w.gain;
     osc.connect(g).connect(filter);
     osc.start(at); osc.stop(stop);
@@ -83,11 +85,13 @@ function playDrum(ctx, out, e, at) {
 }
 
 /**
- * Starts live playback. `rows()` gives the merged notes now (called every round, so edits are heard), `bpm()` and `ppq` the timing (`tempoChanges()`, optional, gives [{ beat, bpm }] for a song whose tempo changes; the notes are then placed with the tempo map), `instrument()` the
+ * Starts live playback. `rows()` gives the merged notes now (called every round, so edits are heard), `bpm()` and `ppq` the timing.
+ * `clock()` (optional) gives the clock of a clip in a song whose tempo changes (clipClock in song-time.js); `tempoChanges()` (optional) gives [{ beat, bpm }]
+ * for a song whose tempo changes: the notes are then placed with the tempo map. `instrument()` gives the
  * program and channel the notes use when they have none, `from` the start in seconds. At `loop` the position returns to `loopStart`, independently of `from`.
  * Returns { stop, time() }: time() is the position in the song in seconds (for the playhead). onStop is called once when it ends.
  */
-export function startLive({ rows, bpm, tempoChanges = null, ppq, instrument, from = 0, loop = 0, loopStart = 0, end: clipEnd = Infinity, renderEvent, onStop = () => {} }) {
+export function startLive({ rows, bpm, tempoChanges = null, clock = null, ppq, instrument, from = 0, loop = 0, loopStart = 0, end: clipEnd = Infinity, renderEvent, onStop = () => {} }) {
   const ctx = audio();
   ctx.resume();
   const master = ctx.createDynamicsCompressor();
@@ -108,7 +112,7 @@ export function startLive({ rows, bpm, tempoChanges = null, ppq, instrument, fro
       const lapEnd = span > 0 ? loopStart + (lap + 1) * span : clipEnd;
       const end = Math.min(u1, lapEnd);
       if (end <= u0) break;
-      const tempoNow = tempoChanges ? tempoMap(tempoChanges(), bpm()) : null;
+      const tempoNow = clock?.() ?? (tempoChanges ? tempoMap(tempoChanges(), bpm()) : null);
       const sustained = u0 === from || (span > 0 && Math.abs(u0 - lap * span - loopStart) < 1e-6);
       const windowOptions = { ppq, bpm: bpm(), from: u0 - lap * span, to: end - lap * span, program, channel, map: tempoNow, sustained };
       for (const e of eventsInWindow(rows(), windowOptions)) {

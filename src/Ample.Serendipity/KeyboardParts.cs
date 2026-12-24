@@ -14,6 +14,7 @@ namespace Ample.Serendipity;
 public sealed class KeysSurface : FrameworkElement
 {
     private readonly HashSet<int> lit = [];
+    private readonly KeysInk ink = new();
     private int? held;
     private bool[]? scale;
     private int root;
@@ -24,6 +25,9 @@ public sealed class KeysSurface : FrameworkElement
         AutomationProperties.SetName(this, "Keys");
         MinHeight = 60;
         ClipToBounds = true;
+        Focusable = true;
+        FocusVisualStyle = null;
+        IsKeyboardFocusedChanged += (_, _) => InvalidateVisual();
     }
 
     /// <summary>A key was pressed: its pitch and where it was hit (0 at the top, 1 at the bottom).</summary>
@@ -67,29 +71,59 @@ public sealed class KeysSurface : FrameworkElement
         InvalidateVisual();
     }
 
+    private IReadOnlyDictionary<int, KeyCap> caps = new Dictionary<int, KeyCap>();
+
+    /// <summary>Gets or sets the letters of the computer keyboard on the keys, by pitch; none while they do not play.</summary>
+    internal IReadOnlyDictionary<int, KeyCap> Caps
+    {
+        get => caps;
+        set
+        {
+            if (value.Count == caps.Count && value.All(c => caps.TryGetValue(c.Key, out KeyCap had) && had == c.Value)) return;
+            caps = value;
+            InvalidateVisual();
+        }
+    }
+
     /// <summary>Gets a value indicating whether a key is lit.</summary>
     /// <param name="pitch">The pitch.</param>
     /// <returns>True when lit.</returns>
     public bool IsLit(int pitch) => lit.Contains(pitch);
+
+    /// <summary>Whether a key sounds that is not shown.</summary>
+    /// <param name="low">True for one below the range, false for one above it.</param>
+    /// <returns>True when one does.</returns>
+    public bool SoundsBeside(bool low)
+    {
+        foreach (int p in lit)
+        {
+            if (low ? p < First : p > Last) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Gets what the keys are painted with (a test).</summary>
+    internal KeysInk Ink => ink;
 
     /// <summary>The key under a point (a black key wins over the white key under it) and how far down it was hit, or null.</summary>
     /// <param name="at">The point.</param>
     /// <returns>The pitch and the fraction.</returns>
     public (int Pitch, double Fraction)? KeyAt(Point at)
     {
-        (IReadOnlyList<VirtualKey> keys, int whites) = VirtualKeys.Layout(First, Last);
+        (VirtualKey[] whiteKeys, VirtualKey[] blackKeys, int whites) = ink.KeysOf(First, Last);
         if (whites == 0 || ActualWidth <= 0 || ActualHeight <= 0 || at.Y < 0 || at.Y > ActualHeight) return null;
         double width = ActualWidth / whites, blackHeight = ActualHeight * 0.62;
         if (at.Y <= blackHeight)
         {
-            foreach (VirtualKey key in keys.Where(k => k.Black))
+            foreach (VirtualKey key in blackKeys)
             {
                 double left = ((key.White + 1) * width) - (width * 0.3);
                 if (at.X >= left && at.X < left + (width * 0.6)) return (key.Pitch, at.Y / blackHeight);
             }
         }
 
-        foreach (VirtualKey key in keys.Where(k => !k.Black))
+        foreach (VirtualKey key in whiteKeys)
         {
             if (at.X >= key.White * width && at.X < (key.White + 1) * width) return (key.Pitch, at.Y / ActualHeight);
         }
@@ -109,41 +143,51 @@ public sealed class KeysSurface : FrameworkElement
     protected override void OnRender(DrawingContext drawingContext)
     {
         ArgumentNullException.ThrowIfNull(drawingContext);
-        (IReadOnlyList<VirtualKey> keys, int whites) = VirtualKeys.Layout(First, Last);
+        (VirtualKey[] whiteKeys, VirtualKey[] blackKeys, int whites) = ink.KeysOf(First, Last);
         if (whites == 0) return;
         double width = ActualWidth / whites, height = ActualHeight, blackHeight = height * 0.62;
         Brush accent = NeonParts.Brush(this, "Accent");
         Brush line = NeonParts.Brush(this, "Line");
-        Pen edge = new(line, 1);
-        Brush white = new SolidColorBrush(Color.FromRgb(0xEC, 0xEC, 0xF0));
-        Brush black = new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x22));
-        Brush name = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x60));
+        Pen edge = ink.LineOf(line);
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        Brush dim = new SolidColorBrush(Color.FromArgb(0x90, 0x30, 0x30, 0x38));
         void Mark(Rect r, int pitch)
         {
             if (scale is null) return;
             int pc = ((pitch % 12) + 12) % 12;
-            if (!scale[pc]) drawingContext.DrawRectangle(dim, null, r);
+            if (!scale[pc]) drawingContext.DrawRectangle(KeysInk.Dim, null, r);
             if (pc == root) drawingContext.DrawEllipse(accent, null, new Point(r.X + (r.Width / 2), r.Bottom - (r.Height * 0.3)), 3, 3);
         }
 
-        foreach (VirtualKey key in keys.Where(k => !k.Black))
+        void Cap(Rect r, int pitch, bool black, double bottom)
+        {
+            if (!caps.TryGetValue(pitch, out KeyCap cap)) return;
+            FormattedText letter = ink.CapOf(cap, black, dpi);
+            if (letter.Width <= r.Width && letter.Height + bottom <= r.Height) drawingContext.DrawText(letter, new Point(r.X + ((r.Width - letter.Width) / 2), r.Bottom - bottom - letter.Height));
+        }
+
+        foreach (VirtualKey key in whiteKeys)
         {
             Rect r = new(key.White * width, 0, width, height);
-            drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : white, edge, r, 3, 3);
+            drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : KeysInk.White, edge, r, 3, 3);
             Mark(r, key.Pitch);
+            Cap(r, key.Pitch, black: false, 20);   // above the name of the C
             if (key.Pitch % 12 != 0) continue;
-            FormattedText label = new(VirtualKeys.PitchName(key.Pitch), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10, name, dpi);
+            FormattedText label = ink.NameOf(key.Pitch, dpi);
             drawingContext.DrawText(label, new Point(r.X + ((width - label.Width) / 2), height - label.Height - 4));
         }
 
-        foreach (VirtualKey key in keys.Where(k => k.Black))
+        foreach (VirtualKey key in blackKeys)
         {
             Rect r = new(((key.White + 1) * width) - (width * 0.3), 0, width * 0.6, blackHeight);
-            drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : black, edge, r, 2, 2);
+            drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : KeysInk.Black, edge, r, 2, 2);
             Mark(r, key.Pitch);
+            Cap(r, key.Pitch, black: true, 5);
         }
+
+        // a key that sounds beside the range: an arrow at that edge
+        if (SoundsBeside(low: true)) drawingContext.DrawGeometry(accent, KeysInk.BlackLine, ink.ArrowOf(low: true, RenderSize));
+        if (SoundsBeside(low: false)) drawingContext.DrawGeometry(accent, KeysInk.BlackLine, ink.ArrowOf(low: false, RenderSize));
+        if (IsKeyboardFocused) drawingContext.DrawRectangle(null, ink.LineOf(NeonParts.Brush(this, "FocusLine")), new Rect(0.5, 0.5, Math.Max(0, ActualWidth - 1), Math.Max(0, height - 1)));
     }
 
     /// <inheritdoc/>
@@ -193,7 +237,11 @@ public sealed class KeysSurface : FrameworkElement
 /// <summary>The thin bar under the keys (the web's <c>vkb-scroll</c>): the track is the whole range of notes, the handle is what is shown; drag it, or click the track to jump there.</summary>
 public sealed class KeysOverview : FrameworkElement
 {
+    private const double Grip = 6;   // the ends of the handle: dragged, they show more or fewer keys
+
+    private readonly KeysInk ink = new();
     private double dragFrom = double.NaN;
+    private int end;   // -1 the left end, 1 the right end, 0 the whole handle
     private (int First, int Last) dragRange;
 
     /// <summary>Initializes a new instance of the <see cref="KeysOverview"/> class.</summary>
@@ -201,11 +249,14 @@ public sealed class KeysOverview : FrameworkElement
     {
         Height = 12;
         AutomationProperties.SetName(this, "Which keys are shown");
-        ToolTip = "Drag to scroll the keys; click the bar to jump there";
+        ToolTip = "Drag to move the keys, drag an end for more or fewer keys";
     }
 
     /// <summary>Another range is asked for (the same number of keys).</summary>
     public event Action<int, int>? RangeRequested;
+
+    /// <summary>More or fewer keys are asked for.</summary>
+    public event Action<int, int>? ZoomRequested;
 
     /// <summary>Gets the first pitch shown.</summary>
     public int First { get; private set; }
@@ -230,7 +281,7 @@ public sealed class KeysOverview : FrameworkElement
         ArgumentNullException.ThrowIfNull(drawingContext);
         double w = ActualWidth, h = ActualHeight;
         drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Field"), null, new Rect(0, 2, w, h - 4), 3, 3);
-        Pen tick = new(NeonParts.Brush(this, "Line"), 1);
+        Pen tick = ink.LineOf(NeonParts.Brush(this, "Line"));
         for (int c = 12; c < 128; c += 12) drawingContext.DrawLine(tick, new Point(c / 128.0 * w, 3), new Point(c / 128.0 * w, h - 3));
         Rect handle = new(First / 128.0 * w, 1, Math.Max(4, (Last - First + 1) / 128.0 * w), h - 2);
         drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Accent"), null, handle, 3, 3);
@@ -244,7 +295,9 @@ public sealed class KeysOverview : FrameworkElement
         double x = e.GetPosition(this).X, w = Math.Max(1, ActualWidth);
         int pitch = (int)Math.Round(x / w * 128);
         e.Handled = true;
-        if (pitch < First || pitch > Last)
+        double left = First / 128.0 * w, right = (Last + 1) / 128.0 * w;
+        end = Math.Abs(x - left) <= Grip ? -1 : Math.Abs(x - right) <= Grip ? 1 : 0;
+        if (end == 0 && (pitch < First || pitch > Last))
         {
             (int a, int b) = VirtualKeys.MoveRange(First, Last, pitch - ((First + Last) / 2));
             RangeRequested?.Invoke(a, b);
@@ -263,6 +316,13 @@ public sealed class KeysOverview : FrameworkElement
         base.OnMouseMove(e);
         if (double.IsNaN(dragFrom) || !IsMouseCaptured) return;
         int delta = (int)Math.Round((e.GetPosition(this).X - dragFrom) / Math.Max(1, ActualWidth) * 128);
+        if (end != 0)
+        {
+            (int first, int last) = end < 0 ? (Math.Min(dragRange.First + delta, dragRange.Last - 7), dragRange.Last) : (dragRange.First, Math.Max(dragRange.Last + delta, dragRange.First + 7));
+            if (first != First || last != Last) ZoomRequested?.Invoke(first, last);
+            return;
+        }
+
         (int a, int b) = VirtualKeys.MoveRange(dragRange.First, dragRange.Last, delta);
         if (a != First || b != Last) RangeRequested?.Invoke(a, b);
     }
@@ -279,6 +339,8 @@ public sealed class KeysOverview : FrameworkElement
 /// <summary>The pitch wheel beside the keys (the web's <c>createBendStrip</c>): drag the handle up or down, it springs back to the middle when it is let go.</summary>
 public sealed class BendWheel : FrameworkElement
 {
+    private readonly KeysInk ink = new();
+
     /// <summary>Initializes a new instance of the <see cref="BendWheel"/> class.</summary>
     public BendWheel()
     {
@@ -299,10 +361,11 @@ public sealed class BendWheel : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(drawingContext);
         double w = ActualWidth, h = ActualHeight;
-        drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Field"), new Pen(NeonParts.Brush(this, "Line"), 1), new Rect(0, 0, w, h), 4, 4);
-        drawingContext.DrawLine(new Pen(NeonParts.Brush(this, "Line"), 1), new Point(3, h / 2), new Point(w - 3, h / 2));
+        drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Field"), ink.LineOf(NeonParts.Brush(this, "Line")), new Rect(0, 0, w, h), 4, 4);
+        drawingContext.DrawLine(ink.LineOf(NeonParts.Brush(this, "Line")), new Point(3, h / 2), new Point(w - 3, h / 2));
         double y = (1 - ((Value + 1) / 2)) * h;
-        drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Accent"), null, new Rect(2, Math.Clamp(y - 5, 0, h - 10), w - 4, 10), 3, 3);
+        double grip = Math.Min(10, h);   // a low panel leaves less than the grip is high
+        if (w > 4) drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Accent"), null, new Rect(2, Math.Clamp(y - (grip / 2), 0, h - grip), w - 4, grip), 3, 3);
     }
 
     /// <inheritdoc/>
@@ -358,21 +421,25 @@ public sealed class BendWheel : FrameworkElement
 }
 
 /// <summary>
-/// The review strip of a take (the web's <c>jam-take-review.js</c>): the notes of the take over its bars, and a range of bars chosen by dragging over it; the
-/// window keeps the chosen bars (or the whole take) as notes of the clip.
+/// The review strip of a take (the web's <c>jam-take-review.js</c>): the notes of the take over its bars and beats, and a range of bars chosen by dragging over it,
+/// or with the left and right keys (Shift makes it longer or shorter). The panel keeps the chosen bars.
 /// </summary>
 public sealed class TakeStrip : FrameworkElement
 {
     private IReadOnlyList<ToolNote> notes = [];
     private double beatsPerBar = 4;
     private int anchor = -1;
+    private int firstBar = 1;
 
     /// <summary>Initializes a new instance of the <see cref="TakeStrip"/> class.</summary>
     public TakeStrip()
     {
-        Height = 36;
+        MinHeight = 44;
+        Focusable = true;
+        FocusVisualStyle = null;
         AutomationProperties.SetName(this, "Take");
         ToolTip = "Drag over the bars to keep only those";
+        IsKeyboardFocusedChanged += (_, _) => InvalidateVisual();
     }
 
     /// <summary>The chosen bars changed.</summary>
@@ -387,14 +454,29 @@ public sealed class TakeStrip : FrameworkElement
     /// <summary>Gets the bar after the last chosen one.</summary>
     public int To { get; private set; } = 1;
 
+    /// <summary>Gets the chosen bars as a person reads them: "bars 1 to 4 of 6"; for a take in the song, with the bars of the song: "bars 9 to 12, 4 of 6".</summary>
+    public string Chosen
+    {
+        get
+        {
+            int count = To - From, first = From + firstBar;
+            if (count == Bars) return Bars == 1 ? "1 bar" : $"{Bars} bars";
+            string which = count == 1 ? $"bar {first}" : $"bars {first} to {first + count - 1}";
+            return firstBar == 1 ? $"{which} of {Bars}" : $"{which}, {count} of {Bars}";
+        }
+    }
+
     /// <summary>Shows a take with every bar chosen.</summary>
     /// <param name="take">The notes in beats.</param>
     /// <param name="barBeats">The beats of a bar.</param>
-    public void Show(IReadOnlyList<ToolNote> take, double barBeats)
+    /// <param name="first">The number of the first bar.</param>
+    /// <param name="atLeast">The bars it has at least: a knob can be turned after the last note.</param>
+    public void Show(IReadOnlyList<ToolNote> take, double barBeats, int first = 1, int atLeast = 1)
     {
+        firstBar = first;
         notes = take ?? [];
         beatsPerBar = barBeats > 0 ? barBeats : 4;
-        Bars = VirtualKeys.TakeBars(notes, beatsPerBar);
+        Bars = Math.Max(atLeast, VirtualKeys.TakeBars(notes, beatsPerBar));
         Choose(0, Bars);
     }
 
@@ -405,7 +487,7 @@ public sealed class TakeStrip : FrameworkElement
     {
         From = Math.Clamp(Math.Min(from, to), 0, Bars - 1);
         To = Math.Clamp(Math.Max(from, to), From + 1, Bars);
-        AutomationProperties.SetItemStatus(this, $"bars {From + 1} to {To} of {Bars}");
+        AutomationProperties.SetItemStatus(this, Chosen);
         InvalidateVisual();
         SelectionChanged?.Invoke();
     }
@@ -419,14 +501,34 @@ public sealed class TakeStrip : FrameworkElement
         Brush chosen = NeonParts.Brush(this, "Selection");
         drawingContext.DrawRectangle(chosen, null, new Rect(From * barWidth, 0, (To - From) * barWidth, h));
         Pen line = new(NeonParts.Brush(this, "Line"), 1);
-        for (int b = 1; b < Bars; b++) drawingContext.DrawLine(line, new Point(b * barWidth, 0), new Point(b * barWidth, h));
+        Brush words = NeonParts.Brush(this, "Muted");
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip, free = 0;
+        FormattedText Number(int bar) => new(
+            (bar + firstBar).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10, words, dpi);
+        double top = Math.Ceiling(Number(0).Height) + 1;
+        for (int b = 0; b < Bars; b++)
+        {
+            if (b > 0) drawingContext.DrawLine(line, new Point(b * barWidth, 0), new Point(b * barWidth, h));
+            for (int beat = 1; barWidth / beatsPerBar >= 6 && beat < beatsPerBar; beat++)
+            {
+                double x = (b + (beat / beatsPerBar)) * barWidth;
+                drawingContext.DrawLine(line, new Point(x, top - 4), new Point(x, top));
+            }
+
+            FormattedText number = Number(b);
+            if (b * barWidth < free || ((b * barWidth) + number.Width + 3 > w && b > 0)) continue;   // no room: the next bar that has it
+            drawingContext.DrawText(number, new Point((b * barWidth) + 3, 0));
+            free = (b * barWidth) + number.Width + 9;
+        }
+
+        if (IsKeyboardFocused) drawingContext.DrawRectangle(null, new Pen(NeonParts.Brush(this, "FocusLine"), 1), new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)));
         if (notes.Count == 0) return;
         int low = notes.Min(n => n.Pitch), high = Math.Max(low + 1, notes.Max(n => n.Pitch));
         double total = Bars * beatsPerBar;
         Brush mark = NeonParts.Brush(this, "Accent");
         foreach (ToolNote n in notes)
         {
-            double y = (1 - ((n.Pitch - low) / (double)(high - low))) * (h - 6);
+            double y = top + ((1 - ((n.Pitch - low) / (double)(high - low))) * Math.Max(0, h - top - 5));
             drawingContext.DrawRectangle(mark, null, new Rect(n.Start / total * w, y + 1, Math.Max(2, n.Length / total * w), 3));
         }
     }
@@ -437,6 +539,7 @@ public sealed class TakeStrip : FrameworkElement
         ArgumentNullException.ThrowIfNull(e);
         base.OnMouseLeftButtonDown(e);
         anchor = VirtualKeys.BarAt(e.GetPosition(this).X, ActualWidth, Bars);
+        Focus();
         CaptureMouse();
         Choose(anchor, anchor + 1);
         e.Handled = true;
@@ -458,5 +561,26 @@ public sealed class TakeStrip : FrameworkElement
         base.OnMouseLeftButtonUp(e);
         anchor = -1;
         ReleaseMouseCapture();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        base.OnKeyDown(e);
+        ModifierKeys held = Keyboard.Modifiers;
+        if (e.Handled || held is not (ModifierKeys.None or ModifierKeys.Shift or ModifierKeys.Control)) return;
+        (int, int)? next = e.Key switch
+        {
+            Key.Left when held == ModifierKeys.Shift => (From, To - 1),
+            Key.Right when held == ModifierKeys.Shift => (From, To + 1),
+            Key.Left when held == ModifierKeys.None => (Math.Max(0, From - 1), Math.Max(0, From - 1) + (To - From)),
+            Key.Right when held == ModifierKeys.None => (Math.Min(Bars, To + 1) - (To - From), Math.Min(Bars, To + 1)),
+            Key.A when held == ModifierKeys.Control => (0, Bars),
+            _ => null,
+        };
+        if (next is not { } chosen) return;
+        e.Handled = true;
+        Choose(chosen.Item1, Math.Max(chosen.Item1 + 1, chosen.Item2));
     }
 }

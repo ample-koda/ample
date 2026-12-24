@@ -3,13 +3,14 @@
 import { wavetableFromSamples } from './voice-oscillators.mjs';
 import { AmpleError } from './voice-synth-patch.mjs';
 import { requireMath } from './sample-math.mjs';
+import { tuningOfBytes } from './voice-tuning.mjs';
 
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 
-/** The paths a patch reads: the wavetables and samples of its oscillators and operators. files is the files part of readSynthPatch. */
+/** The paths a patch reads: the wavetables and samples of its oscillators and operators and its Scala tuning. files is the files part of readSynthPatch. */
 export function synthFileNames(files) {
   const values = (m) => Object.values(m ?? {});
-  return [...new Set([...values(files.tables), ...values(files.samples), ...values(files.operatorTables), ...values(files.operatorSamples)])];
+  return [...new Set([...values(files.tables), ...values(files.samples), ...values(files.operatorTables), ...values(files.operatorSamples), files.tuning].filter(Boolean))];
 }
 
 /**
@@ -56,7 +57,8 @@ export function decodeSynthSampleFile(bytes, name = 'the file', block = 'the blo
   return { frames: out, rate: rate > 2147483647 ? 0 : rate };
 }
 
-/** The tables (by name), the oscillator samples and the operator samples (by index) of the files of a patch, ready for renderSynth; the tables made in M (#2515). */
+/** The tables (by name), the oscillator samples and the operator samples (by index) and the tuning (cents per key, or null) of the files of a patch, ready for
+ * renderSynth; the tables made in M (#2515). */
 export function loadedSynthFiles(files, bytes, block, M) {
   requireMath(M);
   block ??= 'the block';
@@ -69,5 +71,5 @@ export function loadedSynthFiles(files, bytes, block, M) {
   for (const name of [...Object.values(files.tables ?? {}), ...Object.values(files.operatorTables ?? {})]) tables[name] ??= wavetableFromSamples(get(name).frames, M);
   for (const [i, name] of Object.entries(files.samples ?? {})) samples[i] = get(name);
   for (const [i, name] of Object.entries(files.operatorSamples ?? {})) operatorSamples[i] = get(name);
-  return { tables, samples, operatorSamples };
+  return { tables, samples, operatorSamples, tuning: tuningOfBytes(block, files.tuning, bytes?.[files.tuning], files.tuningRoot ?? 60) };
 }

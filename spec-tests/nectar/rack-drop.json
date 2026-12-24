@@ -1,0 +1,13 @@
+{
+  "about": "What a sound becomes that is dropped on the channel rack of a song: rack-model.test.mjs (rackDrop) and ChannelRackTests (ChannelRackSong.DropOf). rows: kind, type of the block, block, name; on: the row under the mouse, -1 for the empty place.",
+  "cases": [
+    { "name": "a drum channel plays the file", "rows": [["block", "sequencer", "sq", "sq"], ["channel", "sequencer", "sq", "kick", "drum"]], "on": 1, "path": "samples/a.wav", "kind": "replace", "block": "sq" },
+    { "name": "a channel of notes has no file: a new channel beside it", "rows": [["block", "sequencer", "sq", "sq"], ["channel", "sequencer", "sq", "lead", "notes"]], "on": 1, "path": "samples/a.wav", "kind": "add", "block": "sq" },
+    { "name": "a voice of a drum kit plays the file", "rows": [["block", "drums", "beat", "beat"], ["voice", "drums", "beat", "kick"]], "on": 1, "path": "samples/a.wav", "kind": "replace", "block": "beat" },
+    { "name": "a voice cannot play a sound of a pack", "rows": [["block", "drums", "beat", "beat"], ["voice", "drums", "beat", "kick"]], "on": 1, "path": "pack:free/kit/kick.wav", "why": true },
+    { "name": "the empty place: the first sequencer of the song", "rows": [["block", "drums", "beat", "beat"], ["block", "sequencer", "one", "one"], ["block", "sequencer", "two", "two"]], "on": -1, "path": "samples/a.wav", "kind": "add", "block": "one" },
+    { "name": "the sequencer under the mouse", "rows": [["block", "sequencer", "one", "one"], ["block", "sequencer", "two", "two"]], "on": 1, "path": "pack:free/kit/kick.wav", "kind": "add", "block": "two" },
+    { "name": "a song without a sequencer gets one", "rows": [["block", "drums", "beat", "beat"], ["notes", "synth", "pad", "pad"]], "on": 1, "path": "samples/a.wav", "kind": "add", "block": null },
+    { "name": "an empty rack", "rows": [], "on": -1, "path": "samples/a.wav", "kind": "add", "block": null }
+  ]
+}

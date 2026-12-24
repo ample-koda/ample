@@ -20,6 +20,7 @@ public sealed class PrivateFolderTests
     [InlineData("sub\\..\\.ample\\project.json")]
     [InlineData(".AMPLE/project.json")]
     [InlineData(".ample//project.json")]
+    [Trait("Speed", "Slow")]
     public async Task The_text_file_api_never_reads_or_writes_the_private_folder(string path)
     {
         string server = Path.Combine(Path.GetTempPath(), "ample-priv-" + Guid.NewGuid().ToString("N"));
@@ -61,6 +62,15 @@ public sealed class PrivateFolderTests
     [InlineData(".Ample//x.json", true)]
     [InlineData("AMPLE~1/x.json", true)]
     [InlineData("a/../ample~12/x.json", true)]
+    [InlineData(".ample./x.json", true)]
+    [InlineData(".ample /x.json", true)]
+    [InlineData(".ample::$INDEX_ALLOCATION/x.json", true)]
+    [InlineData("AMPLE~1./x.json", true)]
+    [InlineData("AMPLE~1 /x.json", true)]
+    [InlineData("ample~2. ./x.json", true)]
+    [InlineData("AMPLE~1::$INDEX_ALLOCATION/x.json", true)]
+    [InlineData("AMPLE~.", false)]
+    [InlineData("AMPLE~1a.", false)]
     [InlineData("AMPLE~", false)]
     [InlineData("AMPLE~x", false)]
     [InlineData("AMPLE~1a", false)]
@@ -76,8 +86,33 @@ public sealed class PrivateFolderTests
     [Theory]
     [InlineData("AMPLE~1/auth.json")]
     [InlineData("songs/ample~2/x")]
+    [InlineData("AMPLE~1./auth.json")]
+    [InlineData("AMPLE~1 /auth.json")]
+    [InlineData("songs/ample~2. ./x")]
     public void The_short_windows_name_of_the_private_folder_is_not_a_project_path(string path) =>
         Assert.Equal("AMP5202", Assert.Throws<Ample.Core.Abstractions.AmpleException>(() => ProjectPath.Resolve(Path.GetTempPath(), path)).DiagnosticCode);
+
+    /// <summary>
+    /// Every spelling Windows opens the private folder by, for the name itself and for its short alias: the two checks give the same answer (finding 171).
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData(" ")]
+    [InlineData(". .")]
+    [InlineData("::$INDEX_ALLOCATION")]
+    public void The_name_and_the_short_name_are_known_with_every_ending(string ending)
+    {
+        foreach (string name in new[] { ".ample", ".AMPLE", "AMPLE~1", "ample~12" })
+        {
+            Assert.True(ProjectPath.IsPrivate(name + ending + "/x.json"), name + ending);
+            Assert.True(ProjectPath.IsPrivate("songs/" + name + ending + "/x.json", anyDepth: true), name + ending);
+        }
+
+        Assert.True(ProjectPath.IsShortAliasOfPrivate("AMPLE~1" + ending));
+        Assert.False(ProjectPath.IsShortAliasOfPrivate("AMPLE~1a" + ending));
+    }
 
     private static async Task<string> Try(Func<Task<string>> call)
     {

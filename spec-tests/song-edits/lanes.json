@@ -1,0 +1,323 @@
+{
+ "about": "Edits of the lanes of a sequencer block (the value of its lanes parameter). Format and runners: docs/song-edits.md.",
+ "cases": [
+  {
+   "name": "a channel goes into a lane",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 1,
+    "channel": "hat"
+   },
+   "text": [
+    "lane1=kick lane2=hat+lead lane4=all"
+   ],
+   "result": {
+    "text": [
+     "lane1=kick+hat lane2=hat+lead lane4=all"
+    ]
+   }
+  },
+  {
+   "name": "a channel leaves a lane",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 2,
+    "channel": "hat"
+   },
+   "text": [
+    "lane1=kick lane2=hat+lead lane4=all"
+   ],
+   "result": {
+    "text": [
+     "lane1=kick lane2=lead lane4=all"
+    ]
+   }
+  },
+  {
+   "name": "the last channel leaves a lane",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 1,
+    "channel": "kick"
+   },
+   "text": [
+    "lane1=kick lane2=hat+lead lane4=all"
+   ],
+   "result": {
+    "text": [
+     "lane2=hat+lead lane4=all"
+    ]
+   }
+  },
+  {
+   "name": "a channel leaves a lane of all channels",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 4,
+    "channel": "kick"
+   },
+   "text": [
+    "lane1=kick lane2=hat+lead lane4=all"
+   ],
+   "result": {
+    "text": [
+     "lane1=kick lane2=hat+lead lane4=hat+lead+sub"
+    ]
+   }
+  },
+  {
+   "name": "the first lane of a block",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 8,
+    "channel": "lead"
+   },
+   "text": "",
+   "result": {
+    "text": [
+     "lane8=lead"
+    ]
+   }
+  },
+  {
+   "name": "the last lane goes",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 3,
+    "channel": "kick"
+   },
+   "text": [
+    "\"lane3=kick\""
+   ],
+   "result": {
+    "text": ""
+   }
+  },
+  {
+   "name": "lanes written with commas in another order",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 1,
+    "channel": "sub"
+   },
+   "text": [
+    "\"lane4=hat, lane1=kick\""
+   ],
+   "result": {
+    "text": [
+     "lane4=hat, lane1=kick+sub"
+    ]
+   }
+  },
+  {
+   "name": "a lane that is none",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 9,
+    "channel": "kick"
+   },
+   "text": [
+    "lane1=kick lane2=hat+lead lane4=all"
+   ],
+   "result": {
+    "error": "There is no such lane: a block has lanes 1 to 8."
+   }
+  },
+  {
+   "name": "a channel leaves every lane",
+   "op": {
+    "type": "lanes.remove",
+    "channel": "lead"
+   },
+   "text": [
+    "lane1=kick lane2=hat+lead lane4=all"
+   ],
+   "result": {
+    "text": [
+     "lane1=kick lane2=hat lane4=all"
+    ]
+   }
+  },
+  {
+   "name": "a channel that is alone in its lane goes",
+   "op": {
+    "type": "lanes.remove",
+    "channel": "kick"
+   },
+   "text": [
+    "lane1=kick lane2=hat+lead lane4=all"
+   ],
+   "result": {
+    "text": [
+     "lane2=hat+lead lane4=all"
+    ]
+   }
+  },
+  {
+   "name": "a channel gets another name in every lane",
+   "op": {
+    "type": "lanes.rename",
+    "channel": "kick",
+    "to": "boom"
+   },
+   "text": [
+    "lane1=kick lane2=kick+hat"
+   ],
+   "result": {
+    "text": [
+     "lane1=boom lane2=boom+hat"
+    ]
+   }
+  },
+  {
+   "name": "a name that is not allowed in a lane",
+   "op": {
+    "type": "lanes.rename",
+    "channel": "kick",
+    "to": "a+b"
+   },
+   "text": [
+    "lane1=kick lane2=hat+lead lane4=all"
+   ],
+   "result": {
+    "error": "That name is not allowed."
+   }
+  },
+  {
+   "name": "untouched lines stay: another lane",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 2,
+    "channel": "hat"
+   },
+   "text": [
+    "lane4=all, lane1=kick,lane9=x"
+   ],
+   "result": {
+    "text": [
+     "lane2=hat lane4=all, lane1=kick,lane9=x"
+    ]
+   }
+  },
+  {
+   "name": "untouched lines stay: a rename",
+   "op": {
+    "type": "lanes.rename",
+    "channel": "kick",
+    "to": "boom"
+   },
+   "text": [
+    "lane4=hat,  lane1=kick+sub"
+   ],
+   "result": {
+    "text": [
+     "lane4=hat,  lane1=boom+sub"
+    ]
+   }
+  },
+  {
+   "name": "untouched lines stay: nothing to remove",
+   "op": {
+    "type": "lanes.remove",
+    "channel": "zz"
+   },
+   "text": [
+    "\"lane4=hat,  lane1=kick\""
+   ],
+   "result": {
+    "same": true
+   }
+  },
+  {
+   "name": "a lane that is written twice is the last one",
+   "op": {
+    "type": "lanes.toggle",
+    "channels": [
+     "kick",
+     "hat",
+     "lead",
+     "sub"
+    ],
+    "lane": 1,
+    "channel": "hat"
+   },
+   "text": [
+    "lane1=kick lane1=sub"
+   ],
+   "result": {
+    "text": [
+     "lane1=kick lane1=sub+hat"
+    ]
+   }
+  },
+  {
+   "name": "the first lane goes",
+   "op": {
+    "type": "lanes.remove",
+    "channel": "kick"
+   },
+   "text": [
+    "lane1=kick, lane2=hat"
+   ],
+   "result": {
+    "text": [
+     "lane2=hat"
+    ]
+   }
+  }
+ ]
+}

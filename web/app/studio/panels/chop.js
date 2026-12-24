@@ -5,6 +5,7 @@ import { getContext } from '../../../lib/audio-engine.mjs';
 import { el } from '../../ui.js';
 import { barBeats } from '../../../lib/meter.mjs';
 import { S, build, flat } from '../../store.js';
+import { placesOfBlock } from '../../song-time.js';
 import { onPlayer, stop as stopSong } from '../../player.js';
 import { chopAudio, chopSettings, parsePattern, sliceStarts } from '../../../lib/clientside-chop.mjs';
 import { takeAudio } from './take-audio.js';
@@ -21,7 +22,7 @@ onPlayer((state) => { if (state.playing && live.source) live.stop?.(); });
 
 function chopPanel(context) {
   const params = context.params, values = Object.fromEntries(NAMES.map((name) => [name, params[name]]));
-  const tempo = () => Number(S.doc?.project?.tempo) || 120;
+  const tempo = () => placesOfBlock(context.block).tempoAt(1);
   const sourceBlock = () => flat().links.find((link) => link.to === context.block && link.inName === 'in' && link.type === 'audio' && !link.disabled)?.from || null;
   let audio = null, mono = null, starts = [], problem = '';
   const canvas = el('canvas', { className: 'chop-wave', role: 'img', 'aria-label': 'The recording and its slices: click to add a cut, right-click a cut to take it away', title: 'Click: add a cut here · Right-click a cut: take it away', height: 120 });

@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ample.Audio.IO;
 using Ample.Plugins;
 using Ample.Storage.History;
 using Ample.Storage.Projects;
@@ -9,8 +10,9 @@ using Ample.Storage.Projects;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// <c>ample_revisions</c> lists the saved points of the project (read only). <c>ample_faer_status</c> asks the person's own Faer machine what it offers; the address, the
-/// certificate and the token come from this machine's Faer profile, never from a project, and the token is not part of any answer. It starts no job.
+/// <c>ample_revisions</c> lists the saved points of the project (read only), while source control is on for it.
+/// <c>ample_faer_status</c> asks the person's own Faer machine what it offers; the address,
+/// the certificate and the token come from this machine's Faer profile, never from a project, and the token is not part of any answer. It starts no job.
 /// </summary>
 public sealed partial class AssistantTools
 {
@@ -22,6 +24,18 @@ public sealed partial class AssistantTools
         JsonElement status = await client.StatusAsync(cancellationToken).ConfigureAwait(false);
         return status.GetRawText();
     };
+
+    /// <summary>Gets or sets the choices of this computer about source control; a test gives its own folder.</summary>
+    internal SourceControlChoices SourceControlChoices { get; set; } = new(AmpleHome.DefaultPath());
+
+    // the assistant sees what the person sees: no saved points while source control is off. Asked at every call, because it can change during a conversation.
+    // These tools read AMPLE's own history, so another system does not open them.
+    private string? SavedPointsOff(string projectRoot)
+    {
+        SourceControlProject project = new(new PhysicalFileSystem(), new SystemClock(), projectRoot, _ => throw new NotSupportedException(), () => null, OnServer: false);
+        SourceControlState state = SourceControlProviders.Shipped.StateOf(SourceControlChoices.Read(projectRoot), project);
+        return state.Provider?.Id == AmpleSourceControl.ProviderId ? null : "Source control is off for this project, so there are no saved points to read. The person can turn it on in the Studio.";
+    }
 
     private static IEnumerable<JsonObject> SavedTools() =>
     [
@@ -39,6 +53,7 @@ public sealed partial class AssistantTools
     private string Revisions(int count)
     {
         if (assetRoot is null) throw new ArgumentException("The project is not known here.");
+        if (SavedPointsOff(assetRoot) is { } off) return off;
         string folder = Path.Combine(assetRoot, ProjectLayout.AmpleFolder);
         foreach (string path in (string[])[folder, Path.Combine(folder, "history.db")])
         {

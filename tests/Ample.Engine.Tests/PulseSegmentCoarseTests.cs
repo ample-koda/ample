@@ -262,6 +262,7 @@ public sealed class PulseSegmentCoarseTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Coarsening_the_20_chain_song_stays_bit_for_bit_and_the_numbers_are_measured()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -278,6 +279,7 @@ public sealed class PulseSegmentCoarseTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_coarse_key_follows_the_bars_it_covers()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

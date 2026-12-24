@@ -33,26 +33,39 @@ internal static partial class SampledInstruments
     internal sealed record Sf2Plan(
         Sf2Bank Bank, IReadOnlyList<Sf2PlayableRegion> Regions, Dictionary<int, int[]> Samples, Dictionary<(int Sample, int Alpha), int[]> Smoothed,
         IReadOnlyList<Sf2Note> Notes, int Length, bool Stereo, int GainQ15, bool SoftLimit, bool LevelAuto, int Rate, List<string> Warnings,
-        SampleMath Math);
+        SampleMath Math)
+    {
+        /// <summary>The cents of the cutoffs that are kept; from 13500 on the filter is open.</summary>
+        public const int CutoffCents = 13500;
+
+        /// <summary>
+        /// Gets the filter's g of every cutoff in cents that a voice asked for (0: not yet; negative: open). A cutoff that moves is worked out every 16 frames, and the exact
+        /// power and tangent are slow. Voices on more threads may work out the same one twice: they write the same number.
+        /// </summary>
+        public double[] Cutoffs { get; } = new double[CutoffCents];
+    }
 
     /// <summary>
     /// One voice of a SoundFont zone, a frame at a time (W19): the sample read at the note's pitch (anti-aliased when it reads faster than the output), the SF2
     /// envelopes and LFOs, the controllers of its channel, the low pass, the gains and the pan. Build adds every voice into its take (<see cref="Gm"/>), the
     /// streaming twin adds the voices that sound at a frame: the sums are of longs, so the order does not matter and both give the same integers.
     /// </summary>
-    internal sealed class Sf2Voice
+    internal sealed partial class Sf2Voice
     {
-        // fixed when the voice is made
-        private readonly Sf2PlayableRegion region;
-        private readonly Sf2Sample header;
-        private readonly int tailFade;   // the frames over which a sample that ends without a loop fades (2 ms)
-        private readonly int[] read;
+        // fixed when the voice is made (a live voice is armed again for each note: Sf2Voice.Live.cs)
+        private Sf2PlayableRegion region;
+        private Sf2Sample header;
+        private int tailFade;   // the frames over which a sample that ends without a loop fades (2 ms)
+        private int[] read;
         private readonly SampleMath math;   // the block's maths for the filter (#2515)
-        private readonly int extraBits, sampleStart, sampleEnd, loopStart, loopEnd, length, gainQ15, outputRate, notePan, noteCut, noteFine, chokeAt;
-        private readonly int basePitch, baseVelocity, start, heldFor, noteRel;
+        private readonly int extraBits, length, outputRate, notePan, noteCut, noteFine;
+        private int gainQ15;   // a live voice takes the gain of the block of now at each note
+        private readonly int start, heldFor, noteRel;
+        private int sampleStart, sampleEnd, loopStart, loopEnd, chokeAt, basePitch, baseVelocity;
         private readonly MidiControlLane? lane;
         private readonly IReadOnlyList<(int Start, int End, int Pitch)>? slidePath;
         private readonly bool stereo;
+        private readonly double[] cutoffs;   // of the plan
         private readonly Sf2Controllers channel = new();
 
         // the state while it sounds (set again by Reset)
@@ -94,8 +107,35 @@ internal static partial class SampledInstruments
             outputRate = plan.Rate;
             math = plan.Math;
             stereo = plan.Stereo;
+            cutoffs = plan.Cutoffs;
 
-            // a zone with a fixed key (generator 46) or velocity (47) plays every note at that key or velocity (SF2 8.1.2)
+            Sf2Bank bank = plan.Bank;
+            header = bank.Samples[region.Sample];
+            int[]? source;
+            lock (plan.Samples)   // the voices of a build are made on more threads
+            {
+                if (!plan.Samples.TryGetValue(region.Sample, out source)) plan.Samples[region.Sample] = source = bank.ReadSampleFrames(region.Sample);
+            }
+
+            extraBits = bank.ExtraBits;
+            Place();
+            read = Low(plan, source, StepOf(null), make: true);
+            Reset();
+        }
+
+        // where the sample of the zone starts, ends and loops in the frames that were read
+        private void Place()
+        {
+            tailFade = Math.Max(1, checked((int)(header.Rate / 500)));
+            sampleStart = region.Start - checked((int)header.Start);
+            sampleEnd = region.End - checked((int)header.Start);
+            loopStart = region.LoopStart - checked((int)header.Start);
+            loopEnd = region.LoopEnd - checked((int)header.Start);
+        }
+
+        // how fast the note reads its sample (Q16); a zone with a fixed key (generator 46) or velocity (47) plays every note at that key or velocity (SF2 8.1.2)
+        private long StepOf(Sf2NoteScratch? room)
+        {
             int p = basePitch, v = baseVelocity;
             if (region.Generators is { } fixedGens)
             {
@@ -103,32 +143,34 @@ internal static partial class SampledInstruments
                 if (fixedGens[47] is >= 1 and <= 127) v = fixedGens[47];
             }
 
-            Sf2Bank bank = plan.Bank;
-            header = bank.Samples[region.Sample];
-            tailFade = Math.Max(1, checked((int)(header.Rate / 500)));
-            if (!plan.Samples.TryGetValue(region.Sample, out int[]? source)) plan.Samples[region.Sample] = source = bank.ReadSampleFrames(region.Sample);
-            extraBits = bank.ExtraBits;
-            sampleStart = region.Start - checked((int)header.Start);
-            sampleEnd = region.End - checked((int)header.Start);
-            loopStart = region.LoopStart - checked((int)header.Start);
-            loopEnd = region.LoopEnd - checked((int)header.Start);
-            Sf2NoteSettings settings = Sf2Program.Note(region, p, v);
+            Sf2NoteSettings settings = Sf2Program.Note(region, p, v, null, room);
             long ratioQ16 = InstrumentMath.CentsToRatioQ16((long)(p - region.Root) * settings.ScaleTuning + settings.TuneCents);
-            long step = Math.Max(1, ratioQ16 * header.Rate / outputRate);
+            return Math.Max(1, ratioQ16 * header.Rate / outputRate);
+        }
+
+        private int[] Low(Sf2Plan plan, int[] source, long step, bool make)
+        {
             // A note that reads its sample faster than one source sample per output sample (played more than a semitone above its root, or a sample of a higher rate than
             // the output) folds the highs of the sample back below the output's Nyquist: aliasing, heard as hiss and grit. Such a note reads a copy of the sample that is
             // low-passed first, just below the new Nyquist (four one-pole stages, -3 dB together at 0.9 of it), cached per sample and cutoff.
-            read = source;
-            if (step > 69468)
+            // (A live voice on the audio thread makes nothing: what was not made before reads the sample as it is.)
+            if (step <= 69468) return source;
+            int rate = checked((int)header.Rate);
+            int cutoffHz = (int)Math.Max(20, (long)rate * 65536 * 9 / (20L * step));
+            long alpha = AudioEffects.CutoffCoefficient((int)Math.Min(rate / 2 - 1, (long)cutoffHz * 230 / 100), rate);
+            // the audio thread takes no lock: the plan of a live instrument is its own, and nothing is written in it after Warm
+            if (!make) return plan.Smoothed.TryGetValue((region.Sample, (int)alpha), out int[]? known) ? known : source;
+            lock (plan.Smoothed)   // the voices of a build are made on more threads
             {
-                int rate = checked((int)header.Rate);
-                int cutoffHz = (int)Math.Max(20, (long)rate * 65536 * 9 / (20L * step));
-                long alpha = AudioEffects.CutoffCoefficient((int)Math.Min(rate / 2 - 1, (long)cutoffHz * 230 / 100), rate);
-                if (!plan.Smoothed.TryGetValue((region.Sample, (int)alpha), out int[]? low)) plan.Smoothed[(region.Sample, (int)alpha)] = low = bank.Smoothed(region.Sample, (int)alpha, () => AntiAlias(source, alpha, extraBits));
-                read = low;
+                return plan.Smoothed.TryGetValue((region.Sample, (int)alpha), out int[]? low) ? low : MakeLow(plan, source, alpha);
             }
+        }
 
-            Reset();
+        private int[] MakeLow(Sf2Plan plan, int[] source, long alpha)
+        {
+            int[] low = plan.Bank.Smoothed(region.Sample, (int)alpha, () => AntiAlias(source, alpha, extraBits));
+            plan.Smoothed[(region.Sample, (int)alpha)] = low;
+            return low;
         }
 
         /// <summary>Gets the frame of the take the voice starts at.</summary>
@@ -161,7 +203,7 @@ internal static partial class SampledInstruments
             }
 
             // the settings of this note: the zone's generators with the modulators of its key and velocity (SF2 9.5); a zone made by hand keeps its own fields
-            note = Sf2Program.Note(region, pitch, velocity);
+            note = Sf2Program.Note(region, pitch, velocity, null, scratch);
             modelled = region.Generators is not null;
             // scale tuning (generator 56): cents per key away from the root; 0 plays every key at the root's pitch
             long ratioQ16 = InstrumentMath.CentsToRatioQ16((long)(pitch - region.Root) * note.ScaleTuning + note.TuneCents);
@@ -187,6 +229,7 @@ internal static partial class SampledInstruments
             volEnvelope = modelled
                 ? new Sf2VolEnvelope(note.VolDelayTc, note.VolAttackTc, note.VolHoldTc, note.VolDecayTc, note.VolSustainCb, release, outputRate)
                 : null;
+            envGains = default;   // of the envelope before
             int noteOff = start + duration;
             eventIndex = lane?.LowerBound(start) ?? 0;
             if (lane is not null)
@@ -255,7 +298,8 @@ internal static partial class SampledInstruments
             // modulators read (pressure, NRPN offsets); a zone made by hand does not read them otherwise
             channel.Clear();
             if (notePan != 0) channel.Cc[10] = (int)Math.Clamp(64 + ((long)notePan * 63 / 100), 1, 127);   // a per-note pan is the resting pan, as below
-            for (int c = 0; c < eventIndex && c < controls.Length; c++) Feed(channel, controls[c], pitch);
+            for (int c = 0; c < eventIndex && c < controls.Length; c++) Feed(channel, controls[c].Kind, controls[c].Data1, controls[c].Data2, pitch);
+            if (liveFrom is not null) StartFrom(liveFrom);   // a live voice: the controllers of its channel as they stand now
             // the soft pedal (controller 67) down when the note starts: 4 dB softer and, for a soundfont zone, an octave darker (MIDI leaves the amount to the instrument)
             int softValue = channel.Cc[67];
             for (int c = eventIndex; c < controls.Length && controls[c].Sample <= start; c++)
@@ -273,7 +317,7 @@ internal static partial class SampledInstruments
             liveChanged = false;
             if (live is not null)
             {
-                note = Sf2Program.Note(region, pitch, velocity, live);
+                note = Sf2Program.Note(region, pitch, velocity, live, scratch);
                 velocityQ15 = GainOfAttenuation(note.AttenuationCb + softCb);
                 lfoPitch = note.Lfos.ModToPitch != 0 || note.Lfos.VibToPitch != 0 || note.ModEnvToPitchCents != 0;
             }
@@ -340,16 +384,7 @@ internal static partial class SampledInstruments
             while (eventIndex < controls.Length && controls[eventIndex].Sample <= target)
             {
                 MidiPerformanceEvent ev = controls[eventIndex++];
-                if (ev.Kind == SmfEventKind.PitchBend) bend = ev.Data1 | ev.Data2 << 7;
-                else if (ev.Kind != SmfEventKind.ControlChange) { }
-                else if (ev.Data1 == 7) volume = ev.Data2;
-                else if (ev.Data1 == 11) expression = ev.Data2;
-                else if (ev.Data1 == 1) modulation = ev.Data2;
-                else if (ev.Data1 == 74) brightness = ev.Data2;
-                else if (ev.Data1 == 10) panController = ev.Data2;
-                else if (ev.Data1 == 121) { volume = 127; expression = 127; bend = 8192; modulation = 0; brightness = 64; }
-                Feed(channel, ev, pitch);
-                if (live is not null) liveChanged = true;
+                Hear(ev.Kind, ev.Data1, ev.Data2);
             }
 
             // sample mode 3 (generator 54): loop while the key is held, then play on through the end of the sample
@@ -368,6 +403,13 @@ internal static partial class SampledInstruments
             int fraction = (int)(phaseQ16 & 0xFFFF);
             long interpolated = ((long)read[sourceIndex] * (65536 - fraction) + (long)read[next] * fraction) >> 16;
             int env = volEnvelope is { } sf2Envelope ? sf2Envelope.Gain(frame, duration, ref envGains) : envelope.Gain(frame, duration);
+            if (env == 0 && frame >= duration && volEnvelope is not null)
+            {
+                // the release only falls: from here on every sample is 0 (the last 6 dB of its 96 are under one step)
+                done = true;
+                return false;
+            }
+
             if (frame < antiClickAttack) env = (int)((long)env * frame / antiClickAttack);
             if (frame >= chokeAt) env = (int)((long)env * Math.Max(0, chokeAt + chokeFade - frame) / chokeFade);
             if (!looping && sampleEnd - sourceIndex < tailFade) env = (int)((long)env * (sampleEnd - sourceIndex) / tailFade);
@@ -424,7 +466,8 @@ internal static partial class SampledInstruments
             }
 
             long referenceSample = sample;
-            if (referenceQ15 != velocityQ15 || controllerGainQ15 != 32768)
+            bool apart = referenceQ15 != velocityQ15 || controllerGainQ15 != 32768;
+            if (apart)
             {
                 referenceSample = (interpolated * referenceQ15 >> 15) >> extraBits;
                 referenceSample = referenceSample * zoneGainQ15 >> 15;
@@ -451,8 +494,8 @@ internal static partial class SampledInstruments
                 long left = voiced * PanTable.LeftGain(position) >> 15, rightSide = voiced * PanTable.RightGain(position) >> 15;
                 f.Left = left;
                 f.Right = rightSide;
-                f.ReferenceLeft = referenceSample * PanTable.LeftGain(position) >> 15;
-                f.ReferenceRight = referenceSample * PanTable.RightGain(position) >> 15;
+                f.ReferenceLeft = apart ? referenceSample * PanTable.LeftGain(position) >> 15 : left;
+                f.ReferenceRight = apart ? referenceSample * PanTable.RightGain(position) >> 15 : rightSide;
                 f.SendLeft = reverbSend > 0 ? left * reverbSend / 1000 : 0;
                 f.SendRight = reverbSend > 0 ? rightSide * reverbSend / 1000 : 0;
                 f.ChorusLeft = chorusSend > 0 ? left * chorusSend / 1000 : 0;
@@ -461,6 +504,21 @@ internal static partial class SampledInstruments
 
             Advance(frame, target);
             return true;
+        }
+
+        // one event of the channel while the note sounds (a take reads them from its lane, a live voice gets them from the keyboard)
+        private void Hear(SmfEventKind kind, int data1, int data2)
+        {
+            if (kind == SmfEventKind.PitchBend) bend = data1 | data2 << 7;
+            else if (kind != SmfEventKind.ControlChange) { }
+            else if (data1 == 7) volume = data2;
+            else if (data1 == 11) expression = data2;
+            else if (data1 == 1) modulation = data2;
+            else if (data1 == 74) brightness = data2;
+            else if (data1 == 10) panController = data2;
+            else if (data1 == 121) { volume = 127; expression = 127; bend = 8192; modulation = 0; brightness = 64; }
+            Feed(channel, kind, data1, data2, pitch);
+            if (live is not null) liveChanged = true;
         }
 
         // the end of a step: the vibrato of the modulation wheel, the pitch when it moved, the phase on, the age on
@@ -490,7 +548,7 @@ internal static partial class SampledInstruments
                 appliedGlide = glideCents;
             }
 
-            phaseQ16 += stepQ16;
+            phaseQ16 += liveRatioQ16 == 65536 ? stepQ16 : stepQ16 * liveRatioQ16 >> 16;   // 65536 in every take: only a live wheel moves it
             Frame++;
         }
 
@@ -502,7 +560,7 @@ internal static partial class SampledInstruments
                 // a controller changed: the settings of the note again, with what they move while it sounds (level, tuning, filter and resonance, LFO depths)
                 liveChanged = false;
                 Sf2NoteSettings previous = note;
-                note = Sf2Program.Note(region, pitch, velocity, live);
+                note = Sf2Program.Note(region, pitch, velocity, live, scratch);
                 velocityQ15 = GainOfAttenuation(note.AttenuationCb + softCb);
                 // times that a modulator moved: the LFOs keep their phase, the envelopes change only the phases still to come (SF2 leaves this to the player; FluidSynth does the same)
                 if (note.Lfos != previous.Lfos)
@@ -518,6 +576,7 @@ internal static partial class SampledInstruments
                 {
                     Sf2VolEnvelope moved = new(note.VolDelayTc, note.VolAttackTc, note.VolHoldTc, note.VolDecayTc, note.VolSustainCb, release, outputRate);
                     volEnvelope = current.Following(moved, frame, duration);
+                    envGains = default;
                 }
 
                 lfoPitch = note.Lfos.ModToPitch != 0 || note.Lfos.VibToPitch != 0 || note.ModEnvToPitchCents != 0;
@@ -550,9 +609,16 @@ internal static partial class SampledInstruments
 
         private void SetFilter(int cents)
         {
-            double hz = 8.176 * math.Pow(2, cents / 1200.0);
-            if (cents >= 13500 || hz >= outputRate * 0.45) { filterOn = false; return; }
-            double g = math.Tan(Math.PI * hz / outputRate);
+            bool kept = cents is >= 0 and < Sf2Plan.CutoffCents;
+            double g = kept ? cutoffs[cents] : 0;
+            if (g == 0)
+            {
+                double hz = 8.176 * math.Pow(2, cents / 1200.0);
+                g = cents >= Sf2Plan.CutoffCents || hz >= outputRate * 0.45 ? -1 : math.Tan(Math.PI * hz / outputRate);
+                if (kept) cutoffs[cents] = g;
+            }
+
+            if (g < 0) { filterOn = false; return; }
             svfA1 = 1 / (1 + (g * (g + svfK)));
             svfA2 = g * svfA1;
             svfA3 = g * svfA2;
@@ -563,14 +629,14 @@ internal static partial class SampledInstruments
         private static int GainOfAttenuation(int centibels) => (int)(InstrumentMath.CentsToRatioQ16(-((long)centibels * 199315 / 10000)) >> 1);
 
         /// <summary>One event of the channel into its controllers: control changes (with RPN, NRPN and reset), the pitch wheel, channel pressure; key pressure only for this key.</summary>
-        private static void Feed(Sf2Controllers controllers, MidiPerformanceEvent ev, int key)
+        private static void Feed(Sf2Controllers controllers, SmfEventKind kind, int data1, int data2, int key)
         {
-            switch (ev.Kind)
+            switch (kind)
             {
-                case SmfEventKind.ControlChange: controllers.Control(ev.Data1, ev.Data2); break;
-                case SmfEventKind.PitchBend: controllers.PitchWheel = ev.Data1 | ev.Data2 << 7; break;
-                case SmfEventKind.ChannelPressure: controllers.ChannelPressure = ev.Data1; break;
-                case SmfEventKind.PolyphonicPressure when ev.Data1 == key: controllers.PolyPressure = ev.Data2; break;
+                case SmfEventKind.ControlChange: controllers.Control(data1, data2); break;
+                case SmfEventKind.PitchBend: controllers.PitchWheel = data1 | data2 << 7; break;
+                case SmfEventKind.ChannelPressure: controllers.ChannelPressure = data1; break;
+                case SmfEventKind.PolyphonicPressure when data1 == key: controllers.PolyPressure = data2; break;
             }
         }
 

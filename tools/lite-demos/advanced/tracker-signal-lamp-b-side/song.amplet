@@ -1,0 +1,1267 @@
+# Signal Lamp, B side: the same module, taken apart in AMPLE.
+# The drums, the bass and the rest have an output of their own (lanes). The bass goes through a compressor that listens to the drums.
+# The lead of the module is silent here ("outside"): its notes go to a synth. The block "answer" plays a clip of AMPLE with the lamp of the module.
+# After the module the song slows down: in the four bars of the last clip the tempo goes from 125 to 60.
+composition "Signal Lamp, B side" { ample 4  tempo 125  tempo 60 at 53 over 4  master-seed 1 }
+
+tracker lamp {
+  source {
+    tracker 1
+    title "Signal Lamp"
+    message {
+      | A ship far out answers a lamp on the coast.
+      | Written for AMPLE. CC0: do with it what you like.
+    }
+    format it
+    speed 6  tempo 125
+    rows-per-beat 4  rows-per-measure 16
+    flags stereo linear-slides instruments
+    channel 1 "Kick" pan 128
+    channel 2 "Snare" pan 128
+    channel 3 "Hat" pan 150
+    channel 4 "Bass" pan 128
+    channel 5 "Arpeggio" pan 96
+    channel 6 "Lead" pan 128
+    channel 7 "Pad" pan 128
+    channel 8 "Lamp" pan 168
+    sample 1 "kick" file "samples/signal-lamp/kick.wav" rate 44100 volume 64
+    sample 2 "snare" file "samples/signal-lamp/snare.wav" rate 44100 volume 64
+    sample 3 "hat" file "samples/signal-lamp/hat.wav" rate 44100 volume 64
+    sample 4 "bass" file "samples/signal-lamp/bass.wav" rate 176400 volume 64 loop 8088..8762
+    sample 5 "pluck" file "samples/signal-lamp/pluck.wav" rate 44100 volume 64
+    sample 6 "lead" file "samples/signal-lamp/lead.wav" rate 44100 volume 64 loop 1180..2360
+    sample 7 "pad" file "samples/signal-lamp/pad.wav" rate 44100 volume 64 loop 0..88200
+    sample 8 "bell" file "samples/signal-lamp/bell.wav" rate 44100 volume 64
+    instrument 1 "Kick" {
+      map C-0..B-9 = 1
+      nna cut
+    }
+    instrument 2 "Snare" {
+      map C-0..B-9 = 2
+      nna continue  dct note  dca cut
+    }
+    instrument 3 "Hat" {
+      map C-0..B-9 = 3
+      nna cut
+    }
+    instrument 4 "Bass" {
+      map C-0..B-9 = 4
+      nna off  fadeout 2048
+      volume-envelope on sustain 2..2 { 0:64 3:58 12:46 18:0 }
+    }
+    instrument 5 "Pluck" {
+      map C-0..B-9 = 5
+      nna continue  dct note  dca fade  fadeout 1024
+      volume-envelope on { 0:64 8:44 40:14 72:0 }
+    }
+    instrument 6 "Lead" {
+      map C-0..B-9 = 6
+      nna off  fadeout 1024
+      volume-envelope on sustain 2..2 { 0:20 2:64 14:52 22:0 }
+    }
+    instrument 7 "Pad" {
+      map C-0..B-9 = 7
+      nna continue  dct note  dca fade  fadeout 512
+      volume-envelope on { 0:0 14:52 70:44 104:0 }
+      pan-envelope on loop 0..2 { 0:-14 48:14 96:-14 }
+    }
+    instrument 8 "Lamp" {
+      map C-0..B-9 = 8
+      nna continue  dct note  dca fade  fadeout 512
+      volume-envelope on { 0:64 60:26 120:0 }
+    }
+    pattern 0 "Dark" rows 64 {
+       0  7 A-4 07 v24 | 8 E-7 08 v26
+       1  7 C-5 07 v24
+       2  7 E-5 07 v24
+       6  8 G-7 08 v26 SD2
+      12  8 A-7 08 v26 SD2
+      16  7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  7 C-5 07 v24
+      22  8 G-7 08 v26 SD2
+      32  7 G-4 07 v24 | 8 E-7 08 v26
+      33  7 C-5 07 v24
+      34  7 E-5 07 v24
+      38  8 D-7 08 v26 SD2
+      44  8 C-7 08 v26 SD2
+      48  3 C-5 03 v12 | 7 G-4 07 v24
+      49  7 B-4 07 v24
+      50  7 D-5 07 v24
+      52  3 C-5 03 v16
+      54  8 D-7 08 v26 SD2
+      56  3 C-5 03 v20
+      60  3 C-5 03 v24
+    }
+    pattern 1 "First light" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v46 | 5 A-5 05 v30 X40 | 7 A-4 07 v24
+       1  7 C-5 07 v24
+       2  3 C-5 03 v34 | 5 C-6 05 v24 | 7 E-5 07 v24
+       4  3 C-5 03 v20 | 5 E-6 05 v24 XC0
+       6  3 C-5 03 v34 | 5 A-6 05 v24
+       8  3 C-5 03 v20 | 4 A-2 04 v46 | 5 E-6 05 v24 X40
+      10  3 C-5 03 v34 | 5 C-6 05 v24
+      12  3 C-5 03 v20 | 5 C-7 05 v24 XC0
+      14  3 C-5 03 v34 | 5 E-6 05 v24
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v46 | 5 F-5 05 v30 X40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 A-5 05 v24 | 7 C-5 07 v24
+      20  3 C-5 03 v20 | 5 C-6 05 v24 XC0
+      22  3 C-5 03 v34 | 5 F-6 05 v24
+      24  3 C-5 03 v20 | 4 F-2 04 v46 | 5 C-6 05 v24 X40
+      26  3 C-5 03 v34 | 5 A-5 05 v24
+      28  3 C-5 03 v20 | 5 A-6 05 v24 XC0
+      30  3 C-5 03 v34 | 5 C-6 05 v24
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v46 | 5 G-5 05 v30 X40 | 7 G-4 07 v24
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 C-6 05 v24 | 7 E-5 07 v24
+      36  3 C-5 03 v20 | 5 E-6 05 v24 XC0
+      38  3 C-5 03 v34 | 5 G-6 05 v24
+      40  3 C-5 03 v20 | 4 C-3 04 v46 | 5 E-6 05 v24 X40
+      42  3 C-5 03 v34 | 5 C-6 05 v24
+      44  3 C-5 03 v20 | 5 C-7 05 v24 XC0
+      46  3 C-5 03 v34 | 5 E-6 05 v24
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v46 | 5 G-5 05 v30 X40 | 7 G-4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 B-5 05 v24 | 7 D-5 07 v24
+      52  3 C-5 03 v20 | 5 D-6 05 v24 XC0
+      54  3 C-5 03 v34 | 5 G-6 05 v24
+      56  3 C-5 03 v20 | 4 G-2 04 v46 | 5 D-6 05 v24 X40
+      58  3 C-5 03 v34 | 5 B-5 05 v24
+      60  3 C-5 03 v20 | 5 B-6 05 v24 XC0
+      61  2 C-5 02 v26
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 5 D-6 05 v24
+      63  2 C-5 02 v42 Q03
+    }
+    pattern 2 "Verse" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 A-5 05 v32 X40 | 6 A-5 06 v40 | 7 A-4 07 v20
+       1  7 C-5 07 v20
+       2  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+       3  4 A-2 04 v54 | 6 C-6 06 v40
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-3 04 v46 | 5 A-6 05 v26 | 6 E-6 06 v40 G20
+       8  3 C-5 03 v20 | 4 A-2 04 v54 | 5 E-6 05 v26 X40
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      11  4 E-3 04 v46
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 ... .. ... H63
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 E-6 05 v26 | 6 D-6 06 v40
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 F-5 05 v32 X40 | 6 C-6 06 v40 | 7 F-4 07 v20
+      17  7 A-4 07 v20
+      18  3 C-5 03 v34 | 5 A-5 05 v26 | 7 C-5 07 v20
+      19  4 F-2 04 v54 | 6 A-5 06 v40
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-6 05 v26 XC0
+      22  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-3 04 v46 | 5 F-6 05 v26 | 6 G-5 06 v40 G18
+      24  3 C-5 03 v20 | 4 F-2 04 v54 | 5 C-6 05 v26 X40 | 6 A-5 06 v40 G18
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v26
+      27  4 C-3 04 v46 | 6 ... .. ... H63
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v26 XC0
+      29  6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 F-3 04 v46 E06 | 5 C-6 05 v26 | 6 ===
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v54 | 5 G-5 05 v32 X40 | 6 G-5 06 v40 | 7 G-4 07 v20
+      33  7 C-5 07 v20
+      34  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+      35  4 C-3 04 v54 | 6 C-6 06 v40
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0
+      38  1 C-5 01 v50 | 3 C-5 03 v34 | 4 C-4 04 v46 | 5 G-6 05 v26 | 6 E-6 06 v40 G20
+      40  3 C-5 03 v20 | 4 C-3 04 v54 | 5 E-6 05 v26 X40
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      43  4 G-3 04 v46
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 G-6 06 v40 G30
+      46  3 C-5 03 v34 | 4 C-4 04 v46 | 5 E-6 05 v26
+      47  6 ... .. ... H64
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v54 | 5 G-5 05 v32 X40 | 6 D-6 06 v40 | 7 G-4 07 v20
+      49  7 B-4 07 v20
+      50  3 C-5 03 v34 | 5 B-5 05 v26 | 7 D-5 07 v20
+      51  4 G-2 04 v54 | 6 B-5 06 v40
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 D-6 05 v26 XC0
+      54  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-3 04 v46 | 5 G-6 05 v26 | 6 G-5 06 v40
+      56  3 C-5 03 v20 | 4 G-2 04 v54 | 5 D-6 05 v26 X40
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 B-5 05 v26 | 6 B-5 06 v40 G10
+      59  4 D-3 04 v46
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 B-6 05 v26 XC0 | 6 ... .. ... H63
+      62  3 C-5 03 v34 | 4 G-3 04 v46 E06 | 5 D-6 05 v26 | 6 ===
+    }
+    pattern 3 "Answer" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 A-5 05 v32 X40 | 6 A-6 06 v40 | 7 A-4 07 v20
+       1  7 C-5 07 v20
+       2  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+       3  4 A-2 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0 | 6 G-6 06 v40
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-3 04 v46 | 5 A-6 05 v26 | 6 E-6 06 v40 G18
+       8  3 C-5 03 v20 | 4 A-2 04 v54 | 5 E-6 05 v26 X40
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      11  4 E-3 04 v46
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 E-6 05 v26 | 6 C-6 06 v40
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 F-5 05 v32 X40 | 6 D-6 06 v40 | 7 F-4 07 v20
+      17  7 A-4 07 v20
+      18  3 C-5 03 v34 | 5 A-5 05 v26 | 7 C-5 07 v20
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-6 05 v26 XC0 | 6 C-6 06 v40 G18
+      22  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-3 04 v46 | 5 F-6 05 v26 | 6 A-5 06 v40
+      24  3 C-5 03 v20 | 4 F-2 04 v54 | 5 C-6 05 v26 X40
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v26 | 6 ... .. ... H63
+      27  4 C-3 04 v46
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v26 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 F-3 04 v46 E06 | 5 C-6 05 v26 | 6 ===
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v54 | 5 G-5 05 v32 X40 | 6 E-6 06 v40 | 7 G-4 07 v20
+      33  7 C-5 07 v20
+      34  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+      35  4 C-3 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0 | 6 G-6 06 v40 G20
+      38  1 C-5 01 v50 | 3 C-5 03 v34 | 4 C-4 04 v46 | 5 G-6 05 v26
+      40  3 C-5 03 v20 | 4 C-3 04 v54 | 5 E-6 05 v26 X40 | 6 ... .. ... H64
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 E-6 06 v40
+      43  4 G-3 04 v46
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 D-6 06 v40
+      46  3 C-5 03 v34 | 4 C-4 04 v46 | 5 E-6 05 v26 | 6 C-6 06 v40
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v54 | 5 G-5 05 v32 X40 | 6 D-6 06 v40 | 7 G-4 07 v20
+      49  7 B-4 07 v20
+      50  3 C-5 03 v34 | 5 B-5 05 v26 | 7 D-5 07 v20
+      51  4 G-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 D-6 05 v26 XC0 | 6 B-5 06 v40 G18
+      54  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-3 04 v46 | 5 G-6 05 v26
+      56  3 C-5 03 v20 | 4 G-2 04 v54 | 5 D-6 05 v26 X40 | 6 ... .. ... H64
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 B-5 05 v26 | 6 ... .. ... H65
+      59  4 D-3 04 v46
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 B-6 05 v26 XC0 | 6 ... .. ... D04
+      61  2 C-5 02 v26 | 6 ... .. ... D04
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 4 G-3 04 v46 E06 | 5 D-6 05 v26 | 6 ... .. ... D08
+      63  2 C-5 02 v42 Q03
+    }
+    pattern 4 "Seven" rows 56 rows-per-measure 14 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v52 | 5 A-5 05 v40 X40 | 8 E-7 08 v34
+       2  3 C-5 03 v34 | 5 E-6 05 v34
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 4 A-3 04 v44 | 5 A-6 05 v34 XC0
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-2 04 v52 | 5 C-6 05 v34 | 8 B-6 08 v22 X30
+       8  3 C-5 03 v20 | 5 C-7 05 v34 X40
+      10  2 C-5 02 v46 | 3 C-5 03 v34 | 4 E-3 04 v44 | 5 A-6 05 v34
+      12  3 C-5 03 v20 | 4 A-3 04 v44 | 5 E-6 05 v34 XC0
+      14  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v52 | 5 G-5 05 v40 X40 | 8 D-7 08 v34
+      16  3 C-5 03 v34 | 5 E-6 05 v34
+      18  2 C-5 02 v46 | 3 C-5 03 v20 | 4 E-3 04 v44 | 5 G-6 05 v34 XC0
+      20  1 C-5 01 v50 | 3 C-5 03 v34 | 4 E-2 04 v52 | 5 B-5 05 v34 | 8 A-6 08 v22 X30
+      22  3 C-5 03 v20 | 5 B-6 05 v34 X40
+      24  2 C-5 02 v46 | 3 C-5 03 v34 | 4 B-2 04 v44 | 5 G-6 05 v34
+      26  3 C-5 03 v20 | 4 E-3 04 v44 | 5 E-6 05 v34 XC0
+      28  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v52 | 5 F-5 05 v40 X40 | 8 C-7 08 v34
+      30  3 C-5 03 v34 | 5 C-6 05 v34
+      32  2 C-5 02 v46 | 3 C-5 03 v20 | 4 F-3 04 v44 | 5 F-6 05 v34 XC0
+      34  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-2 04 v52 | 5 A-5 05 v34 | 8 G-6 08 v22 X30
+      36  3 C-5 03 v20 | 5 A-6 05 v34 X40
+      38  2 C-5 02 v46 | 3 C-5 03 v34 | 4 C-3 04 v44 | 5 F-6 05 v34
+      40  3 C-5 03 v20 | 4 F-3 04 v44 | 5 C-6 05 v34 XC0
+      42  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v52 | 5 G-5 05 v40 X40 | 8 B-6 08 v34
+      44  3 C-5 03 v34 | 5 D-6 05 v34
+      46  2 C-5 02 v46 | 3 C-5 03 v20 | 4 G-3 04 v44 | 5 G-6 05 v34 XC0
+      48  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-2 04 v52 | 5 B-5 05 v34 | 8 F#6 08 v22 X30
+      50  3 C-5 03 v20 | 5 B-6 05 v34 X40
+      52  2 C-5 02 v46 | 3 C-5 03 v34 | 4 D-3 04 v44 | 5 G-6 05 v34
+      54  3 C-5 03 v20 | 4 G-3 04 v44 | 5 D-6 05 v34 XC0
+    }
+    pattern 5 "Bridge" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 D-3 04 v54 | 5 D-7 05 v34 X40 | 6 F-6 06 v40 | 7 A-4 07 v24
+       1  7 D-5 07 v24
+       2  3 C-5 03 v34 | 5 F-6 05 v28 | 7 F-5 07 v24
+       3  4 D-3 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+       6  3 C-5 03 v34 | 4 D-3 04 v54 | 5 D-6 05 v28 | 6 E-6 06 v40
+       7  1 C-5 01 v50
+       8  3 C-5 03 v20 | 4 D-4 04 v46 | 5 F-6 05 v28 X40 | 6 D-6 06 v40 G18
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      11  4 D-3 04 v54
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 D-6 05 v28
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 A-6 05 v34 X40 | 6 C-6 06 v40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 C-6 05 v28 | 7 C-5 07 v24
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0
+      22  3 C-5 03 v34 | 4 F-2 04 v54 | 5 A-5 05 v28 | 6 D-6 06 v40
+      23  1 C-5 01 v50
+      24  3 C-5 03 v20 | 4 F-3 04 v46 | 5 C-6 05 v28 X40 | 6 F-6 06 v40 G20
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 F-5 05 v28
+      27  4 F-2 04 v54
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 C-3 04 v46 E06 | 5 A-5 05 v28
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 C-7 05 v34 X40 | 6 E-6 06 v40 | 7 A-4 07 v24
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      35  4 A-2 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+      38  3 C-5 03 v34 | 4 A-2 04 v54 | 5 C-6 05 v28 | 6 C-6 06 v40
+      39  1 C-5 01 v50
+      40  3 C-5 03 v20 | 4 A-3 04 v46 | 5 E-6 05 v28 X40 | 6 A-5 06 v40 G18
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      43  4 A-2 04 v54
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63
+      46  3 C-5 03 v34 | 4 E-3 04 v46 | 5 C-6 05 v28
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v54 | 5 B-6 05 v34 X40 | 6 B-5 06 v40 | 7 G#4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      51  4 E-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 D-6 06 v40 G18
+      54  3 C-5 03 v34 | 4 E-2 04 v54 | 5 B-5 05 v28
+      55  1 C-5 01 v50
+      56  3 C-5 03 v20 | 4 E-3 04 v46 | 5 E-6 05 v28 X40 | 6 G#6 06 v40 G30
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 G#5 05 v28
+      59  4 E-2 04 v54
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 ... .. ... H65
+      62  3 C-5 03 v34 | 4 B-2 04 v46 E06 | 5 B-5 05 v28
+      63  6 ===
+    }
+    pattern 6 "Bridge, brighter" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 D-3 04 v54 | 5 D-7 05 v34 X40 | 6 F-6 06 v40 | 7 A-4 07 v24 | 8 C#7 08 v20 X90
+       1  7 D-5 07 v24
+       2  3 C-5 03 v34 | 5 F-6 05 v28 | 7 F-5 07 v24
+       3  4 D-3 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+       6  3 C-5 03 v34 | 4 D-3 04 v54 | 5 D-6 05 v28 | 6 E-6 06 v40 | 8 E-7 08 v20 X90
+       7  1 C-5 01 v50
+       8  3 C-5 03 v20 | 4 D-4 04 v46 | 5 F-6 05 v28 X40 | 6 D-6 06 v40 G18
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      11  4 D-3 04 v54
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63 | 8 F-7 08 v20 X90
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 D-6 05 v28
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 A-6 05 v34 X40 | 6 C-6 06 v40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 C-6 05 v28 | 7 C-5 07 v24
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0
+      22  3 C-5 03 v34 | 4 F-2 04 v54 | 5 A-5 05 v28 | 6 D-6 06 v40 | 8 E-7 08 v20 X90
+      23  1 C-5 01 v50
+      24  3 C-5 03 v20 | 4 F-3 04 v46 | 5 C-6 05 v28 X40 | 6 F-6 06 v40 G20
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 F-5 05 v28
+      27  4 F-2 04 v54
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 C-3 04 v46 E06 | 5 A-5 05 v28
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 C-7 05 v34 X40 | 6 E-6 06 v40 | 7 A-4 07 v24 | 8 C#7 08 v20 X90
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      35  4 A-2 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+      38  3 C-5 03 v34 | 4 A-2 04 v54 | 5 C-6 05 v28 | 6 C-6 06 v40 | 8 A#6 08 v20 X90
+      39  1 C-5 01 v50
+      40  3 C-5 03 v20 | 4 A-3 04 v46 | 5 E-6 05 v28 X40 | 6 A-5 06 v40 G18
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      43  4 A-2 04 v54
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63 | 8 G#6 08 v20 X90
+      46  3 C-5 03 v34 | 4 E-3 04 v46 | 5 C-6 05 v28
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v54 | 5 B-6 05 v34 X40 | 6 B-5 06 v40 | 7 G#4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      51  4 E-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 D-6 06 v40 G18
+      54  3 C-5 03 v34 | 4 E-2 04 v54 | 5 B-5 05 v28 | 8 A#6 08 v20 X90
+      55  1 C-5 01 v50
+      56  3 C-5 03 v20 | 4 E-3 04 v46 | 5 E-6 05 v28 X40 | 6 G#6 06 v40 G30
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 G#5 05 v28
+      59  4 E-2 04 v54
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 ... .. ... H65
+      61  2 C-5 02 v26
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 4 B-2 04 v46 E06 | 5 B-5 05 v28
+      63  2 C-5 02 v42 Q03 | 6 ===
+    }
+    pattern 7 "Out" rows 64 {
+       0  4 A-2 04 v44 | 5 A-5 05 v26 X40 | 7 A-4 07 v24 | 8 E-7 08 v26
+       1  7 C-5 07 v24
+       2  5 C-6 05 v20 | 7 E-5 07 v24
+       4  5 E-6 05 v20 XC0
+       6  5 A-6 05 v20 | 8 G-7 08 v26
+       8  5 E-6 05 v20 X40
+      10  5 C-6 05 v20
+      12  5 C-7 05 v20 XC0 | 8 A-7 08 v26
+      14  5 E-6 05 v20
+      16  4 F-2 04 v44 | 5 F-5 05 v26 X40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  5 A-5 05 v20 | 7 C-5 07 v24
+      20  5 C-6 05 v20 XC0
+      22  5 F-6 05 v20 | 8 G-7 08 v26
+      24  5 C-6 05 v20 X40
+      26  5 A-5 05 v20
+      28  5 A-6 05 v20 XC0
+      30  5 C-6 05 v20
+      32  4 C-3 04 v44 | 5 G-5 05 v26 X40 | 7 G-4 07 v24 | 8 E-7 08 v26
+      33  7 C-5 07 v24
+      34  5 C-6 05 v20 | 7 E-5 07 v24
+      36  5 E-6 05 v20 XC0
+      38  5 G-6 05 v20 | 8 D-7 08 v26
+      40  5 E-6 05 v20 X40
+      42  5 C-6 05 v20
+      44  5 C-7 05 v20 XC0
+      46  5 E-6 05 v20
+      48  4 A-2 04 v44 | 5 A-6 05 v26 | 7 A-4 07 v24 | 8 A-6 08 v28
+      49  7 C-5 07 v24
+      50  7 E-5 07 v24
+    }
+    sequence 1 "Main" { 0 1 2 3 2 3 4 5 6 2 3 6 7 }
+  }
+  lanes lane1=1+2+3 lane2=4 lane3=5+7 lane4=rest
+  note-lanes notes1=ins:6
+  outside ins:6
+  channel 5 { gain auto(1: -9, 9: 0, 25: 0, 33: -4) }
+}
+
+# --- the bass makes room for the drums
+compressor bass_duck {
+  from lamp.lane2 -> audio
+  from lamp.lane1 -> key
+  threshold -26 dB
+  ratio 5
+  attack 4 ms
+  release 140 ms
+  makeup 2 dB
+}
+
+# --- the lead on a synth of AMPLE
+synth lead {
+  from lamp.notes1 -> notes
+  wave saw
+  attack 12 ms
+  decay 260 ms
+  sustain 60
+  release 220 ms
+  cutoff 2600 Hz
+  gain -13 dB
+}
+
+# --- a clip of AMPLE on an instrument of the module
+midi-clip answer_notes at 17 for 8 {
+  melody "e6:2 a6:2 c7:3 a6:1 g6:4 d7:2 b6:2 a6:2 e6:2 f6:3 a6:1 c7:4 b6:4"
+  bars 8
+}
+
+tracker answer {
+  source {
+    tracker 1
+    title "Signal Lamp"
+    message {
+      | A ship far out answers a lamp on the coast.
+      | Written for AMPLE. CC0: do with it what you like.
+    }
+    format it
+    speed 6  tempo 125
+    rows-per-beat 4  rows-per-measure 16
+    flags stereo linear-slides instruments
+    channel 1 "Kick" pan 128
+    channel 2 "Snare" pan 128
+    channel 3 "Hat" pan 150
+    channel 4 "Bass" pan 128
+    channel 5 "Arpeggio" pan 96
+    channel 6 "Lead" pan 128
+    channel 7 "Pad" pan 128
+    channel 8 "Lamp" pan 168
+    sample 1 "kick" file "samples/signal-lamp/kick.wav" rate 44100 volume 64
+    sample 2 "snare" file "samples/signal-lamp/snare.wav" rate 44100 volume 64
+    sample 3 "hat" file "samples/signal-lamp/hat.wav" rate 44100 volume 64
+    sample 4 "bass" file "samples/signal-lamp/bass.wav" rate 176400 volume 64 loop 8088..8762
+    sample 5 "pluck" file "samples/signal-lamp/pluck.wav" rate 44100 volume 64
+    sample 6 "lead" file "samples/signal-lamp/lead.wav" rate 44100 volume 64 loop 1180..2360
+    sample 7 "pad" file "samples/signal-lamp/pad.wav" rate 44100 volume 64 loop 0..88200
+    sample 8 "bell" file "samples/signal-lamp/bell.wav" rate 44100 volume 64
+    instrument 1 "Kick" {
+      map C-0..B-9 = 1
+      nna cut
+    }
+    instrument 2 "Snare" {
+      map C-0..B-9 = 2
+      nna continue  dct note  dca cut
+    }
+    instrument 3 "Hat" {
+      map C-0..B-9 = 3
+      nna cut
+    }
+    instrument 4 "Bass" {
+      map C-0..B-9 = 4
+      nna off  fadeout 2048
+      volume-envelope on sustain 2..2 { 0:64 3:58 12:46 18:0 }
+    }
+    instrument 5 "Pluck" {
+      map C-0..B-9 = 5
+      nna continue  dct note  dca fade  fadeout 1024
+      volume-envelope on { 0:64 8:44 40:14 72:0 }
+    }
+    instrument 6 "Lead" {
+      map C-0..B-9 = 6
+      nna off  fadeout 1024
+      volume-envelope on sustain 2..2 { 0:20 2:64 14:52 22:0 }
+    }
+    instrument 7 "Pad" {
+      map C-0..B-9 = 7
+      nna continue  dct note  dca fade  fadeout 512
+      volume-envelope on { 0:0 14:52 70:44 104:0 }
+      pan-envelope on loop 0..2 { 0:-14 48:14 96:-14 }
+    }
+    instrument 8 "Lamp" {
+      map C-0..B-9 = 8
+      nna continue  dct note  dca fade  fadeout 512
+      volume-envelope on { 0:64 60:26 120:0 }
+    }
+    pattern 0 "Dark" rows 64 {
+       0  7 A-4 07 v24 | 8 E-7 08 v26
+       1  7 C-5 07 v24
+       2  7 E-5 07 v24
+       6  8 G-7 08 v26 SD2
+      12  8 A-7 08 v26 SD2
+      16  7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  7 C-5 07 v24
+      22  8 G-7 08 v26 SD2
+      32  7 G-4 07 v24 | 8 E-7 08 v26
+      33  7 C-5 07 v24
+      34  7 E-5 07 v24
+      38  8 D-7 08 v26 SD2
+      44  8 C-7 08 v26 SD2
+      48  3 C-5 03 v12 | 7 G-4 07 v24
+      49  7 B-4 07 v24
+      50  7 D-5 07 v24
+      52  3 C-5 03 v16
+      54  8 D-7 08 v26 SD2
+      56  3 C-5 03 v20
+      60  3 C-5 03 v24
+    }
+    pattern 1 "First light" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v46 | 5 A-5 05 v30 X40 | 7 A-4 07 v24
+       1  7 C-5 07 v24
+       2  3 C-5 03 v34 | 5 C-6 05 v24 | 7 E-5 07 v24
+       4  3 C-5 03 v20 | 5 E-6 05 v24 XC0
+       6  3 C-5 03 v34 | 5 A-6 05 v24
+       8  3 C-5 03 v20 | 4 A-2 04 v46 | 5 E-6 05 v24 X40
+      10  3 C-5 03 v34 | 5 C-6 05 v24
+      12  3 C-5 03 v20 | 5 C-7 05 v24 XC0
+      14  3 C-5 03 v34 | 5 E-6 05 v24
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v46 | 5 F-5 05 v30 X40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 A-5 05 v24 | 7 C-5 07 v24
+      20  3 C-5 03 v20 | 5 C-6 05 v24 XC0
+      22  3 C-5 03 v34 | 5 F-6 05 v24
+      24  3 C-5 03 v20 | 4 F-2 04 v46 | 5 C-6 05 v24 X40
+      26  3 C-5 03 v34 | 5 A-5 05 v24
+      28  3 C-5 03 v20 | 5 A-6 05 v24 XC0
+      30  3 C-5 03 v34 | 5 C-6 05 v24
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v46 | 5 G-5 05 v30 X40 | 7 G-4 07 v24
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 C-6 05 v24 | 7 E-5 07 v24
+      36  3 C-5 03 v20 | 5 E-6 05 v24 XC0
+      38  3 C-5 03 v34 | 5 G-6 05 v24
+      40  3 C-5 03 v20 | 4 C-3 04 v46 | 5 E-6 05 v24 X40
+      42  3 C-5 03 v34 | 5 C-6 05 v24
+      44  3 C-5 03 v20 | 5 C-7 05 v24 XC0
+      46  3 C-5 03 v34 | 5 E-6 05 v24
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v46 | 5 G-5 05 v30 X40 | 7 G-4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 B-5 05 v24 | 7 D-5 07 v24
+      52  3 C-5 03 v20 | 5 D-6 05 v24 XC0
+      54  3 C-5 03 v34 | 5 G-6 05 v24
+      56  3 C-5 03 v20 | 4 G-2 04 v46 | 5 D-6 05 v24 X40
+      58  3 C-5 03 v34 | 5 B-5 05 v24
+      60  3 C-5 03 v20 | 5 B-6 05 v24 XC0
+      61  2 C-5 02 v26
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 5 D-6 05 v24
+      63  2 C-5 02 v42 Q03
+    }
+    pattern 2 "Verse" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 A-5 05 v32 X40 | 6 A-5 06 v40 | 7 A-4 07 v20
+       1  7 C-5 07 v20
+       2  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+       3  4 A-2 04 v54 | 6 C-6 06 v40
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-3 04 v46 | 5 A-6 05 v26 | 6 E-6 06 v40 G20
+       8  3 C-5 03 v20 | 4 A-2 04 v54 | 5 E-6 05 v26 X40
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      11  4 E-3 04 v46
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 ... .. ... H63
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 E-6 05 v26 | 6 D-6 06 v40
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 F-5 05 v32 X40 | 6 C-6 06 v40 | 7 F-4 07 v20
+      17  7 A-4 07 v20
+      18  3 C-5 03 v34 | 5 A-5 05 v26 | 7 C-5 07 v20
+      19  4 F-2 04 v54 | 6 A-5 06 v40
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-6 05 v26 XC0
+      22  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-3 04 v46 | 5 F-6 05 v26 | 6 G-5 06 v40 G18
+      24  3 C-5 03 v20 | 4 F-2 04 v54 | 5 C-6 05 v26 X40 | 6 A-5 06 v40 G18
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v26
+      27  4 C-3 04 v46 | 6 ... .. ... H63
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v26 XC0
+      29  6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 F-3 04 v46 E06 | 5 C-6 05 v26 | 6 ===
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v54 | 5 G-5 05 v32 X40 | 6 G-5 06 v40 | 7 G-4 07 v20
+      33  7 C-5 07 v20
+      34  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+      35  4 C-3 04 v54 | 6 C-6 06 v40
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0
+      38  1 C-5 01 v50 | 3 C-5 03 v34 | 4 C-4 04 v46 | 5 G-6 05 v26 | 6 E-6 06 v40 G20
+      40  3 C-5 03 v20 | 4 C-3 04 v54 | 5 E-6 05 v26 X40
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      43  4 G-3 04 v46
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 G-6 06 v40 G30
+      46  3 C-5 03 v34 | 4 C-4 04 v46 | 5 E-6 05 v26
+      47  6 ... .. ... H64
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v54 | 5 G-5 05 v32 X40 | 6 D-6 06 v40 | 7 G-4 07 v20
+      49  7 B-4 07 v20
+      50  3 C-5 03 v34 | 5 B-5 05 v26 | 7 D-5 07 v20
+      51  4 G-2 04 v54 | 6 B-5 06 v40
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 D-6 05 v26 XC0
+      54  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-3 04 v46 | 5 G-6 05 v26 | 6 G-5 06 v40
+      56  3 C-5 03 v20 | 4 G-2 04 v54 | 5 D-6 05 v26 X40
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 B-5 05 v26 | 6 B-5 06 v40 G10
+      59  4 D-3 04 v46
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 B-6 05 v26 XC0 | 6 ... .. ... H63
+      62  3 C-5 03 v34 | 4 G-3 04 v46 E06 | 5 D-6 05 v26 | 6 ===
+    }
+    pattern 3 "Answer" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 A-5 05 v32 X40 | 6 A-6 06 v40 | 7 A-4 07 v20
+       1  7 C-5 07 v20
+       2  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+       3  4 A-2 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0 | 6 G-6 06 v40
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-3 04 v46 | 5 A-6 05 v26 | 6 E-6 06 v40 G18
+       8  3 C-5 03 v20 | 4 A-2 04 v54 | 5 E-6 05 v26 X40
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      11  4 E-3 04 v46
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 E-6 05 v26 | 6 C-6 06 v40
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 F-5 05 v32 X40 | 6 D-6 06 v40 | 7 F-4 07 v20
+      17  7 A-4 07 v20
+      18  3 C-5 03 v34 | 5 A-5 05 v26 | 7 C-5 07 v20
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-6 05 v26 XC0 | 6 C-6 06 v40 G18
+      22  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-3 04 v46 | 5 F-6 05 v26 | 6 A-5 06 v40
+      24  3 C-5 03 v20 | 4 F-2 04 v54 | 5 C-6 05 v26 X40
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v26 | 6 ... .. ... H63
+      27  4 C-3 04 v46
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v26 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 F-3 04 v46 E06 | 5 C-6 05 v26 | 6 ===
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v54 | 5 G-5 05 v32 X40 | 6 E-6 06 v40 | 7 G-4 07 v20
+      33  7 C-5 07 v20
+      34  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+      35  4 C-3 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0 | 6 G-6 06 v40 G20
+      38  1 C-5 01 v50 | 3 C-5 03 v34 | 4 C-4 04 v46 | 5 G-6 05 v26
+      40  3 C-5 03 v20 | 4 C-3 04 v54 | 5 E-6 05 v26 X40 | 6 ... .. ... H64
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 E-6 06 v40
+      43  4 G-3 04 v46
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 D-6 06 v40
+      46  3 C-5 03 v34 | 4 C-4 04 v46 | 5 E-6 05 v26 | 6 C-6 06 v40
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v54 | 5 G-5 05 v32 X40 | 6 D-6 06 v40 | 7 G-4 07 v20
+      49  7 B-4 07 v20
+      50  3 C-5 03 v34 | 5 B-5 05 v26 | 7 D-5 07 v20
+      51  4 G-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 D-6 05 v26 XC0 | 6 B-5 06 v40 G18
+      54  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-3 04 v46 | 5 G-6 05 v26
+      56  3 C-5 03 v20 | 4 G-2 04 v54 | 5 D-6 05 v26 X40 | 6 ... .. ... H64
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 B-5 05 v26 | 6 ... .. ... H65
+      59  4 D-3 04 v46
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 B-6 05 v26 XC0 | 6 ... .. ... D04
+      61  2 C-5 02 v26 | 6 ... .. ... D04
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 4 G-3 04 v46 E06 | 5 D-6 05 v26 | 6 ... .. ... D08
+      63  2 C-5 02 v42 Q03
+    }
+    pattern 4 "Seven" rows 56 rows-per-measure 14 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v52 | 5 A-5 05 v40 X40 | 8 E-7 08 v34
+       2  3 C-5 03 v34 | 5 E-6 05 v34
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 4 A-3 04 v44 | 5 A-6 05 v34 XC0
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-2 04 v52 | 5 C-6 05 v34 | 8 B-6 08 v22 X30
+       8  3 C-5 03 v20 | 5 C-7 05 v34 X40
+      10  2 C-5 02 v46 | 3 C-5 03 v34 | 4 E-3 04 v44 | 5 A-6 05 v34
+      12  3 C-5 03 v20 | 4 A-3 04 v44 | 5 E-6 05 v34 XC0
+      14  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v52 | 5 G-5 05 v40 X40 | 8 D-7 08 v34
+      16  3 C-5 03 v34 | 5 E-6 05 v34
+      18  2 C-5 02 v46 | 3 C-5 03 v20 | 4 E-3 04 v44 | 5 G-6 05 v34 XC0
+      20  1 C-5 01 v50 | 3 C-5 03 v34 | 4 E-2 04 v52 | 5 B-5 05 v34 | 8 A-6 08 v22 X30
+      22  3 C-5 03 v20 | 5 B-6 05 v34 X40
+      24  2 C-5 02 v46 | 3 C-5 03 v34 | 4 B-2 04 v44 | 5 G-6 05 v34
+      26  3 C-5 03 v20 | 4 E-3 04 v44 | 5 E-6 05 v34 XC0
+      28  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v52 | 5 F-5 05 v40 X40 | 8 C-7 08 v34
+      30  3 C-5 03 v34 | 5 C-6 05 v34
+      32  2 C-5 02 v46 | 3 C-5 03 v20 | 4 F-3 04 v44 | 5 F-6 05 v34 XC0
+      34  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-2 04 v52 | 5 A-5 05 v34 | 8 G-6 08 v22 X30
+      36  3 C-5 03 v20 | 5 A-6 05 v34 X40
+      38  2 C-5 02 v46 | 3 C-5 03 v34 | 4 C-3 04 v44 | 5 F-6 05 v34
+      40  3 C-5 03 v20 | 4 F-3 04 v44 | 5 C-6 05 v34 XC0
+      42  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v52 | 5 G-5 05 v40 X40 | 8 B-6 08 v34
+      44  3 C-5 03 v34 | 5 D-6 05 v34
+      46  2 C-5 02 v46 | 3 C-5 03 v20 | 4 G-3 04 v44 | 5 G-6 05 v34 XC0
+      48  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-2 04 v52 | 5 B-5 05 v34 | 8 F#6 08 v22 X30
+      50  3 C-5 03 v20 | 5 B-6 05 v34 X40
+      52  2 C-5 02 v46 | 3 C-5 03 v34 | 4 D-3 04 v44 | 5 G-6 05 v34
+      54  3 C-5 03 v20 | 4 G-3 04 v44 | 5 D-6 05 v34 XC0
+    }
+    pattern 5 "Bridge" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 D-3 04 v54 | 5 D-7 05 v34 X40 | 6 F-6 06 v40 | 7 A-4 07 v24
+       1  7 D-5 07 v24
+       2  3 C-5 03 v34 | 5 F-6 05 v28 | 7 F-5 07 v24
+       3  4 D-3 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+       6  3 C-5 03 v34 | 4 D-3 04 v54 | 5 D-6 05 v28 | 6 E-6 06 v40
+       7  1 C-5 01 v50
+       8  3 C-5 03 v20 | 4 D-4 04 v46 | 5 F-6 05 v28 X40 | 6 D-6 06 v40 G18
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      11  4 D-3 04 v54
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 D-6 05 v28
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 A-6 05 v34 X40 | 6 C-6 06 v40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 C-6 05 v28 | 7 C-5 07 v24
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0
+      22  3 C-5 03 v34 | 4 F-2 04 v54 | 5 A-5 05 v28 | 6 D-6 06 v40
+      23  1 C-5 01 v50
+      24  3 C-5 03 v20 | 4 F-3 04 v46 | 5 C-6 05 v28 X40 | 6 F-6 06 v40 G20
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 F-5 05 v28
+      27  4 F-2 04 v54
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 C-3 04 v46 E06 | 5 A-5 05 v28
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 C-7 05 v34 X40 | 6 E-6 06 v40 | 7 A-4 07 v24
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      35  4 A-2 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+      38  3 C-5 03 v34 | 4 A-2 04 v54 | 5 C-6 05 v28 | 6 C-6 06 v40
+      39  1 C-5 01 v50
+      40  3 C-5 03 v20 | 4 A-3 04 v46 | 5 E-6 05 v28 X40 | 6 A-5 06 v40 G18
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      43  4 A-2 04 v54
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63
+      46  3 C-5 03 v34 | 4 E-3 04 v46 | 5 C-6 05 v28
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v54 | 5 B-6 05 v34 X40 | 6 B-5 06 v40 | 7 G#4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      51  4 E-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 D-6 06 v40 G18
+      54  3 C-5 03 v34 | 4 E-2 04 v54 | 5 B-5 05 v28
+      55  1 C-5 01 v50
+      56  3 C-5 03 v20 | 4 E-3 04 v46 | 5 E-6 05 v28 X40 | 6 G#6 06 v40 G30
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 G#5 05 v28
+      59  4 E-2 04 v54
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 ... .. ... H65
+      62  3 C-5 03 v34 | 4 B-2 04 v46 E06 | 5 B-5 05 v28
+      63  6 ===
+    }
+    pattern 6 "Bridge, brighter" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 D-3 04 v54 | 5 D-7 05 v34 X40 | 6 F-6 06 v40 | 7 A-4 07 v24 | 8 C#7 08 v20 X90
+       1  7 D-5 07 v24
+       2  3 C-5 03 v34 | 5 F-6 05 v28 | 7 F-5 07 v24
+       3  4 D-3 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+       6  3 C-5 03 v34 | 4 D-3 04 v54 | 5 D-6 05 v28 | 6 E-6 06 v40 | 8 E-7 08 v20 X90
+       7  1 C-5 01 v50
+       8  3 C-5 03 v20 | 4 D-4 04 v46 | 5 F-6 05 v28 X40 | 6 D-6 06 v40 G18
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      11  4 D-3 04 v54
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63 | 8 F-7 08 v20 X90
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 D-6 05 v28
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 A-6 05 v34 X40 | 6 C-6 06 v40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 C-6 05 v28 | 7 C-5 07 v24
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0
+      22  3 C-5 03 v34 | 4 F-2 04 v54 | 5 A-5 05 v28 | 6 D-6 06 v40 | 8 E-7 08 v20 X90
+      23  1 C-5 01 v50
+      24  3 C-5 03 v20 | 4 F-3 04 v46 | 5 C-6 05 v28 X40 | 6 F-6 06 v40 G20
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 F-5 05 v28
+      27  4 F-2 04 v54
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 C-3 04 v46 E06 | 5 A-5 05 v28
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 C-7 05 v34 X40 | 6 E-6 06 v40 | 7 A-4 07 v24 | 8 C#7 08 v20 X90
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      35  4 A-2 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+      38  3 C-5 03 v34 | 4 A-2 04 v54 | 5 C-6 05 v28 | 6 C-6 06 v40 | 8 A#6 08 v20 X90
+      39  1 C-5 01 v50
+      40  3 C-5 03 v20 | 4 A-3 04 v46 | 5 E-6 05 v28 X40 | 6 A-5 06 v40 G18
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      43  4 A-2 04 v54
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63 | 8 G#6 08 v20 X90
+      46  3 C-5 03 v34 | 4 E-3 04 v46 | 5 C-6 05 v28
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v54 | 5 B-6 05 v34 X40 | 6 B-5 06 v40 | 7 G#4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      51  4 E-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 D-6 06 v40 G18
+      54  3 C-5 03 v34 | 4 E-2 04 v54 | 5 B-5 05 v28 | 8 A#6 08 v20 X90
+      55  1 C-5 01 v50
+      56  3 C-5 03 v20 | 4 E-3 04 v46 | 5 E-6 05 v28 X40 | 6 G#6 06 v40 G30
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 G#5 05 v28
+      59  4 E-2 04 v54
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 ... .. ... H65
+      61  2 C-5 02 v26
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 4 B-2 04 v46 E06 | 5 B-5 05 v28
+      63  2 C-5 02 v42 Q03 | 6 ===
+    }
+    pattern 7 "Out" rows 64 {
+       0  4 A-2 04 v44 | 5 A-5 05 v26 X40 | 7 A-4 07 v24 | 8 E-7 08 v26
+       1  7 C-5 07 v24
+       2  5 C-6 05 v20 | 7 E-5 07 v24
+       4  5 E-6 05 v20 XC0
+       6  5 A-6 05 v20 | 8 G-7 08 v26
+       8  5 E-6 05 v20 X40
+      10  5 C-6 05 v20
+      12  5 C-7 05 v20 XC0 | 8 A-7 08 v26
+      14  5 E-6 05 v20
+      16  4 F-2 04 v44 | 5 F-5 05 v26 X40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  5 A-5 05 v20 | 7 C-5 07 v24
+      20  5 C-6 05 v20 XC0
+      22  5 F-6 05 v20 | 8 G-7 08 v26
+      24  5 C-6 05 v20 X40
+      26  5 A-5 05 v20
+      28  5 A-6 05 v20 XC0
+      30  5 C-6 05 v20
+      32  4 C-3 04 v44 | 5 G-5 05 v26 X40 | 7 G-4 07 v24 | 8 E-7 08 v26
+      33  7 C-5 07 v24
+      34  5 C-6 05 v20 | 7 E-5 07 v24
+      36  5 E-6 05 v20 XC0
+      38  5 G-6 05 v20 | 8 D-7 08 v26
+      40  5 E-6 05 v20 X40
+      42  5 C-6 05 v20
+      44  5 C-7 05 v20 XC0
+      46  5 E-6 05 v20
+      48  4 A-2 04 v44 | 5 A-6 05 v26 | 7 A-4 07 v24 | 8 A-6 08 v28
+      49  7 C-5 07 v24
+      50  7 E-5 07 v24
+    }
+    sequence 1 "Main" { 0 1 2 3 2 3 4 5 6 2 3 6 7 }
+  }
+  play notes
+  instrument 8
+  from answer_notes.notes -> notes
+  gain -8 dB
+}
+
+# --- the end, slower and slower
+midi-clip coda_notes at 53 for 4 {
+  melody "e6:2 c7:2 b6:2 g6:2 a6:2 e6:2 a5:4"
+  bars 4
+}
+
+tracker coda {
+  source {
+    tracker 1
+    title "Signal Lamp"
+    message {
+      | A ship far out answers a lamp on the coast.
+      | Written for AMPLE. CC0: do with it what you like.
+    }
+    format it
+    speed 6  tempo 125
+    rows-per-beat 4  rows-per-measure 16
+    flags stereo linear-slides instruments
+    channel 1 "Kick" pan 128
+    channel 2 "Snare" pan 128
+    channel 3 "Hat" pan 150
+    channel 4 "Bass" pan 128
+    channel 5 "Arpeggio" pan 96
+    channel 6 "Lead" pan 128
+    channel 7 "Pad" pan 128
+    channel 8 "Lamp" pan 168
+    sample 1 "kick" file "samples/signal-lamp/kick.wav" rate 44100 volume 64
+    sample 2 "snare" file "samples/signal-lamp/snare.wav" rate 44100 volume 64
+    sample 3 "hat" file "samples/signal-lamp/hat.wav" rate 44100 volume 64
+    sample 4 "bass" file "samples/signal-lamp/bass.wav" rate 176400 volume 64 loop 8088..8762
+    sample 5 "pluck" file "samples/signal-lamp/pluck.wav" rate 44100 volume 64
+    sample 6 "lead" file "samples/signal-lamp/lead.wav" rate 44100 volume 64 loop 1180..2360
+    sample 7 "pad" file "samples/signal-lamp/pad.wav" rate 44100 volume 64 loop 0..88200
+    sample 8 "bell" file "samples/signal-lamp/bell.wav" rate 44100 volume 64
+    instrument 1 "Kick" {
+      map C-0..B-9 = 1
+      nna cut
+    }
+    instrument 2 "Snare" {
+      map C-0..B-9 = 2
+      nna continue  dct note  dca cut
+    }
+    instrument 3 "Hat" {
+      map C-0..B-9 = 3
+      nna cut
+    }
+    instrument 4 "Bass" {
+      map C-0..B-9 = 4
+      nna off  fadeout 2048
+      volume-envelope on sustain 2..2 { 0:64 3:58 12:46 18:0 }
+    }
+    instrument 5 "Pluck" {
+      map C-0..B-9 = 5
+      nna continue  dct note  dca fade  fadeout 1024
+      volume-envelope on { 0:64 8:44 40:14 72:0 }
+    }
+    instrument 6 "Lead" {
+      map C-0..B-9 = 6
+      nna off  fadeout 1024
+      volume-envelope on sustain 2..2 { 0:20 2:64 14:52 22:0 }
+    }
+    instrument 7 "Pad" {
+      map C-0..B-9 = 7
+      nna continue  dct note  dca fade  fadeout 512
+      volume-envelope on { 0:0 14:52 70:44 104:0 }
+      pan-envelope on loop 0..2 { 0:-14 48:14 96:-14 }
+    }
+    instrument 8 "Lamp" {
+      map C-0..B-9 = 8
+      nna continue  dct note  dca fade  fadeout 512
+      volume-envelope on { 0:64 60:26 120:0 }
+    }
+    pattern 0 "Dark" rows 64 {
+       0  7 A-4 07 v24 | 8 E-7 08 v26
+       1  7 C-5 07 v24
+       2  7 E-5 07 v24
+       6  8 G-7 08 v26 SD2
+      12  8 A-7 08 v26 SD2
+      16  7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  7 C-5 07 v24
+      22  8 G-7 08 v26 SD2
+      32  7 G-4 07 v24 | 8 E-7 08 v26
+      33  7 C-5 07 v24
+      34  7 E-5 07 v24
+      38  8 D-7 08 v26 SD2
+      44  8 C-7 08 v26 SD2
+      48  3 C-5 03 v12 | 7 G-4 07 v24
+      49  7 B-4 07 v24
+      50  7 D-5 07 v24
+      52  3 C-5 03 v16
+      54  8 D-7 08 v26 SD2
+      56  3 C-5 03 v20
+      60  3 C-5 03 v24
+    }
+    pattern 1 "First light" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v46 | 5 A-5 05 v30 X40 | 7 A-4 07 v24
+       1  7 C-5 07 v24
+       2  3 C-5 03 v34 | 5 C-6 05 v24 | 7 E-5 07 v24
+       4  3 C-5 03 v20 | 5 E-6 05 v24 XC0
+       6  3 C-5 03 v34 | 5 A-6 05 v24
+       8  3 C-5 03 v20 | 4 A-2 04 v46 | 5 E-6 05 v24 X40
+      10  3 C-5 03 v34 | 5 C-6 05 v24
+      12  3 C-5 03 v20 | 5 C-7 05 v24 XC0
+      14  3 C-5 03 v34 | 5 E-6 05 v24
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v46 | 5 F-5 05 v30 X40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 A-5 05 v24 | 7 C-5 07 v24
+      20  3 C-5 03 v20 | 5 C-6 05 v24 XC0
+      22  3 C-5 03 v34 | 5 F-6 05 v24
+      24  3 C-5 03 v20 | 4 F-2 04 v46 | 5 C-6 05 v24 X40
+      26  3 C-5 03 v34 | 5 A-5 05 v24
+      28  3 C-5 03 v20 | 5 A-6 05 v24 XC0
+      30  3 C-5 03 v34 | 5 C-6 05 v24
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v46 | 5 G-5 05 v30 X40 | 7 G-4 07 v24
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 C-6 05 v24 | 7 E-5 07 v24
+      36  3 C-5 03 v20 | 5 E-6 05 v24 XC0
+      38  3 C-5 03 v34 | 5 G-6 05 v24
+      40  3 C-5 03 v20 | 4 C-3 04 v46 | 5 E-6 05 v24 X40
+      42  3 C-5 03 v34 | 5 C-6 05 v24
+      44  3 C-5 03 v20 | 5 C-7 05 v24 XC0
+      46  3 C-5 03 v34 | 5 E-6 05 v24
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v46 | 5 G-5 05 v30 X40 | 7 G-4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 B-5 05 v24 | 7 D-5 07 v24
+      52  3 C-5 03 v20 | 5 D-6 05 v24 XC0
+      54  3 C-5 03 v34 | 5 G-6 05 v24
+      56  3 C-5 03 v20 | 4 G-2 04 v46 | 5 D-6 05 v24 X40
+      58  3 C-5 03 v34 | 5 B-5 05 v24
+      60  3 C-5 03 v20 | 5 B-6 05 v24 XC0
+      61  2 C-5 02 v26
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 5 D-6 05 v24
+      63  2 C-5 02 v42 Q03
+    }
+    pattern 2 "Verse" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 A-5 05 v32 X40 | 6 A-5 06 v40 | 7 A-4 07 v20
+       1  7 C-5 07 v20
+       2  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+       3  4 A-2 04 v54 | 6 C-6 06 v40
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-3 04 v46 | 5 A-6 05 v26 | 6 E-6 06 v40 G20
+       8  3 C-5 03 v20 | 4 A-2 04 v54 | 5 E-6 05 v26 X40
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      11  4 E-3 04 v46
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 ... .. ... H63
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 E-6 05 v26 | 6 D-6 06 v40
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 F-5 05 v32 X40 | 6 C-6 06 v40 | 7 F-4 07 v20
+      17  7 A-4 07 v20
+      18  3 C-5 03 v34 | 5 A-5 05 v26 | 7 C-5 07 v20
+      19  4 F-2 04 v54 | 6 A-5 06 v40
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-6 05 v26 XC0
+      22  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-3 04 v46 | 5 F-6 05 v26 | 6 G-5 06 v40 G18
+      24  3 C-5 03 v20 | 4 F-2 04 v54 | 5 C-6 05 v26 X40 | 6 A-5 06 v40 G18
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v26
+      27  4 C-3 04 v46 | 6 ... .. ... H63
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v26 XC0
+      29  6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 F-3 04 v46 E06 | 5 C-6 05 v26 | 6 ===
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v54 | 5 G-5 05 v32 X40 | 6 G-5 06 v40 | 7 G-4 07 v20
+      33  7 C-5 07 v20
+      34  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+      35  4 C-3 04 v54 | 6 C-6 06 v40
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0
+      38  1 C-5 01 v50 | 3 C-5 03 v34 | 4 C-4 04 v46 | 5 G-6 05 v26 | 6 E-6 06 v40 G20
+      40  3 C-5 03 v20 | 4 C-3 04 v54 | 5 E-6 05 v26 X40
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      43  4 G-3 04 v46
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 G-6 06 v40 G30
+      46  3 C-5 03 v34 | 4 C-4 04 v46 | 5 E-6 05 v26
+      47  6 ... .. ... H64
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v54 | 5 G-5 05 v32 X40 | 6 D-6 06 v40 | 7 G-4 07 v20
+      49  7 B-4 07 v20
+      50  3 C-5 03 v34 | 5 B-5 05 v26 | 7 D-5 07 v20
+      51  4 G-2 04 v54 | 6 B-5 06 v40
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 D-6 05 v26 XC0
+      54  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-3 04 v46 | 5 G-6 05 v26 | 6 G-5 06 v40
+      56  3 C-5 03 v20 | 4 G-2 04 v54 | 5 D-6 05 v26 X40
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 B-5 05 v26 | 6 B-5 06 v40 G10
+      59  4 D-3 04 v46
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 B-6 05 v26 XC0 | 6 ... .. ... H63
+      62  3 C-5 03 v34 | 4 G-3 04 v46 E06 | 5 D-6 05 v26 | 6 ===
+    }
+    pattern 3 "Answer" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 A-5 05 v32 X40 | 6 A-6 06 v40 | 7 A-4 07 v20
+       1  7 C-5 07 v20
+       2  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+       3  4 A-2 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0 | 6 G-6 06 v40
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-3 04 v46 | 5 A-6 05 v26 | 6 E-6 06 v40 G18
+       8  3 C-5 03 v20 | 4 A-2 04 v54 | 5 E-6 05 v26 X40
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 ... .. ... H63
+      11  4 E-3 04 v46
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 E-6 05 v26 | 6 C-6 06 v40
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 F-5 05 v32 X40 | 6 D-6 06 v40 | 7 F-4 07 v20
+      17  7 A-4 07 v20
+      18  3 C-5 03 v34 | 5 A-5 05 v26 | 7 C-5 07 v20
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-6 05 v26 XC0 | 6 C-6 06 v40 G18
+      22  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-3 04 v46 | 5 F-6 05 v26 | 6 A-5 06 v40
+      24  3 C-5 03 v20 | 4 F-2 04 v54 | 5 C-6 05 v26 X40
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v26 | 6 ... .. ... H63
+      27  4 C-3 04 v46
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v26 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 F-3 04 v46 E06 | 5 C-6 05 v26 | 6 ===
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 C-3 04 v54 | 5 G-5 05 v32 X40 | 6 E-6 06 v40 | 7 G-4 07 v20
+      33  7 C-5 07 v20
+      34  3 C-5 03 v34 | 5 C-6 05 v26 | 7 E-5 07 v20
+      35  4 C-3 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 E-6 05 v26 XC0 | 6 G-6 06 v40 G20
+      38  1 C-5 01 v50 | 3 C-5 03 v34 | 4 C-4 04 v46 | 5 G-6 05 v26
+      40  3 C-5 03 v20 | 4 C-3 04 v54 | 5 E-6 05 v26 X40 | 6 ... .. ... H64
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 C-6 05 v26 | 6 E-6 06 v40
+      43  4 G-3 04 v46
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 C-7 05 v26 XC0 | 6 D-6 06 v40
+      46  3 C-5 03 v34 | 4 C-4 04 v46 | 5 E-6 05 v26 | 6 C-6 06 v40
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v54 | 5 G-5 05 v32 X40 | 6 D-6 06 v40 | 7 G-4 07 v20
+      49  7 B-4 07 v20
+      50  3 C-5 03 v34 | 5 B-5 05 v26 | 7 D-5 07 v20
+      51  4 G-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 D-6 05 v26 XC0 | 6 B-5 06 v40 G18
+      54  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-3 04 v46 | 5 G-6 05 v26
+      56  3 C-5 03 v20 | 4 G-2 04 v54 | 5 D-6 05 v26 X40 | 6 ... .. ... H64
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 B-5 05 v26 | 6 ... .. ... H65
+      59  4 D-3 04 v46
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 B-6 05 v26 XC0 | 6 ... .. ... D04
+      61  2 C-5 02 v26 | 6 ... .. ... D04
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 4 G-3 04 v46 E06 | 5 D-6 05 v26 | 6 ... .. ... D08
+      63  2 C-5 02 v42 Q03
+    }
+    pattern 4 "Seven" rows 56 rows-per-measure 14 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v52 | 5 A-5 05 v40 X40 | 8 E-7 08 v34
+       2  3 C-5 03 v34 | 5 E-6 05 v34
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 4 A-3 04 v44 | 5 A-6 05 v34 XC0
+       6  1 C-5 01 v50 | 3 C-5 03 v34 | 4 A-2 04 v52 | 5 C-6 05 v34 | 8 B-6 08 v22 X30
+       8  3 C-5 03 v20 | 5 C-7 05 v34 X40
+      10  2 C-5 02 v46 | 3 C-5 03 v34 | 4 E-3 04 v44 | 5 A-6 05 v34
+      12  3 C-5 03 v20 | 4 A-3 04 v44 | 5 E-6 05 v34 XC0
+      14  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v52 | 5 G-5 05 v40 X40 | 8 D-7 08 v34
+      16  3 C-5 03 v34 | 5 E-6 05 v34
+      18  2 C-5 02 v46 | 3 C-5 03 v20 | 4 E-3 04 v44 | 5 G-6 05 v34 XC0
+      20  1 C-5 01 v50 | 3 C-5 03 v34 | 4 E-2 04 v52 | 5 B-5 05 v34 | 8 A-6 08 v22 X30
+      22  3 C-5 03 v20 | 5 B-6 05 v34 X40
+      24  2 C-5 02 v46 | 3 C-5 03 v34 | 4 B-2 04 v44 | 5 G-6 05 v34
+      26  3 C-5 03 v20 | 4 E-3 04 v44 | 5 E-6 05 v34 XC0
+      28  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v52 | 5 F-5 05 v40 X40 | 8 C-7 08 v34
+      30  3 C-5 03 v34 | 5 C-6 05 v34
+      32  2 C-5 02 v46 | 3 C-5 03 v20 | 4 F-3 04 v44 | 5 F-6 05 v34 XC0
+      34  1 C-5 01 v50 | 3 C-5 03 v34 | 4 F-2 04 v52 | 5 A-5 05 v34 | 8 G-6 08 v22 X30
+      36  3 C-5 03 v20 | 5 A-6 05 v34 X40
+      38  2 C-5 02 v46 | 3 C-5 03 v34 | 4 C-3 04 v44 | 5 F-6 05 v34
+      40  3 C-5 03 v20 | 4 F-3 04 v44 | 5 C-6 05 v34 XC0
+      42  1 C-5 01 v60 | 3 C-5 03 v20 | 4 G-2 04 v52 | 5 G-5 05 v40 X40 | 8 B-6 08 v34
+      44  3 C-5 03 v34 | 5 D-6 05 v34
+      46  2 C-5 02 v46 | 3 C-5 03 v20 | 4 G-3 04 v44 | 5 G-6 05 v34 XC0
+      48  1 C-5 01 v50 | 3 C-5 03 v34 | 4 G-2 04 v52 | 5 B-5 05 v34 | 8 F#6 08 v22 X30
+      50  3 C-5 03 v20 | 5 B-6 05 v34 X40
+      52  2 C-5 02 v46 | 3 C-5 03 v34 | 4 D-3 04 v44 | 5 G-6 05 v34
+      54  3 C-5 03 v20 | 4 G-3 04 v44 | 5 D-6 05 v34 XC0
+    }
+    pattern 5 "Bridge" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 D-3 04 v54 | 5 D-7 05 v34 X40 | 6 F-6 06 v40 | 7 A-4 07 v24
+       1  7 D-5 07 v24
+       2  3 C-5 03 v34 | 5 F-6 05 v28 | 7 F-5 07 v24
+       3  4 D-3 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+       6  3 C-5 03 v34 | 4 D-3 04 v54 | 5 D-6 05 v28 | 6 E-6 06 v40
+       7  1 C-5 01 v50
+       8  3 C-5 03 v20 | 4 D-4 04 v46 | 5 F-6 05 v28 X40 | 6 D-6 06 v40 G18
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      11  4 D-3 04 v54
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 D-6 05 v28
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 A-6 05 v34 X40 | 6 C-6 06 v40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 C-6 05 v28 | 7 C-5 07 v24
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0
+      22  3 C-5 03 v34 | 4 F-2 04 v54 | 5 A-5 05 v28 | 6 D-6 06 v40
+      23  1 C-5 01 v50
+      24  3 C-5 03 v20 | 4 F-3 04 v46 | 5 C-6 05 v28 X40 | 6 F-6 06 v40 G20
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 F-5 05 v28
+      27  4 F-2 04 v54
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 C-3 04 v46 E06 | 5 A-5 05 v28
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 C-7 05 v34 X40 | 6 E-6 06 v40 | 7 A-4 07 v24
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      35  4 A-2 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+      38  3 C-5 03 v34 | 4 A-2 04 v54 | 5 C-6 05 v28 | 6 C-6 06 v40
+      39  1 C-5 01 v50
+      40  3 C-5 03 v20 | 4 A-3 04 v46 | 5 E-6 05 v28 X40 | 6 A-5 06 v40 G18
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      43  4 A-2 04 v54
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63
+      46  3 C-5 03 v34 | 4 E-3 04 v46 | 5 C-6 05 v28
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v54 | 5 B-6 05 v34 X40 | 6 B-5 06 v40 | 7 G#4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      51  4 E-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 D-6 06 v40 G18
+      54  3 C-5 03 v34 | 4 E-2 04 v54 | 5 B-5 05 v28
+      55  1 C-5 01 v50
+      56  3 C-5 03 v20 | 4 E-3 04 v46 | 5 E-6 05 v28 X40 | 6 G#6 06 v40 G30
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 G#5 05 v28
+      59  4 E-2 04 v54
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 ... .. ... H65
+      62  3 C-5 03 v34 | 4 B-2 04 v46 E06 | 5 B-5 05 v28
+      63  6 ===
+    }
+    pattern 6 "Bridge, brighter" rows 64 {
+       0  1 C-5 01 v60 | 3 C-5 03 v20 | 4 D-3 04 v54 | 5 D-7 05 v34 X40 | 6 F-6 06 v40 | 7 A-4 07 v24 | 8 C#7 08 v20 X90
+       1  7 D-5 07 v24
+       2  3 C-5 03 v34 | 5 F-6 05 v28 | 7 F-5 07 v24
+       3  4 D-3 04 v54
+       4  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+       6  3 C-5 03 v34 | 4 D-3 04 v54 | 5 D-6 05 v28 | 6 E-6 06 v40 | 8 E-7 08 v20 X90
+       7  1 C-5 01 v50
+       8  3 C-5 03 v20 | 4 D-4 04 v46 | 5 F-6 05 v28 X40 | 6 D-6 06 v40 G18
+      10  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      11  4 D-3 04 v54
+      12  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63 | 8 F-7 08 v20 X90
+      14  3 C-5 03 v34 | 4 A-3 04 v46 | 5 D-6 05 v28
+      16  1 C-5 01 v60 | 3 C-5 03 v20 | 4 F-2 04 v54 | 5 A-6 05 v34 X40 | 6 C-6 06 v40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  3 C-5 03 v34 | 5 C-6 05 v28 | 7 C-5 07 v24
+      19  4 F-2 04 v54
+      20  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0
+      22  3 C-5 03 v34 | 4 F-2 04 v54 | 5 A-5 05 v28 | 6 D-6 06 v40 | 8 E-7 08 v20 X90
+      23  1 C-5 01 v50
+      24  3 C-5 03 v20 | 4 F-3 04 v46 | 5 C-6 05 v28 X40 | 6 F-6 06 v40 G20
+      26  1 C-5 01 v50 | 3 C-5 03 v34 | 5 F-5 05 v28
+      27  4 F-2 04 v54
+      28  2 C-5 02 v46 | 3 C-5 03 v20 | 5 F-6 05 v28 XC0 | 6 ... .. ... H64
+      30  3 C-5 03 v34 | 4 C-3 04 v46 E06 | 5 A-5 05 v28
+      32  1 C-5 01 v60 | 3 C-5 03 v20 | 4 A-2 04 v54 | 5 C-7 05 v34 X40 | 6 E-6 06 v40 | 7 A-4 07 v24 | 8 C#7 08 v20 X90
+      33  7 C-5 07 v24
+      34  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      35  4 A-2 04 v54
+      36  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0
+      38  3 C-5 03 v34 | 4 A-2 04 v54 | 5 C-6 05 v28 | 6 C-6 06 v40 | 8 A#6 08 v20 X90
+      39  1 C-5 01 v50
+      40  3 C-5 03 v20 | 4 A-3 04 v46 | 5 E-6 05 v28 X40 | 6 A-5 06 v40 G18
+      42  1 C-5 01 v50 | 3 C-5 03 v34 | 5 A-5 05 v28
+      43  4 A-2 04 v54
+      44  2 C-5 02 v46 | 3 C-5 03 v20 | 5 A-6 05 v28 XC0 | 6 ... .. ... H63 | 8 G#6 08 v20 X90
+      46  3 C-5 03 v34 | 4 E-3 04 v46 | 5 C-6 05 v28
+      48  1 C-5 01 v60 | 3 C-5 03 v20 | 4 E-2 04 v54 | 5 B-6 05 v34 X40 | 6 B-5 06 v40 | 7 G#4 07 v24
+      49  7 B-4 07 v24
+      50  3 C-5 03 v34 | 5 E-6 05 v28 | 7 E-5 07 v24
+      51  4 E-2 04 v54
+      52  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 D-6 06 v40 G18
+      54  3 C-5 03 v34 | 4 E-2 04 v54 | 5 B-5 05 v28 | 8 A#6 08 v20 X90
+      55  1 C-5 01 v50
+      56  3 C-5 03 v20 | 4 E-3 04 v46 | 5 E-6 05 v28 X40 | 6 G#6 06 v40 G30
+      58  1 C-5 01 v50 | 3 C-5 03 v34 | 5 G#5 05 v28
+      59  4 E-2 04 v54
+      60  2 C-5 02 v46 | 3 C-5 03 v20 | 5 G#6 05 v28 XC0 | 6 ... .. ... H65
+      61  2 C-5 02 v26
+      62  2 C-5 02 v34 | 3 C-5 03 v34 Q02 | 4 B-2 04 v46 E06 | 5 B-5 05 v28
+      63  2 C-5 02 v42 Q03 | 6 ===
+    }
+    pattern 7 "Out" rows 64 {
+       0  4 A-2 04 v44 | 5 A-5 05 v26 X40 | 7 A-4 07 v24 | 8 E-7 08 v26
+       1  7 C-5 07 v24
+       2  5 C-6 05 v20 | 7 E-5 07 v24
+       4  5 E-6 05 v20 XC0
+       6  5 A-6 05 v20 | 8 G-7 08 v26
+       8  5 E-6 05 v20 X40
+      10  5 C-6 05 v20
+      12  5 C-7 05 v20 XC0 | 8 A-7 08 v26
+      14  5 E-6 05 v20
+      16  4 F-2 04 v44 | 5 F-5 05 v26 X40 | 7 F-4 07 v24
+      17  7 A-4 07 v24
+      18  5 A-5 05 v20 | 7 C-5 07 v24
+      20  5 C-6 05 v20 XC0
+      22  5 F-6 05 v20 | 8 G-7 08 v26
+      24  5 C-6 05 v20 X40
+      26  5 A-5 05 v20
+      28  5 A-6 05 v20 XC0
+      30  5 C-6 05 v20
+      32  4 C-3 04 v44 | 5 G-5 05 v26 X40 | 7 G-4 07 v24 | 8 E-7 08 v26
+      33  7 C-5 07 v24
+      34  5 C-6 05 v20 | 7 E-5 07 v24
+      36  5 E-6 05 v20 XC0
+      38  5 G-6 05 v20 | 8 D-7 08 v26
+      40  5 E-6 05 v20 X40
+      42  5 C-6 05 v20
+      44  5 C-7 05 v20 XC0
+      46  5 E-6 05 v20
+      48  4 A-2 04 v44 | 5 A-6 05 v26 | 7 A-4 07 v24 | 8 A-6 08 v28
+      49  7 C-5 07 v24
+      50  7 E-5 07 v24
+    }
+    sequence 1 "Main" { 0 1 2 3 2 3 4 5 6 2 3 6 7 }
+  }
+  play notes
+  instrument 8
+  from coda_notes.notes -> notes
+  gain -8 dB
+}
+
+# --- one room for the soft parts
+reverb room {
+  from lamp.lane3 -> audio
+  size 70%
+  decay 68%
+  mix 34%
+}
+
+reverb hall {
+  from lead.audio -> audio
+  size 80%
+  decay 72%
+  mix 26%
+}
+
+mixer desk {
+  inputs 7
+  from lamp.lane1 -> audio1
+  from bass_duck.audio -> audio2
+  from room.audio -> audio3
+  from lamp.lane4 -> audio4
+  from hall.audio -> audio5
+  from answer.audio -> audio6
+  from coda.audio -> audio7
+  gains 0 0 -1 -2 0 -3 -3
+  pan c c c c c r c
+}
+
+master out {
+  from desk.audio -> audio
+  limiter -1 dB
+}

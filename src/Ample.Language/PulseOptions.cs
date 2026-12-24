@@ -28,6 +28,16 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
     /// <summary>Gets how many milliseconds of sound must be ready before it goes on after a start, a jump or a gap.</summary>
     public int BufferMilliseconds => Buffer ?? 1500;
 
+    /// <summary>
+    /// Gets the folder the checkpoints of the exact sound are kept in, chosen by the host program (never by a song or a project file), or null: the project's own
+    /// <c>.ample/pulse-state</c>. A folder here also makes the checkpoint keys independent of where the project folder is, so a player that opens a song in a new
+    /// temporary folder each time finds what the last open made.
+    /// </summary>
+    public string? CheckpointFolder { get; init; }
+
+    /// <summary>Gets the most bytes <see cref="CheckpointFolder"/> may hold (the oldest files go first), or null: 8 GiB.</summary>
+    public long? CheckpointBytes { get; init; }
+
     /// <summary>Gets the project's <c>cache</c> in MiB, or null: 4 GiB.</summary>
     public int? Cache { get; init; }
 
@@ -43,14 +53,20 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
     /// <summary>Gets the project's <c>threads</c>, or null: the physical cores.</summary>
     public int? Goal { get; init; }
 
-    /// <summary>Gets the project's <c>threads-max</c>, or null: the logical processors.</summary>
+    /// <summary>
+    /// Gets the project's <c>threads-max</c>, or null: the logical processors. It limits the threads that render the blocks of the song (<see cref="Threads"/>), also when the song
+    /// says nothing. It does not go below what keeps Pulse running: the two workers of the segments, and two threads for the rough sound of dynamic and quick.
+    /// </summary>
     public int? Most { get; init; }
 
     /// <summary>Gets how a live branch that becomes ready comes in (<c>pulse.come-in</c>): on a bar line, at once, or at once with a short fade in.</summary>
     public PulseComeIn ComeIn { get; init; }
 
-    /// <summary>Gets whether blocks are rendered on several cores for this mode: what is said, else only in <c>exact</c>.</summary>
-    public bool RendersInParallel => Parallel ?? Mode == PulseMode.Exact;
+    /// <summary>
+    /// Gets whether blocks are rendered on several cores for this mode: what is said, else in <c>exact</c> and <c>quick</c>. Quick on two threads left cores idle and
+    /// stuttered on a big song (8 cores, 2026-12-23); the number of threads does not change its sound.
+    /// </summary>
+    public bool RendersInParallel => Parallel ?? Mode is PulseMode.Exact or PulseMode.Quick;
 
     /// <summary>How many threads to render on, and what to tell when what was asked for is more than there may be.</summary>
     /// <param name="cores">The physical cores of the machine.</param>
@@ -67,14 +83,14 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
     /// <summary>The settings with what each one and each of its values does: the editor's completion and hover and the project settings window all show these words.</summary>
     public static IReadOnlyList<PulseSetting> Settings { get; } =
     [
-        new("mode", "How Pulse plays.", "jam",
+        new("mode", "Chooses between knobs and notes you can change while the song plays (jam) and a sound closer to what Build makes (the other modes).", "jam",
         [
             new("jam", "Everything keeps running while the song plays, so you hear a knob or a new note as you make it. It can sound a little different from Build."),
             new("exact", "Sounds as Build does. You may have to wait, and a change is heard the next time you press Play."),
             new("dynamic", "Starts at once with a rough version and changes over to Build's sound when that is ready."),
             new("quick", "Starts at once and stays with the rough version."),
         ], []),
-        new("reverb", "Long reverbs.", "direct",
+        new("reverb", "Decides whether a long reverb is heard from the first note or joins once it has been built.", "direct",
         [
             new("direct", "The reverb is there from the start. It differs slightly from Build, and a big song starts a few seconds later."),
             new("delayed", "The song starts soonest. The reverb joins once it has been built."),
@@ -85,19 +101,23 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
             new("direct", "At once. A note can come in without its attack, and with a click."),
             new("fade", "At once, faded in over 15 ms: no click."),
         ], ["jam"]),
-        new("lead", "How many bars are played in before the place you start from, 0 to 16.", "1", [], ["dynamic", "quick"]),
-        new("tail", "How many bars earlier an echo or reverb may begin, so it is already ringing when you arrive, 0 to 16.", "4", [], ["dynamic", "quick"]),
-        new("buffer", "Milliseconds of sound that must be ready after a start, a jump or a gap, 0 to 10000.", "1500", [], ["exact", "dynamic", "quick"]),
-        new("parallel", "Render blocks on several cores. Not said: on in exact, off in dynamic and quick. A song may also give a number of threads.", "off",
+        new("lead", "How many bars are played in, unheard, before the place you start from.", "1", [], ["dynamic", "quick"]) { Unit = "bars, 0 to 16" },
+        new("tail", "How many bars earlier an echo or reverb may begin, so it is already ringing when you arrive.", "4", [], ["dynamic", "quick"]) { Unit = "bars, 0 to 16" },
+        new("buffer", "The sound that must be ready after a start, a jump or a gap. A larger buffer delays the start.", "1500", [], ["exact", "dynamic", "quick"]) { Unit = "milliseconds, 0 to 10000" },
+        new("parallel", "Render blocks on several cores. Not said: on in exact and quick, off in dynamic. A song may also give a number of threads.", "on in exact and quick",
         [
             new("on", "The project's number of threads."),
-            new("off", "One block at a time."),
+            new("off", "One block at a time; the rough version of dynamic and quick two."),
         ], ["exact", "dynamic", "quick"]),
-        new("threads", "Threads Pulse renders on.", "the physical cores", [], []) { ProjectOnly = true },
-        new("threads-max", "The most threads a song may ask for.", "the logical processors", [], []) { ProjectOnly = true },
-        new("cache", "The most disk space in MiB that each of the two segment caches of Pulse (16-bit and float) may take, 256 to 1048576.", "4096 (4 GiB)", [], [])
+        new("threads", "How many threads render the blocks of a song when it is rendered on several cores.", "the physical cores", [], []) { ProjectOnly = true, Unit = "threads, 1 to 256" },
+        new("threads-max",
+            "The most threads that render the blocks of a song, also when the song says nothing. Two are always there: Pulse works with two workers, "
+            + "and the rough version of dynamic and quick uses at least two threads.",
+            "the logical processors", [], []) { ProjectOnly = true, Unit = "threads, 1 to 256" },
+        new("cache", "The most disk space that each of the two segment caches of Pulse (16-bit and float) may take.", "4096 (4 GiB)", [], [])
         {
             ProjectOnly = true,
+            Unit = "MiB, 256 to 1048576",
         },
         new("keep", "Work out the exact sound after playing and keep it for next time.", "off",
         [
@@ -115,7 +135,8 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
         if (Settings.FirstOrDefault(s => s.Name == name) is not { } setting) return null;
         if (value is not null && setting.Values.FirstOrDefault(v => v.Name == value) is { } one) return $"`pulse.{name} {value}`\n\n{one.Text}";
         string values = setting.Values.Count == 0 ? string.Empty : "\n\n" + string.Join('\n', setting.Values.Select(v => $"- `{v.Name}`: {v.Text}"));
-        return $"`pulse.{name}`\n\n{setting.TextWithModes}{values}\n\nDefault: `{setting.Default}`. A song's value goes before the project's.";
+        string unit = setting.Unit is null ? string.Empty : $"\n\nValue: {setting.Unit}.";
+        return $"`pulse.{name}`\n\n{setting.TextWithModes}{unit}{values}\n\nDefault: `{setting.Default}`. A song's value goes before the project's.";
     }
 
     /// <summary>Gets what holds when nothing is said.</summary>
@@ -226,6 +247,9 @@ public sealed record PulseSetting(string Name, string Text, string Default, IRea
 {
     /// <summary>Gets whether only a project says it, not a song.</summary>
     public bool ProjectOnly { get; init; }
+
+    /// <summary>Gets the unit and the range of a number setting (for example <c>bars, 0 to 16</c>), or null: the window shows it beside the field, the hover after the words.</summary>
+    public string? Unit { get; init; }
 
     /// <summary>Gets <see cref="Text"/> with the modes said in words, for places that cannot show their icons.</summary>
     public string TextWithModes => Modes.Count switch

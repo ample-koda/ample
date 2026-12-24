@@ -235,7 +235,7 @@ public sealed class InstanceRegistry
                 writer.Write(launchUrl + "\n");
             }
 
-            File.Move(temp, path, true);
+            Ample.Audio.IO.AtomicFile.MoveOver(temp, path);
         }
         finally
         {

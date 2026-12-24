@@ -284,6 +284,10 @@ async function settings(body) {
   const safePlugins = el('input', { id: 'ps-safe-plugins', type: 'checkbox', checked: s.safePluginMode === true });
   row('plugin playback', el('label', {}, [safePlugins, ' Safe mode']), 'Safe mode keeps a fixed, longer buffer for live plugins. Without it the buffer is short and grows after a dropout.', 'Project');
   saveBar('ps-save-plugins', 'Save plugin playback', () => api.post('/api/project/settings', { safePluginMode: safePlugins.checked }));
+  const workflowChoice = el('select', { id: 'ps-workflow' }, [['', 'No preference'], ['ample', 'AMPLE'], ['nectar', 'Nectar']]
+    .map(([value, textContent]) => el('option', { value, textContent, selected: value === (s.workflow || '') })));
+  row('workflow', workflowChoice, 'The layout, the keys and the mouse while this project is open. Your songs stay the same. Everyone can switch this off for themselves.', 'Project');
+  saveBar('ps-save-workflow', 'Save the workflow', () => import('./project-workflow.js').then((m) => m.saveProjectWorkflow(workflowChoice.value || null)));
   // safe saves: a checkpoint before and after every save, and an autosave every few minutes (kept in .ample/auto-checkpoint.json, not in project.json)
   const auto = await api.get('/api/project/auto-checkpoint');
   panel = panels.saves;

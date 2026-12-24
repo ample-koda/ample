@@ -6,7 +6,8 @@ freshServerPerTest();
 test.beforeEach(async ({ page }) => {
   // a fake MIDI keyboard, the same shape the Advanced roll's MIDI in uses (navigator.requestMIDIAccess -> inputs with onmidimessage)
   await page.addInitScript(() => {
-    const input: { onmidimessage: ((m: { data: number[] }) => void) | null } = { onmidimessage: null };
+    const input: { id: string; name: string; state: string; onmidimessage: ((m: { data: number[] }) => void) | null } =
+      { id: 'fake', name: 'Fake keyboard', state: 'connected', onmidimessage: null };   // a port always has an id in a browser
     (window as unknown as { __fakeMidi: unknown }).__fakeMidi = { send: (data: number[]) => input.onmidimessage?.({ data }) };
     (navigator as unknown as { requestMIDIAccess: () => Promise<unknown> }).requestMIDIAccess = async () => ({ inputs: new Map([['fake', input]]), onstatechange: null });
   });

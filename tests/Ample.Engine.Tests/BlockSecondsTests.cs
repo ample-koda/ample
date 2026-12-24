@@ -49,6 +49,7 @@ public sealed class BlockSecondsTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Blocks_that_run_at_once_report_their_own_work_and_not_the_wait_for_a_slow_one()
     {
         using EngineRig r = await EngineRig.CreateAsync();

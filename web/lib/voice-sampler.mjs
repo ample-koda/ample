@@ -19,8 +19,12 @@ import { AmpleError } from './voice-synth-patch.mjs';
 import { sfzZones } from './sfz-twin.mjs';
 import { readCcLanes } from './cc-lanes.mjs';
 import { beatFrames, tieContinues } from './note-frames.mjs';
+import { tuningCents, tuningOfBytes } from './voice-tuning.mjs';
+import { voiceMeetings } from './voice-rules.mjs';
+import { DualLoopCursor, loopSpec } from './tracker/foundations/dual-loop-cursor.mjs';
 
 const MAX = Number.MAX_SAFE_INTEGER;   // "held to the end" (long.MaxValue in C#)
+const DECLICK_MS = 3;   // how fast a note falls silent that a new note cuts (VoiceEngine.DeclickMs)
 const MAX_RESAMPLED_FRAMES = 2 ** 26;
 const clip16 = (v) => (v < -32768 ? -32768 : v > 32767 ? 32767 : v);
 const shr = (v, bits) => Math.floor(v / 2 ** bits);   // sample-math-ok: a whole power of two is exact
@@ -119,9 +123,14 @@ function ratioQ16Cents(cents) {
   const low = ratioQ16(whole), high = ratioQ16(whole + 1);
   return low + Math.trunc((high - low) * rest / 100);
 }
-const ratioQ16OfCents = (cents) => (cents % 100 === 0 ? ratioOfSemitones(cents / 100) : ratioQ16Cents(Math.max(-2400, Math.min(2400, cents))));
+// (whole cents take the table step, cents with a fraction, a key of a tuning, the rounded power: twin of SampleSet.RatioQ16OfCents)
+const ratioQ16OfCents = (cents) => {
+  const bounded = Math.max(-2400, Math.min(2400, cents));
+  if (!Number.isInteger(cents)) return roundHalfEven(65536 * exp2(bounded / 1200));
+  return cents % 100 === 0 ? ratioOfSemitones(cents / 100) : ratioQ16Cents(bounded);
+};
 /** The file moved by hundredths of a semitone (twin of SampleSet.ShiftCents): a whole number of semitones takes the table step. */
-export const shiftCents = (sample, cents) => (cents % 100 === 0 ? (cents === 0 ? sample : resample(sample, ratioOfSemitones(cents / 100))) : resample(sample, ratioQ16Cents(Math.max(-2400, Math.min(2400, cents)))));
+export const shiftCents = (sample, cents) => (!Number.isInteger(cents) ? resample(sample, ratioQ16OfCents(cents)) : cents % 100 === 0 ? (cents === 0 ? sample : resample(sample, ratioOfSemitones(cents / 100))) : resample(sample, ratioQ16Cents(Math.max(-2400, Math.min(2400, cents)))));
 
 /**
  * Pitch synchronous overlap-add (twin of TimeStretch.Psola): the period is followed (autocorrelation, 70 to 800 Hz), a window of two periods is taken
@@ -185,7 +194,7 @@ function psola(x, ratioQ16, rate) {
  * formants and the length.
  */
 export const movedNote = (sample, cents, keepFormants, rate) => (cents === 0 ? sample : keepFormants
-  ? Int16Array.from(psola(sample, ratioQ16Cents(Math.max(-2400, Math.min(2400, cents))), rate), clip16)
+  ? Int16Array.from(psola(sample, Number.isInteger(cents) ? ratioQ16Cents(Math.max(-2400, Math.min(2400, cents))) : ratioQ16OfCents(cents), rate), clip16)
   : shiftCents(sample, cents));
 
 // ----- the time stretch of fit with keep-pitch (twin of TimeStretch.StretchWsola) -----
@@ -255,22 +264,59 @@ function cycleAt(cycle, fade, period, k) {
   return Math.trunc((cycle[size - fade + r] * (fade - r) + cycle[r] * r) / fade);
 }
 
-function extendLoop(part, spec, rate, length, gate) {
-  const start = Math.min(part.length - 1, roundHalfEven(spec.startMs * rate / 1000));
-  const end = spec.endMs > 0 ? Math.min(part.length, roundHalfEven(spec.endMs * rate / 1000)) : part.length;
-  if (end - start < 2) throw new AmpleError('loop: the loop must be at least 2 samples long (start, end)');
+// where a loop lies in the part, in samples (twin of SampleLoop.Bounds)
+function loopBounds(part, startMs, endMs, rate, section) {
+  const start = Math.min(part.length - 1, roundHalfEven(startMs * rate / 1000));
+  const end = endMs > 0 ? Math.min(part.length, roundHalfEven(endMs * rate / 1000)) : part.length;
+  if (end - start < 2) throw new AmpleError(`${section}: the loop must be at least 2 samples long (start, end)`);
+  return [start, end];
+}
+
+// one lap of a loop as it is read, the samples of its crossfade and the samples from one lap to the next (twin of SampleLoop.LapsOf)
+function lapsOf(part, spec, rate) {
+  const [start, end] = loopBounds(part, spec.startMs, spec.endMs, rate, 'loop');
   const body = part.subarray(start, end), reversed = Int16Array.from(body).reverse();
   const cycle = spec.mode === 'backward' ? reversed : spec.mode === 'ping-pong' ? Int16Array.from([...body, ...reversed]) : body;
-  const size = cycle.length, fadeLength = spec.mode === 'ping-pong' ? 0 : Math.min(Math.trunc(size / 2), roundHalfEven(spec.crossfadeMs * rate / 1000)), period = size - fadeLength;
-  const result = new Int16Array(length), blend = 64;
+  const fade = spec.mode === 'ping-pong' ? 0 : Math.min(Math.trunc(cycle.length / 2), roundHalfEven(spec.crossfadeMs * rate / 1000));
+  return { start, end, cycle, fade, period: cycle.length - fade };
+}
+
+function extendLoop(part, spec, rate, length, gate) {
+  const { start, end, cycle, fade, period } = lapsOf(part, spec, rate), result = new Int16Array(length), blend = 64;
+  const neverEntered = spec.release === 'play-on' && gate < start;   // the note ended before the loop: the sample plays on as the file says
   for (let i = 0; i < length; i++) {
-    let v = i < start ? part[i] : cycleAt(cycle, fadeLength, period, i - start);
+    if (neverEntered) { result[i] = i < part.length ? part[i] : 0; continue; }
+    let v = i < start ? part[i] : cycleAt(cycle, fade, period, i - start);
     if (spec.release === 'play-on' && i >= gate) {
       const d = i - gate, at = end + d, tail = at < part.length ? part[at] : 0;
       v = d < blend ? Math.trunc((v * (blend - d) + tail * d) / blend) : tail;
     }
     result[i] = v;
   }
+  return result;
+}
+
+/**
+ * The samples a note with a loop of its held part reads (sustain-loop; twin of SampleLoop.Hold): that loop until the note is let go, then on from the place it is
+ * at, through the loop of the sampler when there is one that keeps looping, else to the end of the part.
+ */
+export function holdLoop(part, hold, loop, rate, length, gate) {
+  const [from, to] = loopBounds(part, hold.startMs, hold.endMs, rate, 'sustain-loop'), cursor = new DualLoopCursor(), result = new Int16Array(length);
+  cursor.start(loopSpec(part.length, 0, 0, false, from, to, hold.pingPong), 0);
+  let i = 0;
+  for (; i < length && i < gate; i++) {
+    result[i] = part[cursor.position];
+    cursor.advance(1, 0, 1);
+  }
+  if (i === length) return result;
+  cursor.release();
+  let at = cursor.position;
+  if (!loop || loop.release === 'play-on') {
+    for (; i < length && at < part.length; i++) result[i] = part[at++];
+    return result;
+  }
+  const { start, cycle, fade, period } = lapsOf(part, loop, rate);
+  for (; i < length; i++, at++) result[i] = at < start ? part[at] : cycleAt(cycle, fade, period, at - start);
   return result;
 }
 
@@ -483,9 +529,9 @@ const envelopeHit = (start, pitched, noteGain, amp, gate, rate, velocity, pitch,
   const level = (i) => envelopeLevel(amp, i, gate, rate, velocity, pitch, 0, M);
   return { start, total, step: (i) => (float ? pitched[i] * noteGain / 32768 * level(i) : roundHalfEven(Math.floor(pitched[i] * noteGain / 32768) * level(i))) };
 };
-const chokedHit = (inner, cutAt, fade) => ({
+const chokedHit = (inner, cutAt, fade, float = false) => ({
   start: inner.start, total: Math.min(inner.total, cutAt + fade),
-  step(i) { const v = inner.step(i); return i < cutAt ? v : Math.trunc(v * (fade - (i - cutAt)) / fade); },
+  step(i) { const v = inner.step(i); return i < cutAt ? v : float ? v * (fade - (i - cutAt)) / fade : Math.trunc(v * (fade - (i - cutAt)) / fade); },
 });
 
 /** The stages of one note of the sampler 2.0 (filters, shaper, matrix, pan), for the tests of their order. */
@@ -498,9 +544,11 @@ export const shapeSamplerVoice = shape;
 export const gainOfCentiDb = (c) => gainFromCentiDb(c);
 /** The Q15 gain of hundredths of a dB of the sampler in a maths: FixedAudio.GainFromCentiDb in both, as the build (#2515); the maths is still required. */
 export const centiDbGain = (c, M) => (requireMath(M), gainFromCentiDb(c));
-const centsOf = (two, semitones, velocity, tune = 0) => {
+// how far a tuning moves a key from the file as recorded (its root in equal temperament), moved by the key tracking as the key is
+const centsOf = (two, semitones, velocity, tune = 0, tuning = null, root = 60) => {
+  const scale = tuningCents(tuning, root + Math.max(-36, Math.min(36, semitones))) * two.tracking;
   const tracked = roundHalfEven(Math.max(-36, Math.min(36, semitones)) * 100 * two.tracking), route = roundHalfEven(two.velocityPitchCents * (velocity - 1) / 126);
-  return Math.max(-2400, Math.min(2400, tracked + route + tune + (two.tuneCents ?? 0)));
+  return Math.max(-2400, Math.min(2400, tracked + route + tune + (two.tuneCents ?? 0) + scale));
 };
 const sliceCents = (two) => Math.max(-2400, Math.min(2400, two.tuneCents ?? 0));
 const skipOf = (two, velocity, rate, length) => Math.min(Math.max(0, length - 2), roundHalfEven(two.velocityStartMs * (127 - velocity) / 126 * rate / 1000));
@@ -589,10 +637,14 @@ function hitsOf(o, sampleChannel, panSide, probe) {
     zones = [{ sample, root: Math.max(0, Math.min(127, Math.trunc(unitsOf(params.root, 60)))), keyLo: 0, keyHi: 127, velLo: 1, velHi: 127, tune: 0, gain: 32768, group: 0, cuts: 0, cutBy: 0,
       loop: null, oneShot: false, seqLength: 1, seqPos: 1, randLo: 0, randHi: 1, isRelease: false, trigger: 'attack', pan: 0, onsets }];
   }
-  const notes = o.notes ?? [], spans = notes.map(spanOf), groups = [], allStruck = [], releasedNotes = new Set();
+  const notes = o.notes ?? [], spans = notes.map(spanOf), groups = [], releasedNotes = new Set();
+  let allStruck = [];
   const heads = restrike ? notes.map((_, i) => i) : tieHeads(notes, spans);
   let shapedFrames = 0;   // the frames of the shaped and looped notes, reserved before each one is made
-  for (const zone of zones) {
+  // what a new note does to the notes before it (voice { new-note duplicate }): known when every note is, so the hits are made after the last one
+  const rules = two?.rules ?? null, played = [], float = o.float ?? floatAll();
+  const tuning = two?.tuningFile ? tuningOfBytes(block, two.tuningFile, o.files?.[two.tuningFile], two.tuningRoot ?? 60) : null;
+  for (const [zoneIndex, zone] of zones.entries()) {
     if (zone.isRelease) continue;
     const hold = blockHold && !zone.oneShot, struck = [];
     let matched = 0, root = zone.root;
@@ -608,7 +660,7 @@ function hitsOf(o, sampleChannel, panSide, probe) {
         if (head >= 0) {
           const s = struck[head], end = spans[noteIndex][1];
           struck[head] = { ...s, end };
-          if (hold) hits[s.index] = s.made(s.start, s.pitched, s.gain, end - s.start, s.pitch, s.velocity);
+          if (hold && !rules) hits[s.index] = s.made(s.start, s.pitched, s.gain, end - s.start, s.pitch, s.velocity, MAX);
         }
         return;
       }
@@ -622,7 +674,7 @@ function hitsOf(o, sampleChannel, panSide, probe) {
         if (pick < zone.randLo || (pick >= zone.randHi && zone.randHi < 1)) return;
       }
       const [start] = spanOf(note), beats = note.beats ?? 1;
-      const cents = !two ? semitones * 100 : sliceList ? sliceCents(two) : centsOf(two, semitones, velocity, zone.tune);
+      const cents = !two ? semitones * 100 : sliceList ? sliceCents(two) : centsOf(two, semitones, velocity, zone.tune, tuning, root);
       const skip = !two ? 0 : skipOf(two, velocity, rate, whole.length), cacheKey = `${cents}/${skip}/${sliceList ? semitones : 0}`;
       let pitched = shifted.get(cacheKey);
       if (!pitched) {
@@ -656,40 +708,46 @@ function hitsOf(o, sampleChannel, panSide, probe) {
         shape((shapedFrames = reserveShaped(shapedFrames, worstLength(from.length, bendsOf(specAt(atFrame), expr.curves))), from),
           specAt(atFrame) ?? EMPTY_VOICE, rate, notePitch, noteVelocity, held ? Math.max(1, noteLength) : MAX, atFrame, bpm, Math.trunc(beatsPerBar), panSide, probe.seen,
           Math.max(-1, Math.min(1, two.pan + zone.pan)), expr, ccLanes, M);
-      const made = (atFrame, from, level, noteLength, notePitch, noteVelocity) => {
+      // off: the frame after the start a new note lets this one go at (MAX for none), also a one-shot
+      const made = (atFrame, from, level, writtenLength, notePitch, noteVelocity, off) => {
+        const noteLength = Math.min(writtenLength, off), held = hold || off !== MAX;
         if (!two) return samplerHit(atFrame, from, hold ? Math.min(from.length, Math.max(1, noteLength)) : from.length, level, hold, fadeAt(atFrame));
         const loop = zone.loop ?? two.loop;
-        if (loop) {
+        if (loop || two.sustainLoop) {
           const part = sliceList ? sliceList[notePitch - root] : sample, skip2 = skipOf(two, noteVelocity, rate, part.length);
           const skipped = skip2 > 0 ? part.subarray(skip2) : part;
           // a loop that is bent reads faster than the recorded pitch: it is made that much longer so it still loops when the note is let go
           const stretch = two && (panSide !== 0 || expr.curves || (voiceSpec && (voiceSpec.filters.length > 0 || voiceSpec.mods.length > 0 || shaperActive(voiceSpec.shaper))))
             ? bendFactor(specAt(atFrame), expr.curves, M) : 1;
           shapedFrames = reserveShaped(shapedFrames, Math.ceil(noteLength * stretch));
-          const looped = loopedPart(skipped, loop, ampAt(atFrame), rate, two.keepFormants,
-            sliceList ? sliceCents(two) : centsOf(two, notePitch - root, noteVelocity, zone.tune), Math.ceil(noteLength * stretch), Math.ceil((total - atFrame) * stretch));
+          const looped = loopedPart(skipped, loop, two.sustainLoop, ampAt(atFrame), rate, two.keepFormants,
+            sliceList ? sliceCents(two) : centsOf(two, notePitch - root, noteVelocity, zone.tune, tuning, root), Math.ceil(noteLength * stretch), Math.ceil((total - atFrame) * stretch));
           return envelopeHit(atFrame, shaped(atFrame, looped, noteLength, notePitch, noteVelocity, true), level, ampAt(atFrame),
-            Math.max(1, noteLength), rate, noteVelocity, notePitch, M, o.float ?? floatAll());
+            Math.max(1, noteLength), rate, noteVelocity, notePitch, M, float);
         }
-        return envelopeHit(atFrame, shaped(atFrame, from, noteLength, notePitch, noteVelocity, hold), level, ampAt(atFrame),
-          hold ? Math.max(1, noteLength) : MAX, rate, noteVelocity, notePitch, M, o.float ?? floatAll());
+        return envelopeHit(atFrame, shaped(atFrame, from, noteLength, notePitch, noteVelocity, held), level, ampAt(atFrame),
+          held ? Math.max(1, noteLength) : MAX, rate, noteVelocity, notePitch, M, float);
       };
       if (start < total) {
-        struck.push({ index: hits.length, start, pitched, gain: noteGain, pitch: root + semitones, end: start + noteSamples, velocity, note: noteIndex, made });
-        hits.push(made(start, pitched, noteGain, noteSamples, root + semitones, velocity));
+        struck.push({ index: hits.length, start, pitched, gain: noteGain, pitch: root + semitones, end: start + noteSamples, velocity, note: noteIndex, made,
+          channel: note.channel ?? 0, key: rawKey, zone: zoneIndex, hold });
+        // with rules its place in the order; the hit comes after the last note
+        hits.push(rules ? { start, total: 0, step: () => 0 } : made(start, pitched, noteGain, noteSamples, root + semitones, velocity, MAX));
         groups.push(zone.group);
       }
     });
     // a release sounds once for a note, however many attack zones (layers) answered it
     for (const s of struck) if (!releasedNotes.has(s.note)) { releasedNotes.add(s.note); allStruck.push(s); }
+    played.push(...struck);
   }
-  if (two && groups.some((g) => g > 0)) groupChoke(hits, groups, zones, two.chokeFadeMs, rate);
-  if (two) choke(hits, o, two);
+  if (rules) allStruck = meetNotes(hits, played, allStruck, rules, spans, rate, float);
+  if (two && groups.some((g) => g > 0)) groupChoke(hits, groups, zones, two.chokeFadeMs, rate, float);
+  if (two) choke(hits, o, two, float);
   // a release-triggered zone sounds where each note ends
   for (const zone of zones.filter((z) => z.isRelease)) {
     for (const s of allStruck) {
       if (s.end >= total || s.pitch < zone.keyLo || s.pitch > zone.keyHi || s.velocity < zone.velLo || s.velocity > zone.velHi) continue;
-      const cents = Math.max(-2400, Math.min(2400, (s.pitch - zone.root) * 100 + zone.tune)), tail = movedNote(zone.sample, cents, !!two?.keepFormants, rate);
+      const cents = Math.max(-2400, Math.min(2400, (s.pitch - zone.root) * 100 + zone.tune + tuningCents(tuning, s.pitch))), tail = movedNote(zone.sample, cents, !!two?.keepFormants, rate);
       hits.push(samplerHit(s.end, tail, tail.length, Math.floor(Math.floor(s.velocity * gain / 127) * zone.gain / 32768), false, fade));
       groups.push(0);
     }
@@ -704,6 +762,22 @@ function hitsOf(o, sampleChannel, panSide, probe) {
     }
   }
   return hits;
+}
+
+// makes the hits of the notes with what the notes after them do to them; returns the notes whose release still sounds, with the frame their key is let go at
+function meetNotes(hits, played, allStruck, rules, spans, rate, float) {
+  const of = voiceMeetings(rules, played.map((n) => ({ channel: n.channel, note: n.key, sample: n.zone, start: spans[n.note][0] })));
+  const cutFade = Math.max(1, roundHalfEven(DECLICK_MS * rate / 1000)), fadeOut = roundHalfEven(rules.fadeOutMs * rate / 1000), ends = new Map();
+  for (const n of played) {
+    const [from, to] = spans[n.note], length = n.hold ? n.end - n.start : to - from, { off, cut, fade } = of(n.channel, n.key, n.zone, n.start);
+    let hit = n.made(n.start, n.pitched, n.gain, length, n.pitch, n.velocity, off === MAX ? MAX : off - n.start);
+    if (fade !== MAX && fade - n.start < hit.total) hit = chokedHit(hit, fade - n.start, fadeOut, float);
+    if (cut !== MAX && cut - n.start < hit.total) hit = chokedHit(hit, cut - n.start, cutFade, float);
+    hits[n.index] = hit;
+    const letGo = Math.min(n.end, off);
+    ends.set(n.index, Math.min(cut, fade) < letGo ? -1 : letGo);   // -1: a new note silences it before its key is let go
+  }
+  return allStruck.filter((s) => ends.get(s.index) >= 0).map((s) => ({ ...s, end: ends.get(s.index) }));
 }
 
 // the first piece of the note each piece belongs to: a piece marked tie goes on with the piece of the same key and channel that ends where it starts (twin of TieHeads)
@@ -724,14 +798,14 @@ export function tieHeads(notes, spans) {
 
 // a note of a looping sampler: the loop is made long enough for the note and its release at the recorded pitch, then moved to the pitch of the note
 // (with formant keep the move keeps the length, so the loop is made as long as the note)
-function loopedPart(part, loop, amp, rate, keepFormants, cents, noteLength, room) {
+function loopedPart(part, loop, held, amp, rate, keepFormants, cents, noteLength, room) {
   const tail = Math.ceil(amp.release * 4 * rate / 1000), wanted = Math.max(1, Math.min(Math.max(1, room), noteLength + tail)), clamped = Math.max(-2400, Math.min(2400, cents));
   const ratio = keepFormants ? 65536 : ratioQ16OfCents(clamped), source = Math.floor((wanted + 1) * ratio / 65536) + 2, gate = Math.floor(noteLength * ratio / 65536) + 1;
-  const extended = extendLoop(part, loop, rate, source, gate);
+  const extended = held ? holdLoop(part, held, loop, rate, source, gate) : extendLoop(part, loop, rate, source, gate);
   return movedNote(extended, clamped, !!keepFormants, rate);
 }
 
-function choke(hits, o, two) {
+function choke(hits, o, two, float) {
   const cuts = [];
   // self on, or a group that cuts itself (cutsItself of voice-sampler-patch.mjs, SamplerPatch.CutsItself)
   if (two.chokeSelf || (two.chokeGroup && two.chokeGroup === two.chokeCuts)) cuts.push(...hits.map((h) => h.start));
@@ -747,12 +821,12 @@ function choke(hits, o, two) {
     const hit = hits[i];
     let next = sorted.findIndex((c) => c > hit.start);
     if (next < 0) next = sorted.length;
-    if (next < sorted.length && sorted[next] - hit.start < hit.total) hits[i] = chokedHit(hit, sorted[next] - hit.start, fade);
+    if (next < sorted.length && sorted[next] - hit.start < hit.total) hits[i] = chokedHit(hit, sorted[next] - hit.start, fade, float);
   }
 }
 
 // a note of a group cuts the sounding notes of the groups its zone names (cuts)
-function groupChoke(hits, groups, zones, fadeMs, rate) {
+function groupChoke(hits, groups, zones, fadeMs, rate, float) {
   const rules = new Set();
   for (const z of zones) { if (z.group > 0 && z.cuts > 0) rules.add(`${z.group}/${z.cuts}`); if (z.group > 0 && z.cutBy > 0) rules.add(`${z.cutBy}/${z.group}`); }
   const fade = Math.max(1, roundHalfEven(fadeMs * rate / 1000)), starts = hits.map((h, i) => [h.start, groups[i]]);
@@ -760,7 +834,7 @@ function groupChoke(hits, groups, zones, fadeMs, rate) {
     if (groups[i] <= 0) continue;
     let cut = Infinity;
     for (const [start, group] of starts) if (start > hits[i].start && start < cut && rules.has(`${group}/${groups[i]}`)) cut = start;
-    if (cut !== Infinity && cut - hits[i].start < hits[i].total) hits[i] = chokedHit(hits[i], cut - hits[i].start, fade);
+    if (cut !== Infinity && cut - hits[i].start < hits[i].total) hits[i] = chokedHit(hits[i], cut - hits[i].start, fade, float);
   }
 }
 

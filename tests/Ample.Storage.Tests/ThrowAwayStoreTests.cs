@@ -3,7 +3,9 @@ using System.Reflection;
 using Ample.Audio.Engine;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
+using Ample.Storage.Projects;
 using Ample.Storage.Takes;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -56,6 +58,44 @@ public sealed class ThrowAwayStoreTests
         Assert.Equal(durable, Math.Min(1, counting.Calls.GetValueOrDefault(nameof(IFileSystem.CreateDurableWriteStream))));
         Assert.Equal(1 - durable, counting.Calls.GetValueOrDefault(nameof(IFileSystem.CreateWriteStream)));
         Assert.Equal(store != TakeStore.AsConfigured, bank.IsPlainWav(take.Data[0].DataId));
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        TakeFixtures.Cleanup(root);
+    }
+
+    // a player stages each song in a temporary folder and builds its notes into a takebank there: waiting for the disk on every take cost seconds at each open
+    // (Transcendence: 5.3 s to open, 2.1 s without), and nothing in that folder has to survive a power cut
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_scratch_takebank_writes_its_takes_without_waiting_for_the_disk(bool scratch)
+    {
+        IFileSystem fs = DispatchProxy.Create<IFileSystem, Counting>();
+        Counting counting = (Counting)(object)fs;
+        counting.Inner = new PhysicalFileSystem();
+        string root = Path.Combine(Directory.CreateTempSubdirectory("ample-bank-").FullName, "proj");
+        using (OpenProject project = await ProjectStore.CreateAsync(new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), root, "scratch test"))
+        {
+            Assert.NotNull(project);
+        }
+
+        FakeClock clock = new(new DateTimeOffset(2026, 12, 21, 9, 0, 0, TimeSpan.Zero));
+        Takebank bank = scratch ? Takebank.OpenScratch(fs, clock, root) : Takebank.Open(fs, clock, root);
+        TakeTicket ticket = await bank.BeginAsync(TakeFixtures.Plan());
+        counting.Calls.Clear();
+        TakeRecord take = await ticket.CommitAsync([("audio", new MemoryStream(Tone()))], "{}", TakeStore.AsConfigured, CancellationToken.None);
+
+        int waits = counting.Calls.GetValueOrDefault(nameof(IFileSystem.CreateDurableWriteStream))
+            + counting.Calls.GetValueOrDefault(nameof(IFileSystem.WriteAllBytesDurableAsync))
+            + counting.Calls.GetValueOrDefault(nameof(IFileSystem.FlushDirectory));
+        if (scratch) Assert.Equal(0, waits);
+        else Assert.True(waits > 0, "a takebank the person keeps waits for the disk");
+        using (Stream data = bank.OpenData(take.Data[0].DataId))
+        using (MemoryStream copy = new())
+        {
+            data.CopyTo(copy);
+            Assert.Equal(Tone(), copy.ToArray());   // what was written reads back
+        }
+
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         TakeFixtures.Cleanup(root);
     }

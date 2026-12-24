@@ -64,19 +64,7 @@ public static class ReduxCleanup
     /// <summary>Formats a number of bytes for people (B, KB, MB, GB; 1024 based, as Windows shows them).</summary>
     /// <param name="bytes">The bytes.</param>
     /// <returns>The text.</returns>
-    public static string Size(long bytes)
-    {
-        string[] units = ["B", "KB", "MB", "GB", "TB"];
-        double value = Math.Max(0, bytes);
-        int unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
-        {
-            value /= 1024;
-            unit++;
-        }
-
-        return unit == 0 ? ((long)value).ToString(CultureInfo.InvariantCulture) + " B" : value.ToString(value < 10 ? "0.0" : "0", CultureInfo.InvariantCulture) + " " + units[unit];
-    }
+    public static string Size(long bytes) => Ample.Engine.Doctor.DoctorReport.Size(bytes);
 
     private static string Count(int n, string one, string? many = null) => n.ToString(CultureInfo.InvariantCulture) + " " + (n == 1 ? one : many ?? one + "s");
 }

@@ -32,7 +32,7 @@ public sealed class AssistantLastToolTests : IDisposable
         string copy = Path.Combine(temp, "task", "project"), project = Path.Combine(temp, "project");
         Directory.CreateDirectory(copy);
         string song = Path.Combine(project, "new.amplet");
-        using (StudioSession session = await StudioSession.OpenAsync(project, StudioSession.FindAmpleRoot()))
+        using (StudioSession session = (await StudioSession.OpenAsync(project, StudioSession.FindAmpleRoot())).WithSourceControl(project + "-home"))
         {
             await session.SaveFileAsync(song, "composition \"n\" { ample 1  tempo 90 }\n");
             await session.CheckpointAsync("start");
@@ -40,7 +40,7 @@ public sealed class AssistantLastToolTests : IDisposable
             await session.CheckpointAsync("faster");
         }
 
-        AssistantTools tools = new(copy, StudioSession.FindAmpleRoot(), project);
+        AssistantTools tools = new(copy, StudioSession.FindAmpleRoot(), project) { SourceControlChoices = new(project + "-home") };
         string listed = Call(tools, "ample_revisions").Text;
         Assert.Contains("faster", listed, StringComparison.Ordinal);
         string id = Ample.Storage.History.HistoryPeek.Newest(project)[0].NodeId;
@@ -49,6 +49,25 @@ public sealed class AssistantLastToolTests : IDisposable
         Assert.Contains("tempo 95", diff, StringComparison.Ordinal);
         Assert.Contains("new.amplet", Call(tools, "ample_redux_search", new() { ["text"] = "new.amplet" }).Text, StringComparison.Ordinal);
         Assert.NotEmpty(Call(tools, "ample_component_library").Text);
+
+        // turned off during the conversation: the same tools say so, and Redux is read as always
+        tools.SourceControlChoices.Write(project, SourceControlChoices.OffWord, null);
+        string[] answers =
+        [
+            Call(tools, "ample_revisions").Text,
+            Call(tools, "ample_revision", new() { ["id"] = id }).Text,
+            Call(tools, "ample_revision", new() { ["id"] = id, ["path"] = "new.amplet" }).Text,
+        ];
+        foreach (string hidden in answers)
+        {
+            Assert.StartsWith("Source control is off for this project", hidden, StringComparison.Ordinal);
+            Assert.DoesNotContain("faster", hidden, StringComparison.Ordinal);
+            Assert.DoesNotContain("tempo", hidden, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("new.amplet", Call(tools, "ample_redux_search", new() { ["text"] = "new.amplet" }).Text, StringComparison.Ordinal);
+        tools.SourceControlChoices.Write(project, "git", null);   // a system this program does not have
+        Assert.DoesNotContain("faster", Call(tools, "ample_revisions").Text, StringComparison.Ordinal);
     }
 
     [Fact]

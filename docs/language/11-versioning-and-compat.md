@@ -16,6 +16,9 @@ A song keeps its `ample N` and keeps its sound; `ample migrate` and a warning on
 - **New blocks and new options** (a new template, a new optional parameter) do not change existing songs, so they do not need a new `ample N`: they work in a song of any `ample N`, without a warning.
 - **A new block under an older `ample N`** follows that version's defaults.
   Where it cannot sound as intended under that version (it depends on a default that changed later), it works and gives a warning that names the version it is meant for; under strict mode this is an error.
+- **`tracker` and `opl` always read as `ample 4`**, also in an older song: they came with it, so there is no older reading. The same holds for a `synth` or `sampler` that writes `new-note`, `duplicate`, `duplicate-action`,
+  `fade-out`, `tuning`, `tuning-root` or a `sustain-loop` section. The other blocks of the song keep the version of the song, and so does the size of its takes (16 bit in `ample 1` and `2`).
+- **The text of a module has its own version**, `tracker 1`. A song of any `ample N` reads it the same. See [Tracker text](21-tracker-text.md).
 - **Never silence:** a block that AMPLE knows is never muted because of the `ample N` line.
 
 Every version step declares its sound changes: one entry per rule in `SoundChanges.All` (src/Ample.Audio/Engine/SoundChanges.cs), with what sounds different and why.

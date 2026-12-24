@@ -26,7 +26,9 @@ public sealed class StorageKeepMinutesTests
             StorageReport.SaveKeepMinutes(root, 240);
             StorageSettings read = StorageSettings.Load(root);
             Assert.Equal(240, read.KeepMinutes);
-            Assert.Equal(own with { KeepMinutes = 240 }, read);
+            Assert.Equal(own.ExtraRoots, read.ExtraRoots);   // two lists are equal by what they hold, two records by the list itself
+            Assert.Equal(own.MovingFrom, read.MovingFrom);
+            Assert.Equal(own with { KeepMinutes = 240, ExtraRoots = read.ExtraRoots, MovingFrom = read.MovingFrom }, read);
         }
         finally
         {

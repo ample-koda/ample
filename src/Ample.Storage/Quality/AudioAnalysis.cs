@@ -53,6 +53,9 @@ public static class AudioAnalysis
         return samples;
     }
 
+    // the rates a measurement takes: its windows are parts of a second, so a rate of a damaged file makes one of no samples or of billions (SA-14)
+    private const int MinRate = 1000, MaxRate = 768_000;
+
     /// <summary>Reads 16-bit PCM WAV (1 or 2 channels) as floats in -1..1, one array per channel: for the measurements of level and loudness.</summary>
     /// <exception cref="InvalidDataException">The data is not 16-bit PCM WAV.</exception>
     public static (float[][] Channels, int SampleRate) ReadChannels(ReadOnlySpan<byte> bytes)
@@ -88,6 +91,7 @@ public static class AudioAnalysis
                     throw new InvalidDataException("Only 16-bit PCM or 32-bit float WAV with one or two channels can be measured.");
                 }
 
+                if (rate is < MinRate or > MaxRate) throw new InvalidDataException($"A sample rate of {rate} Hz cannot be measured.");
                 int width = isFloat ? 4 : 2;
                 int available = Math.Min(size < 0 ? int.MaxValue : size, bytes.Length - body);
                 int frames = available / (width * channels);
@@ -104,6 +108,8 @@ public static class AudioAnalysis
                 return (all, rate);
             }
 
+            // a chunk that says it is negative or longer than the file: without this check a size of -8 was read for ever (a take of a project from somebody else)
+            if (size < 0 || size > bytes.Length - body) throw new InvalidDataException("The WAV file has a damaged chunk.");
             pos = body + size + (size & 1);
         }
 
@@ -157,13 +163,23 @@ public static class AudioAnalysis
     public static LoudnessProfile Profile(float[] samples, int sampleRate) => Profile([samples], sampleRate);
 
     /// <summary>The full EBU R128 profile of the channels of a take (BS.1770: the energies of the channels are summed).</summary>
-    public static LoudnessProfile Profile(IReadOnlyList<float[]> channels, int sampleRate)
+    /// <param name="channels">The samples per channel.</param>
+    /// <param name="sampleRate">Samples per second.</param>
+    /// <param name="cancellationToken">Stops the measurement (looked at between its parts and once per block).</param>
+    /// <returns>The profile.</returns>
+    public static LoudnessProfile Profile(IReadOnlyList<float[]> channels, int sampleRate, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(channels);
         if (channels.Count == 0) throw new ArgumentException("There is no channel to measure.", nameof(channels));
-        double[][] weighted = [.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], sampleRate, Legacy))];   // one K-weighting with the master readout (Z26)
-        double[] momentary = BlockLoudness(weighted, (int)(0.4 * sampleRate), (int)(0.1 * sampleRate));
-        double[] shortTerm = BlockLoudness(weighted, 3 * sampleRate, sampleRate);   // the loudness range steps a second; the highest short-term value steps 100 ms below
+        double[] Weighted(float[] c)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Loudness.KWeight([.. c.Select(v => (double)v)], sampleRate, Legacy);
+        }
+
+        double[][] weighted = [.. channels.Select(Weighted)];   // one K-weighting with the master readout (Z26)
+        double[] momentary = BlockLoudness(weighted, (int)(0.4 * sampleRate), (int)(0.1 * sampleRate), cancellationToken);
+        double[] shortTerm = BlockLoudness(weighted, 3 * sampleRate, sampleRate, cancellationToken);   // the loudness range steps a second; the highest short-term value steps 100 ms below
         double? range = null;
         if (shortTerm.Length > 0)
         {
@@ -179,13 +195,14 @@ public static class AudioAnalysis
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return new LoudnessProfile(
             Loudness.IntegratedLufsOfWeighted(weighted, sampleRate, Legacy), momentary.Length == 0 ? null : momentary.Max(), Loudness.ShortTermMaxLufsOfWeighted(weighted, sampleRate), range,
             Db(channels.Max(TruePeak)));
     }
 
     // the loudness of each block: the mean energies of the channels summed (BS.1770, every channel weight 1 for mono and stereo)
-    private static double[] BlockLoudness(double[][] weighted, int block, int step)
+    private static double[] BlockLoudness(double[][] weighted, int block, int step, CancellationToken cancellationToken)
     {
         int length = weighted.Min(w => w.Length);
         if (block <= 0 || step <= 0 || length < block)
@@ -196,6 +213,7 @@ public static class AudioAnalysis
         List<double> values = [];
         for (int start = 0; start + block <= length; start += step)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             double sum = 0;
             foreach (double[] w in weighted)
             {

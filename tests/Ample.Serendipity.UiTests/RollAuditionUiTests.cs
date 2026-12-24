@@ -6,7 +6,7 @@ namespace Ample.Serendipity.UiTests;
 
 /// <summary>
 /// A key of the piano roll through the real window, with UI Automation patterns only (the roll's Value pattern plays a pitch, as a click on a key does): the key
-/// of a clip that a synth reads plays the synth's twin; the key of a clip that a sampler 2.0 reads plays the plain tone and the status says why.
+/// of a clip that a synth reads plays the synth's twin; a sampler with zones has one too; a sampler that reads its choke input has none: the plain tone, and the status says why.
 /// Pictures: AMPLE_STUDIO_UITEST_SHOTS=&lt;folder&gt; (the Studio's own window through PrintWindow, never the screen).
 /// </summary>
 public sealed class RollAuditionUiTests
@@ -15,15 +15,17 @@ public sealed class RollAuditionUiTests
         + "midi-clip keys at 1 for 1 {\n  notes 1:0:1:60:100\n}\n\n"
         + "midi-clip chops at 1 for 1 {\n  notes 1:0:1:62:100\n}\n\n"
         + "synth lead {\n  from keys.notes -> notes\n}\n\n"
+        + "midi-clip cuts at 1 for 1 {\n  notes 1:0:1:64:100\n}\n\n"
         + "sampler hit {\n  zone 1 { file samples/a.wav  keys 0-127  root 60 }\n  from chops.notes -> notes\n}\n\n"
-        + "mixer mix {\n  from lead.audio -> audio1\n  from hit.audio -> audio2\n}\n\n"
+        + "sampler choked {\n  zone 1 { file samples/a.wav  keys 0-127  root 60 }\n  from cuts.notes -> notes\n  from cuts.notes -> choke\n  choke { }\n}\n\n"
+        + "mixer mix {\n  from lead.audio -> audio1\n  from hit.audio -> audio2\n  from choked.audio -> audio3\n}\n\n"
         + "master master {\n  from mix.audio -> audio\n}\n";
 
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(200);
 
     [UiFact]
-    public void A_key_plays_the_synth_twin_and_a_sampler_2_0_key_says_why_it_is_a_tone()
+    public void A_key_plays_the_twin_of_a_synth_and_of_a_sampler_and_one_with_a_choke_says_why_it_is_a_tone()
     {
         using StudioApp first = StudioApp.Start();   // kept until the end: disposing it removes the scratch folder
         first.WaitForTab("song.amplet");
@@ -46,10 +48,15 @@ public sealed class RollAuditionUiTests
 
         studio.ChooseBlock("chops");
         roll = ShowRoll(studio);
-        UiAssert.True(Retry.WhileFalse(() => Press(roll, "62") == "62 tone" && studio.StatusText().Contains("hit has no live voice", StringComparison.Ordinal),
+        UiAssert.True(Retry.WhileFalse(() => Press(roll, "62") == "62 sampler hit", Wait, TimeSpan.FromMilliseconds(500)).Result,
+            $"the roll played '{roll.Patterns.Value.Pattern.Value.Value}'");
+
+        studio.ChooseBlock("cuts");
+        roll = ShowRoll(studio);
+        UiAssert.True(Retry.WhileFalse(() => Press(roll, "64") == "64 tone" && studio.StatusText().Contains("choked has no live voice", StringComparison.Ordinal),
             Wait, TimeSpan.FromMilliseconds(500)).Result,
             $"the roll played '{roll.Patterns.Value.Pattern.Value.Value}'");
-        UiAssert.True(studio.StatusText().Contains("hit has no live voice", StringComparison.Ordinal), $"status: '{studio.StatusText()}'");
+        UiAssert.True(studio.StatusText().Contains("choked has no live voice", StringComparison.Ordinal), $"status: '{studio.StatusText()}'");
         studio.Picture(studio.Main, "roll-audition-sampler-two");
     }
 

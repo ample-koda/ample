@@ -9,6 +9,7 @@ import { copyMenuItem } from './copy-path.js';
 import { S, reloadDoc } from './store.js';
 import { blocksFor, kindOf } from '../lib/file-kinds.mjs';
 import { pointBlockAtFile, useFileInSong } from './canvas.js';
+import { importModule, isModulePath } from './tracker-import.js';
 import { beginFileDrag, dragHasFiles, draggedFile } from './dragfile.js';
 import { projectItemIcon } from './fileicons.js';
 import { addDetailPreview, addTileControls, clearTilePreviews } from './project-tile-preview.js';
@@ -69,6 +70,8 @@ function useMenuItems(item) {
   const kind = kindOf(item.path, item.isDir);
   const entries = [];
   const blocks = blocksFor(kind, S.templates);
+  if (isModulePath(item.path)) entries.push({ label: 'Import into a song...', fn: () => importModule({ path: item.path }) });
+  if (kind?.id === 'tracker') entries.push({ label: 'Export as another format...', fn: () => import('./tracker.js').then((m) => m.exportTracker(item.path)) });
   if (blocks.length && S.doc) entries.push({ label: 'Use in song', children: blocks.map((choice) => ({ label: `New ${choice.title || choice.block} block${choice.param !== 'file' ? ` (${choice.param})` : ''}`, fn: () => useFileInSong(item.path, { block: choice.block, param: choice.param, isDir: item.isDir }) })) });
   if (blocks.length && S.doc) {
     const existing = (S.doc.blocks || []).flatMap((b) => (S.tpl[b.type]?.parameters || []).filter((p) => blocks.some((c) => c.block === b.type && c.param === p.name)).map((p) => ({ label: `${b.name} › ${p.name}`, fn: () => pointBlockAtFile(b.name, p.name, item.path) })));
@@ -582,7 +585,8 @@ async function contextMenu(event, item) {
   const x = event.clientX, y = event.clientY;
   const add = item.isDir ? [await addMenuItems(item.path)] : [];
   const use = useMenuItems(item);
-  const text = !item.isDir && /.(lyr|lrc|amplelrc|chordpro|chords|txt|md|csv|json|module|amplec|seq|ampleseq)$/i.test(item.path) ? [{ label: 'Open as text', fn: () => openAsText(item.path) }] : [];
+  const text = !item.isDir && /.(lyr|lrc|amplelrc|chordpro|chords|txt|md|csv|json|module|amplec|seq|ampleseq|ampletracker)$/i.test(item.path)
+    ? [{ label: 'Open as text', fn: () => openAsText(item.path) }] : [];
   const pack = !item.isDir && PACKAGE_NAME.test(item.path) ? [{ label: 'Import...', fn: () => import('./package.js').then((module) => module.openImportDialog(item.path)) }] : [];
   showMenu(x, y, [
     { label: pack.length ? 'Open read-only' : 'Open', fn: () => openItem(item) },
@@ -794,8 +798,12 @@ export function initProjectPanel() {
       const bar = row.querySelector('progress'); bar.max = Math.max(1, total); bar.value = loaded;
       row.lastElementChild.textContent = state === 'complete' ? 'Complete' : state === 'skipped' ? 'Skipped' : `${total ? Math.floor(loaded / total * 100) : 0}%`;
     };
-    try { await uploadProjectFiles(fileList, into, showProgress); await refreshProjectPanel(); }
-    catch (error) { toast(error.message); }
+    try {
+      const done = await uploadProjectFiles(fileList, into, showProgress);
+      await refreshProjectPanel();
+      // a module that is in the project now can go into the song; Cancel leaves it where it is
+      for (const file of done) if (file?.path && isModulePath(file.path)) await importModule({ path: file.path });
+    } catch (error) { toast(error.message); }
   };
   uploadFiles.onchange = async () => { await uploadSelectedFiles(uploadFiles.files || []); uploadFiles.value = ''; };
   const openActions = (event) => {

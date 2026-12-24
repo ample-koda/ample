@@ -129,6 +129,17 @@
       "doc": "Seconds the plugin is rendered on after the last bar of the block, to see whether sound is cut off (0 to 60)."
     },
     {
+      "name": "vst3-host",
+      "type": "text",
+      "default": "fixed",
+      "kind": "choice",
+      "options": [
+        "fixed",
+        "ample-legacy-v0.3.1"
+      ],
+      "doc": "How a VST3 plugin is hosted; it means nothing for another plugin. fixed: the plugin is the instrument or the effect it says it is (the default from ample 4). ample-legacy-v0.3.1: as ample 3 and older hosted it, with notes and sound the wrong way round. A block without the line gets the host of its song's version."
+    },
+    {
       "name": "gain",
       "type": "text",
       "default": "0 dB",

@@ -4,7 +4,10 @@ import { playbackOutput } from './playback-volume.js';
 
 import { ask, el, toast } from './ui.js';
 import { api } from './api.js';
-import { S, edit, flat, notify, readOnly, select } from './store.js';
+import { S, edit, editSerial, flat, notify, readOnly, select, undo } from './store.js';
+import { connectsNew, placeSoundFile } from './new-sound.js';
+import { songPlaces } from './song-time.js';
+import { songBarNow } from './play-fx.js';
 import { play, stop as stopPlayback } from './player.js';
 import { applyOffset, cutBefore, encodeRecording, encodeWav, findOnset, joinChunks, levelOf, normalizeBoth, peaksOf, takeFileName, trim } from '../lib/recorder-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
@@ -31,6 +34,13 @@ export async function openRecorder(options = {}) {
   const raw = el('input', { type: 'checkbox', id: 'rec-process' });
   const countIn = el('input', { type: 'checkbox', id: 'rec-count', checked: true });
   const backing = el('input', { type: 'checkbox', id: 'rec-backing' });
+  // the bar the take starts at: where the song plays along from, and where the take is put
+  // with "Connect new sounds to the mixer" a take gets its bars and its cable; without it a take is a loose block, as it always was in the AMPLE workflow
+  const placed = connectsNew(), forSong = placed && !options.onUse && typeof options.folder !== 'string';
+  const barNow = Math.max(1, Math.min(256, Math.floor(options.bar ?? (placed ? songBarNow() : 1) ?? 1)));
+  const startBar = el('input', { type: 'number', id: 'rec-bar', min: 1, max: 256, value: barNow, style: 'width:60px', 'aria-label': 'First bar of the recording' });
+  const barOf = () => { const bar = Number(startBar.value); return Number.isInteger(bar) && bar >= 1 && bar <= 256 ? bar : 1; };
+  let takeBar = 1;
   const recordButton = el('button', { className: 'primary', textContent: '● Record', disabled: true });
   const status = el('span', { className: 'note', textContent: 'The recording stays in this browser until you press Use in project.' });
   const list = el('div', { className: 'rec-takes' });
@@ -67,7 +77,7 @@ export async function openRecorder(options = {}) {
   };
   const renderList = () => {
     list.replaceChildren(...takes.map((t, i) => {
-      const row = el('button', { className: `rec-take${t === current ? ' on' : ''}`, textContent: `Take ${i + 1} · ${(t.samples.length / t.rate).toFixed(1)} s` });
+      const row = el('button', { className: `rec-take${t === current ? ' on' : ''}`, textContent: `${t.used ? '✓ ' : ''}Take ${i + 1} · ${(t.samples.length / t.rate).toFixed(1)} s` });
       row.onclick = () => { current = t; startRange.value = 0; endRange.value = 1000; renderList(); draw(); listen.disabled = use.disabled = false; if (melody) melody.disabled = false; };
       const drop = el('button', { className: 'mini', textContent: '×', 'aria-label': 'Discard this take', title: 'Discard this take' });
       drop.onclick = async () => { if (!(await ask('Discard take', `Discard take ${i + 1}? It is not saved anywhere else.`, [{ label: 'Discard', value: true, primary: true }, { label: 'Keep', value: false }]))) return; takes.splice(i, 1); if (current === t) { current = takes.at(-1) || null; listen.disabled = use.disabled = !current; if (melody) melody.disabled = !current; } renderList(); draw(); };
@@ -102,20 +112,27 @@ export async function openRecorder(options = {}) {
     device.replaceChildren(...devices.map((d) => el('option', { value: d.deviceId, textContent: d.label || 'Microphone', selected: stream.getAudioTracks()[0]?.getSettings().deviceId === d.deviceId })));
     recordButton.disabled = false;
   };
+  let clock = 0;   // the time that runs while a take is made
   let startFrame = 0;   // the frame of the downbeat (bar 1), set when a recording starts
   const finish = () => {
     recording = false;
     recordButton.textContent = '● Record';
+    recordButton.classList.remove('recording');
+    clearInterval(clock);
     stopPlayback();
+    status.textContent = 'Nothing was recorded.';
     if (chunks.length) {
       const samples = cutBefore(joinChunks(chunks), firstFrame, startFrame);   // the take starts at the downbeat of the song, the count-in is cut away
       const right = rightChunks.every(Boolean) && rightChunks.length ? cutBefore(joinChunks(rightChunks), firstFrame, startFrame) : null;
       if (samples.length) {
-        const take = { samples, right, rate };
+        const take = { samples, right, rate, bar: takeBar, used: false };
         takes.push(take);
         current = take;
         listen.disabled = use.disabled = false; if (melody) melody.disabled = false;
         renderList(); draw();
+        const listenTo = options.onUse ? 'Listen, or use it.' : 'Listen, trim, or use it.';
+        status.textContent = `Take ${takes.length}: ${(samples.length / rate).toFixed(1)} s. ${listenTo}`;
+        use.focus();
       }
     }
     chunks = []; rightChunks = [];
@@ -127,6 +144,8 @@ export async function openRecorder(options = {}) {
     // everything is collected from now on and cut at the downbeat when the take is made: the clicks are scheduled on the audio clock, and the first bar of the song starts at the frame after the fourth click
     chunks = []; rightChunks = []; firstFrame = -1; startFrame = Number.MAX_SAFE_INTEGER; recording = true;   // stopping during the count-in leaves an empty take, which is dropped
     recordButton.textContent = '■ Stop';
+    recordButton.classList.add('recording');
+    takeBar = barOf();
     const beat = 60 / tempo;
     let downbeat;
     if (countIn.checked) {
@@ -138,8 +157,13 @@ export async function openRecorder(options = {}) {
     } else downbeat = context.currentTime;
     if (!recording) return;
     startFrame = Math.round(downbeat * rate);
-    if (backing.checked) { const take = S.build?.takes?.master; if (take) { await play(take).catch(() => {}); startFrame = Math.round(context.currentTime * rate); } }   // recording is cut at the moment the song is really playing
-    status.textContent = 'Recording...';
+    // recording is cut at the moment the song is really playing
+    if (backing.checked) { const take = S.build?.takes?.master; if (take) { await play(take, songPlaces().secondsAt(takeBar)).catch(() => {}); startFrame = Math.round(context.currentTime * rate); } }
+    if (!recording) return;
+    const began = context.currentTime;
+    const tell = () => { status.textContent = `Recording... ${(context.currentTime - began).toFixed(1)} s`; };
+    tell();
+    clock = setInterval(tell, 200);
   };
   listen.onclick = async () => {
     if (!current) return;
@@ -218,12 +242,29 @@ export async function openRecorder(options = {}) {
       const used = new Set(flat().nodes.map((b) => b.id));
       while (used.has(n === 1 ? name : `${name}${n}`)) n++;
       name = n === 1 ? name : `${name}${n}`;
-      if (await edit([{ type: 'addBlock', blockType: 'import-audio', name }, { type: 'setParameter', block: name, name: 'file', value: path }])) { select(name); notify(); toast(`Added ${name} from ${path}`); }
+      if (!placed) {
+        if (!(await edit([{ type: 'addBlock', blockType: 'import-audio', name }, { type: 'setParameter', block: name, name: 'file', value: path }]))) return;
+        select(name); notify(); toast(`Added ${name} from ${path}`);
+        current.used = true; renderList();
+        return;
+      }
+      const [heard] = processedBoth(current), retry = { bar: current.bar, at: -1 };
+      const added = await placeSoundFile(path, { name, at: current.bar, seconds: heard.length / current.rate, said: `Added ${name} at bar ${current.bar}`,
+        actions: [{ label: 'Record again', run: () => again(retry).catch((error) => toast(error.message || String(error))) }] });
+      if (!added) return;
+      retry.at = editSerial();
+      current.used = true;
+      // the last take that was waiting is used: the window is done
+      if (takes.every((t) => t.used)) shutdown(); else renderList();
     } catch (e) { toast(e.message); } finally { use.disabled = !current; }
   };
-  const shutdown = () => { stream?.getTracks().forEach((t) => t.stop()); context?.close(); session = null; dialog.close(); dialog.remove(); };
+  // the take that was just put in the song goes and the window opens on the same bar; when the song changed since, the take stays and another one is made
+  const again = async (retry) => { if (editSerial() === retry.at) await undo(); await openRecorder({ ...options, bar: retry.bar }); };
+  const shutdown = () => { clearInterval(clock); stream?.getTracks().forEach((t) => t.stop()); context?.close(); session = null; dialog.close(); dialog.remove(); };
   const requestClose = async () => {
-    if (takes.length && !(await ask('Close recorder', `${takes.length} take${takes.length === 1 ? '' : 's'} not used yet will be lost. Close anyway?`, [{ label: 'Close', value: true, primary: true }, { label: 'Keep recording', value: false }]))) return;
+    const waiting = takes.filter((t) => !t.used).length;
+    if (waiting && !(await ask('Close recorder', `${waiting} take${waiting === 1 ? '' : 's'} not used yet will be lost. Close anyway?`,
+      [{ label: 'Close', value: true, primary: true }, { label: 'Keep recording', value: false }]))) return;
     shutdown();
   };
   close.onclick = requestClose;
@@ -231,7 +272,8 @@ export async function openRecorder(options = {}) {
   dialog.append(
     el('h2', { textContent: options.title || 'Record from the microphone' }),
     el('div', { className: 'row' }, [device, meter]),
-    el('div', { className: 'row' }, [el('label', {}, [raw, ' browser noise processing']), el('label', {}, [countIn, ' count-in']), el('label', {}, [backing, ' play the song while recording'])]),
+    el('div', { className: 'row' }, [el('label', {}, [raw, ' browser noise processing']), el('label', {}, [countIn, ' count-in']), el('label', {}, [backing, ' play the song while recording']),
+      ...(forSong ? [el('label', {}, ['from bar ', startBar])] : [])]),
     el('div', { className: 'row' }, [recordButton, status]),
     list, canvas,
     el('div', { className: 'row' }, [el('label', {}, ['start ', startRange]), el('label', {}, ['end ', endRange])]),

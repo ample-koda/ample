@@ -32,6 +32,21 @@ internal readonly record struct Sf2NoteSettings(int AttenuationCb, int TuneCents
     (int ModDelay, int ModFreq, int ModToPitch, int ModToFilter, int ModToVolume, int VibDelay, int VibFreq, int VibToPitch) Lfos = default, int ModEnvToPitchCents = 0,
     int ReverbPermille = 0, int ChorusPermille = 0);
 
+/// <summary>The arrays <see cref="Sf2Program.Note"/> works in: one per live instrument, big enough for every zone of its font, so a note on the audio thread allocates nothing.</summary>
+/// <param name="generators">The generators of a zone.</param>
+/// <param name="modulators">The most modulators of a zone.</param>
+internal sealed class Sf2NoteScratch(int generators, int modulators)
+{
+    /// <summary>Gets the values of the generators.</summary>
+    public long[] Generators { get; } = new long[generators];
+
+    /// <summary>Gets what each modulator gives.</summary>
+    public long[] Output { get; } = new long[modulators];
+
+    /// <summary>Gets the sums of the modulators that feed another one.</summary>
+    public long[] Linked { get; } = new long[modulators];
+}
+
 /// <summary>Resolves standard SF2 preset/instrument zones with bounded integer generator arithmetic.</summary>
 internal static class Sf2Program
 {
@@ -87,12 +102,12 @@ internal static class Sf2Program
                     gens[oper] = value;
                 }
 
-                int start = checked((int)sample.Start + gens[0] + (gens[4] * 32768));
-                int end = checked((int)sample.End + gens[1] + (gens[12] * 32768));
-                int loopStart = checked((int)sample.LoopStart + gens[2] + (gens[45] * 32768));
-                int loopEnd = checked((int)sample.LoopEnd + gens[3] + (gens[50] * 32768));
-                if (start < sample.Start || end <= start || end > sample.End)
+                // counted in 64 bits: the four places are 32-bit numbers of the file, and a damaged one is a refusal or a loop that is left out, never an overflow (SA-14)
+                long from = sample.Start + gens[0] + (gens[4] * 32768L), to = sample.End + gens[1] + (gens[12] * 32768L);
+                long loopFrom = sample.LoopStart + gens[2] + (gens[45] * 32768L), loopTo = sample.LoopEnd + gens[3] + (gens[50] * 32768L);
+                if (from < sample.Start || to <= from || to > sample.End || to > int.MaxValue)
                     throw new Sf2FormatException("AMP5311: SoundFont sample generator range is invalid");
+                int start = (int)from, end = (int)to;
                 int root = gens[58] >= 0 ? gens[58] : sample.OriginalPitch;
                 int tune = sample.PitchCorrection + gens[51] * 100 + gens[52];
                 int attenuationDb = Math.Clamp(gens[48] / 10, 0, 96);
@@ -104,9 +119,9 @@ internal static class Sf2Program
                 int release = Frames(gens[38], sample.Rate);
                 int loopMode = gens[54];
                 bool loop = loopMode is 1 or 3;
-                bool invalidLoop = loop && (loopStart < start || loopEnd > end || loopEnd <= loopStart);
+                bool invalidLoop = loop && (loopFrom < start || loopTo > end || loopTo <= loopFrom);
                 if (invalidLoop) loop = false;
-                if (!loop) { loopStart = start; loopEnd = end; }
+                (int loopStart, int loopEnd) = loop ? ((int)loopFrom, (int)loopTo) : (start, end);
                 // the modulators: the defaults, replaced or joined by the instrument's global zone and then its local zone; the preset's (global, then local) are added on top
                 List<Sf2Mod> instrumentMods = Sf2Modulators.Merge(Sf2Modulators.Defaults, instrumentGlobal?.Mods ?? [], instrumentZone.Mods);
                 List<Sf2Mod> presetMods = Sf2Modulators.Merge(presetGlobal?.Mods ?? [], presetZone.Mods);
@@ -127,7 +142,13 @@ internal static class Sf2Program
     /// changes); the ones the renderer plays itself, pan (controller 10) and the pitch wheel, are left out. A zone without generators (made by hand) keeps its own fields
     /// and the velocity curve of the default modulator.
     /// </summary>
-    public static Sf2NoteSettings Note(Sf2PlayableRegion region, int key, int velocity, Sf2Controllers? controllers = null)
+    /// <param name="region">The zone.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="velocity">The velocity.</param>
+    /// <param name="controllers">The controllers of the channel, or null.</param>
+    /// <param name="room">The arrays to work in (a live voice on the audio thread allocates nothing), or null to make them.</param>
+    /// <returns>The settings.</returns>
+    public static Sf2NoteSettings Note(Sf2PlayableRegion region, int key, int velocity, Sf2Controllers? controllers = null, Sf2NoteScratch? room = null)
     {
         if (region.Generators is not { } baseGens)
         {
@@ -135,18 +156,26 @@ internal static class Sf2Program
             return new Sf2NoteSettings(velocityCb, region.TuneCents, region.FilterCents, 0, (-12000, -12000, -12000, -12000, 0, -12000), -12000, -12000, 0, -12000, region.PanPermille);
         }
 
-        long[] g = new long[baseGens.Length];
-        for (int i = 0; i < g.Length; i++) g[i] = baseGens[i];
-        if (controllers is not null) for (int i = 0; i < g.Length; i++) g[i] += controllers.NrpnOffsets[i];   // offsets a song set with SF2 NRPNs (SF2 9.6)
-        // the modulators: first those with a plain source, then (a few rounds, for chains) those whose source is the output of others (SF2 8.2.2, linked modulators)
         Sf2Mod[] mods = region.Modulators ?? [];
-        long[] output = new long[mods.Length];
-        for (int i = 0; i < mods.Length; i++) if (!Sf2Modulators.IsLink(mods[i].Source)) output[i] = Sf2Modulators.Value(mods[i], key, velocity, controllers);
-        if (mods.Any(m => m.LinkTarget >= 0))
+        room ??= new Sf2NoteScratch(baseGens.Length, mods.Length);
+        long[] g = room.Generators;
+        for (int i = 0; i < baseGens.Length; i++) g[i] = baseGens[i];
+        if (controllers is not null) for (int i = 0; i < baseGens.Length; i++) g[i] += controllers.NrpnOffsets[i];   // offsets a song set with SF2 NRPNs (SF2 9.6)
+        // the modulators: first those with a plain source, then (a few rounds, for chains) those whose source is the output of others (SF2 8.2.2, linked modulators)
+        long[] output = room.Output;
+        bool chained = false;
+        for (int i = 0; i < mods.Length; i++)
+        {
+            output[i] = Sf2Modulators.IsLink(mods[i].Source) ? 0 : Sf2Modulators.Value(mods[i], key, velocity, controllers);
+            chained |= mods[i].LinkTarget >= 0;
+        }
+
+        if (chained)
         {
             for (int round = 0; round < 4; round++)
             {
-                long[] linked = new long[mods.Length];
+                long[] linked = room.Linked;
+                Array.Clear(linked, 0, mods.Length);
                 for (int i = 0; i < mods.Length; i++) if (mods[i].LinkTarget >= 0) linked[mods[i].LinkTarget] += output[i];
                 for (int i = 0; i < mods.Length; i++) if (Sf2Modulators.IsLink(mods[i].Source)) output[i] = Sf2Modulators.Value(mods[i], key, velocity, controllers, (int)Math.Clamp(linked[i], -32768, 32768));
             }
@@ -154,7 +183,7 @@ internal static class Sf2Program
 
         for (int i = 0; i < mods.Length; i++)
         {
-            if (mods[i].LinkTarget < 0 && mods[i].Destination < g.Length) g[mods[i].Destination] += output[i];
+            if (mods[i].LinkTarget < 0 && mods[i].Destination < baseGens.Length) g[mods[i].Destination] += output[i];
         }
 
         int Gen(int oper, long min, long max) => (int)Math.Clamp(g[oper], min, max);

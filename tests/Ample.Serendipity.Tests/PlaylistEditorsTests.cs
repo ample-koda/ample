@@ -49,7 +49,7 @@ public sealed class PlaylistEditorsTests
     [Fact]
     public void A_sequencer_that_keeps_its_sequence_in_the_song_offers_extract_and_one_with_a_file_offers_embed()
     {
-        Assert.Equal(["extract", "parameters"], PlaylistEditors.For(Parse(KeptSong), "kit").Select(e => e.Kind));
+        Assert.Equal(["sequence", "extract", "parameters"], PlaylistEditors.For(Parse(KeptSong), "kit").Select(e => e.Kind));
         Assert.Contains("embed", PlaylistEditors.For(Parse(Song), "seq").Select(e => e.Kind));
     }
 
@@ -63,6 +63,8 @@ public sealed class PlaylistEditorsTests
         Assert.Equal("pattern beat-B", PlaylistEditors.BarLabel(doc, "beat"));
         Assert.Equal("sequences/a.ampleseq", PlaylistEditors.BarLabel(doc, "seq"));
         Assert.Null(PlaylistEditors.BarLabel(doc, "hall"));
+        AmpleDocument module = Parse("composition \"m\" { ample 4  tempo 125  master-seed 1 }\ntracker lamp {\n  file \"trackers/lamp.it\"\n}\n");
+        Assert.Equal("trackers/lamp.it", PlaylistEditors.BarLabel(module, "lamp"));
     }
 
     [Fact]

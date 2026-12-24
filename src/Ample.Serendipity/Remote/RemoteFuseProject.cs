@@ -30,6 +30,7 @@ public sealed class RemoteFuseProject : IFuseProject, IDisposable
     private readonly HashSet<string> stale = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> lastBars = new(StringComparer.Ordinal);   // the same key -> the bars the server gave with it
     private readonly CancellationTokenSource watch = new();
+    private readonly Ample.Engine.Modules.LiveProjectSettings settings;   // of the mirror, as its project file has them now
     private bool reachable = true;
     private int watching;
     private int pingRounds;
@@ -56,6 +57,7 @@ public sealed class RemoteFuseProject : IFuseProject, IDisposable
         Spec = spec;
         cache = new RemoteTakeCache(Path.Combine(cacheFolder, "data"), maxTakeBytes, maxCacheBytes);
         ProjectRoot = Path.GetFullPath(Path.Combine(cacheFolder, "files"));   // the songs and component files fetched from the server, nothing else
+        settings = new Ample.Engine.Modules.LiveProjectSettings(ProjectRoot, () => null);
         Directory.CreateDirectory(ProjectRoot);
         Documents = new RemoteDocuments(client, ProjectRoot);
     }
@@ -98,12 +100,13 @@ public sealed class RemoteFuseProject : IFuseProject, IDisposable
 
     /// <inheritdoc/>
     /// <remarks>The components the song can see are read from the component files fetched into <see cref="ProjectRoot"/>
-    /// (<see cref="RemoteDocuments.FetchComponentsAsync"/>), with no library of this machine: the server's project decides.</remarks>
+    /// (<see cref="RemoteDocuments.FetchComponentsAsync"/>), with no library of this machine: the server's project decides. Its limits,
+    /// capabilities, strict ... are in the project file of the mirror (<see cref="RemoteDocuments.FetchSettingsAsync"/>).</remarks>
     public AmpleDocument Parse(string text)
     {
-        using Ample.Engine.Modules.ModuleService modules = new(ProjectRoot, (Ample.Storage.Library.Library?)null);
-        (IReadOnlyList<ComponentDefinition> components, _) = modules.ComponentsForEditors(text, Spec);
-        return components.Count == 0 ? Parser.Parse(text, Spec) : Parser.Parse(text, Spec, new ParseOptions { Components = components });
+        using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.ForProject(
+            ProjectRoot, () => null, null, settings.Read());
+        return Parser.Parse(text, Spec, modules.WrittenOptions(text, Spec));
     }
 
     /// <summary>Starts the background ping: every <paramref name="every"/> the server is asked whether it is there (<c>GET /api/ping</c>). When it does

@@ -28,7 +28,8 @@ public sealed class ProjectTemplatesTests
     public void The_source_keeps_links_between_chosen_blocks_and_leaves_the_others_out()
     {
         AmpleDocument doc = Parser.Parse(Song, Spec);
-        (string source, IReadOnlyList<(string Block, string From)> leftOut) = ProjectTemplates.SourceOf(doc, ["space", "mix"]);
+        string source = TemplateEdits.Extract(Song, new SongEditContext(Spec, _ => doc), ["space", "mix"]).Text!;
+        IReadOnlyList<(string Block, string From)> leftOut = TemplateEdits.LeftOut(doc, ["space", "mix"]);
         Assert.Contains("reverb space {", source, StringComparison.Ordinal);
         Assert.Contains("from space.audio -> audio2", source, StringComparison.Ordinal);
         Assert.DoesNotContain("from sq.", source, StringComparison.Ordinal);
@@ -53,6 +54,41 @@ public sealed class ProjectTemplatesTests
         Assert.Equal("reverb space {\n  mix 25\n}", t.GetProperty("source").GetString());
         Assert.Equal(0, t.GetProperty("settings").GetArrayLength());
         Assert.Equal("templates/space-mix.json", ProjectTemplates.PathOf(id!));
+    }
+
+    [Fact]
+    public void Settings_and_switches_are_written_as_the_web_writes_them_and_read_back()
+    {
+        const string Source = "synth tone at 1 for 4 {\n  gain -9 dB\n}\n\nsynth bed at 1 for 4 disabled {\n  gain -20\n}";
+        var (made, settings, error) = ProjectTemplates.WithSettings(Source, [("tone", "gain", " Level "), ("gone", "gain", "x")], [("tone", ""), ("bed", "Background")]);
+        Assert.Null(error);
+        Assert.Equal("synth tone at 1 for 4{{use-tone}} {\n  gain {{tone-gain}}\n}\n\nsynth bed at 1 for 4{{use-bed}} {\n  gain -20\n}", made);
+        Assert.Equal(Source, TemplateEdits.Fill(made!, settings));   // the defaults are the song as it was
+        string json = ProjectTemplates.Make("Tones", string.Empty, [], made!, settings).Json!;
+        using JsonDocument read = JsonDocument.Parse(json);
+        Assert.Equal(
+            "[{\"name\":\"tone-gain\",\"label\":\"Level\",\"default\":\"-9 dB\"},{\"name\":\"use-tone\",\"label\":\"tone\",\"kind\":\"switch\",\"off\":\" disabled\",\"default\":\"\"},"
+            + "{\"name\":\"use-bed\",\"label\":\"Background\",\"kind\":\"switch\",\"off\":\" disabled\",\"default\":\" disabled\"}]",
+            JsonSerializer.Serialize(read.RootElement.GetProperty("settings")));
+        Assert.Equal(settings, ProjectTemplates.Read(json, "templates/tones.json")!.Settings);
+    }
+
+    [Fact]
+    public void A_default_that_is_a_number_and_a_switch_without_its_text_are_read_as_the_web_reads_them()
+    {
+        ProjectTemplate t = ProjectTemplates.Read(
+            "{\"format\":1,\"id\":\"a\",\"name\":\"A\",\"source\":\"volume v{{use}} {\\n  gain {{level}}\\n}\","
+            + "\"settings\":[{\"name\":\"level\",\"default\":-6},{\"name\":\"use\",\"kind\":\"switch\",\"default\":\"disabled\"}]}",
+            "templates/a.json")!;
+        Assert.Equal([new("level", "level", "-6"), new("use", "use", "disabled", " disabled")], t.Settings);
+        Assert.Equal("volume v disabled {\n  gain -6\n}", TemplateEdits.Fill(t.Source, t.Settings));
+    }
+
+    [Fact]
+    public void A_template_from_a_song_with_Windows_line_ends_has_plain_ones()
+    {
+        string json = ProjectTemplates.Make("W", string.Empty, [], "volume v {\r\n}").Json!;
+        Assert.Equal("volume v {\n}", ProjectTemplates.Read(json, "templates/w.json")!.Source);
     }
 
     [Fact]

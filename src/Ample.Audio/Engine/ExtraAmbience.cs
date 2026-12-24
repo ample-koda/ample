@@ -74,7 +74,7 @@ internal sealed class AmbienceTake : IFloatFrameSource
         double Num(string name, double fallback) => double.TryParse(new string(Text(name).TakeWhile(c => char.IsDigit(c) || c is '.' or '-').ToArray()), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
         int total = r.BarCount * r.SamplesPerBar;
         int startBar = r.Block.Parts.Count > 0 ? r.Block.Parts[0].At : 1;
-        long offset = (long)(r.FirstBar - startBar) * r.SamplesPerBar;
+        long offset = -r.BarStart(startBar);
         string value = Text("file");
         if (Text("enabled") == "off" || string.IsNullOrEmpty(value))
         {

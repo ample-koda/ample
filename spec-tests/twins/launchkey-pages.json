@@ -1,0 +1,51 @@
+{
+  "about": "Which parameters of a block the encoders of a device turn: the first eight of a type, and the ones that are never on an encoder by themselves.",
+  "twins": [
+        { "csharp": "src/Ample.Serendipity/MidiLive/LaunchkeySounds.cs", "js": "web/lib/launchkey-sounds.mjs" },
+{
+      "csharp": "src/Ample.Serendipity/MidiLive/LaunchkeyPages.cs",
+      "js": "web/lib/launchkey-pages.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"page","name":"synth","rule":"the filter, the envelope, detune and gain; a synth of 1.x has no resonance; then the wave","in":{"type":"synth"},"out":["cutoff","attack","decay","sustain","release","detune","gain","wave"]},
+    {"fn":"page","name":"gm","rule":"bank, program and channel are not there: they choose another instrument (first trial on the device)","in":{"type":"gm"},"out":["gain","limiter","level"]},
+    {"fn":"page","name":"piano","rule":"what a piano has: its gain and how exact it plays","in":{"type":"piano"},"out":["gain","humanize","ties"]},
+    {"fn":"page","name":"sampler","rule":"the release and the gain, and after them the root note","in":{"type":"sampler"},"out":["release","gain","root","mode","ties"]},
+    {"fn":"page","name":"drums","rule":"the feel; bars and steps are the length of the pattern","in":{"type":"drums"},"out":["swing","humanize","nudge"]},
+    {"fn":"page","name":"miauw","rule":"the sound of the cat first; the voice is chosen on the panel","in":{"type":"miauw"},"out":["meow","resonance","bend","vibrato","attack","decay","glide","gain"]},
+    {"fn":"page","name":"macro","rule":"the three macros first; the engine is another instrument","in":{"type":"macro"},"out":["harmonics","timbre","morph","decay","colour","velocity","tune","gain"]},
+    {"fn":"page","name":"modal","rule":"the resonator first, then what makes it sound","in":{"type":"modal"},"out":["geometry","brightness","damping","position","strike","blow","space","gain"]},
+    {"fn":"page","name":"delay-llama","rule":"the voice of the llama, its ends, echo and gain","in":{"type":"delay-llama"},"out":["vibrato","vibrato_rate","glide","breath","attack","release","echo","gain"]},
+    {"fn":"page","name":"filter","rule":"cutoff and resonance first; choices come last","in":{"type":"filter"},"out":["cutoff","resonance","drive","lfo_depth","gain","vowel","type","slope"]},
+    {"fn":"page","name":"delay","rule":"time, feedback and mix","in":{"type":"delay"},"out":["time","feedback","mix","sync"]},
+    {"fn":"never","name":"gm program","rule":"another instrument","in":{"type":"gm","name":"program"},"out":true},
+    {"fn":"never","name":"gm bank","rule":"a bank without a preset is no sound at all: the keys fall back to their own sound","in":{"type":"gm","name":"bank"},"out":true},
+    {"fn":"never","name":"gm channel","rule":"the MIDI channel is a routing","in":{"type":"gm","name":"channel"},"out":true},
+    {"fn":"never","name":"drum-voice steps","rule":"the length of the pattern","in":{"type":"drum-voice","name":"steps"},"out":true},
+    {"fn":"never","name":"tracker channels","rule":"more than one channel is a routing too","in":{"type":"tracker","name":"channels"},"out":true},
+    {"fn":"never","name":"macro output","rule":"which output is a routing","in":{"type":"macro","name":"output"},"out":true},
+    {"fn":"never","name":"tape output","rule":"here it is a level","in":{"type":"tape","name":"output"},"out":false},
+    {"fn":"never","name":"volume enabled","rule":"off is silent or another sound","in":{"type":"volume","name":"enabled"},"out":true},
+    {"fn":"never","name":"synth cutoff","rule":"a musical parameter","in":{"type":"synth","name":"cutoff"},"out":false},
+    {"fn":"never","name":"modal strike","rule":"a word that only looks like another one","in":{"type":"modal","name":"strike"},"out":false},
+    {"fn":"never","name":"constructor cutoff","rule":"a type that is not in the table","in":{"type":"constructor","name":"cutoff"},"out":false},
+    {"fn":"own","name":"program 0","rule":"the first sound of the first of 16 families","in":{"program":0},"out":[["own\nfamily","Acoustic Grand Piano","Family",0,"Piano",16],["own\nsound","Piano","Sound",0,"Acoustic Grand Piano",8]]},
+    {"fn":"own","name":"program 42","rule":"42 is 5 x 8 + 2: the third of Strings; 5 of 15 and 2 of 7","in":{"program":42},"out":[["own\nfamily","Cello","Family",0.333333,"Strings",16],["own\nsound","Strings","Sound",0.285714,"Cello",8]]},
+    {"fn":"turned","name":"another family","rule":"the same place in it: 6 x 8 + 2","in":{"key":"own\nfamily","norm":0.4,"program":42},"out":50},
+    {"fn":"turned","name":"another sound","rule":"the family stays: 5 x 8 + 7","in":{"key":"own\nsound","norm":1,"program":42},"out":47},
+    {"fn":"turned","name":"a parameter of a block","rule":"not one of the two","in":{"key":"lead\ncutoff","norm":1,"program":42},"out":null},
+    {"fn":"kit","name":"nothing written","rule":"a drums block without a kit plays ample-circuit","in":{"type":"drums"},"out":["kit\nx\nkit","ample-circuit",0,4,["ample-circuit","808","909","chip"]]},
+    {"fn":"kit","name":"a kit with a character","rule":"808 classic is the 808, the second of four","in":{"type":"drums","kit":"808 classic"},"out":["kit\nx\nkit","808 classic",0.333333,4,["ample-circuit","808","909","chip"]]},
+    {"fn":"kit","name":"another block","rule":"only a drums block has a kit here","in":{"type":"synth"},"out":null},
+    {"fn":"nextProgram","name":"the sound after the last one","rule":"the 128 sounds are a ring","in":{"now":127,"step":1},"out":0},
+    {"fn":"nextProgram","name":"the sound before the first one","rule":"the 128 sounds are a ring, also the other way round","in":{"now":0,"step":-1},"out":127},
+    {"fn":"nextProgram","name":"the next sound","rule":"one further, also into the next family","in":{"now":7,"step":1},"out":8},
+    {"fn":"nextOf","name":"the next instrument","rule":"in the order of the song","in":{"names":["lead","bass","pad"],"now":"lead","step":1},"out":"bass"},
+    {"fn":"nextOf","name":"past the last instrument","rule":"the instruments are a ring: past the last one comes the first","in":{"names":["lead","bass","pad"],"now":"pad","step":1},"out":"lead"},
+    {"fn":"nextOf","name":"no instrument is chosen","rule":"up starts at the last one","in":{"names":["lead","bass","pad"],"now":null,"step":-1},"out":"pad"},
+    {"fn":"backTo","name":"back from the own sound","rule":"to the instrument that was played last","in":{"names":["lead","bass"],"last":"bass"},"out":"bass"},
+    {"fn":"backTo","name":"back when it is gone","rule":"the first of the song","in":{"names":["lead","bass"],"last":"pad"},"out":"lead"},
+    {"fn":"backTo","name":"back without an instrument","rule":"nothing to go to","in":{"names":[],"last":"pad"},"out":null}
+  ]
+}

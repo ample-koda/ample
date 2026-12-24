@@ -84,6 +84,18 @@ internal sealed unsafe class ClapBackend : IBackend
         public byte Data0, Data1, Data2;
     }
 
+    // clap_event_midi_sysex: the header, the port, the bytes and how many
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EventSystem
+    {
+        public uint Size, Time;
+        public ushort Space, Type;
+        public uint Flags;
+        public ushort Port;
+        public nint Buffer;
+        public uint Length;
+    }
+
     // clap_event_transport: the header, the flags, the positions in fixed point (2^31 per beat and per second), the tempo and the time signature
     [StructLayout(LayoutKind.Sequential)]
     private struct EventTransport
@@ -105,7 +117,7 @@ internal sealed unsafe class ClapBackend : IBackend
         public nint Api, Handle;
     }
 
-    private const ushort EventNoteOn = 0, EventNoteOff = 1, EventParamValue = 5, EventTransportType = 9, EventMidiType = 10;
+    private const ushort EventNoteOn = 0, EventNoteOff = 1, EventParamValue = 5, EventTransportType = 9, EventMidiType = 10, EventSystemType = 11;
     private const uint TransportHasTempo = 1, TransportHasBeats = 2, TransportHasSeconds = 4, TransportHasSignature = 8, TransportPlaying = 16;
     private const double Fixed = 2147483648.0;   // CLAP_BEATTIME_FACTOR and CLAP_SECTIME_FACTOR: 1 << 31
     private const int EventBytes = 64;
@@ -317,8 +329,9 @@ internal sealed unsafe class ClapBackend : IBackend
         {
             if (eventCount >= 4000) break;
             if (e.Type == "param") AddParam((uint)e.At, e.Param, e.Value);
-            else if (e.Type is "on" or "off") AddNote((uint)e.At, e.Type == "on", e.Note, e.Velocity / 127.0);
+            else if (e.Type is "on" or "off") AddNote((uint)e.At, e.Type == "on", e.Note, e.Velocity / 127.0, e.Channel);
             else if (e.Midi() is { } midi) AddMidi((uint)e.At, midi);
+            else if (e.Message() is { } message) AddSystem((uint)e.At, message);
         }
 
         EventTransport clapTransport = default;
@@ -346,6 +359,8 @@ internal sealed unsafe class ClapBackend : IBackend
             };
             steady += frames;
             int status = ((delegate* unmanaged[Cdecl]<nint, ClapProcess*, int>)P(9))(plugin, &data);
+            foreach (nint bytes in messages) Marshal.FreeHGlobal(bytes);
+            messages.Clear();
             if (status == 0) throw new InvalidOperationException("The plugin failed while rendering.");
         }
 
@@ -625,6 +640,31 @@ internal sealed unsafe class ClapBackend : IBackend
         eventCount++;
     }
 
+    // the bytes of system messages: the plugin may read them until the block is made
+    private readonly List<nint> messages = [];
+
+    private void AddSystem(uint at, byte[] message)
+    {
+        if (message.Length <= 3)
+        {
+            AddMidi(at, (message[0], message.Length > 1 ? message[1] : (byte)0, message.Length > 2 ? message[2] : (byte)0));
+            return;
+        }
+
+        nint bytes = Marshal.AllocHGlobal(message.Length);
+        Marshal.Copy(message, 0, bytes, message.Length);
+        messages.Add(bytes);
+        fixed (byte* b = eventBuffer)
+        {
+            *(EventSystem*)(b + (eventCount * EventBytes)) = new EventSystem
+            {
+                Size = (uint)sizeof(EventSystem), Time = at, Space = 0, Type = EventSystemType, Port = 0, Buffer = bytes, Length = (uint)message.Length,
+            };
+        }
+
+        eventCount++;
+    }
+
     // what the host says of the transport for this block; the positions are fixed point numbers with 31 bits after the point
     private static EventTransport MakeTransport(Transport t, double rate)
     {
@@ -640,13 +680,14 @@ internal sealed unsafe class ClapBackend : IBackend
         };
     }
 
-    private static void AddNote(uint at, bool on, int note, double velocity)
+    private static void AddNote(uint at, bool on, int note, double velocity, int channel)
     {
         fixed (byte* b = eventBuffer)
         {
             *(EventNote*)(b + (eventCount * EventBytes)) = new EventNote
             {
-                Size = (uint)sizeof(EventNote), Time = at, Space = 0, Type = on ? EventNoteOn : EventNoteOff, NoteId = -1, Port = 0, Channel = 0, Key = (short)note,
+                Size = (uint)sizeof(EventNote), Time = at, Space = 0, Type = on ? EventNoteOn : EventNoteOff, NoteId = -1, Port = 0, Channel = (short)channel,
+                Key = (short)note,
                 Velocity = velocity,
             };
         }

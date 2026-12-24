@@ -1,6 +1,7 @@
 // One table of what the browser can do with each parameter of each block while a knob moves: 'param' (an AudioParam or worklet message: heard while it moves), 'rebuild' (the block
 // is made again in the browser, heard a moment after the knob stops) or 'offline' (only a build changes it). It is read by the badge in the Advanced window, and a test checks that every
 // name in it is a real parameter of the block's template. Blocks that are not in the table are 'offline': they need a build.
+const CHANNELS = Array.from({ length: 16 }, (_, k) => [`gain${k + 1}`, `pan${k + 1}`]).flat();   // the level and the pan of one input of a mixer
 const only = (...names) => ({ param: names });
 const peqNames = Array.from({ length: 6 }, (_, k) => ['type', 'gain', 'hz', 'q', 'enabled'].map((part) => `band${k + 1}_${part}`)).flat();
 
@@ -35,9 +36,9 @@ export const LIVE_PARAMETERS = {
   'mda-subsynth': only('type', 'level', 'tune', 'dry', 'threshold', 'release'),
   'mda-leslie': only('speed', 'lo-width', 'lo-throb', 'hi-width', 'hi-depth', 'hi-throb', 'crossover', 'output', 'rotor-speed'),
   tape: only('input', 'tilt', 'shape', 'flutter', 'flutter-speed', 'bias', 'head-bump', 'head-frequency', 'output', 'dust'),
-  mixer: only('gains', 'pan', 'mutes', 'solos', 'fader', 'fader-curve'),
-  send: only('levels'),
-  bus: only('gains', 'pan', 'gain', 'mute', 'solo', 'fader', 'fader-curve'),
+  mixer: only('gains', 'pan', 'mutes', 'solos', 'fader', 'fader-curve', ...CHANNELS),
+  send: only('levels', 'level1', 'level2', 'level3', 'level4'),
+  bus: only('gains', 'pan', 'gain', 'mute', 'solo', 'fader', 'fader-curve', ...CHANNELS),
   // made again in the browser (Fuse chain, live-local.js): every knob re-renders the block, a moment after you stop
   drums: { rebuild: '*' }, sampler: { rebuild: '*' }, cut: { rebuild: '*' }, fade: { rebuild: '*' }, shift: { rebuild: '*' }, reverse: { rebuild: '*' }, chop: { rebuild: '*' }, rewind: { rebuild: '*' }, scratch: { rebuild: '*' },
   click: { rebuild: '*' }, 'import-audio': { rebuild: '*' }, ambience: { rebuild: '*' }, join: { rebuild: '*' }, crossfade: { rebuild: '*' }, splitter: { rebuild: '*' },

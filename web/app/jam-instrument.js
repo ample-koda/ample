@@ -82,5 +82,7 @@ export function createJamInstrument(instrument) {
     source.stop(at + Math.max(0.05, Number(event.duration) || 0.05) + 0.1);
     return true;
   }
-  return { play, stop, warm, schedule };
+  /** The rendered sound of a pitch (or of a hit of the drum kit), for a player with nodes of its own. */
+  const sound = (pitch, drum = false) => load(pitch, drum);
+  return { play, stop, warm, schedule, sound };
 }

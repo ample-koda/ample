@@ -69,14 +69,68 @@ Compact notes additionally accept `;tie=N` (integer 0 through 2000000) to join c
 
 A `mixer` (and a `bus`) has one level, one place and one mute and solo per input, each written as a list in input order: `gains 0 -3`, `pan l r`, `mutes off on`, `solos off off`. `mutes` and `solos` take `on` or `off` per input (a shorter list means off for the rest). A muted input is silent and keeps its gain; when any input of the block has solo on, only the soloed inputs are heard; a mute wins over a solo. The `bus` also has a block-wide `mute` and `solo` (solo there silences the other buses). Both have `fader` and `fader-curve` on the whole mix, as the volume block: a knob from 0 to 100 % (default 100 %), `linear` or `nectar` ((11^x - 1) / 10, 42.19 % is -15.14 dB); on a bus it multiplies `gain`. A curve or a control moves it in a straight line in knob space at every sample.
 
+One input can have its level and its place as parameters of their own: `gain1` to `gain16` in decibels and `pan1` to `pan16` (l, c, r or -32 to 32). The number is that of the input, so `gain2` and `pan2` belong to `audio2`. They can follow a curve (`auto`, `lfo`, `env`), an item of a list cannot:
+
+```
+mixer mix {
+  gains 0 -4
+  gain2 auto(1:-4 dB, 9:-12 dB)
+  pan1 auto(1:-20, 5:20)
+  from drums.audio -> audio1
+  from bass.audio -> audio2
+}
+```
+
+What is written this way goes before the item of `gains` or `pan`; without it the lists hold as before. A mute, and a solo elsewhere, go before a curve. The level moves in a straight line in the gain and the place in a straight line in the two gains, as in the `volume` and `pan` blocks, at every sample. Bars count from the start of the song. A pan with a curve makes the mix stereo. A fade is refused (`AMP5371`). A control moves it too, by a cable (`from sweep.level -> gain2`) or in an expression (`gain2 -12 + 6 * sweep.level`), in whole decibels or whole steps of pan. A name whose input is not there (`gain9` on a mixer with four inputs) gives the warning `AMP2120` and does nothing. A version of AMPLE without these parameters stops with `AMP2003`.
+
+A `send` has the same for its levels: `level1` to `level4` go before the items of `levels`, from -60 dB (nothing) to 12 dB. While you listen, all of these curves play live with the values of the build; a mix that a control moves plays its built take.
+
 The `midi` block exposes `notes`, the complete typed `sequence`, and `audio` ports. Connect the sequence to `midi-render` to render the file through a project SF2 file or the installed GM pack with a gain control. MIDI, `midi-render` and GM instrument blocks default to an integer soft limiter before PCM output; set `limiter off` only when hard clipping is wanted. The song mixer also soft-limits summed inputs. If an SF2 bank lacks a source bank/program, the GM renderer uses the matching GM program (or piano) and reports the fallback. The notes port remains available for piano, GM and other instrument blocks.
 
 The `midi` data block reads a project `.mid` or `.midi` file. Its `track` parameter is `all` or a zero-based track index; its `notes:midi` output has the same shape as `midi-clip`, and its optional `warnings:text` output describes unsupported note-adjacent events. The block may also retain `source-file`, `variant-file` and `variant-module` for an editable MIDI variant: **Edit MIDI variant** opens the module, saving it exports a new active MIDI asset, and the context menu can switch between Original and Edited.
 
 **File parameters and what can be dropped on them.** A parameter of `kind: file` lists the extensions it takes in `accept` (for example `.mid`, `.midi` for the `file` of `midi`; `.sf2` for `gm` and `midi-render`); a parameter of `kind: sampleset` takes a folder. The web app uses these lists to decide which blocks a file can be used in (Use in song, drag and drop). A new file parameter that should take drops needs an `accept` list.
 
+## Several placements: go on, or begin again
+
+`synth bass at 1 for 4, 15 for 4` has two placements. The second one **goes on** in what the block plays: bar 15 of the song is bar 15 of the block, and it reads the notes of bar 15. When the notes end at bar 4 there is
+nothing to hear (L015).
+
+With `placements restart` the notes **begin again** at every placement:
+
+```
+midi-clip riff at 1 for 4, 15 for 4 {
+  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:0:1:43:96
+  placements restart
+}
+
+synth bass at 1 for 4, 15 for 4 {
+  from riff.notes -> notes
+}
+```
+
+The word stands in the block that holds the notes, and that block has the same placements as the instrument. `midi-clip`, `midi` (a MIDI file), `sequencer`, `drums` and `tracker` have it; `continue` is the default. In a `drums` block the `song` of patterns begins again, and so does a pattern of several bars.
+
+- A shorter placement stops the notes, a longer one goes on in them. A `loop` counts inside each placement.
+- A note ends with its placement. In a shorter bar a note is cut at the end of the bar.
+- A pipeline is worked out once: `chance` and `humanize` make the same choice in every placement.
+- Another block that reads the clip, and a pipeline over it (`riff.notes |> transpose(12)`), gets the repeated notes too.
+- The curves of the clip (`bend`, `volume`, `pan`, `cc`) begin again with the notes. In a gap between two placements the last value stays. A curve from a control (`ctl:`) counts in the song and goes on.
+- `loop 2` plays the notes twice, also when they are a pipeline (from ample 4 on; `loop-count ample-legacy-v0.3.1` keeps the four times of ample 3).
+- A `sequencer` begins its playlist again. Clips inside the playlist always start their pattern again.
+
+A placement is a whole number of bars. A clip that you drag to a place inside a bar in the Playlist is written with a shift that says `of=clip`, in a midi-clip that reads the pattern once for every clip:
+
+```
+midi-clip riff-clips at 1 for 13 {
+  notes riff.notes |> bars(1..=4) |> shift(0bars, of=clip) |> merge(riff.notes |> bars(1..=4) |> shift(8bars, of=clip) |> shift(2beats, of=clip))
+}
+```
+
+Behind a block that makes its own sound it is a `shift` block with `of clip`. Change the notes in `riff`: every clip plays them. When you write something else in that line, it is yours, and the Playlist shows the bars of the instrument.
+
 ## Automation: auto(...) and the shape of a segment
-`auto(bar:value, bar:value, ...)` is the value of a parameter over the song (volume gain, pan, filter cutoff and resonance, compressor threshold, the mix of an effect, pitch semitones, a clip bend, and the `value` of a `curve` block). A bar may have decimals (`5.5`) or be written in seconds (`12s`); a value is a whole number, or a level with decimals in dB. Before the first point the value is the first one, after the last point the last one. Bars count on the time of the block: a block placed with `at` counts from 1 where it starts, and a block without a placement of its own that follows one (an effect after an `import-audio ... at 3`) counts from 1 where that block starts; a block after a mixer, a bus or the master counts on the song's bars. A point beyond the block gives the warning AMP2264.
+`auto(bar:value, bar:value, ...)` is the value of a parameter over the song (volume gain, pan, filter cutoff and resonance, compressor threshold, the mix of an effect, pitch semitones, a clip bend, and the `value` of a `curve` block). A bar may have decimals (`5.5`) or be written in seconds (`12s`); a value is a whole number, a level with decimals in dB, or a clip bend with two decimals in percent (`bend auto(1:0, 2:33.33)`). Before the first point the value is the first one, after the last point the last one. Bars count on the time of the block: a block placed with `at` counts from 1 where it starts, and a block without a placement of its own that follows one (an effect after an `import-audio ... at 3`) counts from 1 where that block starts; a block after a mixer, a bus or the master counts on the song's bars. A point beyond the block gives the warning AMP2264.
 
 A point may say how the value goes **from it to the next point**, with a word after the value. Without a word the segment is a straight line, as it always was:
 
@@ -141,11 +195,16 @@ Adding a template means adding its `example`; the `description` should say in on
 A template can be `dynamic` (its result can change, for example an AI take) and can require a **plugin**. A block whose plugin is not installed is `AMP5001`, a warning: AMPLE reports it instead of silently skipping the block. Plugins are listed in `../../spec/plugins.json` (opt-in or built in).
 
 ## The catalogue (provisional)
-`midi-clip`, `midi`, `gm`, `synth` (a small subtractive synth on MIDI notes), `sampler` (one sample played on notes, moved in pitch from a root note), `macro` (Plaits of Mutable Instruments: a macro oscillator with synthesis engines on notes), `physical` (physical models of STK: winds, a bowed string, plucked strings, FM instruments, struck bars, a voice and shakers), `modal` (Elements of Mutable Instruments: bow, blow and strike exciters on a modal or string resonator, or its hidden FM voice; optional audio inputs `blow-in`, `strike-in` and `fm-in`, built only), `import-audio` (plays a WAV file of the project), the MIDI effects `transpose`, `midi-humanize`, `quantize`, `arpeggiator`, `strum`, `chord` and `marbles` (notes in, notes out, between a clip and an instrument; `marbles`, after Marbles of Mutable Instruments, also plays without notes coming in), `send` (a shared effect bus: `through` and `send` outputs), `drums`, `bass`, `piano`, the effects `eq`, `distortion`, `delay`, `reverb`, `compressor`, `filter`, `limiter`, `width`, `pan`, `gate`, `deesser`, `chorus`, `flanger`, `phaser`, `bitcrusher`, `pitch`, `stretch` and `duck` (audio in, audio out, with an `enabled off` bypass), `ai-voice`, `ace-music`, `mood-scene`, `choir`, `lyrics`, `weather`, `import-audio`, `mixer`, `master`, `variants`, `scorer`, `group`. `gm` plays a zero-based General MIDI program and bank from the installed MuseScore General SF2 pack or a project-local `.sf2` file. `ai-voice` is for isolated vocals: its `voice` parameter is a **vocal direction**, not a selected speaker identity, and it requires linked lyrics. Both ACE blocks expose `guidance` (CFG) as a stored generation parameter, visibly resolved to 7 for Base/SFT and 1 for Turbo; changing it changes the requested ACE guidance scale and can change the sound. Keep it fixed when comparing seeds. `ace-music` intentionally allows accompaniment and has optional lyrics, so it can make an instrumental. `mood-scene.style` supplies reusable scene direction to either ACE block. Adding or changing a template is a language change ([99](99-maintenance.md)).
+`midi-clip`, `midi`, `gm`, `synth` (a small subtractive synth on MIDI notes), `sampler` (one sample played on notes, moved in pitch from a root note), `tracker` (a module of an old tracker program, MOD, S3M, XM, IT or MPTM, or tracker music as text; see [the tracker block](../tracker.md)), `opl` (the FM chip of old sound cards, on notes), `macro` (Plaits of Mutable Instruments: a macro oscillator with synthesis engines on notes), `physical` (physical models of STK: winds, a bowed string, plucked strings, FM instruments, struck bars, a voice and shakers), `modal` (Elements of Mutable Instruments: bow, blow and strike exciters on a modal or string resonator, or its hidden FM voice; optional audio inputs `blow-in`, `strike-in` and `fm-in`, built only), `import-audio` (plays a WAV file of the project), the MIDI effects `transpose`, `midi-humanize`, `quantize`, `arpeggiator`, `strum`, `chord` and `marbles` (notes in, notes out, between a clip and an instrument; `marbles`, after Marbles of Mutable Instruments, also plays without notes coming in), `send` (a shared effect bus: `through` and `send` outputs), `drums`, `bass`, `piano`, the effects `eq`, `distortion`, `delay`, `reverb`, `compressor`, `filter`, `limiter`, `width`, `pan`, `gate`, `deesser`, `chorus`, `flanger`, `phaser`, `bitcrusher`, `pitch`, `stretch` and `duck` (audio in, audio out, with an `enabled off` bypass), `ai-voice`, `ace-music`, `mood-scene`, `choir`, `lyrics`, `weather`, `import-audio`, `mixer`, `master`, `variants`, `scorer`, `group`. `gm` plays a zero-based General MIDI program and bank from the installed MuseScore General SF2 pack or a project-local `.sf2` file. `ai-voice` is for isolated vocals: its `voice` parameter is a **vocal direction**, not a selected speaker identity, and it requires linked lyrics. Both ACE blocks expose `guidance` (CFG) as a stored generation parameter, visibly resolved to 7 for Base/SFT and 1 for Turbo; changing it changes the requested ACE guidance scale and can change the sound. Keep it fixed when comparing seeds. `ace-music` intentionally allows accompaniment and has optional lyrics, so it can make an instrumental. `mood-scene.style` supplies reusable scene direction to either ACE block. Adding or changing a template is a language change ([99](99-maintenance.md)).
 
 **Delay in time with the song.** A `delay` block takes `sync` (`off` by default, `1/1` through `1/32`, and the triplets `1/4t`, `1/8t`, `1/16t`) to lock the echo time to the tempo: `sync 1/8` puts the echo one eighth note after the sound, in whole samples of the bar, and `time` is not read while `sync` is on. A song without `sync` renders exactly as before (the new parameter is optional, so no `ample` number changes).
 
 **Filter wobble.** A `filter` block can move its cutoff with `lfo_rate` (`off`, `1/1` through `1/32`, and triplet rates `1/4t`, `1/8t`, `1/16t`), `lfo_depth` (0–8 octaves above the base cutoff), and `lfo_shape` (`sine`, `triangle`, `saw`, `square`). The oscillator phase follows the song bar, so rendering a selected range keeps the same phase as rendering the whole song.
+
+**What a new note does.** The `voice` section of a `synth` and a `sampler` with sections says what a new note does to the notes that still sound on the same MIDI channel: `new-note continue` (the default: nothing), `cut`,
+`off` (the release begins) or `fade` (down to silence in `fade-out`). `duplicate note` or `sample` does that only when the same pitch or the same sample comes again, with `duplicate-action`. `mode mono` and `legato` decide
+this themselves, so the two do not go together (AMP7135). A sampler can loop another part while the key is down than after it: `sustain-loop { mode forward  start 100 ms  end 400 ms }`. `tuning scales/19-tone.scl` tunes a
+`synth`, `sampler` or `opl` with a Scala file, with the first step on the key `tuning-root`. A block without these options sounds as before.
 
 ## Example
 ```amplet run

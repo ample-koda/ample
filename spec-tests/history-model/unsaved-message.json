@@ -1,0 +1,6 @@
+[
+  {"paths": ["song.amplet"], "action": null, "text": "1 file has changes that are not saved: song.amplet. Going to another branch leaves them behind."},
+  {"paths": ["songs/a.amplet", "lyrics/b.txt"], "action": null, "text": "2 files have changes that are not saved: a.amplet, b.txt. Going to another branch leaves them behind."},
+  {"paths": ["a", "b", "c", "d", "e", "f"], "action": "Nothing was switched.", "text": "6 files have changes that are not saved: a, b, c, d, e, f. Nothing was switched."},
+  {"paths": ["x/a", "x/b", "x/c", "x/d", "x/e", "x/f", "x/g", "x/h"], "action": "Nothing was switched.", "text": "8 files have changes that are not saved: a, b, c, d, e, f and 2 more. Nothing was switched."}
+]

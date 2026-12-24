@@ -129,11 +129,16 @@ internal sealed class BlockCardPeer(BlockGraphView board, BoardPeer container, s
     }
 
     /// <inheritdoc/>
-    protected override string GetHelpTextCore() => string.Empty;
+    protected override string GetHelpTextCore() => board.ProblemsOf(name)?.Text ?? string.Empty;   // the badge's hint: the counts and the messages
 
     /// <inheritdoc/>
-    protected override string GetItemStatusCore() =>   // "chosen", and the card's meter while the block runs live (F5.1)
-        board.CardMeterStatus?.Invoke(name) is { Length: > 0 } meter ? (IsSelected ? "chosen; " : string.Empty) + meter : IsSelected ? "chosen" : string.Empty;
+    protected override string GetItemStatusCore()   // "chosen", the counts of the badge ("2 errors"), and the card's meter while the block runs live (F5.1)
+    {
+        string chosen = IsSelected ? "chosen" : string.Empty;
+        string problems = board.ProblemsOf(name)?.Summary ?? string.Empty;
+        string meter = board.CardMeterStatus?.Invoke(name) ?? string.Empty;
+        return string.Join("; ", new[] { chosen, problems, meter }.Where(s => s.Length > 0));
+    }
 
     /// <inheritdoc/>
     protected override string GetItemTypeCore() => "block";

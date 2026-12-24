@@ -83,6 +83,7 @@ public sealed class PulseDrumVoiceSectionTests
 
     [Theory]
     [MemberData(nameof(Sections))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_plays_the_take_bit_for_bit_in_any_buffer_size(string sections, string kit)
     {
         Built built = await BuildAsync(Song(sections, kit));
@@ -188,6 +189,7 @@ public sealed class PulseDrumVoiceSectionTests
     [InlineData("  meter 3/4", 1)]
     [InlineData("", 3)]
     [InlineData("  meter 3/4", 3)]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_plays_the_take_in_3_4_and_in_a_block_that_starts_after_bar_1(string meter, int at)
     {
         const string sections = "  voice kick { source 909.kick  gain -3 dB  pan -30 % }\n  voice hat { gain 5 dB }\n";
@@ -200,6 +202,7 @@ public sealed class PulseDrumVoiceSectionTests
 
     // rule 7: a device at 48 kHz plays a song built at 44.1 kHz; the section and its omitted default stay the same sound there too
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task At_a_device_rate_of_48_kHz_a_default_written_is_the_same_as_left_out_and_a_value_still_changes_the_sound()
     {
         Built written = await BuildAsync(Song("  voice kick { gain 0 dB  pan 0 % }\n"));

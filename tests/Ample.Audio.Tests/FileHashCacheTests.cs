@@ -29,4 +29,57 @@ public sealed class FileHashCacheTests
             File.Delete(path);
         }
     }
+
+    // eight callers that ask for one file while its first read is under way get that read's hash: the file is read once (the gm instruments of an exact open
+    // each read the same SoundFont at once, 2026-12-21)
+    [Fact]
+    public async Task Callers_that_ask_while_a_file_is_read_wait_for_that_read()
+    {
+        string path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), $"ample-hash-{Guid.NewGuid():N}.bin"));
+        byte[] bytes = [3, 1, 4, 1, 5, 9, 2, 6];
+        File.WriteAllBytes(path, bytes);
+        using ManualResetEventSlim gate = new(false);
+        int entered = 0;
+        Action<string> hold = p =>
+        {
+            if (p != path) return;   // another test's file
+            Interlocked.Increment(ref entered);
+            gate.Wait(TimeSpan.FromSeconds(30));
+        };
+        FileHashCache.BeforeRead += hold;
+        try
+        {
+            Task<string> first = Task.Factory.StartNew(() => FileHashCache.Sha256Hex(path), TaskCreationOptions.LongRunning);
+            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            while (Volatile.Read(ref entered) == 0 && clock.Elapsed < TimeSpan.FromSeconds(30)) Thread.Yield();   // test-pattern-ok: liveness bound only
+            int asked = 0;
+            Task<string>[] others = [.. Enumerable.Range(0, 7).Select(_ => Task.Factory.StartNew(
+                () =>
+                {
+                    Interlocked.Increment(ref asked);
+                    return FileHashCache.Sha256Hex(path);
+                },
+                TaskCreationOptions.LongRunning))];
+
+            // the others are on their way while the first read is held; reading themselves, they would come in here too
+            clock.Restart();
+            while ((Volatile.Read(ref asked) < 7 || clock.Elapsed < TimeSpan.FromMilliseconds(300)) && Volatile.Read(ref entered) < 8
+                && clock.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                Thread.Yield();   // test-pattern-ok: liveness bound only
+            }
+
+            gate.Set();
+            string expected = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            Assert.Equal(expected, await first);
+            Assert.All(await Task.WhenAll(others), hash => Assert.Equal(expected, hash));
+            Assert.Equal(1, FileHashCache.Reads[path]);
+        }
+        finally
+        {
+            gate.Set();
+            FileHashCache.BeforeRead -= hold;
+            File.Delete(path);
+        }
+    }
 }

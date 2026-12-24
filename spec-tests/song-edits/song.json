@@ -1,0 +1,171 @@
+{
+  "about": "The tempo of the song (the first one). Format and runners: docs/song-edits.md.",
+  "cases": [
+    {
+      "name": "only the number of the tempo changes",
+      "op": {
+        "type": "song.tempo",
+        "tempo": 128
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth pad {",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 128  master-seed 1 }",
+          "",
+          "synth pad {",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "the order, the spaces and the comment of the line stay",
+      "op": {
+        "type": "song.tempo",
+        "tempo": 128
+      },
+      "text": [
+        "composition \"t\"  {  ample 4   master-seed 1 tempo   100   meter 3/4 }   # slow",
+        "",
+        "synth pad {",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\"  {  ample 4   master-seed 1 tempo   128   meter 3/4 }   # slow",
+          "",
+          "synth pad {",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a tempo with decimals",
+      "op": {
+        "type": "song.tempo",
+        "tempo": 92.5
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth pad {",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 92.5  master-seed 1 }",
+          "",
+          "synth pad {",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "with later tempos it is the first one",
+      "op": {
+        "type": "song.tempo",
+        "tempo": 90
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  tempo 140 at 3  master-seed 1 }",
+        "",
+        "synth pad {",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 90  tempo 140 at 3  master-seed 1 }",
+          "",
+          "synth pad {",
+          "}",
+          "",
+          "master out {",
+          "  from pad.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "the tempo it has already changes nothing",
+      "op": {
+        "type": "song.tempo",
+        "tempo": 100
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth pad {",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "same": true
+      }
+    },
+    {
+      "name": "a tempo of nothing is refused",
+      "op": {
+        "type": "song.tempo",
+        "tempo": 0
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth pad {",
+        "}",
+        "",
+        "master out {",
+        "  from pad.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The tempo must be between 20 and 300."
+      }
+    }
+  ]
+}

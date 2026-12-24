@@ -114,6 +114,7 @@ public sealed class FloatInstrumentFileTwinTests
 
     [Theory]
     [InlineData("miauw", "miauw inst at 1 for 2 {\n  from tune.notes -> notes\n}\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_block_without_a_live_twin_is_a_float_take_at_ample_3_and_a_16_bit_take_at_ample_2(string family, string block)
     {
         string? setup = family == "sequencer" ? "sequences" : null;
@@ -167,7 +168,7 @@ public sealed class FloatInstrumentFileTwinTests
         const string Block = "midi inst at 1 for 2 {\n  file \"tune.mid\"\n}\n";
         byte[] four = await MidiTakeAsync(3, Block);
         byte[] three = await MidiTakeAsync(2, Block);
-        Assert.NotEmpty(four);   // the block makes an audio take of its own (no font needed)
+        Assert.NotEmpty(four);   // the block makes an audio take of its own (with the small pack of the tests)
         Assert.NotEmpty(three);
         Assert.True(FloatTake.Is(four));
         Assert.False(FloatTake.Is(three));
@@ -177,8 +178,8 @@ public sealed class FloatInstrumentFileTwinTests
     private static async Task<byte[]> MidiTakeAsync(int ample, string block)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
+        rig.UseMiniGmPack();
         await File.WriteAllBytesAsync(Path.Combine(rig.ProjectRoot, "tune.mid"), SmallMid());
-        await File.WriteAllBytesAsync(Path.Combine(rig.ProjectRoot, "font.sf2"), Sf2Songs.Plain());
         string song = $"composition \"twin\" {{ ample {ample}  tempo 120  master-seed 7 }}\n" + block + "master master {\n  from inst.audio -> audio\n}\n";
         BuildReport report = await rig.Engine.BuildAsync(EngineRig.Parse(song));
         BlockResult result = report.Blocks.Single(b => b.Block == "inst");

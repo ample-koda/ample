@@ -168,7 +168,12 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         MeasureMissingFollows = MeasureMissingFollows,
         Fingerprints = Fingerprints,
         ProjectRoot = ProjectRoot,
+        PortableKeys = PortableKeys,
         Takes = Takes,
+        FloatPlays = FloatPlays,   // ample 3: a fork without them made every float block again from the blocks under it (the tail search, the fronts side by side)
+        FloatMixes = FloatMixes,
+        FloatDisk = FloatDisk,
+        FloatDiskBytes = FloatDiskBytes,
         Disk = Disk,
         DiskSalt = DiskSalt,
         WarmByType = WarmByType,
@@ -180,6 +185,8 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         CoarseBars = CoarseBars,
         Coarsen = Coarsen,
         CoarseMinHits = CoarseMinHits,
+        StreamFollowInputs = StreamFollowInputs,
+        StreamLog = StreamLog,
     };
 
     /// <inheritdoc/>
@@ -291,27 +298,41 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     {
         Func<string, string> text = Text(block);
         StringBuilder key = new(block.Type);
+        string? music = MusicIdentity(block);
         foreach (string name in spec.Templates[block.Type].Parameters.Keys.Order(StringComparer.Ordinal))
         {
+            if (music is not null && name is "file" or "source" or "samples") continue;   // where the music is, not what it is
             key.Append('\n').Append(name).Append('=').Append(text(name));
         }
 
-        key.Append(CultureInfo.InvariantCulture, $"\nrate={Rate};bars={BuildEngine.EffectiveBars(block, doc, string.Empty, spec)}");
+        key.Append(music).Append(CultureInfo.InvariantCulture, $"\nrate={Rate};bars={BuiltBars(block)}");
         key.Append(CultureInfo.InvariantCulture, $";seed={BuildEngine.RenderSeed(doc, block)};notes=");
         key.Append(NotesBytes(block) is { } own ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(own)) : "none");
-        if (SampleFiles(block) is { Length: > 0 } files) key.Append(";files=").Append(files);
+        if (music is null && SampleFiles(block) is { Length: > 0 } files) key.Append(";files=").Append(files);
         if (FontFile(block) is { Length: > 0 } font) key.Append(';').Append(font);
         key.Append(SourceIdentity(block));
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())));
     }
 
-    // the notes an instrument gets; a block that plays from its own text (drums) has none, and the notes line it may carry is not read by its renderer
+    // the music of a tracker by its content (also what stands in its source) and the output that is read; null for any other block, and for a tracker whose music cannot be read
+    // (its lines and files are then in the key as they are, and its take says what is wrong)
+    private string? MusicIdentity(BlockNode block)
+    {
+        if (block.Type != "tracker") return null;
+        string music = shared.SampleFiles.GetOrCompute("music|" + block.Name, () =>
+            Ample.Audio.Tracker.TrackerBuildInputs.Of(BuildFiles.Of(ProjectRoot, AmpleRoot), block, new HashSet<string>(), CancellationToken.None) is { } inputs
+                ? string.Join('\n', inputs.Select(i => i.Value))
+                : string.Empty);
+        return music.Length == 0 ? null : "\n" + music + "\ntempo=" + Timing(1, songBars).TempoMilli.ToString(CultureInfo.InvariantCulture);
+    }
+
+    // the notes an instrument gets, or the clip whose levels are on a drums block (its hits are its own pattern)
     private byte[]? NotesBytes(BlockNode block) =>
-        block.Froms.SingleOrDefault(f => f.Input == "notes") is { } from && block.Type is not "drums" ? notes[from.Block] : null;
+        block.Froms.SingleOrDefault(f => !f.Disabled && f.Input == StreamingInstruments.NotesInput(block.Type)) is { } from ? notes[from.Block] : null;
 
     // the files the block's sample set reads, looked at once per planner (a planner is made per song state; a file that changes later is a new planner)
     private string SampleFiles(BlockNode block) =>
-        shared.SampleFiles.GetOrCompute(block.Name, () => StreamingInstruments.SampleFilesIdentity(block, ProjectRoot, Content));
+        shared.SampleFiles.GetOrCompute(block.Name, () => Portable(StreamingInstruments.SampleFilesIdentity(block, ProjectRoot, Content)));
 
     /// <summary>Gets the open project's memory of what its sample files hold; null: each file's hash, remembered by size and time.</summary>
     public Ample.Audio.Engine.SampleFingerprints? Fingerprints { get; init; }
@@ -320,7 +341,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
 
     // the SoundFont of a block is part of what the block is, as its sample files are
     private string FontFile(BlockNode block) => spec.Templates.TryGetValue(block.Type, out TemplateSpec? template)
-        ? shared.SampleFiles.GetOrCompute("font|" + block.Name, () => StreamingInstruments.SoundFontIdentity(block, template, ProjectRoot, Content))
+        ? shared.SampleFiles.GetOrCompute("font|" + block.Name, () => Portable(StreamingInstruments.SoundFontIdentity(block, template, ProjectRoot, Content)))
         : string.Empty;
 
     // what the dry passes of this planner's SoundFont twins learned: a gm twin measures its whole take (about a second) unless the same take was measured before.
@@ -334,6 +355,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     {
         TwinMeasures kept = shared.Measures;
         kept.Content = Content;
+        if (PortableKeys) kept.Portable = Portable;   // a player's stage is new at every open: the key of a measure must not name it
         if (Disk is { } disk && Interlocked.CompareExchange(ref shared.MeasuresPersisted, 1, 0) == 0)
         {
             string scope = DiskScope;
@@ -355,6 +377,59 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
 
         return kept;
     }
+
+    /// <summary>
+    /// Gets the frames after its first note from which a gm twin that was never measured guesses its level (0: it measures the whole take before it plays). Only for a
+    /// mode that is an approximation all the way (Quick); <see cref="MeasureTwinsLater"/> measures the whole takes after the start.
+    /// </summary>
+    public int TwinGuessFrames
+    {
+        get => shared.Measures.EstimateFrames;
+        init => shared.Measures.EstimateFrames = value;   // on what every fork of this planner shares
+    }
+
+    /// <summary>
+    /// Gets the same window for the approximate path only (Dynamic; 0: none): an Adaptive Live run plays a gm take that was never measured at a guessed level, while everything
+    /// exact (keys, segments, follows, the store) measures the whole take, as with no window.
+    /// </summary>
+    public int ApproximateGuessFrames
+    {
+        get => shared.Guesses?.EstimateFrames ?? 0;
+        init => shared.Guesses = value > 0 ? shared.Measures.Guessing(value) : null;
+    }
+
+    /// <summary>Gets or sets a value indicating whether a gm level is measured on one thread (<see cref="TwinMeasures.OneThread"/>), for every fork of this planner.</summary>
+    internal bool MeasureOnOneThread
+    {
+        get => shared.Measures.OneThread;
+        set => shared.Measures.OneThread = value;
+    }
+
+    /// <summary>Sets what stops such a measure halfway (<see cref="TwinMeasures.Stop"/>), for every fork of this planner.</summary>
+    internal CancellationToken MeasureStop
+    {
+        set => shared.Measures.Stop = value;
+    }
+
+    /// <summary>Gets how many gm takes the approximate path played at a guessed level (a test).</summary>
+    internal long TwinGuesses => shared.Guesses?.Guesses ?? 0;
+
+    // the measures a twin made now takes: an Adaptive Live run may take a guess, the exact side never sees one
+    private TwinMeasures MeasuresNow()
+    {
+        TwinMeasures exact = measures;
+        if (estimating is null || shared.Guesses is not { } guesses) return exact;
+        guesses.Content = exact.Content;
+        guesses.Portable = exact.Portable;
+        return guesses;
+    }
+
+    /// <summary>Measures the whole of every gm take that played a guessed level, and stores it for the next session.</summary>
+    /// <param name="cancel">Stops between takes.</param>
+    /// <param name="compared">Told the guessed and the whole level of each part; may be null.</param>
+    /// <returns>How many were measured.</returns>
+    public int MeasureTwinsLater(CancellationToken cancel, Action<long, long>? compared = null) =>
+        measures.MeasureLater(cancel, compared) + (shared.Guesses?.MeasureLater(cancel, compared) ?? 0);
 
     private static string MeasureId(string key) => Hash("twin-measure|" + key);
 
@@ -389,13 +464,17 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     /// Makes every SoundFont instrument of the song once, the longest first, several at a time: a take with <c>level auto</c> is measured over its whole length before
     /// its first frame can be played. Call it when the song opens, so that play does not wait for it; what is measured is kept by the planner.
     /// </summary>
+    /// <param name="skip">Blocks not to make (they play from a take), or null.</param>
+    /// <param name="threads">At most this many at once, or -1 for as many as there are cores.</param>
+    /// <param name="cancel">Stops between instruments (a closed session).</param>
     /// <returns>How many instruments were made.</returns>
-    public int PrepareInstruments()
+    public int PrepareInstruments(IReadOnlySet<string>? skip = null, int threads = -1, CancellationToken cancel = default)
     {
-        List<BlockNode> soundFonts = [.. doc.Blocks.Where(b => !b.Skipped && b.Type is "gm" or "midi" or "midi-render")
+        List<BlockNode> soundFonts = [.. doc.Blocks.Where(b => !b.Skipped && b.Type is "gm" or "midi" or "midi-render" && skip?.Contains(b.Name) != true)
             .OrderByDescending(b => b.Parts.Count == 1 ? b.Parts[0].Length : 0)];
         int made = 0;
-        Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(soundFonts, loadBalance: true), block =>
+        ParallelOptions options = new() { CancellationToken = cancel, MaxDegreeOfParallelism = threads };
+        Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(soundFonts, loadBalance: true), options, block =>
         {
             try
             {
@@ -421,6 +500,8 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
 
     internal IStreamingInstrument Make(BlockNode block)
     {
+        // a gm twin that may play a guessed level is the approximate run's own: it is not kept, and it does not wait for an exact one being measured
+        if (estimating is not null && shared.Guesses is not null && block.Type == "gm") return ChannelFold.Wrap(MakeTwin(block), Ample.Audio.Engine.ChannelMode.Of(block, doc));
         // only the hit adders can be played again from the first one: the others are made new each time, as before
         IStreamingInstrument? made = null;
         IStreamingInstrument first = shared.FirstTwins.GetOrCompute(block.Name, () => made = MakeTwin(block));
@@ -435,23 +516,58 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         if (StreamingInstruments.RendersOnOpen(block.Type) && Takes is not null && Takes.TryGetValue(block.Name, out short[][]? rendered)) return StreamingInstruments.FromTake(block.Type, rendered);
         Dictionary<string, byte[]>? cuts = ChokeInputs(block);
         bool cutsMissing = cuts is null && StreamingInstruments.ChokeFeeds(block, doc.Blocks).Count > 0;
-        // a sequencer read on two outputs is two blocks first (SplitSends: seq~lane1): its twin gives that output and makes its sound (its seed) as the block of the song does
-        string? sequencerOutput = null;
+        // a sequencer or a tracker read on two outputs is two blocks first (SplitSends: seq~lane1): its twin gives that output and makes its sound (its seed) as the block of the song does
+        string? laneOutput = LaneOutputOf(block);
         BlockNode seedBlock = block;
-        if (block.Type == "sequencer")
+        if (laneOutput is not null)
         {
             int mark = block.Name.IndexOf(OutputMark, StringComparison.Ordinal);
-            sequencerOutput = mark >= 0 ? block.Name[(mark + OutputMark.Length)..] : ReadOutputs(doc, block.Name).FirstOrDefault();
             if (mark >= 0) seedBlock = doc.Blocks.FirstOrDefault(b => b.Name == block.Name[..mark]) ?? block;
         }
 
         IStreamingInstrument? twin = cutsMissing ? null : StreamingInstruments.Create(block, spec.Templates[block.Type], NotesBytes(block),
-            Timing(1, songBars), BuildEngine.EffectiveBars(block, doc, string.Empty, spec), BuildEngine.RenderSeed(doc, seedBlock), ProjectRoot, measures: measures,
-            voiceBlocks: Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks), chokeInputs: cuts, output: sequencerOutput);
+            Timing(1, songBars), BuiltBars(block), BuildEngine.RenderSeed(doc, seedBlock), ProjectRoot, measures: MeasuresNow(),
+            voiceBlocks: Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks), chokeInputs: cuts, output: laneOutput, trackers: shared.TrackersOf(Bar));
         if (twin is not null) return twin;
         // a block with no live twin plays the take Build made of it (PulseSession builds it when the song opens)
         if (Takes is not null && Takes.TryGetValue(block.Name, out short[][]? take)) return StreamingInstruments.FromTake(block.Type, take);
         throw new InvalidOperationException($"{block.Name}: no live twin for {block.Type} and no take");
+    }
+
+    /// <summary>
+    /// Gets the trackers whose plugins play live, with the plugins (dynamic and quick). Every exact range, key, state and segment of them is refused, so the exact sound of a song
+    /// with one never comes and its approximation plays on; nothing of it is kept.
+    /// </summary>
+    internal (IReadOnlySet<string> Trackers, Ample.Audio.Tracker.TrackerLiveRacks Racks)? LivePlugins
+    {
+        init
+        {
+            if (value is not { } live) return;
+            shared.LiveTrackers = live.Trackers;
+            shared.LiveRacks = live.Racks;
+        }
+    }
+
+    // the same for everything a block hears: refused before a length is asked, which would start the plugins
+    private void RefuseHeardPlugins(string name)
+    {
+        if (shared.LiveTrackers.Count == 0) return;
+        HashSet<string> seen = new(StringComparer.Ordinal) { name };
+        Queue<string> open = new(seen);
+        while (open.TryDequeue(out string? next))
+        {
+            if (doc.Blocks.FirstOrDefault(b => b.Name == next) is not { } block) continue;
+            RefuseLivePlugins(block);
+            foreach (FromLine heard in block.Dependencies())
+            {
+                if (seen.Add(heard.Block)) open.Enqueue(heard.Block);
+            }
+        }
+    }
+
+    private void RefuseLivePlugins(BlockNode block)
+    {
+        if (shared.PlaysPluginsLive(block.Name)) throw new NotSupportedException($"{block.Name}: its plugins play live, which is never exact; pulse.mode exact and Build use its take");
     }
 
     // frames [a, b) of an instrument that starts at a (or earlier) instead of at the take's first frame
@@ -488,7 +604,8 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             else
             {
                 first = adaptive ? from : Math.Max(0, from - warm);
-                live.SkipTo(first);
+                // a block whose sound depends on all of it before the place (a tracker) begins near it without that past, else a far jump of a quick start waits for the whole walk
+                if (!adaptive || !live.StartNear(first)) live.SkipTo(first);
                 if (first > 0)
                 {
                     exact = false;
@@ -660,12 +777,21 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     /// <summary>Frames [a, b) of the block's take in its own frames (silence outside the take), per channel (two).</summary>
     public short[][] Range(string name, long a, long b) => Range(new PlanContext(), name, a, b);
 
+    /// <summary>Frames [a, b) of the block's take, as <see cref="Range(string, long, long)"/>, stopped by the token while it is made (between bars and render blocks).</summary>
+    /// <param name="name">The block.</param>
+    /// <param name="a">The first frame.</param>
+    /// <param name="b">The frame after the last.</param>
+    /// <param name="token">Stops the work: an <see cref="OperationCanceledException"/> is thrown.</param>
+    /// <returns>The frames, per channel (two).</returns>
+    public short[][] Range(string name, long a, long b, CancellationToken token) => Range(new PlanContext(token: token), name, a, b);
+
     // measurement of a live start only: what was made for a block and a range is kept, so a block that several others read is made once. Meant for a planner without ledger and store
     internal System.Collections.Concurrent.ConcurrentDictionary<(string Block, long From, long To), Lazy<short[][]>>? Made { get; init; }
 
     private short[][] Range(PlanContext ctx, string name, long a, long b)
     {
         if (ctx.Adaptive is { } run) return AdaptiveRange(ctx, run, name, a, b);   // Adaptive Live: no segment store, no ledger, no restore point (SegmentPlanner.Adaptive.cs)
+        RefuseHeardPlugins(name);   // before a state is made or a sound is read from the store
         if (Made is null) return RangeFresh(ctx, name, a, b);
         short[][] one = Made.GetOrAdd((name, a, b), _ => new Lazy<short[][]>(() => RangeFresh(ctx, name, a, b))).Value;
         return [(short[])one[0].Clone(), (short[])one[1].Clone()];
@@ -684,6 +810,9 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         BlockNode block = Block(name);
         if (InstrumentLike(block) && a >= 0 && b > 0)
         {
+            // the plugins of a tracker play live: close to the take, for this start only. It is counted as an approximation and never made for an exact range
+            if (ctx.Adaptive is null) RefuseLivePlugins(block);
+            else if (shared.PlaysPluginsLive(block.Name)) NoteApproximate(ctx);
             return instrumentStart == PlannerStart.Sequential && ctx.Adaptive is null ? Slice(Play(ctx, block, b), a, b) : Jump(ctx, block, a, b);
         }
 
@@ -806,8 +935,13 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             [.. Enumerable.Range(0, (int)(b - a)).Select(f => (short)buffer[(2 * (skip + f)) + 1])]];
     }
 
+    // the bars Build gives a block (BuildEngine.EffectiveBars, the one definition), with the files of the project: a block that reads one, or is fed by one that does,
+    // was measured without them and got the default of 8 bars. Worked out once per block: it reads a file
+    private int BuiltBars(BlockNode block) =>
+        shared.Bars.GetOrCompute(block.Name, () => BuildEngine.EffectiveBars(block, doc, Ample.Audio.Engine.BuildFiles.Of(ProjectRoot, AmpleRoot), spec));
+
     // an instrument's take is as long as Build makes it: its placement, else its bars, its playlist or what feeds it
-    private long TakeFrames(BlockNode block) => (long)BuildEngine.EffectiveBars(block, doc, ProjectRoot, spec) * Bar;
+    private long TakeFrames(BlockNode block) => (long)BuiltBars(block) * Bar;
 
     // the song's stated version, as Build hands it to a renderer (BuildEngine: AmpleVersions.Of(doc.Project)); a twin reads its defaults by it (the llama's limit)
     // a block's own takes word replaces the song's take mode for its twin (as Build's renderer sees it)
@@ -820,7 +954,10 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             (takes, all) = (mode != FloatMode.None, mode == FloatMode.All);
         }
 
-        return new(firstBar, Bar, Rate, Rate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), FloatTakes: takes, FloatAll: all);
+        return new(firstBar, Bar, Rate, Rate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), FloatTakes: takes, FloatAll: all)
+        {
+            TempoMilli = (long)(((doc.Project?.Tempo ?? 92) * 1000) + 0.5),   // as BuildEngine.Clock
+        };
     }
 
     // the instrument from its first frame to at least `to` (an instrument has no checkpoint yet: it plays from its start, once)

@@ -105,7 +105,7 @@ public sealed class SettingsCompletionTests
         Assert.Equal("`strict on`\n\nEvery warning counts as an error", CompositionHover("on  tempo"));
         Assert.StartsWith("`strict`\n\nstrict on: every warning counts as an error", CompositionHover("strict"), StringComparison.Ordinal);
         Assert.Contains("- `off`: Warnings stay warnings", CompositionHover("strict"), StringComparison.Ordinal);
-        Assert.Equal("`tempo`\n\nBeats per minute: tempo 120", CompositionHover("120"));   // a number: the setting's text
+        Assert.Equal("`tempo`\n\nBeats per minute: tempo 120. A later tempo names its bar: tempo 140 at 17", CompositionHover("120"));   // a number: the setting's text
         Assert.StartsWith("`ample`\n\nThe AMPLE version", CompositionHover("ample"), StringComparison.Ordinal);
     }
 
@@ -127,5 +127,13 @@ public sealed class SettingsCompletionTests
         Assert.Contains("Used in exact, dynamic and quick mode.", PulseOptions.Help("keep"), StringComparison.Ordinal);
         Assert.DoesNotContain("Used in", PulseOptions.Help("mode"), StringComparison.Ordinal);
         Assert.All(PulseOptions.Settings.SelectMany(s => s.Modes), m => Assert.Null(PulseOptions.Problem("mode", m)));
+        // the range stands once: in Unit (beside the field in the project settings, after the words in the hover), not again in the words
+        foreach (PulseSetting setting in PulseOptions.Settings.Where(s => s.Unit is not null))
+        {
+            string unit = setting.Unit!;
+            Assert.DoesNotContain(unit[(unit.IndexOf(", ", StringComparison.Ordinal) + 2)..], setting.Text, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("Value: bars, 0 to 16.", PulseOptions.Help("lead"), StringComparison.Ordinal);
     }
 }

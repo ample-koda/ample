@@ -217,7 +217,7 @@ internal static class TimeStretch
     /// at a distance of one period divided by the ratio. The sound keeps the length, and the vowels keep their colour (the formants), where resampling would make a chipmunk. Where the
     /// sound is not voiced (breath, consonants, silence) a fixed period of 10 ms is used. Integer only.
     /// </summary>
-    private static int[] Psola(int[] x, long ratioQ16, int rate)
+    internal static int[] Psola(int[] x, long ratioQ16, int rate)
     {
         int frame = Math.Max(1, rate / 100), minLag = Math.Max(2, rate / 800), maxLag = Math.Max(minLag + 2, rate / 70), window = Math.Max(maxLag * 2, rate / 25);
         int frames = x.Length / frame + 1;

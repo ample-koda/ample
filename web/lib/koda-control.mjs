@@ -5,13 +5,13 @@
  * The value of a control curve at a time in the song, from 0 to 1 (a general control is 0 to 1000; a typed one is scaled to the range it has).
  * @param {{values: number[], rate: number, firstBar: number, unit?: string|null}} curve The curve.
  * @param {number} seconds The time in the song.
- * @param {number} secondsPerBar The length of a bar.
+ * @param {number} start The time in the song where the curve starts (its first bar).
  * @returns {number} 0 to 1.
  */
-export function controlAt(curve, seconds, secondsPerBar) {
+export function controlAt(curve, seconds, start) {
   const values = curve?.values;
   if (!values?.length || !curve.rate) return 0;
-  const index = Math.floor((seconds - (curve.firstBar - 1) * secondsPerBar) * curve.rate);
+  const index = Math.floor((seconds - start) * curve.rate);
   if (index < 0 || index >= values.length) return 0;
   if (!curve.unit) return Math.min(1, Math.max(0, values[index] / 1000));
   let low = Infinity, high = -Infinity;

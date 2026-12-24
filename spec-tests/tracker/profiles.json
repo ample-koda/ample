@@ -1,0 +1,15 @@
+{
+ "from": "tools/tracker-oracle/profiles.py",
+ "profiles": [
+  {"name": "protracker-2.3", "count": 7, "bits": "00000000000000000000381b000000000000"},
+  {"name": "protracker-vblank", "count": 8, "bits": "20000000000000000000381b000000000000"},
+  {"name": "mod-pc", "count": 2, "bits": "000000000000000000000003000000000000"},
+  {"name": "scream-tracker-3-sb", "count": 18, "bits": "010500004080000200600501018c42000100"},
+  {"name": "scream-tracker-3-gus", "count": 17, "bits": "010500000080000200e00501018442000100"},
+  {"name": "s3m-openmpt", "count": 16, "bits": "010500000080000200e00501018442000000"},
+  {"name": "fasttracker-2.09", "count": 42, "bits": "110702000001f8ffff1f4027040001002200"},
+  {"name": "xm-openmpt", "count": 41, "bits": "010702000001f8ffff1f4027040001002200"},
+  {"name": "impulse-tracker-2.14", "count": 62, "bits": "81ffffffffff050000008001d001889dd003"},
+  {"name": "openmpt", "count": 31, "bits": "80a637d786f2050000000000480308000000"}
+ ]
+}

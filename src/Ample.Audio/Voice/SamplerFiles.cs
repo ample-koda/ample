@@ -36,7 +36,7 @@ public static class SamplerFiles
                 int slash = folder.LastIndexOf('/');
                 string prefix = slash < 0 ? string.Empty : folder[..(slash + 1)];
                 files.Add((folder, "sha256:" + FileHashCache.Sha256Hex(sfzPath)));
-                foreach ((string relative, string hash) in Engine.Sfz.SfzReader.UsedFiles(sfzPath, projectRoot, projectJail: true)) files.Add((prefix + relative, hash));
+                foreach ((string relative, string hash) in Engine.Sfz.SfzReader.UsedFiles(sfzPath, EngineFiles.ReadRootOf(projectRoot), projectJail: true)) files.Add((prefix + relative, hash));
             }
         }
         catch (Exception ex) when (ex is AmpleException or IOException or InvalidDataException)

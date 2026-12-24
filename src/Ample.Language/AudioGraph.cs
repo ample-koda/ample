@@ -109,11 +109,15 @@ public static partial class AudioGraphBuilder
 
         public (string Code, string Message)? Error { get; set; }
 
+        public int FailLine { get; set; }
+
         public bool Taken { get; set; }
     }
 
     /// <summary>An error of the build that a catch can take: everything but a text that is wrong (AMP2231).</summary>
-    private static bool Catchable(ComponentIssue issue) => issue.Severity == Severity.Error && issue.Code != "AMP2231";
+    // a fail is not caught from ample 4 (a Notes helper never caught it); before that the audio process caught it, with the warning AMP6023
+    private static bool Catchable(ComponentIssue issue, int ample) =>
+        issue.Severity == Severity.Error && issue.Code != "AMP2231" && (issue.Code != "AMP6002" || ample < AmpleVersions.FailUncaughtFrom);
 
     private static Snapshot Take(State st, Dictionary<string, string> outputs) => new(st.Nodes.Count, st.Issues.Count, st.NestedDeps.Count, new(st.AudioNames, StringComparer.Ordinal), new(st.Counts, StringComparer.Ordinal),
         new(st.NotesSources, StringComparer.Ordinal), new(st.Scope, StringComparer.Ordinal), new(outputs, StringComparer.Ordinal), new(st.Sensitive, StringComparer.Ordinal));
@@ -239,6 +243,7 @@ public static partial class AudioGraphBuilder
         List<Statement> statements = Statements(d, st.Issues);
         Stack<(bool ParentActive, bool Taken, bool Active)> branches = new();
         Stack<TryFrame> tries = new();
+        int ample = d.AmpleVersion ?? AmpleVersions.Current;
         bool? Truth(string condition, int line)
         {
             string? value = ComponentMigrations.EvaluateScoped(condition, st.Scope, out string? why);
@@ -269,8 +274,11 @@ public static partial class AudioGraphBuilder
                     frame.InBody = false;
                     // the first error of the body is the cause (what follows from it, like a name that is then unknown, goes with it); a text
                     // that is wrong is reported when the process is read, before any try runs, so it is never caught
-                    if (parent && ran && st.Issues.Skip(frame.Before.Issues).FirstOrDefault(i => i.Severity == Severity.Error) is { } first && Catchable(first))
+                    if (parent && ran && st.Issues.Skip(frame.Before.Issues).FirstOrDefault(i => i.Severity == Severity.Error) is { } first && Catchable(first, ample))
+                    {
                         frame.Error = (first.Code, first.Message);
+                        frame.FailLine = first.Line;
+                    }
                 }
 
                 bool take = false;
@@ -282,6 +290,13 @@ public static partial class AudioGraphBuilder
                     else
                     {
                         Restore(st, outputs, frame.Before);   // what the body built is gone, its events stay (they happened)
+                        if (error.Code == "AMP6002")
+                        {
+                            const string caughtMessage = "This fail is caught by the try. From ample 4 a fail is not caught and ends the build.";
+                            const string hint = "Write require instead of fail to raise an error that a catch handles.";
+                            st.Issues.Add(new ComponentIssue(frame.FailLine, 0, 1, "AMP6023", Severity.Warning, caughtMessage, hint));
+                        }
+
                         string name = head.Length > 0 ? head[^1] : "e";
                         string message = "\"" + error.Message.Replace('"', '\'') + "\"", code = "\"" + error.Code + "\"";
                         st.Scope[name] = "{type: \"Error\", message: " + message + ", code: " + code + "}";

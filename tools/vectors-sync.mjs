@@ -6,8 +6,10 @@
 // Run before the audio tests (npm run test:audio:*) so a deliberate engine change never needs a manual step.
 //   node tools/vectors-sync.mjs            regenerate when stale, report
 //   node tools/vectors-sync.mjs --check    exit 1 when stale (no regeneration)
+//   node tools/vectors-sync.mjs --check --pending-ok   the check of check-all: in this private repository a stale hash is a note (exit 0), because
+//                                          .github/workflows/vectors.yml renews the vectors for all merges together; in the public tree it is a failure
 //   node tools/vectors-sync.mjs --only <prefix,...>   DEV MODE: regenerate only those cases (gen-dsp-vectors.mjs --only); never writes the engine
-//                                          hash, so after an engine change --check stays stale and the full run is still needed before a merge
+//                                          hash, so after an engine change --check stays stale until the vectors workflow (or a full run)
 // The cases render in parallel (AMPLE_VECTORS_JOBS, default cores - 2 within the free memory).
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -31,6 +33,17 @@ export function engineHash(base = root) {
   }
   return h.digest('hex').slice(0, 16);
 }
+/** The private working repository has the release list; the public tree does not (check-test-patterns.mjs has the same rule, but is not published). */
+export const isPrivateTree = (base = root) => existsSync(base + 'release-paths.txt');
+/** What a stale hash means: null when it is current, else { fails, text }. Only the private tree may wait for the renewal: what is released is current. */
+export function staleness(stored, now, { pendingOk = false, privateTree = false } = {}) {
+  if (stored === now) return null;
+  const what = `dsp vectors are stale (engine ${now}, vectors ${stored ?? 'none'})`;
+  return pendingOk && privateTree && stored
+    ? { fails: false, text: `note: ${what}: nothing to do here, the vectors workflow renews them after the merge. `
+      + 'Does this change alter the sound? Then renew its own cases: node tools/vectors-sync.mjs --only <prefix,...>' }
+    : { fails: true, text: `${what}: run node tools/vectors-sync.mjs` };
+}
 if (!process.argv[1] || resolve(process.argv[1]) !== resolve(fileURLToPath(import.meta.url))) { /* imported for engineHash only */ } else {
 const now = engineHash(), stored = readIndex(target);
 const onlyAt = process.argv.findIndex((a) => a === '--only' || a.startsWith('--only='));
@@ -44,13 +57,17 @@ if (onlyAt >= 0) {
   if (result.status !== 0) process.exit(result.status ?? 1);
   const kept = readIndex(target).engineHash;
   console.log(kept === now ? `DEV MODE: engine hash unchanged (${now}); the vectors were already current for this engine.`
-    : `DEV MODE: engine hash NOT written (vectors ${kept ?? 'none'}, engine ${now}): --check stays stale; run node tools/vectors-sync.mjs before a merge.`);
+    : `DEV MODE: engine hash NOT written (vectors ${kept ?? 'none'}, engine ${now}): --check stays stale until the vectors workflow or a full run.`);
   process.exit(0);
 }
 const tooBig = oversizedShard(target);
 if (tooBig) { console.error(tooBig); process.exit(1); }
 if (stored?.engineHash === now) { console.log(`dsp vectors current (engine ${now})`); process.exit(0); }
-if (process.argv.includes('--check')) { console.error(`dsp vectors are stale (engine ${now}, vectors ${stored?.engineHash ?? 'none'}): run node tools/vectors-sync.mjs`); process.exit(1); }
+if (process.argv.includes('--check')) {
+  const stale = staleness(stored?.engineHash, now, { pendingOk: process.argv.includes('--pending-ok'), privateTree: isPrivateTree() });
+  (stale.fails ? console.error : console.log)(stale.text);
+  process.exit(stale.fails ? 1 : 0);
+}
 console.log(`engine changed (${stored?.engineHash ?? 'none'} -> ${now}): regenerating the vectors`);
 let build;
 try { build = cliBuild(); } catch (error) { console.error(`${error.message} The vectors would come from another engine.`); process.exit(1); }

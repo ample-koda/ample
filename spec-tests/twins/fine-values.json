@@ -1,0 +1,43 @@
+{
+  "about": "The values that keep their decimals",
+  "twins": [
+    {
+      "csharp": "src/Ample.Language/Fine.cs",
+      "js": "web/lib/studio-math.js"
+    }
+  ],
+  "cases": [
+    {"fn":"fine","name":"compressor ratio","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"compressor","name":"ratio"},"out":true},
+    {"fn":"fine","name":"compressor attack","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"compressor","name":"attack"},"out":true},
+    {"fn":"fine","name":"compressor release","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"compressor","name":"release"},"out":true},
+    {"fn":"fine","name":"filter cutoff","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"filter","name":"cutoff"},"out":true},
+    {"fn":"fine","name":"filter lfo_depth","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"filter","name":"lfo_depth"},"out":true},
+    {"fn":"fine","name":"stretch speed","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"stretch","name":"speed"},"out":true},
+    {"fn":"fine","name":"eq low_hz","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"eq","name":"low_hz"},"out":true},
+    {"fn":"fine","name":"eq high_hz","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"eq","name":"high_hz"},"out":true},
+    {"fn":"fine","name":"delay time","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"delay","name":"time"},"out":true},
+    {"fn":"fine","name":"delay feedback","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"delay","name":"feedback"},"out":true},
+    {"fn":"fine","name":"delay mix","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"delay","name":"mix"},"out":true},
+    {"fn":"fine","name":"synth attack","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"synth","name":"attack"},"out":true},
+    {"fn":"fine","name":"synth decay","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"synth","name":"decay"},"out":true},
+    {"fn":"fine","name":"synth release","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"synth","name":"release"},"out":true},
+    {"fn":"fine","name":"synth sustain","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"synth","name":"sustain"},"out":true},
+    {"fn":"fine","name":"synth detune","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"synth","name":"detune"},"out":true},
+    {"fn":"fine","name":"drums humanize","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"drums","name":"humanize"},"out":true},
+    {"fn":"fine","name":"drums swing","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"drums","name":"swing"},"out":true},
+    {"fn":"fine","name":"guitar humanize","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"guitar","name":"humanize"},"out":true},
+    {"fn":"fine","name":"guitar stagger","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"guitar","name":"stagger"},"out":true},
+    {"fn":"fine","name":"pan pan","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"pan","name":"pan"},"out":true},
+    {"fn":"fine","name":"pitch range","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"pitch","name":"range"},"out":true},
+    {"fn":"fine","name":"limiter lookahead","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"limiter","name":"lookahead"},"out":true},
+    {"fn":"fine","name":"limiter release","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"limiter","name":"release"},"out":true},
+    {"fn":"fine","name":"gate attack","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"gate","name":"attack"},"out":true},
+    {"fn":"fine","name":"gate hold","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"gate","name":"hold"},"out":true},
+    {"fn":"fine","name":"gate release","rule":"the build reads it in hundredths, so its decimals count","in":{"type":"gate","name":"release"},"out":true},
+    {"fn":"fine","name":"compressor threshold","rule":"the build reads whole numbers","in":{"type":"compressor","name":"threshold"},"out":false},
+    {"fn":"fine","name":"filter resonance","rule":"the build reads whole numbers","in":{"type":"filter","name":"resonance"},"out":false},
+    {"fn":"fine","name":"synth cutoff","rule":"the build reads whole numbers","in":{"type":"synth","name":"cutoff"},"out":false},
+    {"fn":"fine","name":"drums steps","rule":"the build reads whole numbers","in":{"type":"drums","name":"steps"},"out":false},
+    {"fn":"fine","name":"nothing mix","rule":"the build reads whole numbers","in":{"type":"nothing","name":"mix"},"out":false}
+  ]
+}

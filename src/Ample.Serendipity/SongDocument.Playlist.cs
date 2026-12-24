@@ -28,7 +28,7 @@ public sealed partial class SongDocument
     /// <summary>Moves the playhead of the Playlist while its preview plays (the other views show the song, which does not play), or takes it away.</summary>
     /// <param name="seconds">The time of the preview, or null.</param>
     public void ShowPreviewPosition(double? seconds) => playlist.SetPlayBar(
-        seconds is { } at ? PlaylistPreview.BarAt(at, Parsed?.Project?.Tempo ?? 120, Parsed?.Project?.BeatsPerBar ?? 4) : null);
+        seconds is { } at ? SongPlaces.BarsAt(Parsed?.Project, at) : null);
 
     /// <summary>Gets the Playlist view (for a test and a picture).</summary>
     internal PlaylistView Playlist => playlist;
@@ -43,11 +43,22 @@ public sealed partial class SongDocument
         playlist.ClipSplitRequested += (block, part, bar) =>
             ApplyEdit((doc, t) => TimelineClipEdits.Split(doc, t, block, part, bar), $"Split clip {part + 1} of {block} at bar {bar}.");
         playlist.ClipCopyRequested += (block, part) =>
-            ApplyEdit((doc, t) => TimelineClipEdits.CopyAfter(doc, t, block, part), $"Copied clip {part + 1} of {block} to the bars after it.");
+        {
+            if (StudioBehaviour.Of("clip.place") != "repeat")
+            {
+                ApplyEdit((doc, t) => TimelineClipEdits.CopyAfter(doc, t, block, part), $"Copied clip {part + 1} of {block} to the bars after it.");
+                return;
+            }
+
+            // a copy sounds as the clip it is a copy of; "Go on in the notes" in the menu writes a plain second part
+            if (playlist.Layout.Lines.SelectMany(l => l.Clips).FirstOrDefault(c => c.Block == block && c.Index == part) is { Implicit: false } clip) Repeat(block, part, clip.At + clip.Length,
+                clip.Length);
+        };
+        WireNewClips();
         playlist.ClipPlayRequested += block => BlockPlayRequested?.Invoke(block, null);
-        playlist.SectionsChanged += list => ApplyEdit((_, t) => SongSections.With(t, list), "Changed the sections of the song.");
-        playlist.LineNameChanged += (block, name) => ApplyEdit(
-            (_, t) => PlaylistViewLines.WithName(t, block, name),
+        playlist.SectionsEdited += edit => EditSong((t, _) => edit(t), "Changed the sections of the song.");
+        playlist.LineNameChanged += (block, name) => EditSong(
+            (t, _) => ViewEdits.LineName(t, block, name),
             name is null ? $"The line of {block} has its own name again." : $"Renamed the line of {block} to \"{name}\".");
         playlist.SeekRequested += bar => SeekRequested?.Invoke(bar);
         playlist.LoopChanged += range =>
@@ -55,59 +66,63 @@ public sealed partial class SongDocument
             timeline.SetLoop(range);   // one loop for the song in every view
             roll.SetLoop(range);
             floatRoll?.SetLoop(range);
+            FollowTempoLanes();
             LoopChanged?.Invoke(range);
         };
-        playlist.BlockOpened += name =>
-        {
-            if (Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is { } block) GoToLine(block.Line, 1);
-            else if (Parsed?.Uses.FirstOrDefault(u => u.Instance == name) is { } use) GoToLine(use.Line, 1);
-        };
+        playlist.BlockOpened += OpenBlock;   // its editor or its line in the source, as the person works (block.open)
         playlist.SelectionChanged += name => { if (name is not null) board.SelectBlock(name); };
         playlist.PreviewRequested += HearPlaylistPreview;
         // the chain of a line (PV05): an effect in, out, up or down, a block on or off; each is one change of the text
-        playlist.ChainInsertRequested += (after, type) => ApplyEdit(
-            (doc, t) => PlaylistChainEdits.Insert(t, doc.Spec ?? session.Spec, after, type), $"Put {Grammar.A(type)} after {after}.");
-        playlist.ChainRemoveRequested += block => ApplyEdit(
-            (doc, t) => PlaylistChainEdits.Remove(t, doc.Spec ?? session.Spec, block), $"Took {block} out of its chain.");
+        playlist.ChainInsertRequested += (after, type) => EditSong(
+            (t, context) => LineEdits.AddEffect(t, context, after, type), $"Put {Grammar.A(type)} after {after}.");
+        playlist.ChainRemoveRequested += block => EditSong(
+            (t, context) => LineEdits.RemoveEffect(t, context, block), $"Took {block} out of its chain.");
         playlist.ChainMoveRequested += (lineId, block, up) =>
         {
             if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { } line) return;
-            ApplyEdit((doc, t) => PlaylistChainEdits.Move(doc, t, line, block, up), up ? $"Moved {block} towards the source." : $"Moved {block} towards the bus.");
+            EditSong((t, context) => LineEdits.MoveEffect(t, context, line.Chain, block, up ? -1 : 1), up ? $"Moved {block} towards the source." : $"Moved {block} towards the bus.");
         };
         playlist.BlockSwitchRequested += SwitchBlock;
         // lines and clips (PV10): each is one change of the text; a group is view data of the Studio (kept outside the song)
-        playlist.LineAddRequested += type => ApplyEdit(
-            (doc, t) =>
-            {
-                (string? next, string? source, string? error) = PlaylistLineEdits.AddLine(t, doc.Spec ?? session.Spec, session.Parse, type, playlist.Layout.Terminals.FirstOrDefault());
-                return (next, error);
-            },
-            $"Made a new line with {Grammar.A(type)}.");
+        playlist.LineAddRequested += type =>
+        {
+            SongEditResult? made = EditSong(
+                (t, context) => LineEdits.Add(t, context, type, playlist.Layout.Terminals.FirstOrDefault(), playlist.Layout.SongBars), $"Made a new line with {Grammar.A(type)}.");
+            if (made?.Summary is { } note) StatusChanged?.Invoke(note);
+        };
+        playlist.LineCopyRequested += lineId =>
+        {
+            if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is { } line) CopyBlocks(PlaylistChoices.OwnBlocks(line));
+        };
+        playlist.BlocksPasteRequested += StartPaste;
         playlist.LineRemoveRequested += lineId =>
         {
             if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { } line) return;
-            HashSet<string> shared = [.. playlist.Layout.Lines.SelectMany(l => l.NoteSides.SelectMany(n => n.Steps).Distinct()).GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key)];
-            ApplyEdit((_, t) => PlaylistLineEdits.RemoveLine(t, session.Parse, line, shared), $"Removed the line {line.Name}.");
+            SongEditResult? made = EditSong(
+                (t, context) => LineEdits.Remove(t, context, PlaylistChoices.OwnBlocks(line), PlaylistChoices.Cable(line)), $"Removed the line {line.Name}.");
+            if (made?.Summary is { } kept) StatusChanged?.Invoke($"Removed the line {line.Name}. {kept}");
         };
         playlist.LineMoveRequested += (lineId, up) => ApplyEdit(
             (_, t) => PlaylistLineEdits.MoveLine(t, playlist.Layout.Lines, lineId, up), up ? "Moved the line up." : "Moved the line down.");
-        playlist.ClipMoveToLineRequested += (block, part, toBlock) => ApplyEdit(
-            (doc, t) => PlaylistLineEdits.MoveClip(doc, t, block, part, toBlock), $"Moved clip {part + 1} of {block} to {toBlock}.");
-        playlist.ClipAddRequested += (block, at, length) => ApplyEdit(
-            (doc, t) => PlaylistLineEdits.AddClip(doc, t, block, at, length), $"Made a clip of {block} at bar {at} for {length} bar(s).");
+        playlist.ClipMoveToLineRequested += move => EditSong(
+            (t, context) => ClipEdits.ToLine(t, context, move, playlist.Layout.SongBars),
+            move.Bus is { } bus ? $"Moved clip {move.Part + 1} of {move.Block} to {bus}, with its own sound." : $"Moved clip {move.Part + 1} of {move.Block} to {move.To}.");
+        playlist.ClipAddRequested += (block, at, length) => EditSong(
+            (t, context) => ClipEdits.Add(t, context, block, at, length, playlist.Layout.SongBars), $"Made a clip of {block} at bar {at} for {length} bar(s).");
         playlist.LineGroupRequested += GroupLine;
         // routing (PV06): a line into another bus, and the sidechain key of a step, each one change of the text
         playlist.RerouteRequested += (lineId, bus) =>
         {
-            if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { } line) return;
-            ApplyEdit((doc, t) => PlaylistRoutingEdits.Reroute(t, doc.Spec ?? session.Spec, session.Parse, line, bus), $"{line.Name} now plays into {bus}.");
+            if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { TakeBlock: { } from } line) return;
+            EditSong((t, context) => LineEdits.Route(t, context, from, PlaylistChoices.Cable(line), bus), $"{line.Name} now plays into {bus}.");
         };
         playlist.SendRequested += (lineId, target) =>
         {
-            if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { } line) return;
-            ApplyEdit((doc, t) => PlaylistRoutingEdits.AddSend(t, doc.Spec ?? session.Spec, session.Parse, line, target), $"{line.Name} sends to {target} too.");
+            if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { TakeBlock: { } from } line) return;
+            EditSong((t, context) => LineEdits.Send(t, context, from, PlaylistChoices.Cable(line), target), $"{line.Name} sends to {target} too.");
         };
         playlist.ReadSequence = ReadSequenceText;
+        playlist.ReadTracker = TrackerPlayed;
         playlist.SequenceEdited += EditKeptSequence;
         playlist.HasGameScore = () => GameStatesWindow.HasScore(session.ProjectRoot);
         playlist.StatesRequested += () => new GameStatesWindow(session.ProjectRoot, playlist.SetStateOverlay) { Owner = Window.GetWindow(playlist) }.Show();
@@ -127,8 +142,8 @@ public sealed partial class SongDocument
     {
         if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { } line) return;
         string done = groupId is null && title is null ? $"{line.Name} is in no group now." : $"{line.Name} is in the group now.";
-        SaveGroups(PlaylistLineEdits.Regroup(CurrentGroups(), line.Blocks, groupId, title), done);
-        if (Parsed is { } doc) playlist.Show(doc, doc.Spec ?? session.Spec, CurrentGroups());
+        EditGroups(t => ViewEdits.Regroup(t, [.. line.Blocks], groupId, title), done);
+        if (Parsed is { } doc) playlist.Show(doc, doc.Spec ?? session.Spec, LoadGroups());
     }
 
     private TabItem? playlistTab;
@@ -137,13 +152,14 @@ public sealed partial class SongDocument
     /// <param name="shown">True to show it.</param>
     public void ShowPlaylistTab(bool shown)
     {
-        if (playlistTab is null) return;
+        playlistTabWanted = shown;
+        if (playlistTab is null || HasLanes) return;   // the lanes view holds the playlist: its tab comes back with the other layout
         if (!shown && views.SelectedItem == playlistTab) views.SelectedIndex = 0;   // the view that showed goes: the Blocks show instead
         playlistTab.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Gets whether the Playlist tab is shown.</summary>
-    public bool PlaylistTabShown => playlistTab?.Visibility == Visibility.Visible;
+    public bool PlaylistTabShown => HasLanes || playlistTab?.Visibility == Visibility.Visible;
 
     // the editors of a block from the Playlist (PV11): the same ones the board opens
     private void OpenPlaylistEditor(string block, string kind)
@@ -168,11 +184,17 @@ public sealed partial class SongDocument
             case "parameters":
                 ControlsWindowRequested?.Invoke(block);
                 break;
+            case "sequence":
+                OpenSequence(block);
+                break;
             case "file" when PlaylistEditors.FileOf(node) is { } file:
                 OpenProjectFile(file);
                 break;
             case "embed" when PlaylistEditors.FileOf(node) is { } sequenceFile:
                 EmbedSequence(block, sequenceFile);
+                break;
+            case "tracker":
+                OpenTracker(block);
                 break;
             case "extract":
                 ExtractSequence(block);
@@ -190,9 +212,11 @@ public sealed partial class SongDocument
     {
         string? sequence = ReadSequenceText(file);
         if (sequence is null) { StatusChanged?.Invoke($"{file} cannot be read, so it is not moved into the song."); return; }
-        ApplyEdit((doc, text) => doc.Blocks.FirstOrDefault(b => b.Name == block) is { } node && PlaylistEditors.FileOf(node) == file
-            ? (EmbeddedSequence.Embed(text, node.Line, sequence), null)
-            : (null, $"{block} no longer reads {file}."), $"{block}: the sequence is kept in the song now ({file} is still there)");
+        EditSong(
+            (text, c) => c.Parse(text).Blocks.FirstOrDefault(b => b.Name == block) is { } node && PlaylistEditors.FileOf(node) == file
+                ? EmbeddedSequence.Embed(text, c.Parse, block, sequence)
+                : SongEditResult.Refuse($"{block} no longer reads {file}."),
+            $"{block}: the sequence is kept in the song now ({file} is still there)");
     }
 
     /// <summary>
@@ -203,6 +227,7 @@ public sealed partial class SongDocument
     /// <returns>The project path of the new file, or null when nothing was done.</returns>
     public string? ExtractSequence(string block)
     {
+        if (Refused("Extract the sequence")) return null;
         string text = editor.Text;
         AmpleDocument model = Parsed is not null && checkedText == text ? Parsed : session.Parse(text);
         if (model.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || EmbeddedSequence.Read(text, node.Line) is not { } sequence)
@@ -211,27 +236,25 @@ public sealed partial class SongDocument
             return null;
         }
 
-        string? path = EmbeddedSequence.WriteNewFile(session.ProjectRoot, EmbeddedSequence.DefaultPath(block), sequence, out string? error);
+        string? path = SequenceExtract.WriteNewFile(session.ProjectRoot, SequenceExtract.DefaultPath(block), sequence, out string? error);
         if (path is null) { StatusChanged?.Invoke("The sequence was not extracted: " + error); return null; }
-        ApplyEdit((doc, current) => doc.Blocks.FirstOrDefault(b => b.Name == block) is { } n ? (EmbeddedSequence.Extract(current, n.Line, path), null) : (null, $"{block} is gone."),
+        EditSong(
+            (current, c) => EmbeddedSequence.Extract(current, c.Parse, block, path),
             $"{block}: the sequence is in {path} now and the block reads that file");
         return path;
     }
 
     // the file of a sequencer for its channel rows: resolved inside the project, and not one that is too big to be a sequence
     // a change of the clips of a sequence kept in the song, as one edit (one Undo); a sequence in a file is edited in the sequencer
-    private void EditKeptSequence(string block, Func<string, string?> change) =>
-        ApplyEdit((doc, text) =>
-        {
-            if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return (null, $"{block} is not in the song any more.");
-            if (EmbeddedSequence.Read(text, node.Line) is not { } kept) return (null, $"{block} keeps no sequence in the song: edit its file in the sequencer.");
-            return change(kept) is { } next ? (EmbeddedSequence.With(text, node.Line, next), null) : (null, $"{block}: that clip cannot be changed here.");
-        }, $"{block}: the clips of the sequence");
+    private void EditKeptSequence(string block, Func<string, SongEditContext, SongEditResult> edit) => EditSong(edit, $"{block}: the clips of the sequence");
 
     private string? ReadSequenceText(string relative)
     {
+        if (session.ReadOnly) return session.RevisionText(relative);   // the sequence as it was in that state
         (string? full, _) = PlaylistEditors.ResolveFile(new Ample.Audio.IO.PhysicalFileSystem(), session.ProjectRoot, relative);
         if (full is null) return null;
+        if (writing.TryGetValue(full, out string? newest)) return newest;
+        if (OpenText?.Invoke(full) is { } open) return open;
         try
         {
             return new System.IO.FileInfo(full).Length > 2_000_000 ? null : System.IO.File.ReadAllText(full);
@@ -255,7 +278,7 @@ public sealed partial class SongDocument
     {
         int bars = Math.Max(1, playlist.Layout.SongBars);
         if (ArrangementDialogs.AskTiming(Window.GetWindow(this), block, 1, bars) is not { } chosen) return;
-        ApplyEdit((doc, t) => PlaylistChainEdits.Place(doc, t, block, chosen.At, chosen.Length), $"{block} now plays from bar {chosen.At} for {chosen.Length} bar(s).");
+        EditSong((t, context) => ClipEdits.Place(t, context, block, chosen.At, chosen.Length), $"{block} now plays from bar {chosen.At} for {chosen.Length} bar(s).");
     }
 
     // the mute and solo preview: what to play is worked out from the text as it is now; the song is never changed

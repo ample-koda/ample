@@ -6,6 +6,7 @@ import { PARITY_REFERENCES, LIVE_PARITY_TYPES, testSignal, RATE } from '../lib/d
 import { CURRENT_AMPLE } from '../lib/drum-kit-names.mjs';
 import { automationFocus } from '../lib/volume-auto.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { keepFloatMode, setFloatForBlock } from '../lib/float-all.mjs';
 export { PARITY_REFERENCES, LIVE_PARITY_TYPES, testSignal };
 
 /** A word for the distance between live and render, in dB of the difference against the render (more negative is closer). */
@@ -61,7 +62,11 @@ export async function parityCheck(type, params, { tempo = 120, seconds = 2 } = {
   source.start();
   const live = await context.startRendering(), delay = Math.round((graph.latency || 0) * RATE);
   graph.dispose();
-  const rendered = await reference({ sampleRate: RATE, channels: signal.channels.map((c) => c.slice()) }, params, tempo, firstBar);
+  // the live graph plays as an ample 3 song does (float takes, its worklets get floatAll), so the render it is compared with leaves its 16-bit steps out too (the preview sets this per block)
+  const rendered = await keepFloatMode(async () => {
+    setFloatForBlock(CURRENT_AMPLE >= 3 ? 'all' : 'none', params.takes);
+    return reference({ sampleRate: RATE, channels: signal.channels.map((c) => c.slice()) }, params, tempo, firstBar);
+  });
   let difference = 0, energy = 0;
   const skip = Math.floor(RATE * .05);   // the first 50 ms: the smoothing of the knobs settles
   for (let c = 0; c < 2; c++) {

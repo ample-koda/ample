@@ -9,12 +9,17 @@ import { derivedChips, derivedMenuItems } from './package.js';
 import { aiItems } from './ai.js';
 import { $, el, showMenu, toast, ask } from './ui.js';
 import './board-zoom.js';
+import { addSound, asWav, barsFor, connectsNew, fileSeconds, placeSoundFile, setConnectsNew } from './new-sound.js';
+import { isSound } from '../lib/route-targets.mjs';
 import { CRUMB_ROOM, crumbScale } from '../lib/crumb-scale.mjs';
 import { clampZoom } from '../lib/board-zoom.mjs';
 import { getZoomLimits, HEAD, ROW, W, baseWidth, sizes, compatible, fitView, fitPhoneView, fitReadableView, linkPath, nodeHeight, nodeWidth, nodesInRect, portPos, snap, toWorld, zoomAt, align, distribute, bounds } from './geometry.js';
-import { containerView, groupBlocks, ungroup } from './graph.js';
-import { S, tplOf, bakeDynamicHelpers, blockReadsClock, quiet, recordGroups, saveViewSoon, setPinned, subscribeProgress, build, container, pinUnplaced, current, edit, editAll, flat, notify, notifySelection, readOnly, graphBroken, blockProblems, saveGroups, select, undo, redo, enterModule, setModuleLevel, applyText, openDoc, enterMidiVariant } from './store.js';
+import { containerView } from './graph.js';
+import { expandGroup, exposeInput, exposeOutput, makeGroup, moveOnCanvas, nameGroupPort, playGroupOutput, removeGroups } from './view-edits.js';
+import { S, tplOf, bakeDynamicHelpers, blockReadsClock, quiet, saveSizeSoon, setPinned, subscribeProgress, build, container, pinUnplaced, current, edit, editAll, flat, notify, notifySelection, readOnly, songEdits, graphBroken, blockProblems, select, undo, redo, enterModule, setModuleLevel, applyText, openDoc, enterMidiVariant } from './store.js';
 import { gotoSource, showBlockStatusError } from './panels.js';
+import { openBlock, openBlockEditor } from './open-block.js';
+import { behaviour } from './workflow.js';
 import { componentMenuItems } from './components.js';
 import { registerPlaybackAudio } from './playback-volume.js';
 import { download, drawPeaks, peaksOf, playerState, seekTake, stop, toggle, playLivePreview, updateLivePreview, setAuditionBlock, onPlayer } from './player.js';
@@ -33,6 +38,7 @@ import { isExpression, seedSites, stableNameOf } from '../lib/note-pipeline.mjs'
 import { refKey } from '../lib/block-activity.mjs';
 import { openMidiCompare } from './midi-compare-view.js';
 import { V, setView } from './views.js';
+import { commandsOf, pressed, registerBoardCommands } from './keymap.js';
 import { openStudioPanel } from './studio/modal.js';
 import { hasStudioPanel } from './studio/panels/registry.js';
 import { volumeControls } from './studio/panels/volume.js';
@@ -43,15 +49,18 @@ import { regionReveal } from './graph.js';
 import { seamSpans, seamText } from '../lib/seam-spans.mjs';
 import { tapConnect } from '../lib/touch-gestures.mjs';
 import { meterLine, parseMeterReport } from '../lib/meter-report.mjs';
-import { effectChainEdit } from '../lib/effect-chain-edit.mjs';
 import { autoArrange } from '../lib/auto-arrange.mjs';
 import { parseView } from '../lib/view-lines.mjs';
 import { blocksFor, freeBlockName, kindOf, paramAccepts } from '../lib/file-kinds.mjs';
 import { UPLOAD_FOLDER, draggedFile } from './dragfile.js';
 import { uploadProjectFiles } from './filepicker.js';
+import { importModule, isModulePath } from './tracker-import.js';
+import { isForeignProject } from '../lib/migrate-files.mjs';
+import { trackerMoveItems } from './tracker-moves.js';
 import { renderBlockToFile } from './renderfile.js';
 import { TINTS, tintOf } from '../lib/tint.mjs';
-import { barBeats } from '../lib/meter.mjs';
+import { songPlaces, tempoOfBlock } from './song-time.js';
+import { centredOn, miniFit, visibleBoard } from '../lib/mini-map.mjs';
 
 /** The edits for a list of { name, value } (set) and { name, remove: true } (remove the line) of one block. */
 const parameterEdits = (block, values) => values.map(({ name, value, remove }) => (remove
@@ -154,7 +163,9 @@ export function renderGraph() {
   world.querySelectorAll('.node').forEach((n) => { n.querySelector('.volume-controls')?.dispose?.(); n.remove(); });
   v.nodes.forEach((n) => world.append(nodeEl(n)));
   if (focused) {
-    const again = world.querySelector(`.node[data-id="${CSS.escape(focused)}"]`);
+    // the focus goes along with the choice: a block that gets the focus is chosen, so the old one would take the choice back from a block that was just added
+    const next = S.sel && !S.selSet.has(focused) ? S.sel : focused;
+    const again = world.querySelector(`.node[data-id="${CSS.escape(next)}"]`);
     if (again) again.focus({ preventScroll: true });
   }
   drawLinks();
@@ -287,8 +298,7 @@ function soundLabel(n, take) {
     while (b > a && level(b) < peak * 0.04) b--;
     const per = p.seconds / count;
     const sound = (b - a + 1) * per;
-    const tempo = (S.doc && S.doc.project && (S.doc.project.tempo ?? S.doc.project.Tempo)) || 120;
-    const place = (n.parts && n.parts[0] ? n.parts[0].length : 0) * ((barBeats() * 60) / tempo);
+    const part = n.parts?.[0], place = part ? songPlaces().lengthOf(part.at, part.length || 0) : 0;
     tag.textContent = place ? `${sound.toFixed(1)} s of ${place.toFixed(1)} s` : `${sound.toFixed(1)} s`;
     tag.title = `The sound is ${sound.toFixed(1)} s long${place ? ` and the block has ${place.toFixed(1)} s` : ''}. Orange: the sound is much shorter than its place (a blank stretch); red: longer.`;
     tag.classList.toggle('warn', !!place && sound < place * 0.7);
@@ -385,7 +395,7 @@ function loadSizes() {
   for (const key of Object.keys(sizes)) delete sizes[key];
   try { Object.assign(sizes, JSON.parse(localStorage.getItem(sizesKey()) || '{}')); } catch { /* storage may be blocked */ }
 }
-const saveSizes = () => { try { localStorage.setItem(sizesKey(), JSON.stringify(sizes)); } catch { /* storage may be blocked */ } saveViewSoon(); };
+const saveSize = (id) => { try { localStorage.setItem(sizesKey(), JSON.stringify(sizes)); } catch { /* storage may be blocked */ } saveSizeSoon(id); };
 
 const selectedInputs = new Map();
 const inputLoads = new Map();
@@ -435,6 +445,12 @@ const effectPanelOptions = (effect) => {
     commitMany: (values) => edit(parameterEdits(effect.id, values)),
   };
 };
+// the two ways into a block; the one a double click takes stands first
+const openItems = (n) => {
+  const editor = behaviour('block.open') === 'editor', key = '  (double-click)';
+  const items = [{ label: `Open editor${editor ? key : ''}`, fn: () => openBlockEditor(n) }, { label: `Show in the source editor${editor ? '' : key}`, fn: () => gotoSource(n) }];
+  return editor ? items : items.reverse();
+};
 /** Opens the advanced window of a block: every entry point (the card, the properties, the effect card) opens the same window with the same input, build and preview (issue 160). */
 export function openAdvancedFor(n) {
   const template = tplOf(n);
@@ -472,7 +488,7 @@ export function openAdvancedFor(n) {
 // the master panel: its tempo and what its audition needs to cut the tail as the build does (tail on, MasterTail)
 function masterPanelOptions(n) {
   const tail = { node: n, version: songVersion(S.doc?.project), songBars: previewSongBars(flat().nodes) };
-  return { realPreview: null, tempo: S.doc?.project?.tempo || 120, tail };
+  return { realPreview: null, tempo: tempoOfBlock(n), tail };
 }
 
 function nodeEl(n) {
@@ -499,9 +515,9 @@ function nodeEl(n) {
         d.style.transformOrigin = '0 0'; d.style.transform = next === 1 ? '' : `scale(${next})`;
         drawLinks(); drawMini();
       };
-      grip.onpointerup = () => { grip.onpointermove = null; grip.onpointerup = null; d.classList.remove('resizing'); resizing.delete(n.id); saveSizes(); };
+      grip.onpointerup = () => { grip.onpointermove = null; grip.onpointerup = null; d.classList.remove('resizing'); resizing.delete(n.id); saveSize(n.id); };
     };
-    grip.ondblclick = (event) => { event.stopPropagation(); delete sizes[n.id]; d.style.transform = ''; saveSizes(); drawLinks(); drawMini(); };
+    grip.ondblclick = (event) => { event.stopPropagation(); delete sizes[n.id]; d.style.transform = ''; saveSize(n.id); drawLinks(); drawMini(); };
     d.append(grip);
   }
   d.dataset.id = n.id;
@@ -539,7 +555,7 @@ function nodeEl(n) {
   if (n.isGroup) {
     const tg = el('span', { textContent: n.expanded ? '▾' : '▸', title: 'Show or hide the contents', style: 'cursor:pointer;color:var(--acc)' });
     tg.onpointerdown = (ev) => ev.stopPropagation();
-    tg.onclick = (ev) => { ev.stopPropagation(); S.groups[n.id].expanded = !S.groups[n.id].expanded; saveGroups(); notify(); };
+    tg.onclick = (ev) => { ev.stopPropagation(); expandGroup(n.id, !S.groups[n.id].expanded); };
     head.append(tg);
   }
   if (!n.proxy) head.append(el('span', { className: `cls ${n.cls}`, textContent: n.ver ? `v${n.ver}` : n.cls, title: `${n.cls}${n.ver ? ` v${n.ver}` : ''}` }));
@@ -629,7 +645,8 @@ function nodeEl(n) {
     const sourceButton = el('button', { type: 'button', className: 'studio-source-node', textContent: '</>', title: 'Edit this block in source', 'aria-label': 'Edit in source' });
     sourceButton.onpointerdown = (event) => event.stopPropagation();
     sourceButton.onclick = (event) => { event.stopPropagation(); gotoSource(n); };
-    const hasGui = hasStudioPanel(n.tpl) || n.tpl === 'convolution';
+    // the sampler panel edits sections: a sampler without them keeps its properties on the right
+    const hasGui = (hasStudioPanel(n.tpl) && (n.tpl !== 'sampler' || n.hasSections)) || n.tpl === 'convolution';
     const advanced = el('button', { type: 'button', className: 'studio-advanced-node', textContent: hasGui ? '↗' : '☰', title: hasGui ? 'Open this block’s advanced editor' : 'Show this block’s properties in the panel on the right', 'aria-label': hasGui ? 'Advanced' : 'Show properties' });   // one name per task (issue 186)
     advanced.onpointerdown = (event) => event.stopPropagation();
     advanced.onclick = hasGui ? openAdvanced : (event) => { event.stopPropagation(); select(n.id); notifySelection(); notify(); const panel = $('#right'); panel.scrollTop = 0; panel.scrollLeft = 0; };
@@ -770,7 +787,18 @@ function nodeEl(n) {
         if (audioLines.length > 1) {
           const choose = el('button', { type: 'button', textContent: '▾', title: 'Choose which line to play', 'aria-label': `Choose the line of ${n.title} to play` });
           choose.onpointerdown = (ev) => ev.stopPropagation();
-          choose.onclick = (ev) => { ev.stopPropagation(); const r = choose.getBoundingClientRect(); showMenu(r.left, r.bottom, audioLines.map((line) => ({ label: `${line.label === chosen().label && line.key === chosen().key ? '✓ ' : ''}${line.label}  (${line.key.replace(':', ' · ')})`, fn: () => { S.groups[n.id].playOut = line.key; saveGroups(); notify(); playLine(line).catch((e) => toast(e.message || String(e))); } }))); };
+          const playThis = async (line) => {
+            if (line.key !== S.groups[n.id]?.playOut) await playGroupOutput(n.id, line.key);
+            playLine(line).catch((e) => toast(e.message || String(e)));
+          };
+          const isChosen = (line) => line.label === chosen().label && line.key === chosen().key;
+          choose.onclick = (ev) => {
+            ev.stopPropagation();
+            const r = choose.getBoundingClientRect();
+            showMenu(r.left, r.bottom, audioLines.map((line) => ({
+              label: `${isChosen(line) ? '✓ ' : ''}${line.label}  (${line.key.replace(':', ' · ')})`, fn: () => playThis(line),
+            })));
+          };
           f.append(choose);
         }
       }
@@ -844,7 +872,7 @@ function nodeEl(n) {
     if (n.isGroup) enter(n);
     else if (n.isModule) enter(n);
     else if (n.tpl === 'lyrics') openLyrics(n);
-    else if (!n.proxy && !e.target.closest('button,input,.port')) gotoSource(n);   // a double tap on connector dots (tap-tap connecting) is not a double click on the block
+    else if (!n.proxy && !e.target.closest('button,input,.port')) openBlock(n);   // a double tap on connector dots (tap-tap connecting) is not a double click on the block
   };
   head.onpointerdown = (e) => startDrag(e, n, head);
   d.onpointerdown = (e) => {
@@ -979,7 +1007,7 @@ function portLabel(n, pt, side) {
   if (['splitter', 'volume'].includes(n.tpl) && ['left', 'right', 'mixed'].includes(pt[0])) {
     return `audio ${pt[0] === 'left' ? 'L' : pt[0] === 'right' ? 'R' : 'mixed'}`;
   }
-  if (n.tpl === 'sequencer') return spec?.stream || pt[0];
+  if (n.tpl === 'sequencer' || n.tpl === 'tracker') return spec?.stream || pt[0];
   return ['audio', 'render'].includes(pt[1]) && !n.isGroup && !n.proxy ? pt[1] : pt[0];
 }
 
@@ -1033,11 +1061,8 @@ function drawMini() {
   const ns = v.nodes;
   if (!ns.length) return;
   const r = canvasRect();
-  const M = 300;
-  const b = bounds(ns);
-  const x0 = b.x0 - M, y0 = b.y0 - M, x1 = b.x1 + M, y1 = b.y1 + M;
-  const s = Math.min(w / (x1 - x0), h / (y1 - y0));
-  mini = { x0, y0, s };
+  mini = miniFit(bounds(ns), w, h) ?? mini;
+  const { x0, y0, s } = mini;
   const css = getComputedStyle(document.body);
   const col = (c) => css.getPropertyValue(c).trim() || css.getPropertyValue('--dim').trim();
   v.links.forEach((l) => {
@@ -1055,7 +1080,8 @@ function drawMini() {
   });
   ctx.strokeStyle = col('--text');
   ctx.lineWidth = 1.5;
-  ctx.strokeRect((-S.view.x / S.view.k - x0) * s, (-S.view.y / S.view.k - y0) * s, (r.width / S.view.k) * s, (r.height / S.view.k) * s);
+  const seen = visibleBoard(S.view, r.width, r.height);
+  ctx.strokeRect((seen.x - x0) * s, (seen.y - y0) * s, seen.width * s, seen.height * s);
 }
 
 /* ---------- moving blocks ---------- */
@@ -1106,14 +1132,14 @@ function startDrag(e, n, head) {
     removeEventListener('pointerup', onUp);
     removeEventListener('pointercancel', onUp);
     if (!moved) return;
-    const ops = [];
+    const blocks = [], cards = [];
     for (const [x] of start) {
-      if (x.proxy) { const group = S.groups[x.groupId]; if (group) { group.proxyPos = { ...(group.proxyPos || {}), [x.id]: { x: x.x, y: x.y } }; saveGroups(); } } else if (x.isGroup) { S.groups[x.id].x = x.x; S.groups[x.id].y = x.y; saveGroups(); } else ops.push({ type: 'setLayout', block: x.id, x: x.x, y: x.y });
+      if (x.proxy) cards.push({ group: x.groupId, side: x.id, x: x.x, y: x.y });
+      else if (x.isGroup) cards.push({ group: x.id, side: null, x: x.x, y: x.y });
+      else blocks.push({ id: x.id, x: x.x, y: x.y });
     }
-    if (ops.length) {
-      quiet.layout = ops.every((op) => op.type === 'setLayout');
-      try { await edit(ops); } finally { quiet.layout = false; }
-    } else notify();
+    quiet.layout = !cards.length;
+    try { await moveOnCanvas(blocks, cards); } finally { quiet.layout = false; }
   };
   addEventListener('pointermove', onMove);
   addEventListener('pointerup', onUp);
@@ -1257,10 +1283,18 @@ function freeName(base) {
   return `${base}-${i}`;
 }
 
-export async function addBlock(tpl, x, y, version) {
+/**
+ * Adds a block on the board. A sound (an instrument, a sequencer, a sound file) is connected to the mixer in the same step; alone leaves that out (Alt).
+ */
+export async function addBlock(tpl, x, y, version, { alone = false } = {}) {
   try { const last = JSON.parse(localStorage.getItem('ample.lib.recent') || '[]'); localStorage.setItem('ample.lib.recent', JSON.stringify([tpl, ...(Array.isArray(last) ? last : []).filter((x) => x !== tpl)].slice(0, 6))); } catch { /* storage may be blocked */ }   // the library lists the blocks that were added last
   const name = freeName(S.tpl[tpl]?.component ? tpl.slice(tpl.lastIndexOf('.') + 1) : tpl);
-  const ok = await edit([{ type: 'addBlock', blockType: tpl, name, ...(version ? { version } : {}) }, { type: 'setLayout', block: name, x: snap(x), y: snap(y) }]);
+  if (isSound(S.tpl[tpl])) {
+    const t = S.tpl[tpl];
+    await addSound({ type: tpl, name, ...(version ? { version } : {}), x: snap(x), y: snap(y), alone, said: `Added ${name} (${t.class} template v${version || t.version})` });
+    return;
+  }
+  const ok = await edit([{ type: 'addBlock', blockType: tpl, name, starter: true, ...(version ? { version } : {}) }, { type: 'setLayout', block: name, x: snap(x), y: snap(y) }]);
   if (ok) {
     select(name);
     notify();
@@ -1382,7 +1416,7 @@ async function importMidiBlock(x, y) {
   } catch (error) { toast(error.message || String(error)); }
 }
 
-async function dropMidiFile(file, x, y) {
+async function dropMidiFile(file, x, y, alone = false) {
   if (S.moduleStack.length || container() !== 'root') { toast('Import MIDI at the song root level.'); return; }
   if (readOnly()) { toast('This song is read-only.'); return; }
   if (!/\.midi?$/i.test(file.name)) { toast('Choose a .mid or .midi file.'); return; }
@@ -1400,26 +1434,18 @@ async function dropMidiFile(file, x, y) {
     const extension = /\.midi$/i.test(file.name) ? '.midi' : '.mid';
     const result = await api.upload('/api/midi/upload', file, extension, selectedTrack);
     const name = freeName(file.name.replace(/\.midi?$/i, '').replace(/[^A-Za-z0-9_-]/g, '-') || 'midi');
-    if (await edit([{ type: 'addBlock', blockType: 'midi', name }, { type: 'setParameter', block: name, name: 'file', value: result.path }, { type: 'setParameter', block: name, name: 'track', value: selectedTrack }, { type: 'setParameter', block: name, name: 'bars', value: String(result.bars) }, { type: 'setLayout', block: name, x: snap(x), y: snap(y) }])) {
-      select(name); notify(); toast(`Imported ${result.path}`);
-    }
+    const values = [['file', result.path], ['track', selectedTrack], ['bars', String(result.bars)]].map(([key, value]) => ({ name: key, value }));
+    await addSound({ type: 'midi', name, values, x: snap(x), y: snap(y), alone, said: `Imported ${result.path}` });
   } catch (error) { toast(error.message || String(error)); }
   finally { progress.close(); ghost.remove(); }
-}
-
-/** Blocks play WAV files: an MP3, Ogg or FLAC file is decoded to a WAV next to it first (an existing one is reused). */
-async function asWav(path) {
-  if (!/.(mp3|ogg|flac)$/i.test(path)) return path;
-  const r = await api.post('/api/project/convert-audio', { path });
-  if (r.created) toast(`${path} was converted to ${r.path} (blocks play WAV files).`);
-  return r.path;
 }
 
 /**
  * Adds a block that reads a project file (a drop on the canvas, "Use in song" in the project panel). `block` and `param` choose the block type when
  * the file could go to several; without them the preferred one for the kind is used. x and y place it; without them it goes to a free spot.
  */
-export async function useFileInSong(path, { block = null, param = null, isDir = false, x = null, y = null } = {}) {
+export async function useFileInSong(path, { block = null, param = null, isDir = false, x = null, y = null, alone = false } = {}) {
+  if (!isDir && isModulePath(path) && (block ?? 'tracker') === 'tracker') return importModule({ path });   // a module is asked about: as it is, as a text, or as tracks
   if (readOnly()) { toast('This song is read-only.'); return false; }
   try { path = await asWav(path); } catch (error) { toast(error.message || String(error)); return false; }
   const kind = kindOf(path, isDir);
@@ -1429,50 +1455,27 @@ export async function useFileInSong(path, { block = null, param = null, isDir = 
   if (!choice || !S.tpl[choice.block]) { toast('This file type cannot create a block here.'); return false; }
   const name = freeBlockName(path, flat().nodes.map((n) => n.id));
   const spot = x === null ? { x: 40 + (flat().nodes.length % 6) * 40, y: 40 + (flat().nodes.length % 6) * 30 } : { x, y };
-  const operations = [{ type: 'addBlock', blockType: choice.block, name }, { type: 'setLayout', block: name, x: snap(spot.x), y: snap(spot.y) }, { type: 'setParameter', block: name, name: choice.param, value: path }];
+  const place = { x: snap(spot.x), y: snap(spot.y) };
+  const values = [{ name: choice.param, value: path }];
+  // a sound file only plays when its block has bars and a way to the output: it gets both, in the same step
+  if (choice.block === 'import-audio') return Boolean(await placeSoundFile(path, { name, ...place, alone }));
   if (choice.block === 'midi') {
     const info = await api.get(`/api/midi/info?file=${encodeURIComponent(path)}`);
-    operations.push({ type: 'setParameter', block: name, name: 'bars', value: String(info.bars) });
+    values.push({ name: 'bars', value: String(info.bars) });
   }
-  if (await edit(operations)) {
+  if (isSound(S.tpl[choice.block])) return Boolean(await addSound({ type: choice.block, name, values, ...place, alone, file: choice.block === 'tracker', said: `Added ${name} from ${path}` }));
+  if (await edit([{ type: 'addBlock', blockType: choice.block, name }, { type: 'setLayout', block: name, ...place }, ...values.map((v) => ({ type: 'setParameter', block: name, ...v }))])) {
     select(name); notify();
-    if (choice.block === 'import-audio') await placeAudioBlock(name, path);
-    else toast(`Added ${name} from ${path}`);
+    toast(`Added ${name} from ${path}`);
     return true;
   }
   return false;
 }
 
-/** How long an audio file of the project lasts, in seconds. */
-async function fileSeconds(path) {
-  const buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await (await fetch(`/api/project/audio?path=${encodeURIComponent(path)}`)).arrayBuffer());
-  return buffer.duration;
-}
-
-/** The bars that a stretch of seconds takes at the tempo of the song, rounded up so that none of it is cut off. */
-const barsFor = (seconds) => Math.max(1, Math.ceil(seconds / ((barBeats() * 60) / (Number(S.doc?.project?.tempo) || 120)) - 1e-6));
-
 /** Makes the block as long as the sound it plays (or the part of it that was chosen), so the end is not cut off. */
 async function fitLengthToAudio(n, seconds) {
   const first = n.parts?.[0];
-  await edit([{ type: 'setParts', block: n.id, parts: [{ at: first?.at || 1, length: barsFor(seconds), name: first?.name || '' }] }]);
-}
-
-/** An audio file only plays when its block has a place on the timeline and a way to the output: bar 1 for as many bars as the file lasts, into a free mixer input (or the master). */
-async function placeAudioBlock(name, path) {
-  try {
-    const bars = barsFor(await fileSeconds(path));
-    const ops = [{ type: 'setParts', block: name, parts: [{ at: 1, length: bars, name: '' }] }];
-    const nodes = flat().nodes, links = flat().links;
-    let target = null;
-    for (const node of nodes.filter((n) => n.tpl === 'mixer' || n.tpl === 'bus' || n.tpl === 'master')) {
-      const free = node.ins.findIndex((input, index) => input[1] === 'audio' && !links.some((l) => l.to === node.id && l.inp === index));
-      if (free >= 0) { target = { node, input: node.ins[free][0] }; break; }
-    }
-    if (target) ops.push({ type: 'connect', from: name, output: 'audio', to: target.node.id, input: target.input });
-    await edit(ops);
-    toast(target ? `Added ${name} from ${path}: bars 1 to ${bars}, connected to ${target.node.id}.` : `Added ${name} from ${path}: bars 1 to ${bars}. Connect its output to a mixer or the master to hear it.`);
-  } catch (error) { toast(`Added ${name} from ${path}, but it could not be placed: ${error.message || error}`); }
+  await edit([{ type: 'setParts', block: n.id, parts: [{ at: first?.at || 1, length: barsFor(seconds, first?.at || 1), name: first?.name || '' }] }]);
 }
 
 /** Points a parameter of an existing block at a project file. */
@@ -1483,20 +1486,28 @@ export async function pointBlockAtFile(blockName, param, path) {
   return false;
 }
 
-async function dropOutsideFile(file, x, y) {
+/** Files of the computer on the board, one after the other: each has its own question, and one that is refused does not stop the next. */
+async function dropOutsideFiles(files, x, y, alone = false) {
+  for (const [i, file] of files.entries()) {
+    try { await dropOutsideFile(file, x + i * 24, y + i * 24, alone); } catch (error) { toast(error.message || String(error)); }
+  }
+}
+
+async function dropOutsideFile(file, x, y, alone) {
+  if (isModulePath(file.name)) { await importModule(file); return; }
+  if (isForeignProject(file.name)) { (await import('./migrate-song.js')).openMigration([file]); return; }
   const kind = kindOf(file.name);
-  if (!kind || kind.id === 'midi') { await dropMidiFile(file, x, y); return; }
+  if (!kind || kind.id === 'midi') { await dropMidiFile(file, x, y, alone); return; }
   const done = await uploadProjectFiles([file], UPLOAD_FOLDER[kind.id] || 'assets', () => {});
-  if (done[0]?.path) await useFileInSong(done[0].path, { x, y });
+  if (done[0]?.path) await useFileInSong(done[0].path, { x, y, alone });
 }
 
 /** Delete removes the selected blocks (a block that another block still reads from is refused); with `force` (Ctrl+Delete) the links that leave the blocks are taken away first, so they can go. */
 export async function deleteSelected(force = false) {
   const ids = [...S.selSet].filter((id) => { const n = nodeById(id); return n && !n.proxy && !n.isGroup && !n.isMidiEventNode; });
   const groups = [...S.selSet].filter((id) => S.groups[id]);
-  groups.forEach((id) => { S.groups = ungroup(S.groups, id); });
-  if (groups.length) saveGroups();
-  if (!ids.length) { if (groups.length) notify(); return true; }
+  if (groups.length) await removeGroups(groups);
+  if (!ids.length) return true;
   // The blocks that read the others go first (the server refuses a block that is still read), so a chain goes in one action in whatever order it was selected.
   const order = removalOrder(ids, flat().links);
   const cut = force ? flat().links.filter((l) => ids.includes(l.from) && !ids.includes(l.to)).map((l) => ({ type: 'disconnect', to: l.to, input: l.inName })) : [];
@@ -1505,6 +1516,44 @@ export async function deleteSelected(force = false) {
 
 /** Copies a block (the menu item Duplicate); a clip with stable random names asks what the copy should do with them. */
 export const duplicateBlock = (n) => duplicate(n);
+
+/** Copies every selected block, as one step of Undo; the copies are selected, so the same key goes on from there. */
+export async function duplicateSelected() {
+  if (readOnly()) { toast('The song has errors: it is read-only until they are fixed.'); return; }
+  const chosen = [...S.selSet].map((id) => nodeById(id)).filter((n) => n && !n.proxy && !n.isGroup && !n.isMidiEventNode);
+  if (!chosen.length) { toast('Select blocks first (Ctrl+A).'); return; }
+  if (chosen.length === 1) { await duplicate(chosen[0]); return; }
+  const taken = new Set();
+  const named = chosen.map((n) => {
+    let name = freeName(`${n.id}-copy`);
+    for (let i = 2; taken.has(name); i++) name = freeName(`${n.id}-copy-${i}`);
+    taken.add(name);
+    return { n, name };
+  });
+  const ops = named.flatMap(({ n, name }) => [
+    { type: 'copyBlock', block: n.id, newName: name },
+    { type: 'setLayout', block: name, x: snap(n.x + 30), y: snap(n.y + 30) },
+  ]);
+  if (!(await editAll(ops))) return;
+  S.selSet = new Set(taken);
+  S.sel = named.at(-1).name;
+  notify();
+}
+
+/** The keys of the board, listed with all the others (web/app/keymap.js). */
+function registerKeys() {
+  const run = {
+    'board-delete': () => deleteSelected(false),
+    'board-delete-links': () => deleteSelected(true),
+    'board-select-all': () => selectAll(),
+    'board-fit': () => fit(true),
+    'board-group': () => groupKey(false),
+    'board-ungroup': () => groupKey(true),
+    'board-up': () => up(),
+  };
+  registerBoardCommands((id) => run[id]?.());
+  commandsOf('board', { active: () => V.mode === 'blocks', duplicate: duplicateSelected, deselect: () => { select(null); notify(); } });
+}
 
 async function duplicate(n) {
   const name = freeName(`${n.id}-copy`);
@@ -1528,7 +1577,7 @@ async function duplicate(n) {
     return;
   }
   // a component instance is copied as it is written: the version pin, the placement and the inputs go with it (issue 113)
-  if (S.tpl[n.tpl]?.component) {
+  if (S.tpl[n.tpl]?.component || n.tpl === 'tracker') {   // a tracker too: its text and its sections are no plain parameters
     if (await editAll([{ type: 'copyBlock', block: n.id, newName: name }, { type: 'setLayout', block: name, x: snap(n.x + 30), y: snap(n.y + 30) }])) { select(name); notify(); }
     return;
   }
@@ -1540,22 +1589,28 @@ export async function toggleFlag(n, flag) {
   await edit([{ type: n.flags.includes(flag) ? 'removeFlag' : 'addFlag', block: n.id, flag }]);
 }
 
-export function groupSelected() {
-  if (readOnly()) { toast('The song has errors: it is read-only until they are fixed.'); return; }
-  const r = groupBlocks(flat(), S.groups, [...S.selSet].filter((id) => !nodeById(id)?.isMidiEventNode));
-  if (r.error) { toast(r.error); return; }
-  recordGroups(JSON.stringify(S.groups));
-  S.groups = r.groups;
-  saveGroups();
-  select(r.id);
-  notify();
-  toast('Grouped. Double-click opens the group; the arrow on its title hides or shows the contents. Groups live in this view; the source is unchanged.');
+// Ctrl+G and Ctrl+Shift+G wait for the one before: what is chosen is only known when that group is in the song (or out of it)
+let grouping = Promise.resolve();
+function groupKey(shift) {
+  const step = grouping.then(() => {
+    const n = S.sel && nodeById(S.sel);
+    return shift && n?.isGroup ? ungroupNode(n) : groupSelected();
+  });
+  grouping = step.catch(() => {});
+  return step;
 }
 
-export function ungroupNode(n) {
-  recordGroups(JSON.stringify(S.groups));
-  S.groups = ungroup(S.groups, n.id);
-  saveGroups();
+export async function groupSelected() {
+  if (readOnly()) { toast('The song has errors: it is read-only until they are fixed.'); return; }
+  const id = await makeGroup([...S.selSet].filter((x) => !nodeById(x)?.isMidiEventNode));
+  if (!id) return;
+  select(id);
+  notify();
+  toast('Grouped. Double-click opens the group; the arrow on its title hides or shows the contents. Groups are kept in the view block of the song; they change no sound.');
+}
+
+export async function ungroupNode(n) {
+  if (!(await removeGroups([n.id]))) return;
   select(null);
   notify();
   toast('Ungrouped: the blocks are back on this level.');
@@ -1652,14 +1707,13 @@ function groupChildItems(n, event) {
 async function addChild(n, templateId, place = null) {
   if (readOnly()) { toast('This song is read-only.'); return; }
   // an effect (audio in, audio out) goes into the chain after the block: what the block fed before is fed by the effect now
-  const passesAudio = (S.tpl[templateId]?.inputs || []).some((port) => port.type === 'audio') && (S.tpl[templateId]?.outputs || []).some((port) => port.type === 'audio');
+  const hasAudio = (ports) => (ports || []).some((port) => port.type === 'audio');
+  const passesAudio = hasAudio(S.tpl[templateId]?.inputs) && hasAudio(S.tpl[templateId]?.outputs);
   if (passesAudio && n.outs.some((port) => port[1] === 'audio')) {
-    const result = effectChainEdit(n, flat().nodes.find((node) => node.id === n.id)?.effectChain || [], flat().links, flat().nodes, S.tpl, { kind: 'add', type: templateId });
-    if (!result.error && await edit(result.ops)) {
-      const added = result.ops.find((op) => op.type === 'addBlock')?.name;
-      if (added) { select(added); notify(); toast(`Added ${added} after ${n.id}.`); }
-      return;
-    }
+    const beside = place || { x: snap(n.x + nodeWidth(n) + 80), y: snap(n.y) };
+    const made = await songEdits([{ type: 'chain.append', block: n.id, effect: templateId, x: beside.x, y: beside.y }]);
+    if (made) { const [added] = made.selection.names; select(added); notify(); toast(`Added ${added} after ${n.id}.`); }
+    return;
   }
   const template = S.tpl[templateId];
   const output = n.outs.find((port) => port[1] === 'audio') || n.outs[0];
@@ -1667,7 +1721,14 @@ async function addChild(n, templateId, place = null) {
   if (!template || !output || !input) { toast('That block does not fit here.'); return; }
   const name = freeName(`${n.id}-${templateId}`);
   const at = place || { x: snap(n.x + nodeWidth(n) + 80), y: snap(n.y) };
-  if (await edit([{ type: 'addBlock', blockType: templateId, name }, { type: 'setLayout', block: name, x: at.x, y: at.y }, { type: 'connect', from: n.id, output: output[0], to: name, input: input.name }])) { select(name); notify(); toast(`Added ${name} after ${n.id}.`); }
+  if (!await edit([
+    { type: 'addBlock', blockType: templateId, name, starter: true },
+    { type: 'setLayout', block: name, x: at.x, y: at.y },
+    { type: 'connect', from: n.id, output: output[0], to: name, input: input.name },
+  ])) return;
+  select(name);
+  notify();
+  toast(`Added ${name} after ${n.id}.`);
 }
 
 /** Auto formatting: puts the selected blocks in order by the way the signal flows (all blocks when only one or none is selected is not offered). */
@@ -1704,12 +1765,13 @@ export async function distributeSelected(axis) {
 function exposeItems(n) {
   const groupId = container(), g = S.groups[groupId];
   if (!g || groupId === 'root' || n.proxy || n.isGroup || !g.members.includes(n.id)) return [];
-  const change = (apply) => { recordGroups(JSON.stringify(S.groups)); apply(S.groups[groupId]); saveGroups(); notify(); };
   const insFree = n.ins.filter((port) => !(g.exposedIns || []).some((e) => e.block === n.id && e.input === port[0]));
   const outFree = n.outs.map((port, index) => ({ port, index })).filter(({ index }) => !(g.exposedOuts || []).some((e) => e.block === n.id && e.out === index));
   return [
-    ...(outFree.length ? [{ label: 'Add an output line to the group', children: outFree.map(({ port, index }) => ({ label: `${port[0]} (${port[1]})`, fn: () => change((group) => { group.exposedOuts = [...(group.exposedOuts || []), { block: n.id, out: index, name: port[0], type: port[1] }]; }) })) }] : []),
-    ...(insFree.length ? [{ label: 'Add an input line to the group', children: insFree.map((port) => ({ label: `${port[0]} (${port[1]})`, fn: () => change((group) => { group.exposedIns = [...(group.exposedIns || []), { block: n.id, input: port[0], type: port[1] }]; }) })) }] : []),
+    ...(outFree.length ? [{ label: 'Add an output line to the group', children: outFree.map(({ port, index }) =>
+      ({ label: `${port[0]} (${port[1]})`, fn: () => exposeOutput(groupId, n.id, index, port[0], port[1], true) })) }] : []),
+    ...(insFree.length ? [{ label: 'Add an input line to the group', children: insFree.map((port) =>
+      ({ label: `${port[0]} (${port[1]})`, fn: () => exposeInput(groupId, n.id, port[0], port[1], true) })) }] : []),
   ];
 }
 
@@ -1722,11 +1784,7 @@ function lineNameItems(n) {
   return keys.map((line) => ({ label: `Name the ${line.kind} "${line.label}"...`, fn: async () => {
     const input = el('input', { value: S.groups[groupId].labels?.[line.key] || '', placeholder: line.key.replace(':', ' · '), 'aria-label': 'Name of the line', maxLength: 40 });
     if (!(await ask('Name this line', 'A short name that shows on the group and when you choose what to play. Empty goes back to the usual name.', [{ label: 'Save', value: true, primary: true }, { label: 'Cancel', value: false }], [input]))) return;
-    recordGroups(JSON.stringify(S.groups));
-    const labels = { ...(S.groups[groupId].labels || {}) };
-    if (input.value.trim()) labels[line.key] = input.value.trim(); else delete labels[line.key];
-    S.groups[groupId].labels = labels;
-    saveGroups(); notify();
+    await nameGroupPort(groupId, line.key, input.value);
   } }));
 }
 
@@ -1734,7 +1792,8 @@ function nodeMenu(e, n) {
   if (n.proxy) {
     const groupId = n.groupId;
     const own = (n.bound || []).map((b, i) => (b ? { b, i } : null)).filter(Boolean);
-    const away = own.map(({ b, i }) => ({ label: `Remove the line "${(n.id === 'out' ? n.ins[i] : n.outs[i])[0]}"`, fn: () => { const group = S.groups[groupId]; if (!group) return; recordGroups(JSON.stringify(S.groups)); if (n.id === 'out') group.exposedOuts = (group.exposedOuts || []).filter((e) => !(e.block === b.block && e.out === b.out)); else group.exposedIns = (group.exposedIns || []).filter((e) => !(e.block === b.block && e.input === b.input)); saveGroups(); notify(); } }));
+    const remove = (b) => (n.id === 'out' ? exposeOutput(groupId, b.block, b.out, null, null, false) : exposeInput(groupId, b.block, b.input, null, false));
+    const away = own.map(({ b, i }) => ({ label: `Remove the line "${(n.id === 'out' ? n.ins[i] : n.outs[i])[0]}"`, fn: () => remove(b) }));
     showMenu(e.clientX, e.clientY, [{ head: n.title }, ...lineNameItems(n), ...away, { label: 'Up one level', fn: up }]);
     return;
   }
@@ -1759,6 +1818,8 @@ function nodeMenu(e, n) {
     ...(n.tpl === 'midi' && n.params.file ? [{ label: 'MIDI file details', fn: async () => { try { const m = await api.get(`/api/midi/info?file=${encodeURIComponent(n.params.file)}`); toast(`${m.tracks} tracks · ${Math.round(60_000_000 / m.microsecondsPerQuarter)} BPM · ${m.bars} bars · ${m.lengthTicks} ticks`); } catch (error) { toast(error.message); } } }] : []),
     ...(n.tpl === 'midi' && n.params.file ? [{ label: 'Convert and download MIDI', fn: () => api.downloadMidi(n.params.file).catch(error => toast(error.message)) }] : []),
     ...(n.tpl === 'sequencer' ? [{ label: 'Open the sequencer', fn: () => import('./sequencer.js').then((m) => m.openSequencer(n.id)) }] : []),
+    ...(n.tpl === 'tracker' ? [{ label: 'Open the tracker', fn: () => import('./tracker.js').then((m) => m.openTracker(n.id)) }, ...trackerMoveItems(n),
+      { label: 'Export the module or its sound...', fn: () => import('./tracker.js').then((m) => m.exportTracker(n.id)) }] : []),
     ...(n.tpl === 'drums' ? [{ label: 'Patterns view', fn: () => import('./patternview.js').then((m) => m.openPatternView(n.id)) }] : []),
     ...(n.tpl === 'midi' && n.params.file ? [{ label: 'Compare A/B...', fn: () => openMidiCompare(n.params.file, S.build.takes[n.id], S.build.takes[n.id], S.build.takes) }] : []),
     ...(n.tpl === 'midi' && n.params.file ? [{ label: 'Convert to song...', fn: () => convertMidiToSong(n) }] : []),
@@ -1767,7 +1828,11 @@ function nodeMenu(e, n) {
     ...(n.isGroup ? lineNameItems(n) : []),
     ...(n.isGroup || n.proxy || many ? [] : componentMenuItems(n)),
     ...exposeItems(n),
-    ...(n.isGroup ? [{ label: 'Open (double-click)', fn: () => enter(n) }, { label: 'Ungroup (Ctrl+Shift+G)', fn: () => ungroupNode(n) }, { label: n.expanded ? 'Hide contents' : 'Show contents', fn: () => { S.groups[n.id].expanded = !n.expanded; saveGroups(); notify(); } }] : []),
+    ...(n.isGroup ? [
+      { label: 'Open (double-click)', fn: () => enter(n) },
+      { label: 'Ungroup (Ctrl+Shift+G)', fn: () => ungroupNode(n) },
+      { label: n.expanded ? 'Hide contents' : 'Show contents', fn: () => expandGroup(n.id, !n.expanded) },
+    ] : []),
     ...(!n.isGroup && n.dyn ? [{ label: 'Make variants...', fn: () => openVariants(n.id) }] : []),
     ...(n.tpl === 'lyrics' ? [{ label: 'Edit lyrics...  (double-click)', fn: () => openLyrics(n) }] : []),
   ];
@@ -1776,7 +1841,7 @@ function nodeMenu(e, n) {
     ...(many ? [{ label: `Auto format ${S.selSet.size} blocks`, fn: autoArrangeSelected }] : []),
   ];
   const editItems = [
-    ...(!n.isGroup ? [{ label: 'Show in the source editor', fn: () => gotoSource(n) }] : []),
+    ...(!n.isGroup && !n.proxy ? openItems(n) : []),
     ...(many ? [{ label: `Group selected (${S.selSet.size} blocks) (Ctrl+G)`, fn: groupSelected }] : []),
     ...(missingSetting(n) ? [{ label: `Use the project default (${missingSetting(n).key} ${missingSetting(n).value})`, fn: () => useProjectDefault(n) }] : []),
     ...(!n.isGroup ? [
@@ -1820,6 +1885,7 @@ function nodeMenu(e, n) {
 
 /* ---------- canvas events ---------- */
 export function initCanvas() {
+  registerKeys();
   let fitAfterLoad = false;
   const fitLoadedSong = () => {
     const r = canvasRect();
@@ -1939,14 +2005,19 @@ export function initCanvas() {
   cv.ondragleave = () => { cv.classList.remove('drop-invalid'); document.querySelectorAll('.node.drop-ok').forEach((node) => node.classList.remove('drop-ok')); };
   cv.ondrop = (e) => {
     e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (file) { const p = point(e.clientX, e.clientY); dropOutsideFile(file, p.x - W / 2, p.y - 14).catch((error) => toast(error.message || String(error))); return; }
+    const files = [...e.dataTransfer.files ?? []];
+    if (files.length > 0) {
+      const p = point(e.clientX, e.clientY);
+      dropOutsideFiles(files, p.x - W / 2, p.y - 14, e.altKey);
+      return;
+    }
     const projectPath = draggedFile()?.path || e.dataTransfer.getData('application/x-ample-path');
     const onNode = dropNode(e);
     cv.classList.remove('drop-invalid');
     document.querySelectorAll('.node.drop-ok').forEach((node) => node.classList.remove('drop-ok'));
     if (projectPath && onNode) { pointBlockAtFile(onNode.id, onNode.param, projectPath).catch((error) => toast(error.message)); return; }
-    if (projectPath) { const p = point(e.clientX, e.clientY); useFileInSong(projectPath, { isDir: !!draggedFile()?.isDir, x: p.x - W / 2, y: p.y - 14 }).catch((error) => toast(error.message)); return; }
+    if (projectPath) { const p = point(e.clientX, e.clientY);
+      useFileInSong(projectPath, { isDir: !!draggedFile()?.isDir, x: p.x - W / 2, y: p.y - 14, alone: e.altKey }).catch((error) => toast(error.message)); return; }
     const component = e.dataTransfer.getData('application/x-ample-component');
     if (component) {
       // an entry of the component library: a block (the import is written first when the song does not have it yet)
@@ -1955,7 +2026,7 @@ export function initCanvas() {
       return;
     }
     const id = e.dataTransfer.getData('text/plain');
-    if (S.tpl[id]) { const p = point(e.clientX, e.clientY); addBlock(id, p.x - W / 2, p.y - 14); }
+    if (S.tpl[id]) { const p = point(e.clientX, e.clientY); addBlock(id, p.x - W / 2, p.y - 14, undefined, { alone: e.altKey }); }
   };
   cv.oncontextmenu = (e) => {
     e.preventDefault();
@@ -1979,8 +2050,7 @@ export function initCanvas() {
       const rc = m.getBoundingClientRect();
       const wx = mini.x0 + (ev.clientX - rc.left) / mini.s, wy = mini.y0 + (ev.clientY - rc.top) / mini.s;
       const r = canvasRect();
-      S.view.x = r.width / 2 - wx * S.view.k;
-      S.view.y = r.height / 2 - wy * S.view.k;
+      Object.assign(S.view, centredOn({ x: wx, y: wy }, S.view.k, r.width, r.height));
       applyView();
     };
     mv(e);
@@ -2008,28 +2078,32 @@ export function initCanvas() {
     // the other keys act on the board, so only while it is shown: in the source, library, branches, lyrics, patterns or sequencer view a Delete removed a hidden block
     // and an arrow key moved one (bug 6); undo and redo above stay for every view, they are edits of the song
     if (V.mode !== 'blocks') return;
-    if ((e.key === 'Delete' || e.key === 'Backspace') && (e.target === document.body || e.target === document.documentElement || e.target.closest?.('#cv'))) {
+    const withLinks = pressed('board-delete-links', e, { anyShift: true });
+    if ((withLinks || pressed('board-delete', e, { anyShift: true })) && (e.target === document.body || e.target === document.documentElement || e.target.closest?.('#cv'))) {
       if (S.selLink) { const l = current().links.find((x) => linkId(x) === S.selLink); if (l) { deleteLink(l); toast('Link removed. Press Ctrl+Z to undo.'); } }
-      else if (!readOnly() && S.selSet.size) { const count = S.selSet.size; Promise.resolve(deleteSelected(ctrl)).then((done) => done !== false && toast(`Removed ${count} item${count === 1 ? '' : 's'}. Press Ctrl+Z to undo.`)); }
+      else if (!readOnly() && S.selSet.size) {
+        const count = S.selSet.size;
+        Promise.resolve(deleteSelected(withLinks)).then((done) => done !== false && toast(`Removed ${count} item${count === 1 ? '' : 's'}. Press Ctrl+Z to undo.`));
+      }
     }
-    if (e.key === 'f' && !ctrl) fit(true);
-    if (ctrl && e.key.toLowerCase() === 'g') { e.preventDefault(); const n = S.sel && nodeById(S.sel); if (e.shiftKey && n && n.isGroup) ungroupNode(n); else groupSelected(); }
-    if (ctrl && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
-    if (e.altKey && e.key === 'ArrowUp') up();
+    if (pressed('board-fit', e)) fit(true);
+    if (pressed('board-group', e)) { e.preventDefault(); groupKey(false); }
+    if (pressed('board-ungroup', e)) { e.preventDefault(); groupKey(true); }
+    if (pressed('board-select-all', e, { anyShift: true })) { e.preventDefault(); selectAll(); }
+    if (pressed('board-up', e)) up();
     if (!e.altKey && !ctrl && e.key.startsWith('Arrow') && S.selSet.size && !readOnly()) {
       e.preventDefault();
       const step = e.shiftKey ? 50 : 10;
       const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
       const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
       const moving = current().nodes.filter((n) => S.selSet.has(n.id) && !n.proxy && !S.pins.has(n.id));
-      moving.filter((n) => n.isGroup).forEach((n) => { S.groups[n.id].x += dx; S.groups[n.id].y += dy; });
-      if (moving.some((n) => n.isGroup)) saveGroups();
-      const ops = moving.filter((n) => !n.isGroup).map((n) => ({ type: 'setLayout', block: n.id, x: n.x + dx, y: n.y + dy }));
-      if (ops.length) edit(ops); else notify();
+      const cards = moving.filter((n) => n.isGroup).map((n) => ({ group: n.id, side: null, x: n.x + dx, y: n.y + dy }));
+      const blocks = moving.filter((n) => !n.isGroup).map((n) => ({ id: n.id, x: n.x + dx, y: n.y + dy }));
+      if (cards.length || blocks.length) moveOnCanvas(blocks, cards);
     }
     if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('node')) {
       const n = nodeById(e.target.dataset.id);
-      if (n && n.isGroup) enter(n); else if (n && !n.proxy) gotoSource(n);
+      if (n && (n.isGroup || n.isModule)) enter(n); else if (n && !n.proxy) openBlock(n);
     }
   });
   addEventListener('resize', applyView);

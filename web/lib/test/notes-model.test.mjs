@@ -280,3 +280,8 @@ test('NT19 part 2: a chord action changes the chords of the selection only (the 
   assert.deepEqual(voicedPitches(model, [0, 3], 'inversion-up'), [72, 64, 65, 62, 55, 57]);
   assert.deepEqual(voicedPitches(parse('1:0:1:48:100 1:0:1:64:100 1:0:1:79:100', 1), [0], 'close'), [48, 52, 55]);
 });
+
+test('a grid that is no whole number of ticks still gives whole starts', () => {
+  const third = 1_000_000 / 3, model = parse('1:0.3:0.1:60:96 1:0.7:0.1:64:96');
+  assert.equal(format(quantizeNotes(model, [0, 1], third)), '1:0.333333:0.1:60:96 1:0.666667:0.1:64:96');
+});

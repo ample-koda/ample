@@ -1,0 +1,25 @@
+{
+  "about": "The knobs of a take as curves in a song (plan/nectar/handover/knob-curves.md). A turn at 250 is heard one beat after the start; the song is in 4/4 at bar 1.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/KnobTakeWriter.cs",
+      "js": "web/lib/knob-take-writer.mjs"
+    }
+  ],
+  "tolerance": 1e-9,
+  "cases": [
+    {"fn":"lanes","name":"turns in their order, one lane per knob","in":{"turns":[{"at":0,"value":800},{"at":250,"value":1200},{"at":500,"value":-3,"name":"gain"},{"at":750,"value":2400}]},"out":[{"name":"cutoff","points":[{"beat":0,"value":800,"lap":0},{"beat":1,"value":1200,"lap":0},{"beat":3,"value":2400,"lap":0}]},{"name":"gain","points":[{"beat":2,"value":-3,"lap":0}]}]},
+    {"fn":"lanes","name":"the laps of a loop","in":{"turns":[{"at":0,"value":800},{"at":1000,"value":1200},{"at":2250,"value":2400}],"loopTo":4},"out":[{"name":"cutoff","points":[{"beat":0,"value":800,"lap":0},{"beat":0,"value":1200,"lap":1},{"beat":1,"value":2400,"lap":2}]}]},
+    {"fn":"lanes","name":"a loop that begins later in the song","in":{"turns":[{"at":1000,"value":800},{"at":2250,"value":1200}],"loopFrom":4,"loopTo":8},"out":[{"name":"cutoff","points":[{"beat":4,"value":800,"lap":0},{"beat":5,"value":1200,"lap":1}]}]},
+    {"fn":"lanes","name":"the start counts, the end does not","in":{"turns":[{"at":0,"value":1},{"at":250,"value":2},{"at":500,"value":3}],"first":1,"last":2},"out":[{"name":"cutoff","points":[{"beat":1,"value":2,"lap":0}]}]},
+    {"fn":"lanes","name":"nothing inside the punch","in":{"turns":[{"at":0,"value":1}],"first":4,"last":8},"out":[]},
+    {"fn":"written","name":"the value that held stands in front of the movement","in":{"had":"500 Hz","turns":[{"at":1000,"value":800},{"at":1500,"value":1200},{"at":2000,"value":2400}]},"out":{"value":"auto(1:500 hold, 2:800, 2.49:800, 2.5:1200, 2.99:1200, 3:2400)","kept":["cutoff of pad (5 points)"],"remarks":[]}},
+    {"fn":"written","name":"nothing was written: the default holds in front","in":{"turns":[{"at":1000,"value":900},{"at":2000,"value":2400}]},"out":{"value":"auto(1:8000 hold, 2:900, 2.99:900, 3:2400)","kept":["cutoff of pad (3 points)"],"remarks":[]}},
+    {"fn":"written","name":"over a curve that is there: only from the first to the last move","in":{"had":"auto(1:200, 9:4000)","turns":[{"at":4000,"value":900},{"at":5000,"value":1900}]},"out":{"value":"auto(1:200, 4.99:2095.25, 5:900, 5.99:900, 6:1900, 6.01:2579.75, 9:4000)","kept":["cutoff of pad (3 points)"],"remarks":[]}},
+    {"fn":"written","name":"kept again: it begins from what was there before the take","in":{"had":"auto(1:500 hold, 2:800)","before":{"before":"500 Hz","written":"auto(1:500 hold, 2:800)"},"turns":[{"at":2000,"value":700},{"at":3000,"value":1100}]},"out":{"value":"auto(1:500 hold, 3:700, 3.99:700, 4:1100)","kept":["cutoff of pad (3 points)"],"remarks":[]}},
+    {"fn":"written","name":"changed by hand since the take: it stays","in":{"had":"700 Hz","before":{"before":"500 Hz","written":"auto(1:500 hold, 2:800)"},"turns":[{"at":2000,"value":700},{"at":3000,"value":1100}]},"out":{"value":"700 Hz","kept":[],"remarks":["cutoff of pad was changed after this take: it stays as it is."]}},
+    {"fn":"written","name":"a shape that is written in the source stays","in":{"had":"lfo(2, 200, 4000)","turns":[{"at":2000,"value":700},{"at":3000,"value":1100}]},"out":{"value":"lfo(2, 200, 4000)","kept":[],"remarks":["cutoff of pad follows a shape that is written in the source: its moves were not kept."]}},
+    {"fn":"written","name":"one turn at bar 1 is a flat line","in":{"had":"500 Hz","turns":[{"at":0,"value":800}]},"out":{"value":"auto(1:800)","kept":["cutoff of pad (1 point)"],"remarks":[]}},
+    {"fn":"written","name":"a clock that goes back by a hair does not cut the turn in two","in":{"turns":[{"at":0,"value":1000},{"at":1000,"value":3000},{"at":999,"value":3000},{"at":2000,"value":3000}]},"out":{"value":"auto(1:1000, 1.99:1000, 2:3000, 3:3000)","kept":["cutoff of pad (4 points)"],"remarks":[]}}
+  ]
+}

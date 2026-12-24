@@ -28,7 +28,9 @@ public static class PlaylistEditors
         if (node.Type == "midi-clip" && node.Parameters.FirstOrDefault(p => p.Name is "melody" or "chords") is { } line) list.Add(new("melody", $"The {line.Name} editor..."));
         if (node.Type == "sequencer" && FileOf(node) is { Length: > 0 }) list.Add(new("file", "Open the sequence file"));
         if (node.Type == "sequencer" && FileOf(node) is { Length: > 0 }) list.Add(new("embed", "Keep the sequence in the song"));
+        if (node.Type == "sequencer" && node.Parameters.Any(p => p.Name == "sequence")) list.Add(new("sequence", "Open the sequencer"));
         if (node.Type == "sequencer" && node.Parameters.Any(p => p.Name == "sequence")) list.Add(new("extract", "Extract the sequence to a file"));
+        if (node.Type == "tracker") list.Add(new("tracker", "Open the tracker..."));
         list.Add(new("parameters", "Parameters..."));
         return list;
     }
@@ -43,7 +45,7 @@ public static class PlaylistEditors
         return doc.Uses.FirstOrDefault(u => u.Instance == block) is { Module.Length: > 0 } use ? "modules/" + use.Module + ".module" : null;
     }
 
-    /// <summary>Gives the text a row of the block shows on its bar: the pattern of a drums block, the file of a sequencer, or null.</summary>
+    /// <summary>Gives the text a row of the block shows on its bar: the pattern of a drums block, the file of a sequencer or a tracker, or null.</summary>
     /// <param name="doc">The song.</param>
     /// <param name="block">The block.</param>
     /// <returns>The text, or null.</returns>
@@ -53,7 +55,7 @@ public static class PlaylistEditors
         return doc.Blocks.FirstOrDefault(b => b.Name == block) switch
         {
             { Type: "drums" } d => d.Parameters.FirstOrDefault(p => p.Name == "pattern")?.Value is { Length: > 0 } pattern ? "pattern " + Unquote(pattern) : null,
-            { Type: "sequencer" } s => FileOf(s) is { Length: > 0 } file ? file : null,
+            { Type: "sequencer" or "tracker" } s => FileOf(s) is { Length: > 0 } file ? file : null,
             _ => null,
         };
     }

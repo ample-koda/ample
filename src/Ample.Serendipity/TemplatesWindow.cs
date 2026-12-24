@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using Ample.Audio.Engine;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -47,7 +48,9 @@ public sealed class TemplatesWindow : Window
             // one card of the Templates panel: only its form (the web opens the beat wizard or the insert dialog the same way)
             Title = template is null ? "Add a beat" : "Insert the template " + template.Name;
             Width = 460;
-            Height = 560;
+            if (template is null) Height = 560;
+            else SizeToContent = SizeToContent.Height;   // a template has as many fields as it has settings
+            MaxHeight = 620;
             StackPanel form = template is null ? wizard : templateForm;
             form.Margin = new Thickness(12);
             Content = new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -160,15 +163,48 @@ public sealed class TemplatesWindow : Window
         templateForm.Children.Clear();
         if (item is null) return;
         ProjectTemplate t = item.Template;
-        templateForm.Children.Add(new TextBlock { Text = t.Name, FontWeight = FontWeights.Bold, FontSize = 14 });
+        templateForm.Children.Add(new TextBlock { Text = t.Name, FontWeight = FontWeights.SemiBold, FontSize = 14 });
         if (t.Say.Length > 0) templateForm.Children.Add(new TextBlock { Text = t.Say, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) });
-        Dictionary<string, TextBox> fields = new(StringComparer.Ordinal);
-        foreach (TemplateSetting s in t.Settings) fields[s.Name] = Field(templateForm, s.Label, s.Default);
-        TextBox at = Field(templateForm, "Starts at bar", "1");
-        Button insert = new() { Content = "Insert into the song", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        int first = TemplateEdits.FirstBar(t.Source);
+        TextBox at = Field(templateForm, "Starts at bar", first.ToString(CultureInfo.InvariantCulture));
+        Dictionary<string, Func<string>> chosen = new(StringComparer.Ordinal);
+        foreach (TemplateSetting s in t.Settings) chosen[s.Name] = s.IsSwitch ? Switch(templateForm, s) : Typed(Field(templateForm, s.Label, s.Default));
+        Button insert = new() { Content = "Insert into the song", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetName(insert, "Insert the template");
-        insert.Click += (_, _) => song.InsertTemplate(t, fields.ToDictionary(f => f.Key, f => f.Value.Text, StringComparer.Ordinal), Whole(at.Text, 1));
+        insert.Click += (_, _) => song.InsertTemplate(t, chosen.ToDictionary(c => c.Key, c => c.Value(), StringComparer.Ordinal), Whole(at.Text, first), () => AskMaster(this));
         templateForm.Children.Add(insert);
+    }
+
+    /// <summary>The answers about the master of a template in a song that has one: linking comes first and is what Enter chooses, the last one changes nothing.</summary>
+    internal static readonly IReadOnlyList<string> MasterAnswers = ["Link to the master of the song", "Add its own master", "Cancel"];
+
+    /// <summary>What an answer of <see cref="MasterAnswers"/> means.</summary>
+    /// <param name="answer">Its index.</param>
+    /// <returns>What happens with the master, or null for Cancel.</returns>
+    internal static TemplateMaster? MasterOf(int answer) => answer switch
+    {
+        0 => TemplateMaster.Link,
+        1 => TemplateMaster.Add,
+        _ => null,
+    };
+
+    internal const string MasterTitle = "This template has a master";
+
+    internal const string MasterQuestion =
+        "The song already has a master. Link the template to it (the sound of the template goes into the master of the song), or add its master as well?";
+
+    private static TemplateMaster? AskMaster(Window owner) => MasterOf(ChoiceDialog.Ask(owner, MasterTitle, MasterQuestion, MasterAnswers));
+
+    private static Func<string> Typed(TextBox box) => () => box.Text;
+
+    // on or off, as the switch of the web's insert window
+    private static Func<string> Switch(Panel host, TemplateSetting setting)
+    {
+        CheckBox box = new() { Content = setting.Label, IsChecked = setting.OnByDefault, Margin = new Thickness(0, 6, 0, 1), HorizontalAlignment = HorizontalAlignment.Left };
+        box.SetResourceReference(ForegroundProperty, "Text");
+        AutomationProperties.SetName(box, setting.Label);
+        host.Children.Add(box);
+        return () => box.IsChecked == true ? "on" : "off";
     }
 
     private static TextBox Field(Panel host, string label, string value)

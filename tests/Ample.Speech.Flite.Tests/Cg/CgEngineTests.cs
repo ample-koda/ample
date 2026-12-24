@@ -81,6 +81,7 @@ public sealed class CgEngineTests
     [InlineData("slt")]
     [InlineData("rms")]
     [InlineData("awb")]
+    [Trait("Speed", "Slow")]
     public void Texts_of_several_sentences_equal_the_pinned_program(string voice)
     {
         // every fifth text of the corpus of 501 (the whole corpus: set FLITE_CG_ALL_TEXTS=1; it takes about ten minutes for each voice)
@@ -167,6 +168,7 @@ public sealed class CgEngineTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Odd_input_never_crashes_the_engine()
     {
         FliteCgEngine engine = Engine("slt");

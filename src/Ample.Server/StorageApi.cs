@@ -35,7 +35,7 @@ internal static class StorageApi
         public string Fingerprint = string.Empty;
     }
 
-    private static StorageService Service(ProjectSession s) => new(s.Bank, s.Root, Path.Combine(s.Root, ".ample", "history.db"), s.Clock);
+    internal static StorageService Service(ProjectSession s) => new(s.Bank, s.Root, Path.Combine(s.Root, ".ample", "history.db"), s.Clock);
 
     /// <summary>Formats a number of bytes (12.4 GB).</summary>
     public static string Size(long b) => b >= GbBytes ? $"{b / (double)GbBytes:0.0} GB" : b >= 1024L * 1024 ? $"{b / (1024.0 * 1024):0} MB" : $"{Math.Max(0, b / 1024)} KB";
@@ -79,7 +79,7 @@ internal static class StorageApi
         // build left (same plans), so what renders is the whole song
         double seconds = s.Engine.SongSeconds(parsed);
 
-        BuildEstimate estimate = BuildStats.Load(s.Root).Estimate(steps, seconds, Workers(s));
+        BuildEstimate estimate = BuildStats.Load(s.Root).Estimate(steps, seconds, Workers(s), parsed.Project?.FloatTakes == true);
         StorageService service = Service(s);
         long free = 0;
         try
@@ -94,7 +94,7 @@ internal static class StorageApi
 
         // a small build never needs the check; a big one needs its bytes and a margin
         bool fits = StorageService.Fits(estimate.Bytes, free);
-        long reclaimable = fits ? 0 : service.Overview().ReclaimableBytes;
+        long reclaimable = fits ? 0 : service.Overview(cancellationToken: ct).ReclaimableBytes;
         string text = estimate.Blocks == 0
             ? "Nothing to render: every block is cached."
             : $"{estimate.Blocks} block(s) to render: about {Size(estimate.Bytes)} and {BuildStats.Pretty(estimate.Seconds)} ({(estimate.Basis == "learned" ? $"from {estimate.Builds} earlier build(s)" : "a first guess, it gets better with every build")}).";
@@ -165,7 +165,13 @@ internal static class StorageApi
 
             StorageService service = Service(s);
             IReadOnlyList<(string DataId, long Bytes)> plain = service.PlainBlobs();
-            object result = new { overview = service.Overview(), settings = service.Settings, clean = State(runner), plain = new { files = plain.Count, bytes = plain.Sum(p => p.Bytes) } };
+            object result = new
+            {
+                overview = service.Overview(),
+                settings = StorageSettings.LoadProject(s.Root),
+                clean = State(runner),
+                plain = new { files = plain.Count, bytes = plain.Sum(p => p.Bytes) },
+            };
             memo.Result = result;
             memo.At = now;
             memo.State = runner.State;
@@ -181,7 +187,13 @@ internal static class StorageApi
         Runner runner = Runners.GetOrCreateValue(s);
         StorageService service = Service(s);
         IReadOnlyList<(string DataId, long Bytes)> plain = service.PlainBlobs();
-        object result = new { overview = service.Overview(), settings = service.Settings, clean = State(runner), plain = new { files = plain.Count, bytes = plain.Sum(p => p.Bytes) } };
+        object result = new
+        {
+            overview = service.Overview(),
+            settings = StorageSettings.LoadProject(s.Root),
+            clean = State(runner),
+            plain = new { files = plain.Count, bytes = plain.Sum(p => p.Bytes) },
+        };
         lock (memo)
         {
             memo.Result = result;
@@ -456,7 +468,44 @@ internal static class StorageApi
     internal static async Task<IResult> Move(ProjectSession s, HttpContext c, EventBus events)
     {
         JsonElement b = await Body(c);
-        return Ok(StorageApi.StartMove(s, Opt(b, "path"), (name, data) => events.Publish(name, data)));
+        string? folder = ServerPaths.OptionalFolder(b, "path", "take data folder");   // checked before the move starts, so the answer says why
+        return Ok(StorageApi.StartMove(s, folder, (name, data) => events.Publish(name, data)));
+    }
+
+    /// <summary>The folders outside the project that it names, and what the person decided about each on this computer. (GET /api/storage/folders)</summary>
+    /// <param name="s">The project.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult Folders(ProjectSession s)
+    {
+        IReadOnlyList<StorageFolder> folders = StorageFolders.List(s.Root);
+        return Ok(new { pending = folders.Any(f => f.Use == StorageFolderUse.Pending), folders });
+    }
+
+    /// <summary>Keeps what the person decided about those folders, on this computer. (POST /api/storage/folders)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request: <c>choices</c>, each with <c>path</c>, <c>use</c> (accept, replace or project) and <c>target</c>.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> DecideFolders(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        if (!b.TryGetProperty("choices", out JsonElement list) || list.ValueKind != JsonValueKind.Array) throw new AmpleException("AMP5285", "The field 'choices' is required.");
+        List<StorageFolderChoice> choices = [];
+        foreach (JsonElement e in list.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) throw new AmpleException("AMP5285", "Each choice is an object with path and use.");
+            StorageFolderUse use = Str(e, "use") switch
+            {
+                "accept" => StorageFolderUse.Accept,
+                "replace" => StorageFolderUse.Replace,
+                "project" => StorageFolderUse.Project,
+                _ => throw new AmpleException("AMP5285", "The field 'use' is accept, replace or project."),
+            };
+            choices.Add(new StorageFolderChoice(Str(e, "path"), use, Opt(e, "target")));
+        }
+
+        StorageFolders.Decide(s.Root, choices);
+        StorageApi.ForgetOverview(s);
+        return Folders(s);
     }
 
     /// <summary>The state and progress of the clean-up. (GET /api/storage/status)</summary>
@@ -482,11 +531,23 @@ internal static class StorageApi
     internal static async Task<IResult> SaveSettings(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        StorageSettings next = StorageSettings.Load(s.Root).Merge(b);
+        StorageSettings before = StorageSettings.LoadForChange(s.Root), used = StorageSettings.Load(s.Root), next = before.Merge(b);
+        next = next with
+        {
+            DataPath = Changed(next.DataPath, before.DataPath, used.DataPath, "take data folder"),
+            ArchivePath = Changed(next.ArchivePath, before.ArchivePath, used.ArchivePath, "archive folder"),
+        };
         next.Save(s.Root);
         StorageApi.ForgetOverview(s);
         return Ok(new { settings = next });
     }
+
+    // a page sends back what it showed: the folder of the project or the one used in its place, perhaps without a space at the end. That is no change, so it
+    // blocks no other setting, and the text of the project stays, with what the person decided about it (or did not decide yet). A new folder follows the one rule
+    private static string? Changed(string? next, string? before, string? used, string what) =>
+        next is null ? null
+        : before is not null && (StorageFolders.IsSame(next, before) || (used is not null && StorageFolders.IsSame(next, used))) ? before
+        : ServerPaths.Folder(next, what);
 
     private static HashSet<string>? StorageReasons(JsonElement body) =>
         body.TryGetProperty("reasons", out JsonElement r) && r.ValueKind == JsonValueKind.Array

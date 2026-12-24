@@ -53,6 +53,7 @@ public sealed class PulseGmInstrumentCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task One_planner_measures_each_take_once_however_often_it_makes_the_twin_and_the_sound_is_Builds()
     {
         using Made m = await Build(Song(), TwoPresets());
@@ -77,6 +78,7 @@ public sealed class PulseGmInstrumentCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_blocks_of_one_font_with_different_presets_keep_their_own_measures()
     {
         using Made m = await Build(Song(), TwoPresets());
@@ -90,6 +92,7 @@ public sealed class PulseGmInstrumentCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_font_that_changes_on_disk_under_the_same_path_is_measured_again()
     {
         using Made m = await Build(Song("5", "5"), TwoPresets());
@@ -113,6 +116,7 @@ public sealed class PulseGmInstrumentCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_planners_of_two_projects_with_the_same_file_name_and_different_fonts_run_in_parallel_without_mixing()
     {
         using Made one = await Build(Song(), TwoPresets());

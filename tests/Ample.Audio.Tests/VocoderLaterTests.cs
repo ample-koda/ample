@@ -1,4 +1,5 @@
 using Ample.Audio.Streaming;
+using Ample.Testing;
 
 namespace Ample.Audio.Tests;
 
@@ -97,8 +98,6 @@ public sealed class VocoderLaterTests
         int[] buffer = new int[512 * 2], key = new int[512 * 2];
         stream.Process(buffer, key, 512, 0);
         later.Land(new NormalizeAnalysis(0, null) { Vocoder = Measured() });
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 1; i < 40; i++) stream.Process(buffer, key, 512, i * 512L);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Null(AudioThreadBytes.Steady(39, i => stream.Process(buffer, key, 512, (i + 1) * 512L)));
     }
 }

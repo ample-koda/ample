@@ -1,0 +1,11 @@
+1: 0+11 keyword, 12+6 text, 19+1 punctuation, 21+5 ampleWord, 27+1 number, 30+5 keyword, 36+2 number, 40+11 keyword, 52+6 number, 59+1 punctuation
+2: 0+9 blockType, 10+6 name, 17+1 punctuation
+3: 2+6 parameter
+4: 0+1 punctuation
+5: 0+3 keyword, 4+6 blockType, 10+1 punctuation, 11+3 version, 15+2 keyword, 18+5 name, 24+1 punctuation
+6: 2+3 parameter, 9+1 operator, 10+3 number
+7: 2+4 keyword, 7+6 name, 13+1 punctuation, 14+5 property, 20+2 operator, 23+6 port
+8: 0+1 punctuation
+9: 0+6 blockType, 7+6 name, 14+1 punctuation
+10: 2+4 keyword, 7+5 name, 12+1 punctuation, 13+5 property, 19+2 operator, 22+3 port
+11: 0+1 punctuation

@@ -12,6 +12,11 @@
     <!-- #2523: skip attributes for prerequisites (WindowsFact, PwshFact), never an early return -->
     <Using Include="Ample.Tests.Common" />
     <Compile Include="$(MSBuildThisFileDirectory)Ample.Testing/Linked/Requires.cs" Link="Linked/Requires.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Ample.Testing/Linked/StorageFolderStore.cs" Link="Linked/StorageFolderStore.cs" />
+  </ItemGroup>
+  <!-- the damaged files the readers of untrusted files are tried on (SA-14) -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Ample.Audio.Tests' or '$(MSBuildProjectName)' == 'Ample.Storage.Tests' or '$(MSBuildProjectName)' == 'Ample.Plugins.Tests' or '$(MSBuildProjectName)' == 'Ample.Server.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Ample.Testing/Linked/BrokenFiles.cs" Link="Linked/BrokenFiles.cs" />
   </ItemGroup>
   <!-- the projects that reach Ample.Audio (Junction) get the link helper of the link tests -->
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Ample.Server.Tests' or '$(MSBuildProjectName)' == 'Ample.Cli.Tests' or '$(MSBuildProjectName)' == 'Ample.Storage.Tests' or '$(MSBuildProjectName)' == 'Ample.Engine.Tests' or '$(MSBuildProjectName)' == 'Ample.Audio.Tests' or '$(MSBuildProjectName)' == 'Ample.Serendipity.Tests'">

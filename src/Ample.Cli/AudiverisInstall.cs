@@ -118,14 +118,17 @@ internal static class AudiverisInstall
             if (Directory.Exists(stage)) Directory.Delete(stage, true);
             Directory.CreateDirectory(stage);
             ProcessStartInfo start = asset.Value.Kind == "deb"
-                ? new ProcessStartInfo("dpkg-deb") { ArgumentList = { "-x", file, stage } }
-                : new ProcessStartInfo("msiexec.exe") { ArgumentList = { "/a", file, "/qn", "TARGETDIR=" + stage } };
+                ? new ProcessStartInfo { ArgumentList = { "-x", file, stage } }
+                : new ProcessStartInfo { ArgumentList = { "/a", file, "/qn", "TARGETDIR=" + stage } };
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
             start.RedirectStandardError = true;
             start.RedirectStandardOutput = true;
             try
             {
+                start.FileName = asset.Value.Kind == "deb"
+                    ? Ample.Core.Abstractions.ProgramSearch.Full("dpkg-deb")
+                    : Ample.Core.Abstractions.ProgramSearch.OfWindows("msiexec.exe");
                 using Process process = Process.Start(start) ?? throw new InvalidOperationException("The unpacking program did not start.");
                 _ = process.StandardOutput.ReadToEndAsync(token);
                 Task<string> errors = process.StandardError.ReadToEndAsync(token);

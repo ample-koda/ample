@@ -23,7 +23,7 @@ public static partial class StepEditors
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(redraw);
-        int width = context.Width;
+        int bar = context.Width;
         (IReadOnlyList<NamedPattern> defined, _) = DrumPatternSet.ParsePatterns(context.Value("patterns"));
         (IReadOnlyList<PatternSection> sections, _) = DrumPatternSet.ParseSong(context.Value("song"));
         string current = ChosenPattern(context.Key);
@@ -31,6 +31,7 @@ public static partial class StepEditors
         Chosen[context.Key] = current;
         string main = context.Value("pattern");
         string gridText = current == DrumPatternSet.Main ? (main.Trim().Length > 0 ? main : "beat-A") : defined.First(p => p.Name == current).Grid;
+        int width = StepPatterns.GridWidth(gridText, bar, context.Version);   // every bar of the pattern
         void WriteGrid(string grid) => context.Commit(ShownWrite(current, "pattern", grid, defined));
         void Write(IReadOnlyList<DrumVoice> next) =>
             WriteGrid(current == DrumPatternSet.Main ? StepPatterns.NameOf(next, width) ?? StepPatterns.FormatDrums(next, context.Version) : StepPatterns.FormatDrums(next, context.Version));
@@ -51,8 +52,8 @@ public static partial class StepEditors
         Border barBox = new() { Padding = new Thickness(8, 6, 8, 6), BorderThickness = new Thickness(0, 0, 0, 1) };
         barBox.SetResourceReference(Border.BackgroundProperty, "Panel");
         barBox.SetResourceReference(Border.BorderBrushProperty, "Line");
-        WrapPanel bar = new();
-        barBox.Child = bar;
+        WrapPanel tools = new();
+        barBox.Child = tools;
         string shownName = current == DrumPatternSet.Main ? "Main pattern" : current;
         Button pattern = MenuButton("◆ " + shownName + " ▾", "Pattern", "The pattern the rack edits; New, Duplicate, Rename and Delete");
         pattern.FontWeight = FontWeights.SemiBold;
@@ -74,7 +75,7 @@ public static partial class StepEditors
             Add(menu, "New…", true, () =>
             {
                 if (ArrangementDialogs.AskName(owner, "New pattern", DrumPatternSet.UniqueName("pattern", defined.Select(p => p.Name)), Hint) is not { Length: > 0 } name) return;
-                (IReadOnlyList<NamedPattern> next, string made) = DrumPatternSet.Add(defined, name, "kick:" + new string('.', width));
+                (IReadOnlyList<NamedPattern> next, string made) = DrumPatternSet.Add(defined, name, "kick:" + new string('.', bar));
                 Chosen[context.Key] = made;
                 WriteSet(next, sections);
             });
@@ -105,16 +106,16 @@ public static partial class StepEditors
             });
             menu.IsOpen = true;
         };
-        bar.Children.Add(pattern);
+        tools.Children.Add(pattern);
 
-        bar.Children.Add(BarLabel("Swing"));
+        tools.Children.Add(BarLabel("Swing"));
         int swing = ChannelRack.SwingOf(context.Value("swing"));
         TextBox swingBox = NumberBox(swing.ToString(CultureInfo.InvariantCulture), "Swing", "Swing of the block in percent (0 to 60)", true, typed =>
             context.Commit([("swing", StepPatterns.Typed(typed, 0, 60, swing).ToString(CultureInfo.InvariantCulture) + "%")]));
         swingBox.Width = 40;
         swingBox.VerticalAlignment = VerticalAlignment.Center;
-        bar.Children.Add(swingBox);
-        bar.Children.Add(BarLabel(width.ToString(CultureInfo.InvariantCulture) + " steps"));
+        tools.Children.Add(swingBox);
+        tools.Children.Add(BarLabel(bar.ToString(CultureInfo.InvariantCulture) + (width == bar ? " steps" : $" steps, {width / bar} bars")));
 
         List<string> free = [.. kit.Voices.Where(c => voices.All(v => v.Name != c))];
         Button addVoice = MenuButton("+ Voice ▾", "Add a voice", free.Count > 0 ? "Add a voice of the kit" : "Every voice of the kit is in the pattern");
@@ -130,7 +131,7 @@ public static partial class StepEditors
 
             menu.IsOpen = true;
         };
-        bar.Children.Add(addVoice);
+        tools.Children.Add(addVoice);
         Button preset = MenuButton("Preset ▾", "Preset pattern", "Replace the pattern with a preset");
         preset.Click += (_, _) =>
         {
@@ -143,23 +144,23 @@ public static partial class StepEditors
 
             menu.IsOpen = true;
         };
-        bar.Children.Add(preset);
+        tools.Children.Add(preset);
         Button clear = MenuButton("Clear", "Clear", "Every step a rest");
         clear.IsEnabled = error is null;
         clear.Click += (_, _) => Write([.. voices.Select(v => v with { Steps = new string('.', width) })]);
-        bar.Children.Add(clear);
+        tools.Children.Add(clear);
         if (LoopButton(context) is { } loop)
         {
             loop.Margin = new Thickness(0, 0, 6, 0);
             loop.Padding = new Thickness(10, 3, 10, 3);
-            bar.Children.Add(loop);
+            tools.Children.Add(loop);
         }
 
         ToggleButton arrangeButton = new() { Content = "Arrange", IsChecked = arrange, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 0), Focusable = false };
         arrangeButton.ToolTip = "The sections of the song: which pattern plays for how many bars";
         AutomationProperties.SetName(arrangeButton, "Arrange");
         arrangeButton.Click += (_, _) => toggleArrange();
-        bar.Children.Add(arrangeButton);
+        tools.Children.Add(arrangeButton);
         DockPanel.SetDock(barBox, Dock.Top);
         root.Children.Add(barBox);
 
@@ -197,8 +198,9 @@ public static partial class StepEditors
         IReadOnlyDictionary<string, string> map = StepPatterns.ParseVoiceMap(context.Value("map"));
         IReadOnlyDictionary<string, IReadOnlyList<string>> choke = StepPatterns.ParseChoke(context.Value("choke"));
         ChannelRackView rack = new() { Missing = [.. missing], Write = Write };
-        rack.Show(voices, width, context.BeatsPerBar);
-        if (context.Listen is { } listen)
+        rack.Show(voices, width, context.BeatsPerBar * width / bar);
+        if (context.ListenVoice is { } hear) rack.Listen = hear;
+        else if (context.Listen is { } listen)
         {
             rack.Listen = name =>
             {

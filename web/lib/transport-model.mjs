@@ -67,6 +67,8 @@ export function playButton(ctx, state, master) {
   if (why) return { label: '▶ Play', disabled: true, title: why, action: 'none' };
   if (state.upToDate && master) return { label: '▶ Play', disabled: false, title: 'Play the built song (Space).', action: 'play' };
   const reason = state.failed.length ? `${state.failed.length} block${state.failed.length === 1 ? '' : 's'} failed last time: ${list(state.failed.map((f) => f.name))}` : state.needs.length ? `Out of date: ${list(state.needs)}` : 'The song is not built yet';
+  // the live way (transport.start): what plays is made by the browser, and the button says so
+  if (ctx.live) return { label: '▶ Play preview', disabled: false, title: `${reason}. Plays a preview made by the browser. It can sound different from the build (Space).`, action: 'preview' };
   return { label: '▶ Build and play', disabled: false, title: `${reason}. Builds what is missing, then plays (Space).`, action: 'build-play' };
 }
 
@@ -82,6 +84,7 @@ export function playingLabel(player, takes, master) {
   if (!player || !player.playing) return '';
   if (player.source) return `▶ ${String(player.source).split('/').pop()}`;
   if (player.auditionBlock) return `▶ ${player.auditionBlock} (preview)`;
+  if (player.songPreview) return '▶ preview of the song';
   if (!player.take) return '▶ audio';
   if (master && player.take === master) return '▶ the song';
   const block = Object.keys(takes).find((k) => takes[k] === player.take);

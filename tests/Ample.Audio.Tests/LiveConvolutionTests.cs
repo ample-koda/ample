@@ -1,6 +1,7 @@
 using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Language;
+using Ample.Testing;
 
 namespace Ample.Audio.Tests;
 
@@ -131,6 +132,7 @@ public sealed class LiveConvolutionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void At_real_time_the_worker_is_in_time_and_the_samples_are_the_same()
     {
         ConvolutionImpulse impulse = Impulse(0.09);   // a 4096 block: 93 ms each, a buffer of 441 frames every 10 ms
@@ -170,6 +172,7 @@ public sealed class LiveConvolutionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Neither_convolution_allocates_on_the_audio_thread()
     {
         ConvolutionImpulse impulse = Impulse(0.09);
@@ -179,14 +182,9 @@ public sealed class LiveConvolutionTests
             for (int i = 0; i < 960; i++) buffer[i] = (i * 37 % 2000) - 1000;
             long take = 0;
             for (int k = 0; k < 400; k++, take += 480) twin.Process(buffer, 480, take);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int k = 0; k < 400; k++, take += 480)
-            {
-                twin.Process(buffer, 480, k == 200 ? take + 9999 : take);   // a jump inside the window too
-                if (k == 200) take += 9999;
-            }
-
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            long start = take;
+            // a jump inside the window too
+            Assert.Null(AudioThreadBytes.Steady(400, k => twin.Process(buffer, 480, start + (k * 480L) + (k >= 200 ? 9999 : 0))));
         }
     }
 
@@ -194,6 +192,7 @@ public sealed class LiveConvolutionTests
     [InlineData(200)]
     [InlineData(1000)]
     [InlineData(5000)]
+    [Trait("Speed", "Slow")]
     public void A_preview_rate_response_gives_the_wet_level_of_the_build(int hz)
     {
         // a preview build (22050) reads the response at the build's rate, makes it unit energy there and resamples it band-limited: an impulse read at

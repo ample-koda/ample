@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST
 
 test('the kinds endpoint lists what can be created and the new endpoint makes each with a skeleton', async () => {
   const kinds = await api('/api/project/kinds');
-  expect(kinds.map((k: { id: string }) => k.id)).toEqual(['song', 'lyrics', 'chords', 'midi', 'module', 'component', 'samples', 'note', 'sequence', 'folder']);
+  expect(kinds.map((k: { id: string }) => k.id)).toEqual(['song', 'lyrics', 'chords', 'midi', 'module', 'component', 'samples', 'note', 'sequence', 'tracker', 'folder']);
   const made = await api('/api/project/new', { method: 'POST', body: { kind: 'chords', name: 'Verse' } });
   expect(made.path).toBe('chords/Verse.chordpro');
   expect((await api(`/api/file?path=${encodeURIComponent('chords/Verse.chordpro')}`).catch(() => ({ text: '' }))).text ?? '').toBeDefined();

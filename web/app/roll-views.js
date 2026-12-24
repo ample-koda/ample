@@ -2,12 +2,14 @@
 // project and song (the same per-project, per-song scope as the block groups in store.js), keyed by block id. @ample:pianoroll-lite
 
 import { S, applyText, edit, flat, readOnly, songClock } from './store.js';
+import { songChanges } from './song-time.js';
 import { api } from './api.js';
-import { ask, toast } from './ui.js';
+import { ask, showMenu, toast } from './ui.js';
 import { readViews, writeViews } from '../lib/lite-flow.mjs';
 import { editables, evaluate, isExpression } from '../lib/note-pipeline.mjs';
 import { assertionsForSong, helpersOfText } from './song-helpers.js';
 import { barBeats } from '../lib/meter.mjs';
+import { rollTargetOf } from '../lib/roll-target.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 
 const storeKey = () => `ample.rollview:${S.project ? S.project.id : ''}:${S.path}`;
@@ -65,6 +67,8 @@ export const songHelpers = () => helpersOfText(S.doc?.text ?? '');
 export const songAssertions = (node = null) => assertionsForSong(S.doc?.text ?? '', node);
 
 export async function pipelineNotes(node) {
+  // in a song with later tempos or meters the server reads the clip: its bars and its seconds follow the clock of the song
+  if (songChanges()) return serverNotes(node);
   const sources = pipelineSources();
   const result = evaluate(node.params.notes, {
     sources, tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4,
@@ -74,22 +78,32 @@ export async function pipelineNotes(node) {
   if (!result.errors.length) return { text: result.notes, problems: result.warnings, steps: result.noteSteps ?? null };   // NT18: the step of every written note
   if (result.errors.every((e) => e.id === 'needs-server')) {
     // NT18: the server also gives the pipeline's own text with the step of every note (its sorted text would not line up with the steps)
-    const data = await api.post('/api/midi/clip-notes', { path: S.path, block: node.id, steps: true });
-    return data.stepsText && Array.isArray(data.steps) ? { text: data.stepsText, problems: [], steps: data.steps } : { text: data.text, problems: [] };
+    return serverNotes(node);
   }
   return { text: null, problems: result.errors };
 }
 
+async function serverNotes(node) {
+  const data = await api.post('/api/midi/clip-notes', { path: S.path, block: node.id, steps: true });
+  return data.stepsText && Array.isArray(data.steps) ? { text: data.stepsText, problems: [], steps: data.steps } : { text: data.text, problems: [] };
+}
+
+/** Whether a clip is written with a line that makes its notes: chords or a melody. */
+const writtenLine = (node) => (node?.tpl !== 'midi-clip' || isPipeline(node) || node.params.notes !== undefined ? null
+  : node.params.melody !== undefined ? 'melody' : node.params.chords !== undefined ? 'chords' : null);
+
 /**
- * The normal way to open a midi-clip. A clip written with chords or a melody is first written out as notes (one undoable edit that removes the chords or the
- * melody and adds the notes the clip plays), after the person has seen how many notes that makes; the shorthand is back with Undo or the history.
+ * The normal way to open a midi-clip: always AMPLE Jam. A clip written with chords or a melody shows the notes it plays, fixed, with a line that says where they come
+ * from and the buttons Write out and Edit melody; the song text changes only after Write out.
  */
 export async function openRoll(blockId, options = {}) {
   const node = flat().nodes.find((n) => n.id === blockId);
   if (!node) return null;
-  if ((node.params.melody !== undefined || node.params.chords !== undefined) && !options.writeOut && !isPipeline(node)) { const me = await import('./melody-editor.js'); return me.openMelodyEditor(blockId); }   // the line stays: no write-out to notes
+  lastRoll = blockId;
   const jam = await import('./pianoroll-lite.js');
   if (rollable(node)) return jam.openPianoRollLite(blockId, options);
+  const line = writtenLine(node);
+  if (line) return openWrittenRoll(node, line, options);
   if (isPipeline(node)) {
     let made;
     try { made = await pipelineNotes(node); } catch (error) { toast(error.message); return null; }
@@ -100,18 +114,84 @@ export async function openRoll(blockId, options = {}) {
     return jam.openPianoRollLite(blockId, { pseudo, text: `"${made.text}"`, ppq: 1_000_000, readOnly: true, steps: made.steps ?? null, derived });
   }
   if (/^\s*notes\s*\{/.test(node.params.notes ?? '')) { toast('This clip uses the expanded notes form; it is edited as text.'); const { gotoSource } = await import('./panels.js'); gotoSource(node); return null; }
+  if (writtenBeside(node)) return writeOutRoll(node, options);
+  return null;
+}
+
+/** A clip with notes and a melody or chords line beside them: the engine plays the line, so the notes cannot be edited before it is gone. */
+const writtenBeside = (node) => node.params.melody !== undefined || node.params.chords !== undefined;
+
+const clipNotes = (block) => api.post('/api/midi/clip-notes', { path: S.path, block });
+
+// the notes of a melody or chords line, fixed, with the way to write them out
+async function openWrittenRoll(node, line, options) {
+  let data;
+  try { data = await clipNotes(node.id); } catch (error) { toast(error.message); return null; }
+  const jam = await import('./pianoroll-lite.js');
+  const pseudo = { id: node.id, title: node.title, params: { scale: node.params.scale }, flags: ['lock'], tpl: 'midi-clip', parts: node.parts || [] };
+  const written = {
+    block: node.id,
+    line,
+    text: line === 'melody' ? 'These notes come from the melody line. Write them out to edit them here.'
+      : 'These notes are written as chords. Write them out to edit them here.',
+    writeOut: () => writeOut(node.id, options),
+    editLine: () => import('./melody-editor.js').then((m) => m.openMelodyEditor(node.id)),
+  };
+  return jam.openPianoRollLite(node.id, { ...options, pseudo, text: `"${data.text}"`, ppq: 1_000_000, readOnly: true, written });
+}
+
+/** Writes a clip out as the notes it plays: one edit that adds the notes and removes the melody and the chords; Undo brings the line back. Then the roll edits them. */
+export async function writeOut(blockId, options = {}) {
+  const node = flat().nodes.find((n) => n.id === blockId);
+  if (!node) return null;
+  if (readOnly() || node.flags?.includes('lock')) { toast('This song is read-only.'); return null; }
+  let data;
+  try { data = await clipNotes(blockId); } catch (error) { toast(error.message); return null; }
+  const lines = ['chords', 'melody'].filter((name) => node.params[name] !== undefined);
+  const ops = [{ type: 'setParameter', block: blockId, name: 'notes', value: `"${data.text}"` }, ...lines.map((name) => ({ type: 'removeParameter', block: blockId, name }))];
+  if (!await edit(ops)) return null;
+  toast(`Written out as ${data.count} notes. The clip no longer follows its ${lines.join(' and ')} line; Undo brings the line back.`);
+  const jam = await import('./pianoroll-lite.js');
+  return jam.openPianoRollLite(blockId, options);
+}
+
+async function writeOutRoll(node, options) {
   if (readOnly()) { toast('This song is read-only.'); return null; }
   let data;
-  try { data = await api.post('/api/midi/clip-notes', { path: S.path, block: blockId }); } catch (error) { toast(error.message); return null; }
+  try { data = await clipNotes(node.id); } catch (error) { toast(error.message); return null; }
   const what = node.params.chords ? 'chords' : 'melody';
   const choice = await ask('Write the clip as notes?', `${node.title} is written with ${what}. The roll edits notes, so the clip is written out as ${data.count} notes (${data.bars} bars) and the ${what} line is removed. This is one edit: Undo brings the ${what} back.`, [
     { label: 'Cancel', value: false }, { label: `Write ${data.count} notes and open the roll`, value: true, primary: true },
   ]);
-  if (!choice) return null;
-  const ops = [{ type: 'setParameter', block: blockId, name: 'notes', value: `"${data.text}"` }];
-  for (const name of ['chords', 'melody']) if (node.params[name] !== undefined) ops.push({ type: 'removeParameter', block: blockId, name });
-  if (await edit(ops)) setTimeout(() => jam.openPianoRollLite(blockId, options), 50);
-  return null;
+  return choice ? writeOut(node.id, options) : null;
+}
+
+let lastRoll = null;   // the clip that was opened last, for the key of the piano roll with nothing chosen
+
+const openPanel = (id) => [...document.querySelectorAll('dialog.mls-panel[open]')].find((panel) => panel.dataset.block === id);
+
+/**
+ * The command "Piano roll" (F7): AMPLE Jam of the channel that is chosen in the open sequencer, else of the chosen clip or of the clip that feeds the chosen instrument
+ * (a short list when there are more), else of the clip that was open last. When that window is open already it closes.
+ */
+export async function openRollFor(blockId = null) {
+  if (!blockId) {
+    const sequencer = await import('./sequencer.js');
+    if (sequencer.sequencerInfo?.() && sequencer.openChosenRoll) return sequencer.openChosenRoll();
+  }
+  const target = rollTargetOf(flat(), blockId ?? S.sel, lastRoll);
+  if (target.kind === 'none') { toast(target.why); return null; }
+  if (target.kind === 'file') return openMidiFileRoll(target.id);
+  if (target.kind === 'sequencer') { const sequencer = await import('./sequencer.js'); return sequencer.openSequencer(target.id); }
+  if (target.kind === 'choose') {
+    const spot = document.querySelector('.node.sel, .node.selected')?.getBoundingClientRect();
+    const items = target.ids.map((id) => ({ label: flat().nodes.find((n) => n.id === id)?.title || id, fn: () => openRoll(id) }));
+    showMenu(spot ? spot.left : innerWidth / 2 - 110, spot ? spot.bottom : innerHeight / 3, [{ head: 'Which clip?' }, ...items]);
+    return null;
+  }
+  const shown = openPanel(target.id);
+  if (shown) { shown.querySelector('.mls-close')?.click(); return null; }
+  return openRoll(target.id);
 }
 
 /** The notes of a MIDI file as compact notes text in ticks of the file (a note over a bar line is cut at the line; channel, bank and program are kept). */

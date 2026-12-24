@@ -1,0 +1,31 @@
+{
+  "about": "The tint of a card and the hue a block has in every waveform.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/BlockTints.cs",
+      "js": "web/lib/tint.mjs"
+    },
+    {
+      "csharp": "src/Ample.Serendipity/WaveColors.cs",
+      "js": "web/lib/wave-shape.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"tints","name":"all","in":{},"out":{"red":"#e5484d","orange":"#f08a24","yellow":"#e2c744","green":"#46c28e","teal":"#2bb5b0","blue":"#4c9bff","purple":"#a07cf0","pink":"#ec6ab2"}},
+    {"fn":"tintOf","name":"red","in":{"tint":"red"},"out":"red"},
+    {"fn":"tintOf","name":" \"teal\" ","in":{"tint":" \"teal\" "},"out":"teal"},
+    {"fn":"tintOf","name":"Red","in":{"tint":"Red"},"out":""},
+    {"fn":"tintOf","name":"pink ","in":{"tint":"pink "},"out":"pink"},
+    {"fn":"tintOf","name":"(empty)","in":{"tint":""},"out":""},
+    {"fn":"tintOf","name":"magenta","in":{"tint":"magenta"},"out":""},
+    {"fn":"tintOf","name":"\"\"","in":{"tint":"\"\""},"out":""},
+    {"fn":"tintOf","name":"\" blue \"","in":{"tint":"\" blue \""},"out":"blue"},
+    {"fn":"hue","name":"kick","in":{"block":"kick"},"out":231},
+    {"fn":"hue","name":"(empty)","in":{"block":""},"out":61},
+    {"fn":"hue","name":"Kick","in":{"block":"Kick"},"out":303},
+    {"fn":"hue","name":"bass-1","in":{"block":"bass-1"},"out":252},
+    {"fn":"hue","name":"a_very_long_block_name","in":{"block":"a_very_long_block_name"},"out":12},
+    {"fn":"hue","name":"é","in":{"block":"é"},"out":100},
+    {"fn":"hue","name":"🎹 keys","in":{"block":"🎹 keys"},"out":320}
+  ]
+}

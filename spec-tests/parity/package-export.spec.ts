@@ -28,6 +28,20 @@ test('the export dialog shows what goes in and writes a Full package that is nev
   await expect(page.locator('#tx-result .tx-error')).toContainText('AMP5435');
 });
 
+test('a song that plays plugins of this computer is offered as Derived first, and the choice of the person stays', async ({ page }) => {
+  // no plugin is installed here, so the answer of the server gets the field that TrackerPackageTests checks on the real one
+  await page.route('**/api/tx/export/preview?**', async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), suggestedMode: 'derived' } });
+  });
+  await openExport(page);
+  await expect(page.locator('#tx-preview .tx-tiles')).toBeVisible({ timeout: 90000 });
+  await expect(page.locator('input[name="tx-mode"][value="derived"]')).toBeChecked();
+  await page.locator('input[name="tx-mode"][value="full"]').check();
+  await expect(page.locator('#tx-do-export')).toBeEnabled({ timeout: 90000 });
+  await expect(page.locator('input[name="tx-mode"][value="full"]')).toBeChecked();
+});
+
 test('the FLAC option only exists for Derived and asks for a listening test before it writes', async ({ page }) => {
   await openExport(page);
   await expect(page.locator('#tx-opt-flac')).toBeHidden();

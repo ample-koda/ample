@@ -13,6 +13,7 @@
   <String Id="AmpleUpdateWeb" Value="Web studio (in your browser)" />
   <String Id="AmpleUpdateNative" Value="AMPLE Serendipity (the Windows studio)" />
   <String Id="AmpleUpdateAutostart" Value="Start the tray when I sign in" />
+  <String Id="AmpleUpdateVlc" Value="VLC plugin (alpha)" />
   <String Id="AmpleUpdateInstalled" Value="Installed already." />
   <String Id="AmpleUpdateAutostartNote" Value="The tray and the Tune-up can switch this later too." />
 </WixLocalization>

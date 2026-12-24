@@ -80,3 +80,15 @@ export const fit = async (page: Page) => { await page.getByRole('button', { name
 export const built = async (page: Page) => { await page.click('#btn-build'); await expect(page.locator('#btxt')).toHaveText('idle', { timeout: 120000 }); await page.waitForTimeout(900); };
 export const shot = (page: Page, name: string, clip?: { x: number; y: number; width: number; height: number }) => page.screenshot({ path: path.join(OUT, `${name}.png`), clip });
 export const boxOf = async (page: Page, selector: string, pad = 0) => { const b = (await page.locator(selector).boundingBox())!; return { x: Math.max(0, b.x - pad), y: Math.max(0, b.y - pad), width: b.width + 2 * pad, height: b.height + 2 * pad }; };
+/** Chooses an item of the open menu by its words, also one in a menu that folds out. */
+export const pick = async (page: Page, words: string) => {
+  await expect(page.locator('#menu')).toBeVisible();
+  await page.locator('#menu .menu-item-with-icon:not(.sub)').filter({ hasText: words }).first().evaluate((item) => (item as HTMLElement).click());
+};
+/** Brings a line of the Source view (from 0) to the top of the editor and gives the box of the editor. */
+export async function sourceAt(page: Page, line: number) {
+  const height = (await page.locator('#se-cm .cm-line').first().boundingBox())!.height;
+  await page.locator('#se-cm .cm-scroller').evaluate((el, top) => { el.scrollTop = top; }, Math.max(0, line * height));
+  await page.waitForTimeout(400);
+  return boxOf(page, '#se-cm');
+}

@@ -165,7 +165,7 @@ dialog.studio-dialog[data-window="max"] .mls-collapse{display:none}
 .drum-voice-pitch input{width:5.5em}
 .drum-voice-steps{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:8px 0}
 .drum-voice-steps .drum-voice-step{min-width:2.2em;padding:4px 0;line-height:1.4}
-.drum-voice-steps .drum-voice-step[aria-pressed="true"]{background:var(--acc);color:#fff}
+.drum-voice-steps .drum-voice-step[aria-pressed="true"]{background:var(--acc);color:var(--on-accent)}
 .drum-voice-steps .drum-voice-step:nth-child(4n):not(:last-child){margin-right:10px}
 .drum-voice-off{opacity:.5}
 .drum-voice-floor{fill:var(--acc);opacity:.12}

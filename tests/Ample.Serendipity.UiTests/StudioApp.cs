@@ -14,9 +14,11 @@ namespace Ample.Serendipity.UiTests;
 public sealed class UiFactAttribute : FactAttribute
 {
     /// <summary>Initializes a new instance of the <see cref="UiFactAttribute"/> class.</summary>
-    public UiFactAttribute()
+    /// <param name="plays">Whether the test plays through the sound device of the machine; it is skipped where there is none.</param>
+    public UiFactAttribute(bool plays = false)
     {
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITESTS") != "1") Skip = "UI test: set AMPLE_STUDIO_UITESTS=1 (it opens the Studio window)";
+        else if (plays && !SoundDevice.IsThere) Skip = SoundDevice.Missing;
     }
 }
 
@@ -41,7 +43,26 @@ internal sealed partial class StudioApp : IDisposable
         Main = main;
     }
 
-    public Window Main { get; }
+    public Window Main { get; private set; }
+
+    /// <summary>After the question of the first start: it was the only window there was, so the main window is looked for again.</summary>
+    /// <param name="question">The title of the window that was answered.</param>
+    public void FollowMain(string question)
+    {
+        Window? found = Retry.WhileNull(
+            () =>
+            {
+                IntPtr handle = TaskbarWindow(ProcessId);
+                if (handle == IntPtr.Zero) return null;
+                Window window = automation.FromHandle(handle).AsWindow();
+                if (window.Properties.FrameworkId.ValueOrDefault != "WPF" || window.IsOffscreen) return null;
+                string title = window.Title;   // read once: the window of the question loses its title while it closes
+                return title.Length > 0 && title != question ? window : null;
+            },
+            TimeSpan.FromSeconds(40), TimeSpan.FromMilliseconds(200), ignoreException: true).Result;
+        Main = found ?? throw new TimeoutException($"the main window did not come after '{question}'{Dump()}");
+        PlaceForInput();
+    }
 
     /// <summary>Gets the process id of the Studio (to find its popups and tool windows on the desktop).</summary>
     public int ProcessId => app.ProcessId;
@@ -59,6 +80,64 @@ internal sealed partial class StudioApp : IDisposable
     public AutomationBase Automation => automation;
 
     public ConditionFactory By => automation.ConditionFactory;
+
+    /// <summary>Sets a behaviour of the workflow as the person's own value, in the settings that this Studio wrote when it closed (call it after <see cref="CloseApp"/>).</summary>
+    /// <param name="behaviour">The behaviour ("typing.layout").</param>
+    /// <param name="value">The value.</param>
+    public void ChooseOwn(string behaviour, string value)
+    {
+        string file = Path.Combine(scratch, "settings.json");
+        System.Text.Json.Nodes.JsonObject settings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        Part(Part(settings, "WorkflowChoice"), "Own")[behaviour] = value;
+        File.WriteAllText(file, settings.ToJsonString());
+
+        static System.Text.Json.Nodes.JsonObject Part(System.Text.Json.Nodes.JsonObject whole, string name)
+        {
+            string key = whole.Select(p => p.Key).FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name;
+            if (whole[key] is not System.Text.Json.Nodes.JsonObject) whole[key] = new System.Text.Json.Nodes.JsonObject();
+            return whole[key]!.AsObject();
+        }
+    }
+
+    /// <summary>
+    /// Chooses a workflow in the settings of a scratch folder with the rule of the Studio itself, as a click in its menu does: the keys and the mouse are kept beside the choice, so a
+    /// file with the choice alone is somebody who chose Nectar with the keys and the mouse of AMPLE.
+    /// </summary>
+    /// <param name="scratch">The scratch folder; its Studio does not run.</param>
+    /// <param name="workflow">The workflow ("nectar").</param>
+    public static void ChooseWorkflow(string scratch, string workflow)
+    {
+        string file = Path.Combine(scratch, "settings.json");
+        StudioSettings settings = StudioSettings.Load(file);
+        WorkflowRules.Choose(settings, workflow);
+        if (!settings.Save(file)) throw new IOException("the settings were not written: " + file);
+    }
+
+    /// <summary>The middle of the faders of a mixer, from its top: a strip of the start lanes is low, and its fader does not stand where that of a high one does.</summary>
+    /// <param name="mixer">The mixer.</param>
+    /// <param name="scale">The scale of the screen; the answer is at 100 %.</param>
+    public static double FaderY(AutomationElement mixer, double scale = 1)
+    {
+        ArgumentNullException.ThrowIfNull(mixer);
+        StripBox fader = new MixerStripPlan(Math.Max(MixerStripPlan.LeastHeight, mixer.BoundingRectangle.Height / scale)).Fader;
+        return fader.Y + (fader.Height / 2);
+    }
+
+    /// <summary>Waits until an element has its place (a view that was just chosen has none for a moment) and gives it.</summary>
+    /// <param name="element">The element.</param>
+    public System.Drawing.Rectangle PlaceOf(AutomationElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        System.Drawing.Rectangle last = default;
+        bool still = Retry.WhileFalse(() =>
+        {
+            System.Drawing.Rectangle now = element.BoundingRectangle;
+            bool same = now.Width > 0 && now.Height > 0 && now == last;
+            last = now;
+            return same;
+        }, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
+        return still ? last : throw new TimeoutException($"{element.ClassName} has no place: {last}" + Dump());
+    }
 
     /// <summary>Starts the Studio on a new scratch project (it makes its starter song) and waits for the window.</summary>
     /// <param name="reuse">A scratch folder of an earlier start, or null for a new one.</param>
@@ -81,6 +160,7 @@ internal sealed partial class StudioApp : IDisposable
         {
             Window main = WaitForMainWindow(app, probe, TimeSpan.FromSeconds(40));
             StudioApp studio = new(scratch, app, main);
+            studio.PlaceForInput();
             probe.Dispose();
             return studio;
         }
@@ -106,6 +186,7 @@ internal sealed partial class StudioApp : IDisposable
         {
             if (app.HasExited) throw new InvalidOperationException($"the Studio ended at the start (exit code {app.ExitCode})");
             IntPtr handle = app.MainWindowHandle;
+            if (handle == IntPtr.Zero) handle = TaskbarWindow(app.ProcessId);   // a question at the start belongs to a main window that is not shown yet
             if (handle != IntPtr.Zero)
             {
                 try
@@ -146,13 +227,20 @@ internal sealed partial class StudioApp : IDisposable
         Retry.WhileNull(() => Main.FindFirstDescendant(By.ByName(name)), timeout ?? TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(200)).Result
         ?? throw new TimeoutException($"nothing named '{name}' showed up{Dump()}");
 
-    /// <summary>The tab of an open file (not the entry of the same name in the Solution Explorer): the text of a tab item.</summary>
+    /// <summary>The tab of a view of the song (Blocks, Source, Arrangement, Piano roll, Mixer, Playlist). The buttons of the transport bar have the same names and come first
+    /// in the tree, but they have no selection pattern, so the control type is asked too.</summary>
+    public TabItem ViewTab(string name) =>
+        (Retry.WhileNull(() => Main.FindFirstDescendant(By.ByName(name).And(By.ByControlType(FlaUI.Core.Definitions.ControlType.TabItem))),
+            TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(200)).Result
+        ?? throw new TimeoutException($"no view tab named '{name}' showed up{Dump()}")).AsTabItem();
+
+    /// <summary>The tab of an open file (not the entry of the same name in the Project panel): the text of a tab item.</summary>
     public AutomationElement? DocumentTab(string name) =>
-        // the text of a tab sits in a tab item; the entry of the Solution Explorer sits in a tree
+        // the text of a tab sits in a tab item; the entry of the Project panel sits in a tree
         Main.FindAllDescendants(By.ByName(name)).FirstOrDefault(e => e.Parent?.ControlType == FlaUI.Core.Definitions.ControlType.TabItem);
 
     /// <summary>
-    /// What the Studio shows, for the message of a timeout: every top-level window of the process (title, class, automation id, state), the tabs, the Solution Explorer rows, the
+    /// What the Studio shows, for the message of a timeout: every top-level window of the process (title, class, automation id, state), the tabs, the Project panel rows, the
     /// status text and the first 200 names of the main window. Every property is read on its own and never throws (an element may not support it or may be gone). With
     /// AMPLE_STUDIO_UITEST_SHOTS=&lt;folder&gt; it also saves a picture of each window and of the desktop.
     /// </summary>
@@ -315,6 +403,15 @@ internal sealed partial class StudioApp : IDisposable
     /// <summary>Gets whether the window in front belongs to the Studio (nothing is changed).</summary>
     /// <returns>True when it does.</returns>
     public bool IsInFront() => GetWindowThreadProcessId(GetForegroundWindow(), out uint pid) != 0 && pid == (uint)app.ProcessId;
+
+    /// <summary>Names the window in front for a failure message: the title of one of the Studio, and of another program only that it is one (its title can be private).</summary>
+    /// <returns>The words.</returns>
+    public string Front()
+    {
+        IntPtr front = GetForegroundWindow();
+        if (front == IntPtr.Zero) return "no window";
+        return IsInFront() ? $"'{automation.FromHandle(front).Properties.Name.ValueOrDefault}' of the Studio" : "a window of another program";
+    }
 
     /// <summary>
     /// Tries to bring the Studio to the front and says whether the window in front now belongs to its process (checked right before any real key is sent; Windows may refuse to

@@ -1,0 +1,16 @@
+# placements restart: the notes begin again at every placement, so an instrument that is placed twice plays the same notes twice.
+composition "demo" { ample 2  tempo 120  master-seed 424242 }
+midi-clip riff at 1 for 4, 9 for 4 {
+  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:0:1:43:96
+  placements restart
+}
+synth bass at 1 for 4, 9 for 4 {
+  wave saw
+  from riff.notes -> notes
+}
+mixer mix {
+  from bass.audio -> audio1
+}
+master out {
+  from mix.audio -> audio
+}

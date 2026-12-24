@@ -143,4 +143,21 @@ public sealed class SynthEditingTests
         Assert.Contains("curve", names);
         Assert.Contains("smooth", names);
     }
+
+    [Theory, Trait("Tracker", "S-UI-64")]
+    [InlineData("synth lead {\n  osc 1 { wave saw }\n}\n", "voice")]
+    [InlineData("sampler lead {\n  file hit.wav\n  sustain-loop { mode forward }\n}\n", "voice")]
+    [InlineData("sampler lead {\n  file hit.wav\n  voice { mode poly }\n}\n", "sustain-loop")]
+    public void The_voice_and_the_held_loop_are_there_once(string block, string kind)
+    {
+        string song = "composition \"s\" { ample 4  tempo 100  master-seed 1 }\n\n" + block;
+        (string? added, string? error) = SynthEditing.Add(Parse(song), song, "lead", kind);
+        Assert.Null(error);
+        Assert.Single(Parse(added!).Blocks.Single().Sections, s => s.Kind == kind);
+        (string? twice, string? refused) = SynthEditing.Add(Parse(added!), added!, "lead", kind);
+        Assert.Null(twice);
+        Assert.Contains(kind + " already.", refused, StringComparison.Ordinal);
+        (string? removed, _) = SynthEditing.Remove(Parse(added!), added!, "lead", kind);
+        Assert.Equal(song, removed);
+    }
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { shippedTemplateIds } from '../../../tools/shipped-templates.mjs';
-import { FX_KINDS, activity, fxKind, inParts, knownTypes, levelAt, linkKey, localBar, secondsPerBar, songBar, takeTime } from '../block-activity.mjs';
+import { FX_KINDS, activity, fxKind, inParts, knownTypes, levelAt, linkKey, localBar, peakAt, secondsPerBar, songBar, soundPeaks, takeTime } from '../block-activity.mjs';
 
 const node = (id, tpl, parts = [], extra = {}) => ({ id, tpl, parts, flags: [], disabledBy: null, ...extra });
 const link = (from, to, type = 'audio', extra = {}) => ({ from, out: 0, to, inp: 0, type, ...extra });
@@ -137,4 +137,16 @@ test('every block type of the templates has a visual character, and every charac
   assert.equal(fxKind('drums'), 'pulse');
   assert.equal(fxKind('reverb'), 'echo');
   assert.equal(fxKind('something-new'), 'wave');
+});
+
+test('the peaks of a sound that the browser made say how loud it was a moment ago, and nothing before and after it', () => {
+  const left = new Float32Array(44100), right = new Float32Array(44100);
+  left.fill(0.25, 22050, 26460); right.fill(-0.5, 24000, 24100);   // half a second in, a tenth of a second long, and a short peak on the right
+  const peaks = soundPeaks({ channels: [left, right], sampleRate: 44100 });
+  assert.equal(peaks.length, 20);
+  assert.equal(peakAt(peaks, 0.2), 0);
+  assert.equal(peakAt(peaks, 0.56), 0.5);
+  assert.equal(peakAt(peaks, 0.95), 0);
+  assert.equal(peakAt(peaks, 9), 0);
+  assert.equal(soundPeaks({ channels: [], sampleRate: 44100 }).length, 0);
 });

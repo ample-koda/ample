@@ -56,8 +56,8 @@ started it and its PID, process start time, and project identity still match.
 
 ## Language support and diagnostics
 
-The extension starts the AMPLE language server for `.amplet` and `.amplec`
-files. It passes the active project root so project modules and components can
+The extension starts the AMPLE language server for `.amplet`, `.amplec` and
+`.ampletracker` files. It passes the active project root so project modules and components can
 be resolved. The language server provides completion, hover, navigation, and
 diagnostics. Build errors use MSBuild's file, line, column, severity, and code
 format so Visual Studio can display them in Error List and navigate to source.
@@ -78,7 +78,7 @@ acceptance.
 - **AMPLE: Open AMPLE folder as project** (`ample vs init`): writes the project file into an existing AMPLE folder and opens it. Nothing else in the folder is touched.
 - **AMPLE: Connect this folder to an AMPLE project** (`ample vs connect`): merges a folder that already has files; a file that differs is moved to `_conflicts/<id>/`, never deleted.
 - **AMPLE: Toggle F5 between play and debug build**: see "Debugging". The choice lives in `.ampleproj.user`.
-- **AMPLE: Toggle colours between AMPLE palette and Visual Studio**: the colours of `.amplet` files follow the palette of the AMPLE editor (a dark and a light set); each kind of token is an item in Tools > Options > Environment > Fonts and Colors ("AMPLE keyword" and so on).
+- **AMPLE: Toggle colours between AMPLE palette and Visual Studio**: the colours of `.amplet` and `.ampletracker` files are those of the AMPLE web editor (a dark and a light set, from `spec/highlighting.json`); each kind of token is an item in Tools > Options > Environment > Fonts and Colors ("AMPLE keyword" and so on). Visual Studio has normal and bold only, so parameters and properties (weight 600 in the web editor) are normal.
 
 ## Debugging the build
 

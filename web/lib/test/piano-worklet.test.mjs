@@ -19,9 +19,10 @@ function processorWith(notes, exact) {
   return processor;
 }
 
-const outputs = [[new Float32Array(BLOCK), new Float32Array(BLOCK)]];
+// made once: a [] in the measured loop is an array of 32 bytes for each block unless V8 happens to compile process() into the loop (33360 bytes in 3 s)
+const inputs = [], outputs = [[new Float32Array(BLOCK), new Float32Array(BLOCK)]];
 const playSecond = (processor) => {
-  for (let at = 0; at < RATE; at += BLOCK) { processor.process([], outputs); globalThis.currentFrame += BLOCK; }
+  for (let at = 0; at < RATE; at += BLOCK) { processor.process(inputs, outputs); globalThis.currentFrame += BLOCK; }
 };
 
 test('piano worklet: 16 held notes play with no garbage once warm, under exact and platform maths (the gate of an AudioWorklet)', async () => {

@@ -125,6 +125,7 @@ public sealed class SpeechTuningTests : IDisposable
     [InlineData("engine flite\n  voice kal16\n", "95")]
     [InlineData("engine humanico\n", "105")]
     [InlineData("engine retro\n", "105")]
+    [Trait("Speed", "Slow")]
     public async Task An_ample_1_song_keeps_its_sound_and_tuning_voice_is_the_old_mapping(string engineLines, string oldReference)
     {
         (BuildEngine engine, Takebank bank) = await RigAsync();

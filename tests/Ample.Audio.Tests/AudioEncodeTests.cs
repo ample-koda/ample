@@ -19,7 +19,7 @@ public class AudioEncodeTests
         try
         {
             byte[] bytes = Wav.Encode(new short[100], 44100);
-            AudioFile.WriteAs(bytes, target);
+            AudioFile.WriteAs(bytes, target, CancellationToken.None);
             Assert.Equal(bytes, File.ReadAllBytes(target));
         }
         finally

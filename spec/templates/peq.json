@@ -478,18 +478,21 @@
         },
         {
           "name": "hz",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "The frequency, 20 to 20000 Hz. Empty: bandN_hz (bands 7 and 8: 4000 Hz and 16000 Hz). Takes a curve (auto, lfo, env)."
         },
         {
           "name": "gain",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "The gain, -24 to 24 dB. Empty: bandN_gain (0 dB). Takes a curve (auto, lfo, env)."
         },
         {
           "name": "q",
+          "curve": true,
           "kind": "text",
           "default": "",
           "doc": "How narrow the band is, 0.1 to 18. Empty: bandN_q (1). Takes a curve (auto, lfo, env)."

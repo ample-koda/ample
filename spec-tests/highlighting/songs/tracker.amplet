@@ -1,0 +1,50 @@
+composition "tracker" { ample 4  tempo 125  tempo 140 at 9 over 2  meter 7/8 at 17  master-seed 1 }
+
+# a module inside the song: every kind of line, and lines that belong to the block around it
+tracker lamp at 1 for 8 {
+  source {
+    tracker 1
+    title "Signal lamp"  # a remark
+    artist "Nobody"
+    format it
+    profile impulse-tracker-2.14 +plugin-default-program-and-bank1
+    flags stereo linear-slides instruments
+    speed 6  tempo 125  volume 96
+    rows-per-beat 4  rows-per-measure 16
+    channel 1 "Bass" pan 96 volume 60 color #3A8FD0
+    channel 2 "Lead" pan 160 muted
+    sample 1 "saw" file "samples/saw.wav" rate 44100 volume 64 loop 0..200 vibrato speed 5 depth 6 sweep 30 wave sine
+    sample 2 "bell" opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64
+    instrument 1 "Bass" {
+      map C-0..B-4 = 1
+      map C-5..B-9 = 2
+      nna continue  dct off  dca cut  fadeout 32
+      volume-envelope on sustain 1..1 { 0:64 20:40 60:0 }
+    }
+    macros {
+      sfx 0 "F0F000z"
+    }
+    message {
+      | A line that anybody wrote.
+    }
+    pattern 0 "Intro" rows 16 {
+       0  1 C-4 01 v40 A06 | 2 C#5 01 p32 G10
+       4  1 === .. ... ... | 2 ^^^
+       8  1 ... .. d02 Z40 | 2 ~~~
+      12  1 D-4 01
+    }
+    sequence 1 "Main" { 0 0 }
+  }
+  lanes lane1=1 lane2=2
+  mute 2
+  separation 80
+}
+
+tracker outside {
+  file trackers/signal-lamp.ampletracker
+}
+
+mixer mix {
+  from lamp.audio -> audio1
+  from outside.audio -> audio2
+}

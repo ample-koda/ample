@@ -24,6 +24,8 @@
     <!-- the one rule for the Run value of the tray (the hub compiles the same file) -->
     <Compile Include="../Ample.Hub.Core/RunEntryPolicy.cs" Link="RunEntryPolicy.cs" />
     <EmbeddedResource Include="banner.png" LogicalName="Ample.Setup.banner.png" />
+    <!-- the checksums of the files the elevated copy may put into Program Files (SetupFiles.cs); build-msi.ps1 makes the list and gives it here -->
+    <EmbeddedResource Include="$(ElevatedFiles)" LogicalName="Ample.Setup.elevated-files.txt" Condition="'$(ElevatedFiles)' != ''" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />

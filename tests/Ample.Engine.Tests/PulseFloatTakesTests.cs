@@ -37,6 +37,7 @@ public sealed class PulseFloatTakesTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_segment_planner_with_the_float_takes_is_Build_in_the_float_song()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -63,6 +64,7 @@ public sealed class PulseFloatTakesTests(ITestOutputHelper output)
 
     // the evidence for the float takes: the 16-bit planner is Build in the control song and is not in the float song, where the bus goes over full scale
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_16_bit_planner_is_Build_without_float_takes_and_differs_with_them()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -89,5 +91,43 @@ public sealed class PulseFloatTakesTests(ITestOutputHelper output)
 
         Assert.Equal(0, differ[0]);
         Assert.True(differ[1] > 0, "the float song came out as the 16-bit planner makes it: the float takes would not be needed");
+    }
+
+    /// <summary>
+    /// Pins: as PulseSession holds it, only the take the master reads (down): the bus under it is a float block whose take is not read. The master is still Build,
+    /// its key does not change with the notes under the played take, and the work ahead of the master lists nothing under it (an ample 3 song of 127 blocks
+    /// made every chain under its mix again ahead of the play, and played with gaps).
+    /// </summary>
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task Nothing_under_a_played_take_is_read_keyed_or_made_ahead()
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        long end = Bars * (long)P.Bar;
+        AmpleDocument doc = AmpleVersions.ForBuild(EngineRig.Parse(Song(floats: true)));
+        BuildReport report = await rig.Engine.BuildAsync(doc);
+        TakeRecord downTake = rig.Bank.GetTake(report.Blocks.Single(b => b.Block == "down").TakeId!);
+        using MemoryStream copy = new();
+        using (Stream data = rig.Bank.OpenData(downTake.Data.First(d => d.Role is "audio" or "out" or "mix").DataId)) data.CopyTo(copy);
+        (float[] left, float[] right, bool _, int _) = FloatTake.Decode(copy.ToArray());
+        Dictionary<string, short[][]> takes = new(StringComparer.Ordinal) { ["down"] = P.Take(rig, report, "down") };
+        Planner Make(byte[] chords) => new(
+            EngineRig.Spec, doc, new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["chords"] = chords }, Bars, P.FromStart, Start.Checkpoint, new Checkpoints(),
+            new SegmentStore(1L << 28, P.Bar, maxSegmentBars: 1), new StateLedger())
+        {
+            Takes = takes,
+            FloatPlays = new HashSet<string>(["hot", "down"], StringComparer.Ordinal),
+            FloatMixes = new Dictionary<string, float[][]>(StringComparer.Ordinal) { ["down"] = [left, right] },
+        };
+
+        byte[] notes = P.NotesOf(rig, report, "chords");
+        Planner planner = Make(notes);
+        Assert.Equal(0, P.Differ(planner.Range("master", 0, end), P.Take(rig, report, "master"), 0, end));
+        byte[] other = [.. notes];
+        other[^1] ^= 1;   // other notes under the played take: what the master plays is the take, so its key is the same
+        Assert.Equal(planner.SegKey("master", P.Bar, 2 * P.Bar), Make(other).SegKey("master", P.Bar, 2 * P.Bar));
+        string[] ahead = [.. planner.ReadsOf("master", P.Bar, 2 * P.Bar).Select(r => r.Block).Where(b => b != "master").Distinct(StringComparer.Ordinal)];
+        output.WriteLine("made ahead for the master: " + string.Join(", ", ahead));
+        Assert.Equal(["down"], ahead);
     }
 }

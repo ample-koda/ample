@@ -1,20 +1,24 @@
 namespace Ample.Storage.Projects;
 
 /// <summary>A starting point for a new song.</summary>
-/// <param name="Id">The id kept in the settings (<c>blank</c>, <c>loop</c>, <c>demo</c>, <c>full</c> or <c>advanced</c>).</param>
+/// <param name="Id">The id kept in the settings (<c>blank</c>, <c>beat</c>, <c>loop</c>, <c>demo</c>, <c>full</c> or <c>advanced</c>).</param>
 /// <param name="Label">The name in the New song dialog.</param>
 /// <param name="Description">One line under the name.</param>
 /// <param name="Tempo">The tempo the dialog suggests for it (the person can change it).</param>
 public sealed record SongTemplate(string Id, string Label, string Description, double Tempo);
 
 /// <summary>
-/// The starting points of a new song (blank, a basic loop, a short and a longer demo song, an advanced demo) and the rules for the title and the tempo that the New song dialog asks for.
+/// The starting points of a new song (blank, a beat to click on, a basic loop, a short and a longer demo song, an advanced demo) and the rules
+/// for the title and the tempo that the New song dialog asks for.
 /// The loop is <see cref="StarterSong"/> (the web has the same text); all three use built-in synths only, so they sound in an empty project.
 /// </summary>
 public static class SongTemplates
 {
     /// <summary>The id of the template a new song starts from until the person picks another.</summary>
     public const string DefaultId = "loop";
+
+    /// <summary>The id of the template with four empty drum channels: the one the Nectar workflow starts from.</summary>
+    public const string BeatId = "beat";
 
     /// <summary>The tempo the dialog starts with.</summary>
     public const double DefaultTempo = 100;
@@ -26,6 +30,7 @@ public static class SongTemplates
     public static IReadOnlyList<SongTemplate> All { get; } =
     [
         new("blank", "Blank", "Only the composition line.", DefaultTempo),
+        new(BeatId, "Beat", "Four drum channels without steps, with a bass and a synth.", 130),
         new("loop", "Basic loop", "Chords, bass, kick and hat through a mixer. Plays at once.", DefaultTempo),
         new("demo", "Demo song (short)", "Eight bars of house beat: kick, clap, hats, bass, stabs and a lead.", 124),
         new("full", "Demo song (full)", "Sixteen bars that build up: intro, beat, lead and arpeggio.", 128),
@@ -47,6 +52,11 @@ public static class SongTemplates
     /// <returns>The template.</returns>
     public static SongTemplate Find(string? id) => All.FirstOrDefault(t => t.Id == id) ?? All.First(t => t.Id == DefaultId);
 
+    /// <summary>Gives the templates with one in front (the one the workflow starts from), the others in their own order.</summary>
+    /// <param name="first">The id of the template that goes in front; an unknown one changes nothing.</param>
+    /// <returns>The templates.</returns>
+    public static IReadOnlyList<SongTemplate> WithFirst(string? first) => [.. All.Where(t => t.Id == first), .. All.Where(t => t.Id != first)];
+
     /// <summary>Makes the text of a new song from a template.</summary>
     /// <param name="templateId">The template (an unknown id gives the default).</param>
     /// <param name="title">The title on the composition line (see <see cref="TitleError"/>).</param>
@@ -60,7 +70,7 @@ public static class SongTemplates
         return Find(templateId).Id switch
         {
             "blank" => $"composition \"{title}\" {{ {Ample.Language.AmpleVersions.Stated}  tempo {tempoText}  master-seed {seedText} }}\n\n",
-            "demo" or "full" or "advanced" => $"composition \"{title}\" {{ {Ample.Language.AmpleVersions.Stated}  tempo {tempoText}  master-seed {seedText} }}\n"
+            BeatId or "demo" or "full" or "advanced" => $"composition \"{title}\" {{ {Ample.Language.AmpleVersions.Stated}  tempo {tempoText}  master-seed {seedText} }}\n"
                 + Body(Find(templateId).Id).ReplaceLineEndings("\n") + "\n",
             _ => StarterSong.Text(title, tempoText, seedText),
         };

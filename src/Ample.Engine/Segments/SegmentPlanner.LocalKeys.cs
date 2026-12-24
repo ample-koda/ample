@@ -44,11 +44,17 @@ internal sealed partial class SegmentPlanner
         BlockNode block = Block(name);
         Func<string, string> text = Text(block);
         StringBuilder key = new(block.Type);
+        string? music = MusicIdentity(block);
         if (spec.Templates.TryGetValue(block.Type, out TemplateSpec? template))
         {
-            foreach (string p in template.Parameters.Keys.Order(StringComparer.Ordinal)) key.Append('\n').Append(p).Append('=').Append(text(p));
+            foreach (string p in template.Parameters.Keys.Order(StringComparer.Ordinal))
+            {
+                if (music is null || p is not ("file" or "source" or "samples")) key.Append('\n').Append(p).Append('=').Append(text(p));
+            }
         }
 
+        key.Append(music);
+        if (LaneOutputOf(block) is { } output) key.Append(";out=").Append(output);   // two lanes of one block are two sounds
         key.Append(CultureInfo.InvariantCulture, $"\nrate={Rate};songBars={songBars};len={Length(name)}");
         // a talkbox with level matched brings its voice to the level of the WHOLE modulator: what changes it anywhere changes every bar
         if (block.Type == "talkbox" && TalkBoxMatched(block) && KeyOf(block) is { } voice) key.Append(";voice=").Append(ChainIdentity(voice.Block));
@@ -57,9 +63,9 @@ internal sealed partial class SegmentPlanner
         if (IsInstrument(name))
         {
             // the channels of the twin come from all the notes (a panned note makes a synth stereo), so a change anywhere changes how every bar is made
-            key.Append(CultureInfo.InvariantCulture, $";bars={BuildEngine.EffectiveBars(block, doc, string.Empty, spec)};seed={BuildEngine.RenderSeed(doc, block)}");
+            key.Append(CultureInfo.InvariantCulture, $";bars={BuiltBars(block)};seed={BuildEngine.RenderSeed(doc, block)}");
             // the sample files a set or kit plays (path, size, write time and content): a round robin or a layer is picked over the whole take, so a file anywhere changes every bar
-            if (SampleFiles(block) is { Length: > 0 } files) key.Append(";files=").Append(Hash(files));
+            if (music is null && SampleFiles(block) is { Length: > 0 } files) key.Append(";files=").Append(Hash(files));
             // a built-in kit is a table of voices in the code (its fingerprint is in Build's plan too): a changed voice is a new key
             if (block.Type == "drums" && DrumKits.NameOf(block) is { } kit && DrumKits.IsVoiceKit(kit))
             {
@@ -73,6 +79,8 @@ internal sealed partial class SegmentPlanner
             if (block.Type == "sampler") key.Append(ChokeIdentity(block));
 
             key.Append(CultureInfo.InvariantCulture, $";channels={Facts(name).Channels}");
+            // the volume, expression and pan of the clip change every bar: a kept segment of the old level must not play again (#3152)
+            if (LevelsOf(block) is { } levels) key.Append(";levels=").Append(Hash(levels.Key));
         }
         else if (block.Type == "master") key.Append(CultureInfo.InvariantCulture, $";shift={Shift(block)}");
         else
@@ -88,6 +96,11 @@ internal sealed partial class SegmentPlanner
 
         return Hash(key.ToString());
     }
+
+    // the levels of the clip an instrument plays; none for a block that plays its take, which has them in it
+    private ClipLevelCurve? LevelsOf(BlockNode block) => shared.Levels.GetOrCompute(block.Name, () =>
+        !ClipLevelCurve.AppliesTo(block.Type) || (Takes is not null && Takes.ContainsKey(block.Name)) || NotesBytes(block) is not { } own ? null
+            : ClipLevelCurve.Read(own, Bar, Rate));
 
     // The cuts of a sampler 2.0 (its choke input and the notes of the samplers of its group), by input name and content
     private string ChokeIdentity(BlockNode block)
@@ -117,10 +130,24 @@ internal sealed partial class SegmentPlanner
         if (file.Length > 0) own = own.Concat(DrumKitSources.PlanOf(file, ProjectRoot, voices));
         foreach ((string label, string hash) in own.Concat(DrumKitSources.PlanOfSections(block, ProjectRoot, doc.Blocks)))
         {
-            s.Append(";voices.").Append(label).Append('=').Append(hash);
+            s.Append(";voices.").Append(Portable(label)).Append('=').Append(Portable(hash));
         }
 
         return s.ToString();
+    }
+
+    /// <summary>
+    /// Gets whether the keys of this planner leave out WHERE the project is and the write time of its files, so two opens of the same song in different folders (the temporary
+    /// stage of a player) share the checkpoints of the persistent store. The size and the content hash of every file stay in the key: a changed file is still a miss.
+    /// </summary>
+    public bool PortableKeys { get; init; }
+
+    // A key text with the project folder said as "<project>" and, in the line of a file ("path|size|time|content"), without the write time; unchanged when the keys are not portable.
+    // A file outside the project keeps its full path (a pack or a SoundFont of the machine is the same file in every stage).
+    internal string Portable(string text)
+    {
+        if (!PortableKeys || ProjectRoot.Length == 0 || text.Length == 0) return text;
+        return PortableKeyText.Of(text, Path.GetFullPath(ProjectRoot).TrimEnd('\\', '/'));   // the shape it reads is described there
     }
 
     // What a block is made from besides its flat values: the values of its sections (voices, patches, bands) and, for a block that plays a take made by Build, the take
@@ -138,7 +165,26 @@ internal sealed partial class SegmentPlanner
             s.Append(";take=").Append(shared.SampleFiles.GetOrCompute("take|" + block.Name, () => TakeHash(take)));
         }
 
+        // a float take is read as floats where it is played: a change below the 16-bit steps is a change too
+        if (FloatMixes is not null && FloatMixes.TryGetValue(block.Name, out float[][]? floats))
+        {
+            s.Append(";floats=").Append(shared.SampleFiles.GetOrCompute("floats|" + block.Name, () => FloatHash(floats)));
+        }
+
         return s.ToString();
+    }
+
+    private static string FloatHash(float[][] take)
+    {
+        using IncrementalHash sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        sha.AppendData(BitConverter.GetBytes(take.Length));
+        foreach (float[] channel in take)
+        {
+            sha.AppendData(BitConverter.GetBytes(channel.Length));
+            sha.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(channel.AsSpan()));
+        }
+
+        return Convert.ToHexString(sha.GetHashAndReset());
     }
 
     private static string TakeHash(short[][] take)
@@ -208,7 +254,7 @@ internal sealed partial class SegmentPlanner
         {
             BlockNode block = Block(name);
             if (IsInstrument(name)) return Facts(name).Seekable;
-            if (block.Type == "reverse") return false;
+            if (block.Type == "reverse" || PlaysTake(name)) return false;   // a played take keeps no state: its frames are read from it
             return ShapeTwin(block) is IStatefulEffect;
         });
     }
@@ -283,7 +329,7 @@ internal sealed partial class SegmentPlanner
             SynthRenderer.SynthSettings settings = SynthRenderer.SettingsOf(T, Rate);
             byte[] data = notes[block.Froms.Single(f => f.Input == "notes").Block];
             (List<SynthRenderer.SynthNote> voices, Dictionary<int, List<(int Start, int End, int Pitch)>> paths) = SynthRenderer.VoicesOf(
-                data, 1, Math.Max(1, BuildEngine.EffectiveBars(block, doc, string.Empty, spec)), Bar, (decimal)Timing(1, songBars).BeatsPerBar, Rate,
+                data, 1, Math.Max(1, BuiltBars(block)), Bar, (decimal)Timing(1, songBars).BeatsPerBar, Rate,
                 TieJoin.BlockFrames(block, AmpleVersions.Of(doc.Project)));
             for (int i = 0; i < voices.Count; i++)
             {
@@ -298,7 +344,7 @@ internal sealed partial class SegmentPlanner
 
     // the instruments whose bar window NotesWindow knows; any other instrument with a live twin plays its take when exact frames are asked (KeyAudited, TakeReason)
     private static readonly HashSet<string> KeyedTypes = new(
-        ["synth", "gm", "drums", "drum-voice", "sequencer", "bass", "piano", "sampler", "delay-llama", .. StreamingInstruments.Mda], StringComparer.Ordinal);
+        ["synth", "gm", "drums", "drum-voice", "sequencer", "tracker", "bass", "piano", "sampler", "delay-llama", .. StreamingInstruments.Mda], StringComparer.Ordinal);
 
     /// <summary>Whether the segment key of an instrument type is audited (NotesWindow knows what a bar of it reads).</summary>
     /// <param name="type">The block type.</param>
@@ -334,6 +380,7 @@ internal sealed partial class SegmentPlanner
     {
         long lo = (long)bar * Bar, hi = lo + Bar;
         if (Takes is not null && Takes.ContainsKey(block.Name)) return Hash("take");   // the take is in the fingerprint of the block: every bar of it depends on all of it
+        RefuseLivePlugins(block);
         if (!KeyAudited(block.Type))
         {
             throw new NotSupportedException($"{block.Name}: the segment key of a {block.Type} is not audited (per-note streams, choke groups, sample sets); it is refused, not guessed");
@@ -355,9 +402,9 @@ internal sealed partial class SegmentPlanner
                 return shared.GmWindows.GetOrCompute(block.Name, () =>
                 {
                     FromLine notesFrom = block.Froms.Single(f => f.Input == "notes");
-                    return Hash(StreamingInstruments.GmIdentity(
-                        block, spec.Templates[block.Type], notes[notesFrom.Block], Timing(1, songBars), BuildEngine.EffectiveBars(block, doc, string.Empty, spec),
-                        BuildEngine.RenderSeed(doc, block), ProjectRoot, Content));
+                    return Hash(Portable(StreamingInstruments.GmIdentity(
+                        block, spec.Templates[block.Type], notes[notesFrom.Block], Timing(1, songBars), BuiltBars(block),
+                        BuildEngine.RenderSeed(doc, block), ProjectRoot, Content)));
                 });
             case "drums":
                 // a drum block plays from its own text and keeps no state between bars (its hits are made from the text, the seed and the files, all in the fingerprint);
@@ -369,6 +416,10 @@ internal sealed partial class SegmentPlanner
             case "sequencer":
                 // its channels play from the sequence (in the fingerprint with the files it names), the notes of a pattern come from it alone and no notes come in
                 return Hash("own text");
+            case "tracker":
+                // its music and its values are in the fingerprint, and what sounds in a bar depends on every row before it: that is in the state at the bar line. The notes that
+                // come in are part of one walk through the module, so any of them changes the plan of every bar
+                return Hash("own music;notes=" + (NotesBytes(block) is { } incoming ? Convert.ToHexString(SHA256.HashData(incoming)) : "none"));
             case "bass" or "piano":
                 string human = (Text(block)("humanize") ?? string.Empty).Trim().Trim('"').TrimEnd('%', ' ');
                 bool humanize = human.Length > 0 && !(double.TryParse(human, NumberStyles.Float, CultureInfo.InvariantCulture, out double amount) && amount == 0);
@@ -402,8 +453,9 @@ internal sealed partial class SegmentPlanner
             case "delay-llama":
             case "mda-epiano":
             case "mda-dx10":
+            case "opl":
                 // the voice's state at the bar line carries everything before it; the bar reads the notes that sound in it (as the twin makes them), and its place when a curve is read
-                sb.Append(((IWindowedInstrument)Make(block)).Window(lo, hi, bar));
+                sb.Append(((IWindowedInstrument)ChannelFold.Inside(Make(block))).Window(lo, hi, bar));
                 break;
             default:
                 throw new NotSupportedException($"{block.Name}: the segment key of a {block.Type} is not audited (per-note streams, choke groups, sample sets); it is refused, not guessed");
@@ -413,17 +465,31 @@ internal sealed partial class SegmentPlanner
     }
 
     /// <summary>What bar j of a block reads: an instrument its notes that can sound there, an effect its input over the bar plus the look-ahead.</summary>
+    // an effect or a mixer that plays its take (a float take in ample 3): it reads none of its inputs, so neither its key nor the work ahead goes under it
+    private bool PlaysTake(string name) => Takes is not null && Takes.ContainsKey(name) && !IsInstrument(name);
+
     private string LocalKey(PlanContext ctx, string name, int bar)
     {
         if (shared.LocalKeys.TryGetValue((name, bar), out string? known)) return known;
         BlockNode block = Block(name);
         string key;
-        if (IsInstrument(name))
+        if (PlaysTake(name))
+        {
+            // an effect or a mixer that plays its take (a float take in ample 3): the take is in the fingerprint and holds all that is under it, so the key reads no input
+            // (the blocks under it are not made, and their takes may not even be read)
+            key = Hash(Fingerprint(name) + "|take");
+        }
+        else if (IsInstrument(name))
         {
             // a curve on the gain or the cutoff is a function of the song's time: the same notes and state in another bar sound different, so the bar is part of the key
             Func<string, string> t = Text(block);
             bool curved = block.Type == "synth" && (Automation.Is((t("gain") ?? string.Empty).Trim().Trim('"')) || Automation.Is((t("cutoff") ?? string.Empty).Trim().Trim('"')));
-            key = Hash(Fingerprint(name) + "|notes|" + NotesWindow(block, bar) + (curved ? "|bar|" + bar.ToString(CultureInfo.InvariantCulture) : string.Empty));
+            curved |= LevelsOf(block) is { Moves: true };
+            // a bent sound is read ahead over the bar line and its curve belongs to the place in the song: every note and the bar are in the key
+            string bent = NotesBytes(block) is { } heard && StreamingInstruments.BendsAfter(block.Type) && Ample.Audio.Engine.PitchBend.Has(heard)
+                ? "|bend|" + Convert.ToHexString(SHA256.HashData(heard)) + "|bar|" + bar.ToString(CultureInfo.InvariantCulture)
+                : string.Empty;
+            key = Hash(Fingerprint(name) + bent + "|notes|" + NotesWindow(block, bar) + (curved ? "|bar|" + bar.ToString(CultureInfo.InvariantCulture) : string.Empty));
         }
         else if (IsSumming(block))
         {
@@ -431,11 +497,13 @@ internal sealed partial class SegmentPlanner
             // reads each input's own key over the same bar; the values, the song-wide bus solo and the places are in MixIdentity, the one rule the state identity uses too
             RefuseMixShape(block);
             long from = (long)bar * Bar;
-            key = Hash(Fingerprint(name) + "|mix|" + MixIdentity(block, f =>
+            FromLine[] lines = [.. block.Froms.Where(f => !f.Disabled)];
+            string[] keys = EachInput(ctx, lines, (front, sub, i) =>
             {
-                long shift = ReadShift(block, f);
-                return SegKey(ctx, f.Block, from - shift, from + Bar - shift);
-            }));
+                long shift = ReadShift(block, lines[i]);
+                return front.SegKey(sub, lines[i].Block, from - shift, from + Bar - shift);
+            });
+            key = Hash(Fingerprint(name) + "|mix|" + MixIdentity(block, f => keys[Array.FindIndex(lines, x => x.Block == f.Block && x.Input == f.Input)]));
         }
         else
         {
@@ -456,6 +524,7 @@ internal sealed partial class SegmentPlanner
 
     private string SegKey(PlanContext ctx, string name, long a, long b)
     {
+        RefuseHeardPlugins(name);
         long length = Length(name);
         long from = Math.Max(0, a), to = Math.Min(b, length);
         if (from >= to) return Hash($"silence|{a}|{b}");
@@ -478,6 +547,7 @@ internal sealed partial class SegmentPlanner
         }
         else
         {
+            WarmBeforeFollows(ctx, block, a, b);
             int first = (int)(a / Bar), last = (int)((b + Bar - 1) / Bar);
             StringBuilder sb = new();
             sb.Append(Fingerprint(name)).Append('|').Append(a).Append('|').Append(b).Append('|').Append(Entry(ctx, name, first));
@@ -486,6 +556,28 @@ internal sealed partial class SegmentPlanner
         }
 
         return shared.SegmentKeys.GetOrAdd(memo, key);
+    }
+
+    // a block that reads a follow not measured yet waits for it at its first twin (the twin binds the controls), before it asks its input anything: its input's key
+    // and frames over the same span are worked out first, while the follow is measured (they fill the planner's caches and change no key and no frame). On a cold exact
+    // open of Transcendence the input chains of the blocks that read sun_presence started only after it (about 6 s after the follow, 2026-12-21)
+    private void WarmBeforeFollows(PlanContext ctx, BlockNode block, long a, long b)
+    {
+        if (ledger is null || block.ControlRefs.Count == 0 || IsSumming(block) || !block.ControlRefs.Any(NotYetMeasured)) return;
+        FromLine input;
+        try
+        {
+            input = Input(block);
+        }
+        catch (NotSupportedException)
+        {
+            return;   // what the block reads is refused where it is played
+        }
+
+        long shift = Shift(block);
+        _ = SegKey(ctx, input.Block, a - shift, b - shift);
+        if (KeyOf(block) is { } keyFrom) _ = SegKey(ctx, keyFrom.Block, a - shift, b - shift);
+        shared.Probe?.Invoke("warmed");
     }
 
     // the identity of what the block starts bar m from: its saved state when it has one, else everything it read before (nothing is claimed about a state it cannot save)
@@ -627,9 +719,22 @@ internal sealed partial class SegmentPlanner
         {
             if (store.TryGetState(chain[bar], out held)) return held;   // made by the request that held the gate before us
             if (DiskState(store, name, bar, chain[bar]) is { } wanted) return wanted;
+            (int Bar, string Hash, long[] State)? last = shared.LastMade.TryGetValue(name, out var made) && made.Bar <= bar && chain[made.Bar] == made.Hash ? made : null;
+            if (last is { } same && same.Bar == bar) return same.State;
             int from = bar - 1;
             long[]? state = null;
-            while (from >= 0 && !store.TryGetState(chain[from], out state) && (state = DiskState(store, name, from, chain[from])) is null) from--;
+            while (from >= 0)
+            {
+                if (last is { } kept && kept.Bar == from)
+                {
+                    state = kept.State;   // the state made last for this block: the ledger let it go, and it is the nearest
+                    break;
+                }
+
+                if (store.TryGetState(chain[from], out state) || (state = DiskState(store, name, from, chain[from])) is not null) break;
+                from--;
+            }
+
             if (from < 0)
             {
                 from = 0;
@@ -660,6 +765,7 @@ internal sealed partial class SegmentPlanner
                 if (store.Keeps(k + 1)) DiskKeep(name, chain[k + 1], state);
             }
 
+            shared.LastMade[name] = (bar, chain[bar], state!);
             return state!;
         }
         finally
@@ -674,8 +780,17 @@ internal sealed partial class SegmentPlanner
     /// <summary>Gets text that is added to the scope of the persistent store (a test seam: another scope finds nothing of what a run with the first one wrote).</summary>
     internal string DiskSalt { get; init; } = string.Empty;
 
-    /// <summary>Gets or sets a test seam: a text that stands for the engine's assemblies in the scope, so a store survives a rebuild of the test binaries (never set outside a benchmark).</summary>
-    internal static string? EngineStampOverride { get; set; }
+    /// <summary>
+    /// Gets or sets a test seam: a text that stands for the engine's assemblies in the scope, so a store survives a rebuild of the test binaries (never set outside a benchmark). It holds for
+    /// the flow that sets it and the threads it starts, as <see cref="EngineBuild.Override"/> does: a value of the whole process gave every song that opened beside it another scope.
+    /// </summary>
+    internal static string? EngineStampOverride
+    {
+        get => ForcedStamp.Value;
+        set => ForcedStamp.Value = value;
+    }
+
+    private static readonly AsyncLocal<string?> ForcedStamp = new();
 
     private static string EngineStamp => EngineStampOverride ?? EngineStampOfAssemblies;
 
@@ -726,6 +841,7 @@ internal sealed partial class SegmentPlanner
     {
         StateLedger store = ledger!;
         shared.Stats.AddChainRepair();
+        shared.LastMade.TryRemove(name, out _);
         Disk?.Forget(DiskScope, Fingerprint(name));
         foreach (KeyValuePair<string, string> sourced in shared.DiskSourced.Where(x => x.Value == name).ToList())
         {
@@ -813,6 +929,7 @@ internal sealed partial class SegmentPlanner
         if (keyFrom is not null) ((IKeyedStreamingEffect)twin).KeyFrames = Length(keyFrom.Block);   // Build: the key is 0 after its own end
         twin.RestoreState(from);
         long shift = Shift(block);
+        if (UsesFloat(ctx, block, keyFrom is not null)) return AdvanceFloat(ctx, block, twin, keyFrom, at0);   // the state Build's float effect has, not that of rounded steps
         short[][] heard = CutAtEnd(block, Range(ctx, Input(block).Block, at0 - shift, at0 + Bar - shift), at0);
         int[]? keyBuffer = KeyFrames(ctx, keyFrom, at0 - shift, at0 + Bar - shift, Bar, Length(name));
         t0 = Stopwatch.GetTimestamp();

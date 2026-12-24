@@ -134,5 +134,45 @@
         "bytes": 508062
       }
     ]
+  },
+  {
+    "pack": "signal-lamp",
+    "what": "eight sounds for the tracker demo Signal Lamp: drums, a bass, a lead, a pad, a pluck and a bell",
+    "source": "https://github.com/ample-koda/ample",
+    "licence": "CC0 1.0",
+    "files": [
+      {
+        "file": "bass.wav",
+        "bytes": 17568
+      },
+      {
+        "file": "bell.wav",
+        "bytes": 176444
+      },
+      {
+        "file": "hat.wav",
+        "bytes": 9746
+      },
+      {
+        "file": "kick.wav",
+        "bytes": 30032
+      },
+      {
+        "file": "lead.wav",
+        "bytes": 4764
+      },
+      {
+        "file": "pad.wav",
+        "bytes": 176444
+      },
+      {
+        "file": "pluck.wav",
+        "bytes": 114704
+      },
+      {
+        "file": "snare.wav",
+        "bytes": 22976
+      }
+    ]
   }
 ]

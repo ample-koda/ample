@@ -85,6 +85,17 @@
       "doc": "Beats to move the sound later (added to the seconds); a minus moves it earlier."
     },
     {
+      "name": "of",
+      "type": "text",
+      "default": "sound",
+      "kind": "choice",
+      "options": [
+        "sound",
+        "clip"
+      ],
+      "doc": "What is shifted. sound: the sound itself. clip: the place of a clip, written by the Playlist for a clip that does not begin on a bar line. Both sound the same."
+    },
+    {
       "name": "channels",
       "type": "text",
       "default": "auto",

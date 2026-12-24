@@ -4,10 +4,11 @@
 // @ample:automation
 import { api } from './api.js';
 import { S, flat } from './store.js';
+import { songPlaces, songTime } from './song-time.js';
 import { play, playLivePreview, playerState, seekFraction, setLoop, setLoopRegion, stop, updateLivePreview } from './player.js';
 import { fetchTakeAudio, liveEffectGraph } from './studio/preview/audio.js';
 import { AUTOMATABLE, automationValueAt, liveSupported, liveSupportedText, previewWindow } from '../lib/automation-model.mjs';
-import { secondsPerBar, songBar } from '../lib/block-activity.mjs';
+import { songBar } from '../lib/block-activity.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 
 const unquote = (text) => String(text ?? '').trim().replace(/^"|"$/g, '');
@@ -64,13 +65,14 @@ export function createAutomationPreview({ block, type, name, tempo, totalBars, g
       mode = 'live';
       const win = windowOf(centerBar, whole), duration = playerState().duration || 0;
       if (win && duration > 0) {
-        const start = Math.max(0, (win.firstBar - firstBar) * secondsPerBar(tempo)), end = Math.min(duration, start + win.bars * secondsPerBar(tempo));
+        const places = songPlaces(), from = places.secondsAt(win.firstBar), start = Math.max(0, from - places.secondsAt(firstBar));
+        const end = Math.min(duration, start + places.secondsAt(win.firstBar + win.bars) - from);
         if (end > start) { setLoopRegion([start / duration, end / duration]); seekFraction(start / duration); }
       }
       ticker = setInterval(() => {
         const st = playerState();
         if (!st.playing) return;
-        const value = automationValueAt(getPoints(), songBar(st.time, tempo, firstBar), range);
+        const value = automationValueAt(getPoints(), songBar(st.time, songTime(), firstBar), range);
         if (value !== null) updateLivePreview({ ...base, [name]: String(Math.round(value * 100) / 100), ...(name === 'gain' ? { gain_precise: 'on' } : {}) });   // the decimal dB of the curve, not the whole dB of the server
       }, 30);
       onStatus(`Live · approximate · ${label(win)}`);

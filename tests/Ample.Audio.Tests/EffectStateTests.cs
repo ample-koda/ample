@@ -167,6 +167,7 @@ public sealed class EffectStateTests(ITestOutputHelper output)
         StreamingEffects.Vocoder(RetuneTests.Text(values), input, Channels));
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_vocoder_that_gets_the_saved_state_goes_on_exactly_as_the_saved_one()
     {
         const string Values = "bands=16;mix=80;sibilance=50;gain=-3";

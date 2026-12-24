@@ -39,6 +39,9 @@ internal sealed class TxImportItem
 
     /// <summary>What a reference to this file in the song looked like, and what it must become (empty when nothing changes).</summary>
     public string OldReference { get; set; } = string.Empty;
+
+    /// <summary>Whether the folder of the file moves with it in the song. False for a file that the song names by itself: its neighbours may stay where they are.</summary>
+    public bool MapsFolder { get; set; } = true;
 }
 
 /// <summary>The import side of <c>.ampletx</c>: opening a package read-only, comparing it with this environment, matching its files by SHA-256 and making an editable project of it.</summary>
@@ -213,7 +216,7 @@ internal static class TxImport
         string targetSettings = Path.Combine(targetRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
         if (File.Exists(targetSettings))
         {
-            ProjectManifest pm = ProjectFile.Parse(File.ReadAllText(targetSettings));
+            ProjectManifest pm = ProjectFile.Load(targetSettings);
             string packageSeed = m["settings"]?["project"]?["masterSeed"]?.GetValue<string>() ?? string.Empty;
             if (packageSeed.Length > 0 && packageSeed != pm.MasterSeed.ToString(System.Globalization.CultureInfo.InvariantCulture))
             {
@@ -233,6 +236,19 @@ internal static class TxImport
                     list.Add(Diff("model-differs", "warning", "models", $"The installed {reference} is not the same file as the one in the package (the SHA-256 differs).", "Sounds made with it will not be identical. The package has its own copy, which can be extracted."));
                 }
             }
+        }
+
+        foreach (string lacks in TxTrackers.Lacking(p, s.Spec))
+        {
+            list.Add(Diff("AMP5817", "warning", "package", lacks, "The tracker cannot play until the file is in the project."));
+        }
+
+        foreach (IGrouping<string, JsonNode?> tracker in (m["dependencies"]?["trackerPlugins"] as JsonArray ?? []).GroupBy(x => x?["block"]?.ToString() ?? string.Empty, StringComparer.Ordinal))
+        {
+            string wanted = string.Join(", ", tracker.Select(x => $"{x?["name"]} (slot {x?["slot"]}, {x?["library"]})"));
+            list.Add(Diff(
+                "tracker-plugins", "info", "plugins", $"The tracker {tracker.Key} plays plugins of the computer it was made on: {wanted}.",
+                "A slot without its plugin stops the build, unless the block says missing silent or names another plugin for the slot."));
         }
 
         if (p.Kind == "derived")
@@ -357,6 +373,9 @@ internal static class TxImport
             items.Add(item);
         }
 
+        // security-ok: the places are those of SafeDestination, or below the folder of the import
+        bool Same(string place, string sha) => targetExists && Path.Combine(targetRoot, place.Replace('/', Path.DirectorySeparatorChar)) is var at && File.Exists(at) && HashOf(at) == sha;
+        TxTrackers.KeepTogether(p, items, s.Spec, $"imported/{baseName}", Same);
         return items;
     }
 
@@ -371,7 +390,7 @@ internal static class TxImport
             map.Add((i.OldReference, i.Destination));
             string? oldDir = i.OldReference.Contains('/', StringComparison.Ordinal) ? i.OldReference[..i.OldReference.LastIndexOf('/')] : null;
             string? newDir = i.Destination.Contains('/', StringComparison.Ordinal) ? i.Destination[..i.Destination.LastIndexOf('/')] : null;
-            if (oldDir is not null && newDir is not null && Path.GetFileName(i.OldReference) == Path.GetFileName(i.Destination))
+            if (i.MapsFolder && oldDir is not null && newDir is not null && Path.GetFileName(i.OldReference) == Path.GetFileName(i.Destination))
             {
                 map.Add((oldDir, newDir));
             }
@@ -481,7 +500,8 @@ internal static class TxImport
         string? flacTemp = null;
         try
         {
-            bool text = rewrite && references.Count > 0 && item.Entry.MediaType == "text/plain" && item.Entry.Encoding == "text";
+            // a tracker file is written as it is: its samples keep their place next to it (TxTrackers.KeepTogether)
+            bool text = rewrite && references.Count > 0 && !TxTrackers.IsText(item.Entry.Path) && item.Entry.MediaType == "text/plain" && item.Entry.Encoding == "text";
             if (text)
             {
                 byte[] bytes = new UTF8Encoding(false).GetBytes(Rewrite(p.ReadText(item.Entry), references));

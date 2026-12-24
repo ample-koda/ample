@@ -13,7 +13,8 @@ import { editorOpen, hideInline, inlineShown, showInline } from './koda-inline.j
 import { editorShowsSong } from './source.js';
 import { loadKodaLanguage, onKodaLanguage, tx } from './koda-lang.js';
 import { blockSubject, codeSubject, docsHref, explainLocally, fieldSubject, subjectName } from '../lib/koda-context.mjs';
-import { stagedSequence } from '../lib/koda-sequence.mjs';
+import { proposedSequence, sameSong } from '../lib/koda-sequence.mjs';
+import { textEdits } from './text-edits.js';
 import { clampSpot, placeBubble } from '../lib/koda-placement.mjs';
 import { groupChanges, structuredHunks, textWith } from '../lib/koda-diff.mjs';
 import * as Presence from '../lib/koda-presence.mjs';
@@ -619,6 +620,17 @@ export function ask(subject, mode = 'menu') {
     onHide: () => hideKoda(), onMute: () => muteKoda(),
   }, () => closeBubble()), 'happy');
 }
+/** Asks a question about something at once (the menu of a tracker). changes: it asks for a draft, as "do this" does; else for an answer. */
+export function askAbout(subject, question, changes = false) {
+  if (!me.ready) return;
+  me.subject = subject;
+  if (!me.enabled || me.p.presence !== 'visible') {
+    showKoda();
+    setTimeout(() => askAbout(subject, question, changes), 950);
+    return;
+  }
+  askModel(changes ? 'run' : 'explain', subject, question);
+}
 function explain(subject) {
   const local = explainLocally(subject, S.tpl);
   if (!local) { askModel('explain', subject, ''); return; }
@@ -773,17 +785,19 @@ async function seqIntercept(result) {
   const { leaveSequencerDiscarding, lossOfStaging, sequencerInfo, stageSequence } = await import('./sequencer.js');
   const info = sequencerInfo();
   if (!info?.embedded || result.kind !== 'draft' || !result.proposed) return false;
-  const staged = stagedSequence(activeText() ?? '', result.proposed, info.blockId);
+  const base = activeText() ?? '', sequence = proposedSequence(base, result.proposed, info.blockId);
+  // the song now with only that sequence in it: when that is the proposal, nothing else changed
+  const written = sequence === null ? null : await textEdits(base, [{ type: 'kept.write', block: info.blockId, sequence }]).catch(() => null);
   let keepMine = false;
-  if (staged) {
+  if (written && sameSong(written.text, result.proposed)) {
     // the new sequence must not quietly take away what the person has in other channels, patterns or rows
-    const lost = lossOfStaging(staged.text);
+    const lost = lossOfStaging(sequence);
     if (lost) {
       const choice = await new Promise((resolve) => openNote({ kind: 'warn', label: tx('seq.lost.label'), text: tx('seq.lost.text', { x: lost }), emotion: 'confused', buttons: [{ label: tx('seq.keepmine'), primary: true, value: 'mine' }, { label: tx('seq.put'), quiet: true, value: 'go' }, { label: tx('seq.cancel'), quiet: true, value: 'no' }] }, (v) => resolve(v || 'no')));
       if (choice === 'no') { result.discard?.(); closeBubble(); return true; }
       keepMine = choice === 'mine';
     }
-    if (!stageSequence(staged.text, keepMine)) return false;
+    if (!(await stageSequence(sequence, keepMine))) return false;
     result.discard?.();
     openNote({ label: tx('seq.staged.label'), text: tx('seq.staged.text'), emotion: 'happy', buttons: [{ label: tx('choice.ok'), primary: true }] }, () => closeBubble());
     return true;

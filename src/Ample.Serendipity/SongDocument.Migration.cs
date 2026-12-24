@@ -22,7 +22,7 @@ public sealed partial class SongDocument
         int to = AmpleVersions.OfText(after);
         if (to < SoundChanges.ReportedSince) return Task.FromResult<string?>(after);
         AmpleDocument old = session.Parse(before);
-        IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows = SoundChanges.Rows(old, to);
+        IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows = SoundChanges.Rows(old, to, SequencerBends.Resolver(session.ProjectRoot));
         Func<string, IReadOnlySet<string>, string?>? withNew = rows.Any(r => r.Change.Kind == SoundChangeKind.Choice) ? NewSoundMigration : null;
         MigrationSoundActions? actions = withNew is null ? null : new(
             FuseChainHost.SongBars(old),
@@ -33,7 +33,7 @@ public sealed partial class SongDocument
             (blocks, token) => withNew(before, blocks) is { } migrated
                 ? AnalyseAsync(before, migrated, blocks, token)
                 : Task.FromResult(new MigrationAnalysis(null, null, [], NoNewSound)));
-        MigrationSoundWindow window = new(rows, to, actions) { Owner = Window.GetWindow(this) };
+        MigrationSoundWindow window = new(rows, to, actions, rows.Any(r => r.Change.Kind == SoundChangeKind.Choice) ? session.MigrationEdits(before) : null) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() != true) return Task.FromResult<string?>(null);
         if (window.NewSound.Count == 0 || withNew is null) return Task.FromResult<string?>(after);
         return Task.FromResult(withNew(before, window.NewSound));
@@ -50,10 +50,12 @@ public sealed partial class SongDocument
         (byte[]? migrated, _, string newMessage) = await session.BuildBlockDataAsync(Path, after, master, "master", token);
         if (migrated is null) return new MigrationAnalysis(null, null, [], "Migrated song: " + newMessage);
         List<(string, FloatMigrationReport.Difference?, string)> each = [];
+        AmpleDocument song = session.Parse(before);
         foreach (string block in blocks.Order(StringComparer.Ordinal))
         {
-            (byte[]? a, _, string why) = await session.BuildBlockDataAsync(Path, before, block, "out", token);
-            (byte[]? b, _, string whyNew) = a is null ? (null, 0, why) : await session.BuildBlockDataAsync(Path, after, block, "out", token);
+            string heard = MigrationSoundInfo.HeardAt(song, block);
+            (byte[]? a, _, string why) = await session.BuildBlockDataAsync(Path, before, heard, "out", token);
+            (byte[]? b, _, string whyNew) = a is null ? (null, 0, why) : await session.BuildBlockDataAsync(Path, after, heard, "out", token);
             each.Add(a is null || b is null ? (block, null, a is null ? why : whyNew) : (block, FloatMigrationReport.CompareWav(a, b), string.Empty));
         }
 

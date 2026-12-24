@@ -34,6 +34,7 @@
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="Ample.Assistant.Codex" />
     <AssemblyMetadata Include="AmpleVersion" Value="$(Version)" />
   </ItemGroup>
   <ItemGroup>
@@ -46,10 +47,12 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ample.Serendipity.Tests" />
+    <InternalsVisibleTo Include="Ample.Serendipity.UiTests" />
     <Resource Include="../../install/msi/ample.ico" Link="ample.ico" />
     <EmbeddedResource Include="Plugins/Miauw/*.json" LogicalName="Ample.Serendipity.Miauw.%(Filename)%(Extension)" />
     <!-- Experimental is a switch of this project only: a test project that sets it on its reference to the Studio (AdditionalProperties)
          would otherwise build the libraries a second time, at once and into the same obj folder as its other references (CS2012) -->
+    <ProjectReference Include="../Ample.Assistant.Codex/Ample.Assistant.Codex.csproj" GlobalPropertiesToRemove="Experimental" />
     <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" GlobalPropertiesToRemove="Experimental" />
     <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" GlobalPropertiesToRemove="Experimental" />
     <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" GlobalPropertiesToRemove="Experimental" />

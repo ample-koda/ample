@@ -195,6 +195,8 @@ public sealed class SharedBranch
 
         public bool First => first;
 
+        public long Frame => Interlocked.Read(ref frame);
+
         public int Channels => shared.channels;
 
         public TakeStream? FirstTake => shared.branch.Source;
@@ -240,6 +242,13 @@ public sealed class SharedBranch
     /// <returns>The branch and whether this tap is the first, or null.</returns>
     public static (FuseChainVoice Branch, bool First)? Under(FuseChainVoice voice) =>
         voice?.Input is TapInput t ? (t.Shared.branch, t.First) : null;
+
+    /// <summary>Says to the branch of a tap who reads it (its meters follow the first tap); nothing for a voice that is no tap.</summary>
+    /// <param name="voice">The voice that was made on the tap.</param>
+    internal static void ReadBy(FuseChainVoice voice)
+    {
+        if (voice.Input is TapInput { First: true } tap) tap.Shared.branch.ReadBy(voice, null, () => Volatile.Read(ref tap.Shared.head) - tap.Frame);
+    }
 
     // passes the sound on as it is (the tap is heavy, so it gets a ring and is never pulled on the audio thread)
     private sealed class PassOn : Ample.Audio.Streaming.IStreamingEffect

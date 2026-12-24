@@ -274,7 +274,7 @@ public sealed class ControlDialogMockupTests
         Directory.CreateDirectory(dir);
         WpfThread.Run(() =>
         {
-            StudioTheme.Apply(Application.Current.Resources, "neon");
+            using InTheme colours = new(StudioTheme.Neon);
             StackPanel row = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(14), Background = Br(0x14, 0x0C, 0x26) };
             foreach (Border v in new[] { E(), G(), H(), I() }) row.Children.Add(v);
             row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -296,7 +296,7 @@ public sealed class ControlDialogMockupTests
         Directory.CreateDirectory(dir);
         WpfThread.Run(() =>
         {
-            StudioTheme.Apply(Application.Current.Resources, "neon");
+            using InTheme colours = new(StudioTheme.Neon);
             StackPanel row = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(14), Background = Br(0x14, 0x0C, 0x26) };
             foreach (FrameworkElement v in new[] { A(), B(), C(), D() }) row.Children.Add(v);
             row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

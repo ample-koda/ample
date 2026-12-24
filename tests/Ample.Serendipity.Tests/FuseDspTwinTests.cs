@@ -221,12 +221,17 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
 
     [Theory]
     [InlineData("gain -6", false)]
-    [InlineData("gain auto(1:-12, 2:0)", true)]
+    [InlineData("gain auto(1:-12, 2:0)", false)]
+    [InlineData("gain fadein(1, 1)", false)]
+    [InlineData("gain1 auto(1:-12, 2:0)", false)]
+    [InlineData("pan1 lfo(2, -20, 20)", false)]
     [InlineData("fader 60 %", false)]
     [InlineData("fader 42.19 %  fader-curve nectar", false)]
-    [InlineData("fader auto(1:100, 2:0)", true)]
-    [InlineData("fader lfo(1, 20, 100)", true)]
-    public void A_bus_whose_gain_follows_a_curve_plays_from_its_take(string line, bool take)
+    [InlineData("fader auto(1:100, 2:0)", false)]
+    [InlineData("fader lfo(2, 20, 100)", false)]
+    [InlineData("fader fadeout(1, 1)", true)]     // the build refuses it
+    [InlineData("gain1 fadein(1, 1)", true)]
+    public void A_bus_with_a_curve_is_summed_live_and_only_what_the_build_refuses_plays_its_take(string line, bool take)
     {
         string song = $$"""
             composition "why" { ample 1  tempo 120 }
@@ -245,7 +250,7 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
             """;
         FusePlan plan = FusePlan.For(session!.Parse(song), session.Spec, "scene")!;
         string seen = $"source {plan.Source}, live [{string.Join(",", plan.Live)}], inputs {plan.Inputs?.Count}, why: {plan.Why}";
-        Assert.True(take == (plan.Why.Contains("follows a curve", StringComparison.Ordinal) || plan.Why.Contains("fader of scene moves", StringComparison.Ordinal)), seen);
+        Assert.True(take == plan.Why.Contains("Its take plays", StringComparison.Ordinal), seen);
         if (take) Assert.Equal("scene", plan.Source);
         else Assert.Equal(1, plan.Inputs?.Count);   // a plain gain: the bus sums its input live
     }

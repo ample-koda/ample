@@ -103,7 +103,8 @@ test('hovering at 2 for 3 on the line of a component shows its start, end and du
   await line.scrollIntoViewIfNeeded();
   const box = (await line.boundingBox())!;
   const text = 'koda.notes.tripleNotes alone at 2 for 3 {';
-  const charW = await line.evaluate((e, n) => { const r = document.createRange(); r.setStart(e.firstChild!, 0); r.setEnd(e.firstChild!, 1); return r.getBoundingClientRect().width || e.getBoundingClientRect().width / n; }, text.length);
+  // the width of one character, measured in the line itself (its first child is a coloured span, not a text node, so a range over it would be the width of the whole word)
+  const charW = await line.evaluate((e) => { const probe = document.createElement('span'); probe.textContent = 'x'.repeat(40); probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre'; e.append(probe); const w = probe.getBoundingClientRect().width / 40; probe.remove(); return w; });
   const x = box.x + charW * (text.indexOf('at 2') + 2);
   await expect.poll(async () => { await page.mouse.move(x, box.y - 30); await page.mouse.move(x, box.y + box.height / 2, { steps: 4 }); return page.locator('#se-timetip').isVisible(); }, { timeout: 15000 }).toBe(true);
   await expect(page.locator('#se-timetip')).toContainText('duration');

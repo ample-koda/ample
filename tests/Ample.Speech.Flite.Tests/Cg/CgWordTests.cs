@@ -35,6 +35,7 @@ public sealed class CgWordTests
     [Theory]
     [InlineData("slt")]
     [InlineData("awb")]
+    [Trait("Speed", "Slow")]
     public void A_word_on_a_steady_pitch_equals_the_pinned_program(string voice)
     {
         string[] words = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "flite-cg-words.txt"));

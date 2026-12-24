@@ -15,7 +15,7 @@ namespace Ample.Serendipity;
 public sealed record MidiTrackDetail(int Index, string Name, int Notes, IReadOnlyList<int> Channels, IReadOnlyList<int> Programs, int Lowest, int Highest);
 
 /// <summary>
-/// The MIDI file details of the Solution Explorer (plan/native-studio-gaps.md G9, the web's "MIDI file details" of /api/midi/info, with the tracks added): format,
+/// The MIDI file details of the Project panel (plan/native-studio-gaps.md G9, the web's "MIDI file details" of /api/midi/info, with the tracks added): format,
 /// ticks per quarter, the first tempo and meter, the length in ticks, bars and seconds, and per track its name, notes, channels, programs and range. It reads
 /// the parsed file only (the caller reads the bytes with <c>BuiltInRenderers.ReadMidiFile</c>, which caps the size, and parses with <see cref="SmfLimits.Standard"/>).
 /// </summary>
@@ -109,12 +109,7 @@ public static class MidiDetails
     /// <summary>A pitch as a note name with its octave (60 is C4).</summary>
     /// <param name="pitch">The MIDI pitch.</param>
     /// <returns>The name.</returns>
-    public static string Pitch(int pitch)
-    {
-        string[] names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-        int p = Math.Clamp(pitch, 0, 127);
-        return names[p % 12] + ((p / 12) - 1).ToString(CultureInfo.InvariantCulture);
-    }
+    public static string Pitch(int pitch) => PitchNames.Shown(Math.Clamp(pitch, 0, 127));
 
     // a track name from a file is shown, never run: control characters out, a cap on the length
     private static string Clean(string name)

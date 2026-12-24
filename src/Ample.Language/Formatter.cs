@@ -39,10 +39,12 @@ public static partial class Formatter
         bool drums = false;
         int patternIndent = -1;   // inside pattern { } of a drums block: the indent of its opener (its lines keep their own spacing)
         int viewDepth = 0;
+        bool inTimeline = false;
         int codeDepth = 0, parenDepth = 0;   // inside the braces of a helper or a component
         bool pipeCarry = false;
         int version = AmpleVersions.Unstated;
         TemplateSpec? template = null;
+        string blockType = string.Empty;
         List<string> work = [.. lines];   // a line of several statements is put back as one line per statement
         for (int at = 0; at < work.Count; at++)
         {
@@ -96,6 +98,20 @@ public static partial class Formatter
                     continue;
                 }
 
+                if (!inBlock && inTimeline)
+                {
+                    inTimeline = line != "}";
+                    output.Add(!inTimeline ? line : "  " + (CompositionLine.ReadEntry(line)?.ToString() ?? line));
+                    continue;
+                }
+
+                if (!inBlock && line.EndsWith('{') && line[..^1].TrimEnd() == "timeline")
+                {
+                    inTimeline = true;
+                    output.Add("timeline {");
+                    continue;
+                }
+
                 if (!inBlock && line == "view {")
                 {
                     viewDepth = 1;
@@ -119,6 +135,13 @@ public static partial class Formatter
                 if (line[0] == '#')
                 {
                     output.Add((inBlock ? new string(' ', 2 + (notesDepth + scratchDepth) * 2) : string.Empty) + line);
+                    continue;
+                }
+
+                if (inBlock && sectionDepth == 0 && blockType == "tracker" && RawBodies.NameOf(blockType, line) is { } bodyName)
+                {
+                    at = SourceBody(work, at, bodyName, comment, output);
+                    comment = string.Empty;
                     continue;
                 }
 
@@ -206,7 +229,8 @@ public static partial class Formatter
                     midiClip = header.StartsWith("midi-clip ", StringComparison.Ordinal);
                     rewind = header.StartsWith("rewind ", StringComparison.Ordinal);
                     drums = header.StartsWith("drums ", StringComparison.Ordinal);
-                    takesSections = spec.Templates.TryGetValue(header.Split(' ')[0], out TemplateSpec? owner) && owner.Sections.Count > 0;
+                    blockType = header.Split(' ')[0];
+                    takesSections = spec.Templates.TryGetValue(blockType, out TemplateSpec? owner) && owner.Sections.Count > 0;
                     template = owner;
                     sectionDepth = 0;
                     output.Add(header);

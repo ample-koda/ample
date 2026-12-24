@@ -40,7 +40,7 @@ internal sealed class BuildGate : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (shared > 0 || exclusive || waiting.Count > 0) return null;
-            shared++;
+            Take(false);
             return new Lease(this, false);
         }
     }
@@ -96,6 +96,7 @@ internal sealed class BuildGate : IDisposable
     {
         if (alone) exclusive = true;
         else shared++;
+        StudioActivity.Shared.BuildStarts();
     }
 
     private void Leave(bool alone)
@@ -107,6 +108,7 @@ internal sealed class BuildGate : IDisposable
         }
 
         Pump();
+        StudioActivity.Shared.BuildEnds();
     }
 
     // lets in the waiters at the head of the line that fit now (every build before the next clean-up, or that clean-up alone)

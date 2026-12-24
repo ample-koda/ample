@@ -505,7 +505,15 @@ public static class ModuleExpander
                 lines.Add(at < 0 ? header : header[..at] + Q(newName) + header[(at + b.RawName.Length)..]);
                 foreach (Parameter p in b.Parameters)
                 {
-                    lines.Add($"  {p.Name} {Substitute(p.Value, values, reportLine, def.Name, true)}");
+                    string value = Substitute(p.Value, values, reportLine, def.Name, true);
+                    if (RawBodies.IsWritten(b.Type, p)) lines.AddRange(RawBodies.Write(p.Name, value, 2));
+                    else lines.Add($"  {p.Name} {value}");
+                }
+
+                // the channel and plugin sections of a tracker, as the module writes them
+                foreach (SectionNode section in b.Type == "tracker" ? b.Sections : [])
+                {
+                    foreach (string written in SectionText(bodyLines, section)) lines.Add("  " + Substitute(written, values, reportLine, def.Name, true));
                 }
 
                 foreach (FromLine f in b.Froms)
@@ -624,6 +632,16 @@ public static class ModuleExpander
             }
 
             return def;
+        }
+
+        // the text of a section, from its kind to its closing brace
+        private static IEnumerable<string> SectionText(string[] source, SectionNode section)
+        {
+            for (int i = section.Line; i <= section.CloseLine && i < source.Length; i++)
+            {
+                int from = i == section.Line ? section.Column : 0, to = i == section.CloseLine ? section.CloseColumn + 1 : source[i].Length;
+                yield return source[i][Math.Min(from, to)..Math.Min(to, source[i].Length)].TrimEnd();
+            }
         }
 
         private string Substitute(string value, Dictionary<string, string> values, int reportLine, string module, bool inModule) => Placeholder.Replace(value, m =>

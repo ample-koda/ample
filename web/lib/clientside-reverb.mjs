@@ -2,6 +2,7 @@ import { ReverbStream } from './reverb-stream.mjs';
 import { floatAll } from './float-all.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { reverbWithSections } from './clientside-reverb-two.mjs';
+import { roomParams } from './room-curves.mjs';
 
 /** Bytes the reverb needs: the feed and the wet sum (8 bytes a sample each) and the output (4) per channel, and a little for the rings. */
 export function reverbWorkingSetBytes(frames, channels) { return (frames * channels * 20) + 65536; }
@@ -13,8 +14,10 @@ export function reverbWorkingSetBytes(frames, channels) { return (frames * chann
 // a mono source gets a stereo room, as on the server (reverb 6): the right channel of the room is a little longer
 const asStereo = (channels) => (channels.length === 1 ? [channels[0], channels[0]] : channels);
 
-export function processReverbBuffer(inputChannels, params, sampleRate, signal, timing = null, options = {}) {
-  if (params.$sections !== undefined || options.sections) return reverbWithSections(inputChannels, params, sampleRate, signal, timing, options);
+export function processReverbBuffer(inputChannels, written, sampleRate, signal, timing = null, options = {}) {
+  if (written.$sections !== undefined || options.sections) return reverbWithSections(inputChannels, written, sampleRate, signal, timing, options);
+  // a float take with curves ample-legacy-v0.3.0 plays the default size and decay, as ample 3 did (RoomCurves)
+  const params = roomParams('reverb', written, floatAll());
   const frames = inputChannels[0]?.length || 0;
   // curves step 9: a size or a decay written as a curve (auto, lfo, env) follows it, with the song time ({ tempo, beatsPerBar, firstBar })
   const samplesPerBar = timing ? Math.round(sampleRate * 60 / (Number(timing.tempo) || 120) * (Number(timing.beatsPerBar) || 4)) : 0;

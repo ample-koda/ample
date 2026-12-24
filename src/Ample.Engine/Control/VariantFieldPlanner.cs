@@ -21,6 +21,7 @@ public static class VariantFieldPlanner
 
     /// <summary>Lists output-affecting scalar fields that can be proposed for a block.</summary>
     public static IReadOnlyList<VariantField> Fields(BlockNode block, TemplateSpec template) => [.. template.ParameterSpecs.Values
+        .Where(p => MixChannels.Of(p.Name) is null || block.Parameters.Any(w => w.Name == p.Name))   // the 32 values of single mixer inputs only when the song has them
         .Where(p => p.AffectsOutput && (SupportedKinds.Contains(p.Kind) || p.Options?.Count > 1) && (KindOf(p) != "number" || p.Min is null || p.Max is null || p.Max > p.Min))
         .Select(p => new VariantField(p.Name, p.Label, KindOf(p), block.Parameters.FirstOrDefault(x => x.Name == p.Name)?.Value ?? p.Default, p.Options ?? [], p.Min, p.Max, p.Step))
         .OrderBy(p => p.Name, StringComparer.Ordinal)

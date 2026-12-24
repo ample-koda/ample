@@ -25,14 +25,18 @@ The original goal was a clean, standalone tool (C#) for writing songs as text: i
 | [The language server (as built)](lsp.md) | `ample lsp` and the `/lsp` WebSocket: capabilities, transports, measured budgets, decisions and what is not done; the VS Code extension and the generated grammar. |
 | [The .ampletx package](ampletx.md) | Portable single-file snapshots of a song (Full, Derived), the manifest, only what the build needs, the read-only viewer and the import. |
 | [The AI assistant (Codex)](ai-assistant.md) | Codex proposes, AMPLE validates, you decide: server policy, project identity and mode, the proposal workspace, MCP context and skill. |
+| [System-user settings](system-user-settings.md) | Defaults for all your projects and choices per project that stay on your computer: the file, which value counts, and how to add one. |
 | AI browser tool | Visible Playwright browsing with task/project approval, screenshots, pointer hover, page media mute, aggregate diagnostics and optional page JavaScript. |
 | Saving mode | How a coding agent works when asked to conserve usage: concise narration, safe batching of reads and edits, guarded edit scripts, focused verification. |
+| [Workflows](workflow.md) | How to choose AMPLE or Nectar, and what the choice changes. |
 | [The web UI (as built)](web-ui.md) | What the web app does today (layout, palette, canvas, ports and links, groups, properties, undo, build), what is not yet there, honest differences from the sketch, how to run the browser tests. |
 | Client-side preview analysis | Block-by-block feasibility and requirements for browser-local previews, including server dependencies and explicit exclusions. |
 | [Extending the Studio UI](studio-ui-integration.md) | AMPLE-only guide for new plugins and views, Studio components/tokens, preview honesty, and a quick migration check for concurrent work. |
 | MIDI support | Bounded SMF handling, note rendering, generated modules and nested module navigation. |
 | AMPLE Lite | The small code-first playground at `/lite/`: files, editor, demos, build and play, browser-local storage, Reset Lite, the safety boundary and the licences of its sounds. |
 | [Local server and API](api.md) | `ample serve`, the safety rules (loopback, host, origin, token), document concurrency, two-step dangerous acts, events. |
+| [Copy and paste blocks](copy-paste.md) | Desktop Studio: what goes along with copied blocks in the same song, another song and another project, and the window Paste special. |
+| [Edits of the song text](song-edits.md) | The one place that decides what an editor writes in a song: the edit functions, the routes the web Studio uses and the shared cases. |
 | [Recording your voice](recording.md) | The microphone recorder: record locally, listen, trim, set the latency, then upload one take as an import-audio block. |
 | [Instance registry](instance-registry.md) | Per-user server records, stale detection, protected launch URLs, ping and graceful shutdown. |
 | [Opening projects](launcher.md) | `ample open`, recent projects, detached server logs and the Windows launcher. |
@@ -61,12 +65,14 @@ The original goal was a clean, standalone tool (C#) for writing songs as text: i
 | [Project management](project-management.md) | In detail: project folder and `.ample/` layout, lifecycle (create, open, duplicate, archive, delete), templates, settings scopes, health checks, backup and restore, migration, the dangerous-act pattern. |
 | [History management](history-management.md) | In detail: data model, operations and their risk, the History screen, compare, search, scenarios, storage, integrity, CLI twins. |
 | [History v1](history.md) | Branches and "promote" instead of merges, the archive, sealed releases, the git mirror. |
+| [Serendipity on Ubuntu](serendipity-linux.md) | The package `ample-serendipity` (through Wine), WSL 2 with a list to try, troubleshooting. |
 | [Release](release.md) | Release criteria, measured baselines, packaging, the open items before v1.0. |
 | Open points 2026-10-10 | What is open after the long session of 2026-10-10: gaps, failures that were already there, voice clone and GPU, the AI assistant, and the design for moves proposed by Codex. |
 | [Security review](security-review.md) | The checklist of defences with the tests that prove them, the dependency audit, what is not verified. |
 | [The guide](../guide/README.md) | The learning help with pictures and a dictionary (open it with the Guide link in the app, or at /guide/); how it is made and kept up to date; [the doc style](../guide/STYLE.md) holds the house style rules. |
 | Library bundles | Save blocks with their files, seeds and audio in the library and place them in another song under new names. |
 | [Sequencer](sequencer.md) | The advanced sequencer block: channels, patterns, a playlist and lanes in a .seq file, and its workspace. |
+| [Tracker](tracker.md) | The tracker block: MOD, S3M, XM, IT and MPTM modules and tracker text, the editor, lanes, effects, edit commands, plugins and saving as a module. |
 | Assistant tools | The tools of the assistant that are not AI: the beats catalogue, audio analysis, arrangement lint, mix hints and pattern generators. |
 | [Samples](samples.md) | Real instruments: sample drum kit and guitar blocks, sample sets, pattern and strum grammar, words from a file. |
 | Drum voice | drums made from oscillators and noise (808, 909, chip), voices as sections, a pattern as in drums, and the .ampledrum file with extract and embed. |

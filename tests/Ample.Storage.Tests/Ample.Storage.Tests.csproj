@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <!-- the linked files of Serendipity name System.IO themselves (a WPF project has no global using for it) -->
+    <NoWarn>$(NoWarn);IDE0005</NoWarn>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
@@ -8,5 +12,32 @@
     <ProjectReference Include="../../src/Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
     <ProjectReference Include="../../src/Ample.Language/Ample.Language.csproj" />
     <ProjectReference Include="../../src/Ample.Storage/Ample.Storage.csproj" />
+    <!-- the rules of the history views have no WPF: they run here on every system, and in Ample.Serendipity.Tests as the Studio has them -->
+    <Compile Include="../../src/Ample.Serendipity/HistoryModel.cs" Link="Serendipity/HistoryModel.cs" />
+    <Compile Include="../../src/Ample.Serendipity/HistoryRecords.cs" Link="Serendipity/HistoryRecords.cs" />
+    <Compile Include="../../src/Ample.Serendipity/HistoryLayout.cs" Link="Serendipity/HistoryLayout.cs" />
+    <Compile Include="../../src/Ample.Serendipity/CompareModel.cs" Link="Serendipity/CompareModel.cs" />
+    <Compile Include="../../src/Ample.Serendipity/HistoryViewSettings.cs" Link="Serendipity/HistoryViewSettings.cs" />
+    <Compile Include="../../src/Ample.Serendipity/LineDiff.cs" Link="Serendipity/LineDiff.cs" />
+    <Compile Include="../../src/Ample.Serendipity/SourceControlModel.cs" Link="Serendipity/SourceControlModel.cs" />
+  </ItemGroup>
+  <!-- the acts of the history in Serendipity have no window in them, so they are tested here too, where every machine runs them -->
+  <ItemGroup>
+    <Compile Include="../../src/Ample.Serendipity/ProjectHistory.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/HistoryRules.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/SourceControl.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/SourceControlFile.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/SourceControlChoices.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/AmpleSourceControl.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/SourceControlWizardModel.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/HistoryActions.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/HistoryFlows.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/UnsavedWork.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/DangerousActModel.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/BackupRules.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/BackupFolders.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/RecoveryDrafts.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/ReduxModels.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/SafeFile.cs" LinkBase="Serendipity/Linked" />
   </ItemGroup>
 </Project>

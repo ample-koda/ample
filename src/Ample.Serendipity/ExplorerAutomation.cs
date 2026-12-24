@@ -5,7 +5,7 @@ using System.Windows.Controls;
 
 namespace Ample.Serendipity;
 
-/// <summary>The rows of the Solution Explorer: a list that UI Automation reads as a list with a selection of several items.</summary>
+/// <summary>The rows of the Project panel: a list that UI Automation reads as a list with a selection of several items.</summary>
 public sealed class ExplorerList : StackPanel
 {
     /// <summary>Gets or sets the panel the rows belong to.</summary>
@@ -16,7 +16,7 @@ public sealed class ExplorerList : StackPanel
 }
 
 /// <summary>
-/// One row of the Solution Explorer: for UI Automation a list item named after the file or folder (its automation id is its path in the project) that can be
+/// One row of the Project panel: for UI Automation a list item named after the file or folder (its automation id is its path in the project) that can be
 /// chosen (SelectionItem, also several with AddToSelection, as Ctrl+click) and opened (Invoke, as a double click), so a test or a screen reader needs no mouse.
 /// </summary>
 /// <param name="owner">The panel.</param>
@@ -111,7 +111,7 @@ internal sealed class ExplorerRowPeer(ExplorerRow row) : FrameworkElementAutomat
     protected override string GetNameCore() => row.RowName;
 
     // only the parts that say more than the row's name (the length of a sound, the play button): a client that reads the window walks every
-    // peer after a layout, and three texts per row made the Solution Explorer 1374 of the window's 1585 peers (a pass of up to 3.4 s, 2026-12-18)
+    // peer after a layout, and three texts per row made the Project panel 1374 of the window's 1585 peers (a pass of up to 3.4 s, 2026-12-18)
     /// <inheritdoc/>
     protected override List<AutomationPeer>? GetChildrenCore() =>
         base.GetChildrenCore()?.Where(p => p is not UIElementAutomationPeer { Owner: var owner } || !row.Quiet.Contains(owner)).ToList();

@@ -16,6 +16,7 @@ public sealed class MidiInput : IDisposable
         device = new MidiIn(index);
         device.MessageReceived += (_, e) =>
         {
+            StudioActivity.Shared.Midi(DeviceName, e.RawMessage);
             int listen = Volatile.Read(ref channel);
             if (listen != 0 && e.MidiEvent is { } heard && heard.Channel != listen) return;   // one channel, or all (0)
             switch (e.MidiEvent)
@@ -73,5 +74,6 @@ public sealed class MidiInput : IDisposable
     {
         device.Stop();
         device.Dispose();
+        StudioActivity.Shared.MidiClosed(DeviceName);
     }
 }

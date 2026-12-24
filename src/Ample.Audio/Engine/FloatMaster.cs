@@ -33,9 +33,21 @@ public static class FloatMaster
     /// <returns>The float master take.</returns>
     public static byte[] RenderFloat(byte[] mix, int ceilingCentiDb)
     {
-        (float[] left, float[] right, bool stereo, int rate) = FloatTake.Decode(mix);
-        float[][] limited = stereo ? Limit(ceilingCentiDb, rate, left, right) : Limit(ceilingCentiDb, rate, left);
-        return FloatTake.Encode(limited[0], stereo ? limited[1] : null, rate);
+        // the mix is read where it lies and the limited samples go straight into the take: no float arrays in between (plan D step 10)
+        FloatTake.FloatView view = new(mix);
+        bool stereo = view.Stereo;
+        double[] prefix = GainPrefix(ceilingCentiDb, view.SampleRate, view.Frames, i =>
+            stereo ? Math.Max(Math.Abs((double)view.Left(i)), Math.Abs((double)view.Right(i))) : Math.Abs((double)view.Left(i)));
+        int look = LookFrames(view.SampleRate);
+        byte[] take = FloatTake.Header(view.Frames, stereo, view.SampleRate);
+        for (int k = 0; k < view.Frames; k++)
+        {
+            double gain = (prefix[k + look + 1] - prefix[k + 1]) / look;
+            FloatTake.Write(take, k, 0, stereo, (float)(view.Left(k) * gain));
+            if (stereo) FloatTake.Write(take, k, 1, true, (float)(view.Right(k) * gain));
+        }
+
+        return take;
     }
 
     /// <summary>The ceiling of the float limiter as the 16-bit limiter has it (a Q15 gain of full scale), so the two agree on where the ceiling is.</summary>
@@ -60,21 +72,45 @@ public static class FloatMaster
     /// <returns>The limited channels.</returns>
     internal static float[][] Limit(int ceilingCentiDb, int rate, params float[][] channels)
     {
+        int look = LookFrames(rate);
+        int length = channels[0].Length;
+        double[] prefix = GainPrefix(ceilingCentiDb, rate, length, i =>
+        {
+            double level = 0;
+            foreach (float[] channel in channels) level = Math.Max(level, Math.Abs((double)channel[i]));
+            return level;
+        });
+        float[][] y = [.. channels.Select(_ => new float[length])];
+        for (int k = 0; k < length; k++)
+        {
+            double gain = (prefix[k + look + 1] - prefix[k + 1]) / look;
+            for (int c = 0; c < channels.Length; c++) y[c][k] = (float)(channels[c][k] * gain);
+        }
+
+        return y;
+    }
+
+    /// <summary>
+    /// The running sums of the limiter's gain (the gain of frame k is <c>(prefix[k + look + 1] - prefix[k + 1]) / look</c>): the minimum over the look-ahead
+    /// of what each frame needs, then summed. The sums are written over the array of what each frame needs, which is no longer read by then (plan D step 10).
+    /// </summary>
+    /// <param name="ceilingCentiDb">The ceiling in hundredths of a decibel.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <param name="length">The frames.</param>
+    /// <param name="levelAt">The loudest channel at a frame, as a magnitude.</param>
+    /// <returns>The sums, <c>length + look + 1</c> long.</returns>
+    private static double[] GainPrefix(int ceilingCentiDb, int rate, int length, Func<int, double> levelAt)
+    {
         double ceiling = Ceiling(ceilingCentiDb);
         int look = LookFrames(rate);
         int release = ReleaseFrames(rate);
-        int length = channels[0].Length, total = length + look;
-        double[] need = new double[total], floor = new double[total], prefix = new double[total + 1];
+        int total = length + look;
+        double[] need = new double[total + 1], floor = new double[total];
         int[] queue = new int[total];
         double previous = 1;
         for (int i = 0; i < total; i++)
         {
-            double level = 0;
-            if (i < length)
-            {
-                foreach (float[] channel in channels) level = Math.Max(level, Math.Abs((double)channel[i]));
-            }
-
+            double level = i < length ? levelAt(i) : 0;
             double wanted = level > ceiling ? ceiling / level : 1;
             previous = wanted < previous ? wanted : Math.Min(wanted, previous + ((1 - previous) / release));
             need[i] = previous;
@@ -90,14 +126,9 @@ public static class FloatMaster
             floor[i] = need[queue[head]];
         }
 
+        double[] prefix = need;   // need[i] is not read again: the sums take its place
+        prefix[0] = 0;
         for (int i = 0; i < total; i++) prefix[i + 1] = prefix[i] + floor[i];
-        float[][] y = [.. channels.Select(_ => new float[length])];
-        for (int k = 0; k < length; k++)
-        {
-            double gain = (prefix[k + look + 1] - prefix[k + 1]) / look;
-            for (int c = 0; c < channels.Length; c++) y[c][k] = (float)(channels[c][k] * gain);
-        }
-
-        return y;
+        return prefix;
     }
 }

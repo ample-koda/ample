@@ -16,6 +16,7 @@ namespace Ample.Serendipity;
 /// </summary>
 public partial class MainWindow
 {
+    private string layoutNow = Workflow.Ample;   // the layout whose panels the window shows: ample or nectar (the behaviour "layout")
     private string? defaultDockXml;   // the layout the window has from its XAML, kept for Reset and for a saved layout that does not load
 
     private readonly BusyGate busy = new();
@@ -76,7 +77,7 @@ public partial class MainWindow
     private void NameForScreenReaders()
     {
         void Name(DependencyObject element, string name) => System.Windows.Automation.AutomationProperties.SetName(element, name);
-        Name(Explorer, "Solution Explorer");
+        Name(Explorer, "Project panel");
         Name(Toolbox, "Toolbox");
         Name(Properties, "Properties");
         Name(ErrorList, "Error List");
@@ -113,10 +114,71 @@ public partial class MainWindow
         }
 
         if (layout.Maximized) WindowState = WindowState.Maximized;
-        if (layout.DockXml is { } xml) RestoreDock(xml);
+        layoutNow = StudioBehaviour.Of("layout");
+        SongDocument.Lanes = layout.Lanes;
+        SongDocument.LanesChanged += LanesMoved;
+        Closed += (_, _) => SongDocument.LanesChanged -= LanesMoved;
+        if (layout.DockOf(layoutNow) is { } xml) RestoreDock(xml);
+        else if (layoutNow == Workflow.Nectar) RestoreDefaultPanels();
+        // the monitor opens every device: with MIDI in off that waits until the person opens it, or another program would lose its keyboard at our start
+        if (!settings.Midi.On) Panel("midi-monitor")?.Hide();
     }
 
-    private string? SerializeDock()
+    /// <summary>Follows the behaviour "layout": keeps the panels of the layout that goes and shows those of the one that comes. The open files stay.</summary>
+    private void ApplyWorkflowLayout()
+    {
+        string next = StudioBehaviour.Of("layout");
+        if (next == layoutNow || PictureRun || defaultDockXml is null) return;
+        if (SerializeDock() is { Length: <= PanelLayout.MaxDockXml } xml) settings.Layout.KeepDock(layoutNow, xml);
+        layoutNow = next;
+        if (settings.Layout.DockOf(next) is { } kept) RestoreDock(kept);
+        else RestoreDefaultPanels();
+        ShowProblemCount(problemCount);
+    }
+
+    // the default panels of the layout that holds: those of the XAML, and in Nectar only the files, in front, and the toolbox beside the song
+    private void RestoreDefaultPanels()
+    {
+        if (defaultDockXml is null) return;
+        RestoreDock(defaultDockXml);
+        if (layoutNow != Workflow.Nectar) return;
+        foreach (string id in PanelLayout.ClosedInNectar) Panel(id)?.Hide();
+        if (Panel("explorer") is { } files) files.IsSelected = true;
+    }
+
+    private void LanesMoved(SongDocument from)
+    {
+        foreach (SongDocument song in OpenDocuments().OfType<SongDocument>().Where(s => !ReferenceEquals(s, from))) song.ShowLanes();
+    }
+
+    private (int Errors, int Warnings) problemCount;
+
+    /// <summary>Says in the status bar how many problems the song has while the Error List is closed; a click opens the list.</summary>
+    /// <param name="count">The errors and the warnings.</param>
+    private void ShowProblemCount((int Errors, int Warnings) count)
+    {
+        problemCount = count;
+        bool say = layoutNow == Workflow.Nectar && count is not (0, 0) && Panel("errors")?.IsVisible != true;
+        ProblemsButton.Visibility = say ? Visibility.Visible : Visibility.Collapsed;
+        ProblemsText.Text = (count.Errors, count.Warnings) switch
+        {
+            (0, 1) => "1 warning",
+            (0, int w) => w + " warnings",
+            (1, _) => "1 error",
+            (int e, _) => e + " errors",
+        };
+    }
+
+    private void CountProblems(IReadOnlyList<Ample.Language.Diagnostic>? found) => ShowProblemCount((
+        found?.Count(d => d.Severity == Ample.Language.Severity.Error) ?? 0, found?.Count(d => d.Severity == Ample.Language.Severity.Warning) ?? 0));
+
+    private void ProblemsClick(object sender, RoutedEventArgs e)
+    {
+        ShowPanel("errors");
+        ShowProblemCount(problemCount);
+    }
+
+    internal string? SerializeDock()
     {
         try
         {
@@ -141,13 +203,15 @@ public partial class MainWindow
         "assistant" => AssistantView,
         "templates" => TemplatesView,
         "outline" => OutlineView,
+        "source-control" => SourceControlView,
         "properties" => Properties,
-        _ => null,
+        _ => PanelView(id),   // a panel that is made when it is opened first (MainWindow.MidiPanels.cs)
     };
 
     /// <summary>Loads a layout; a layout that does not load gives the default one, and the default one is the last resort.</summary>
-    private bool RestoreDock(string xml)
+    internal bool RestoreDock(string xml)
     {
+        LeaveLookOnly();   // its tab is in no layout
         // the files that are open now are not in a saved or default layout: they are put back afterwards
         List<IStudioDocument> open = [.. OpenDocuments()];
         IStudioDocument? active = activeDocument;
@@ -157,6 +221,7 @@ public partial class MainWindow
             AddLaterPanels();   // a layout saved before a panel existed gets it as a tab (PanelLayout.LaterPanels)
             DockFloatsOffScreen();
             ReattachDocuments(open, active);
+            Dispatcher.BeginInvoke(SyncPanels);   // the window can still be in its constructor
             return true;
         }
         catch (Exception ex) when (ex is XmlException or InvalidOperationException or ArgumentException or InvalidCastException or NullReferenceException or IOException)
@@ -174,6 +239,7 @@ public partial class MainWindow
             }
 
             ReattachDocuments(open, active);
+            Dispatcher.BeginInvoke(SyncPanels);   // the window can still be in its constructor
             return false;
         }
     }
@@ -184,11 +250,23 @@ public partial class MainWindow
         serializer.LayoutSerializationCallback += (_, e) =>
         {
             object? content = ContentOf(e.Model.ContentId);
-            if (content is null) e.UnresolvedContentHandling = UnresolvedContentHandling.Remove;
-            else e.Content = content;
+            if (content is null)
+            {
+                e.UnresolvedContentHandling = UnresolvedContentHandling.Remove;
+                return;
+            }
+
+            if (e.Model is LayoutAnchorable panel)
+            {
+                panel.Title = PanelLayout.TitleOf(panel.ContentId, panel.Title);   // a layout saved as "Solution Explorer" opens as "Project", in the same place
+                HoldPanel(panel);
+            }
+
+            e.Content = content;
         };
         using StringReader reader = new(xml);
         serializer.Deserialize(reader);
+        if (Panel("explorer") is { } project) project.Title = PanelLayout.TitleOf(project.ContentId, project.Title);   // whatever the file held
     }
 
     /// <summary>Docks again a panel that floats at a place on no screen (a monitor that is not there any more).</summary>
@@ -209,7 +287,7 @@ public partial class MainWindow
     /// <summary>Shows a panel (also a hidden or closed one) and makes it the selected tab of its pane.</summary>
     private void ShowPanel(string id)
     {
-        LayoutAnchorable? panel = Panel(id);
+        LayoutAnchorable? panel = Panel(id) ?? AddPanel(id);
         if (panel is null)
         {
             ResetLayoutClick(this, new RoutedEventArgs());   // the panel is gone from this layout: the default layout has it
@@ -227,7 +305,7 @@ public partial class MainWindow
     {
         if (PictureRun) return;
         PanelLayout layout = settings.Layout;
-        if (SerializeDock() is { Length: <= PanelLayout.MaxDockXml } xml) layout.DockXml = xml;
+        if (SerializeDock() is { Length: <= PanelLayout.MaxDockXml } xml) layout.KeepDock(layoutNow, xml);
         layout.Maximized = WindowState == WindowState.Maximized;
         Rect bounds = layout.Maximized ? RestoreBounds : new Rect(Left, Top, Width, Height);
         if (WindowState != WindowState.Minimized && !bounds.IsEmpty)
@@ -247,6 +325,11 @@ public partial class MainWindow
         ShowRightItem.IsChecked = Panel("properties")?.IsVisible == true;
         ShowBottomItem.IsChecked = Panel("errors")?.IsVisible == true;
         PlayLightsItem.IsChecked = settings.Appearance.PlayLights;
+        SimulatorItem.IsChecked = displays?.SimulatorOpen == true;
+        foreach (System.Windows.Controls.MenuItem item in ViewMenu.Items.OfType<System.Windows.Controls.MenuItem>())
+        {
+            if (item.Tag is string tag && tag.StartsWith("panel:", StringComparison.Ordinal)) item.IsChecked = Panel(tag[6..])?.IsVisible == true;
+        }
     }
 
     private void TogglePropertiesClick(object sender, RoutedEventArgs e) => TogglePanel("properties", ShowRightItem.IsChecked);
@@ -287,10 +370,12 @@ public partial class MainWindow
             if (ContentOf(later.Id) is not FrameworkElement view) continue;
             if (DefaultPanelOf(later.Id) is { } old) old.Content = null;   // the panel of the default layout lets go of the view before a new tab takes it
             LayoutAnchorable added = new() { ContentId = later.Id, Title = later.Title, CanClose = true, Content = view };
-            if (Panel(later.NextTo) is { Parent: LayoutAnchorablePane pane } neighbour)
+            // the panel it names, or a panel that belongs beside the same one when the person closed that (a closed panel is in no pane)
+            IEnumerable<string> beside = PanelLayout.LaterPanels.Where(p => p.NextTo == later.NextTo).Select(p => p.Id).Prepend(later.NextTo);
+            if (beside.Select(Panel).FirstOrDefault(p => p is { Parent: LayoutAnchorablePane }) is { Parent: LayoutAnchorablePane pane } neighbour)
             {
                 LayoutAnchorable selected = pane.Children.OfType<LayoutAnchorable>().FirstOrDefault(a => a.IsSelected) ?? neighbour;
-                pane.Children.Add(added);
+                pane.Children.Insert(later.Directly ? pane.Children.IndexOf(neighbour) + 1 : pane.Children.Count, added);
                 selected.IsSelected = true;
             }
             else
@@ -308,6 +393,7 @@ public partial class MainWindow
         "assistant" => AssistantItem,
         "templates" => TemplatesItem,
         "outline" => OutlineItem,
+        "source-control" => SourceControlPanelItem,
         _ => null,
     };
 
@@ -319,8 +405,10 @@ public partial class MainWindow
 
     private void ResetLayoutClick(object sender, RoutedEventArgs e)
     {
-        settings.Layout.ResetPanels();
-        if (defaultDockXml is not null) RestoreDock(defaultDockXml);
+        settings.Layout.ResetPanels(layoutNow);
+        SongDocument.Lanes = settings.Layout.Lanes;
+        RestoreDefaultPanels();
+        foreach (SongDocument song in OpenDocuments().OfType<SongDocument>()) song.ShowLanes();
         Status.Text = "The window layout is back to the default (documents and the project are untouched).";
     }
 }

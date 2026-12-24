@@ -38,6 +38,7 @@ public sealed class AuthThrottleTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_right_password_signs_in_and_clears_the_count_and_another_address_is_not_locked()
     {
         AuthService auth = Make(out string home);

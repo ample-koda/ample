@@ -7,7 +7,7 @@ namespace Ample.Serendipity;
 
 /// <summary>
 /// A group of blocks on the board, as the song's view block keeps it (<c>view { group g00 { title "Motifs"  member ...  x 20  y 10 } }</c>), the same groups the web
-/// canvas reads and writes (web/lib/view-lines.mjs, web/app/graph.js).
+/// canvas reads and writes (web/app/graph.js).
 /// </summary>
 /// <param name="Id">The id (group-N for a new one).</param>
 /// <param name="Title">The title ("" when the song gives none).</param>
@@ -36,9 +36,6 @@ public sealed record BoardGroup(string Id, string Title, IReadOnlyList<string> M
     /// <summary>Gets where the outputs card sits inside the group, when it was moved.</summary>
     public (double X, double Y)? ProxyOut { get; init; }
 
-    /// <summary>Gets the group as the view block holds it, with every field the Studio does not use (kept on a write), or null for a new group.</summary>
-    public ViewGroup? Source { get; init; }
-
     /// <summary>Gets whether the ports of its card are collapsed to one input point and one output point (the Studio's <c>collapsedPorts</c> field of the view block).</summary>
     public bool PortsCollapsed { get; init; }
 
@@ -52,15 +49,12 @@ public sealed record BoardGroup(string Id, string Title, IReadOnlyList<string> M
 public sealed record GroupLines(IReadOnlyList<GraphLink> Ins, IReadOnlyList<GraphLink> Outs);
 
 /// <summary>
-/// The groups of a song, as the web keeps them (web/app/graph.js groupBlocks, ungroup, pruneGroups, containerView): two or more blocks that are in no group yet make one,
-/// an ungroup only removes the grouping, a group whose blocks are gone shrinks and goes below two. At the song level a group is one card whose ports are the links that
-/// cross its edge; inside it its blocks show with an inputs card and an outputs card. Pure; the song's view block is where they live (<see cref="Write"/>).
+/// The groups of a song as the board shows them (web/app/graph.js pruneGroups, containerView): a group whose blocks are gone shrinks and goes below two. At the song level a
+/// group is one card whose ports are the links that cross its edge; inside it its blocks show with an inputs card and an outputs card. Pure; the groups live in the view block of
+/// the song and every change of them is an edit of <see cref="ViewEdits"/>.
 /// </summary>
 public static class BlockGroups
 {
-    /// <summary>The field of the view block that keeps the collapsed ports of a card (the Studio's own; the web keeps it as an unknown field).</summary>
-    public const string CollapsedPortsField = "collapsedPorts";
-
     /// <summary>The one input point of a card whose ports are collapsed.</summary>
     public const string InPoint = "group:all-in";
 
@@ -91,8 +85,12 @@ public static class BlockGroups
         return [.. view.GroupList.Select(FromView)];
     }
 
-    private static BoardGroup FromView(ViewGroup g)
+    /// <summary>A group of the view block as the board shows it.</summary>
+    /// <param name="g">The group.</param>
+    /// <returns>The group of the board.</returns>
+    public static BoardGroup FromView(ViewGroup g)
     {
+        ArgumentNullException.ThrowIfNull(g);
         Dictionary<string, string> labels = new(StringComparer.Ordinal);
         foreach ((string key, JsonNode? value) in g.Labels ?? new OrderedDictionary<string, JsonNode?>())
         {
@@ -129,13 +127,9 @@ public static class BlockGroups
             ExposedOuts = outs,
             ProxyIn = ProxyPlace(g, "in"),
             ProxyOut = ProxyPlace(g, "out"),
-            PortsCollapsed = g.Flag(CollapsedPortsField),
-            Source = g,
+            PortsCollapsed = g.Flag(ViewEdits.CollapsedPortsField),
         };
     }
-
-    // a place rounded as JavaScript's Math.round rounds it (half up), so the Studio and the web write the same number
-    private static double JsRound(double v) => Math.Floor(v + 0.5);
 
     private static string? Text(JsonObject o, string key) => o[key] is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
 
@@ -148,104 +142,6 @@ public static class BlockGroups
         double? y = at["y"] is JsonValue yv && yv.GetValueKind() == JsonValueKind.Number ? ViewLines.ToDouble(yv) : null;
         return Finite(x) is { } fx && Finite(y) is { } fy ? (fx, fy) : null;
     }
-
-    /// <summary>A group as the view block writes it: the fields the Studio changed (title, members, expanded, place) over what the song had (every other field stays).</summary>
-    /// <param name="group">The group.</param>
-    /// <returns>The view group.</returns>
-    public static ViewGroup ToView(BoardGroup group)
-    {
-        ArgumentNullException.ThrowIfNull(group);
-        ViewGroup g = group.Source?.Clone() ?? new ViewGroup(group.Id);
-        g.Id = group.Id;
-        g.Members.Clear();
-        g.Members.AddRange(group.Members);
-        if (group.Title.Length > 0 || g.Fields.ContainsKey("title")) g.Fields["title"] = group.Title;
-        if (group.Expanded || g.Fields.ContainsKey("expanded")) g.Fields["expanded"] = group.Expanded;
-        if (group.PortsCollapsed || g.Fields.ContainsKey(CollapsedPortsField)) g.Fields[CollapsedPortsField] = group.PortsCollapsed;
-        if (group.X is { } x) g.Fields["x"] = x;
-        if (group.Y is { } y) g.Fields["y"] = y;
-        if (group.ProxyIn is not null || group.ProxyOut is not null)
-        {
-            JsonObject pos = g.Fields.TryGetValue("proxyPos", out JsonNode? had) && had is JsonObject o ? o : [];
-            if (group.ProxyIn is { } i) pos["in"] = new JsonObject { ["x"] = i.X, ["y"] = i.Y };
-            if (group.ProxyOut is { } u) pos["out"] = new JsonObject { ["x"] = u.X, ["y"] = u.Y };
-            g.Fields["proxyPos"] = pos;
-        }
-
-        return g;
-    }
-
-    /// <summary>The song text with these groups in its view block; the sections, line names, order, sizes, pins and unknown lines of the block stay as they are.</summary>
-    /// <param name="text">The song text.</param>
-    /// <param name="groups">The groups.</param>
-    /// <returns>The new text (the same text when nothing changes).</returns>
-    public static string Write(string text, IReadOnlyList<BoardGroup> groups)
-    {
-        ViewData view = ViewLines.Parse(text);
-        string next = ViewLines.Write(text, [.. (groups ?? []).Select(ToView)], view.Sizes, view.Pins, view);
-        return string.Equals(ViewLines.Parse(next).ToJson().ToJsonString(), view.ToJson().ToJsonString(), StringComparison.Ordinal)
-            && ViewLines.WithoutViewText(next) == ViewLines.WithoutViewText(text) ? text : next;   // a write that changes nothing keeps the text (no step of Undo)
-    }
-
-    /// <summary>Makes a group of the chosen blocks that exist and are in no group yet; as on the web it shows its contents and sits at the middle of its blocks.</summary>
-    /// <param name="groups">The groups now.</param>
-    /// <param name="blocks">The blocks of the song.</param>
-    /// <param name="chosen">The chosen blocks.</param>
-    /// <param name="placeOf">The place of a block on the board, or null.</param>
-    /// <returns>The new groups and the new group, or the reason it was refused.</returns>
-    public static (IReadOnlyList<BoardGroup>? Groups, BoardGroup? Made, string? Error) Group(
-        IReadOnlyList<BoardGroup> groups, IEnumerable<string> blocks, IEnumerable<string> chosen, Func<string, (double X, double Y)?>? placeOf = null)
-    {
-        ArgumentNullException.ThrowIfNull(groups);
-        HashSet<string> taken = new(groups.SelectMany(g => g.Members), StringComparer.Ordinal);
-        HashSet<string> wanted = new(chosen ?? [], StringComparer.Ordinal);
-        List<string> members = [.. (blocks ?? []).Where(b => wanted.Contains(b) && !taken.Contains(b)).Distinct(StringComparer.Ordinal)];
-        if (members.Count < 2) return (null, null, "Select two or more blocks that are not in a group yet.");
-        int n = 1;
-        while (groups.Any(g => g.Id == $"group-{n}")) n++;
-        List<(double X, double Y)> at = [.. members.Select(m => placeOf?.Invoke(m)).OfType<(double X, double Y)>()];
-        BoardGroup made = new($"group-{n}", $"Group {n}", members, Expanded: true)
-        {
-            X = at.Count > 0 ? JsRound((at.Min(p => p.X) + at.Max(p => p.X)) / 2) : null,
-            Y = at.Count > 0 ? JsRound((at.Min(p => p.Y) + at.Max(p => p.Y)) / 2) : null,
-        };
-        return ([.. groups, made], made, null);
-    }
-
-    /// <summary>The longest title of a group.</summary>
-    public const int MaxTitle = 60;
-
-    /// <summary>Gives a group another title: trimmed, one line, 1 to <see cref="MaxTitle"/> characters, and not the title of another group.</summary>
-    /// <param name="groups">The groups now.</param>
-    /// <param name="id">The group.</param>
-    /// <param name="title">The title that was typed.</param>
-    /// <returns>The new groups, or null and what is wrong.</returns>
-    public static (IReadOnlyList<BoardGroup>? Groups, string? Error) Rename(IReadOnlyList<BoardGroup> groups, string id, string? title)
-    {
-        ArgumentNullException.ThrowIfNull(groups);
-        string clean = string.Concat((title ?? string.Empty).Where(c => !char.IsControl(c))).Trim();
-        if (clean.Length == 0) return (null, "A group needs a title.");
-        if (clean.Length > MaxTitle) return (null, $"A title has at most {MaxTitle} characters.");
-        if (groups.All(g => g.Id != id)) return (null, "That group no longer exists.");
-        if (groups.Any(g => g.Id != id && string.Equals(g.Title, clean, StringComparison.OrdinalIgnoreCase))) return (null, "Another group has that title.");
-        return ([.. groups.Select(g => g.Id == id ? g with { Title = clean } : g)], null);
-    }
-
-    /// <summary>Shows or hides the picture of the inside on the card of a group.</summary>
-    /// <param name="groups">The groups now.</param>
-    /// <param name="id">The group.</param>
-    /// <param name="expanded">True to show it.</param>
-    /// <returns>The new groups (the same ones when the group is unknown).</returns>
-    public static IReadOnlyList<BoardGroup> SetExpanded(IReadOnlyList<BoardGroup> groups, string id, bool expanded) =>
-        [.. (groups ?? []).Select(g => g.Id == id ? g with { Expanded = expanded } : g)];
-
-    /// <summary>Collapses the ports of the card of a group to one input point and one output point, or shows every port again.</summary>
-    /// <param name="groups">The groups now.</param>
-    /// <param name="id">The group.</param>
-    /// <param name="collapsed">True to collapse them.</param>
-    /// <returns>The new groups (the same ones when the group is unknown).</returns>
-    public static IReadOnlyList<BoardGroup> SetPortsCollapsed(IReadOnlyList<BoardGroup> groups, string id, bool collapsed) =>
-        [.. (groups ?? []).Select(g => g.Id == id ? g with { PortsCollapsed = collapsed } : g)];
 
     /// <summary>
     /// The group cards the play lights light: a card whose blocks are not drawn glows while one of its blocks plays, at the level of its loudest block (a block whose
@@ -274,31 +170,6 @@ public static class BlockGroups
 
         return cards;
     }
-
-    /// <summary>Moves the card of a group (its blocks keep their places inside it, as on the web).</summary>
-    /// <param name="groups">The groups now.</param>
-    /// <param name="id">The group.</param>
-    /// <param name="x">The new left edge.</param>
-    /// <param name="y">The new top edge.</param>
-    /// <returns>The new groups.</returns>
-    public static IReadOnlyList<BoardGroup> Move(IReadOnlyList<BoardGroup> groups, string id, double x, double y) =>
-        [.. (groups ?? []).Select(g => g.Id == id ? g with { X = JsRound(x), Y = JsRound(y) } : g)];
-
-    /// <summary>Moves the inputs card or the outputs card inside a group.</summary>
-    /// <param name="groups">The groups now.</param>
-    /// <param name="id">The group.</param>
-    /// <param name="card"><see cref="InCard"/> or <see cref="OutCard"/>.</param>
-    /// <param name="x">The new left edge.</param>
-    /// <param name="y">The new top edge.</param>
-    /// <returns>The new groups.</returns>
-    public static IReadOnlyList<BoardGroup> MoveCard(IReadOnlyList<BoardGroup> groups, string id, string card, double x, double y) =>
-        [.. (groups ?? []).Select(g => g.Id != id ? g : card == InCard ? g with { ProxyIn = (JsRound(x), JsRound(y)) } : g with { ProxyOut = (JsRound(x), JsRound(y)) })];
-
-    /// <summary>Removes a group (its blocks stay where they are).</summary>
-    /// <param name="groups">The groups now.</param>
-    /// <param name="id">The group.</param>
-    /// <returns>The groups without it.</returns>
-    public static IReadOnlyList<BoardGroup> Ungroup(IReadOnlyList<BoardGroup> groups, string id) => [.. (groups ?? []).Where(g => g.Id != id)];
 
     /// <summary>Drops members that no longer exist (deleted or renamed in the source) and groups with fewer than two members.</summary>
     /// <param name="groups">The groups.</param>
@@ -580,7 +451,7 @@ public static class BlockGroups
     {
         List<GraphNode> members = [.. g.Members.Where(byName.ContainsKey).Select(m => byName[m])];
         if (members.Count == 0) return null;
-        double x = g.X ?? JsRound(members.Average(n => n.X)), y = g.Y ?? JsRound(members.Average(n => n.Y));
+        double x = g.X ?? WebRounding.HalfUp(members.Average(n => n.X)), y = g.Y ?? WebRounding.HalfUp(members.Average(n => n.Y));
         List<(double, double, double, double, bool)> boxes = [];
         List<(int, int)> lines = [];
         if (g.Expanded)
@@ -692,7 +563,7 @@ public sealed class GroupStore(string folder)
     /// <summary>The groups of a song (none when there is no file or it cannot be read); a group that was not collapsed shows its contents.</summary>
     /// <param name="relativePath">The project path of the song.</param>
     /// <returns>The groups.</returns>
-    public IReadOnlyList<BoardGroup> Load(string relativePath)
+    public IReadOnlyList<ViewGroup> Load(string relativePath)
     {
         try
         {
@@ -700,12 +571,21 @@ public sealed class GroupStore(string folder)
             if (!File.Exists(file) || new FileInfo(file).Length > 4_000_000) return [];
             List<Kept>? read = JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(file), Json);
             return [.. (read ?? []).Where(g => g is { Id.Length: > 0, Title: not null, Members: not null }).Take(MaxGroups)
-                .Select(g => new BoardGroup(g.Id, g.Title, [.. g.Members], !g.Collapsed))];
+                .Select(Group)];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return [];
         }
+    }
+
+    private static ViewGroup Group(Kept kept)
+    {
+        ViewGroup group = new(kept.Id);
+        group.Members.AddRange(kept.Members);
+        if (kept.Title.Length > 0) group.Fields["title"] = kept.Title;
+        if (!kept.Collapsed) group.Fields["expanded"] = true;
+        return group;
     }
 
     /// <summary>Marks the groups of a song as moved into the song: the file is renamed to <c>.json.migrated</c> (kept, never deleted).</summary>

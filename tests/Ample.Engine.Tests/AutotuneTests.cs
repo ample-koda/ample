@@ -55,6 +55,7 @@ public sealed class AutotuneTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_voice_a_little_too_high_is_pulled_to_the_note()
     {
         short[] sharp = Tone(452);   // about 46 cents above A4
@@ -65,6 +66,7 @@ public sealed class AutotuneTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Half_the_amount_moves_it_half_way_and_the_key_decides_the_note()
     {
         short[] sharp = Tone(452);
@@ -75,6 +77,7 @@ public sealed class AutotuneTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_melody_on_target_decides_the_note_in_the_closest_octave()
     {
         // a C5 (72) for both bars; the A4 that is sung goes up to C5
@@ -86,6 +89,7 @@ public sealed class AutotuneTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_fix_wins_and_off_leaves_it_alone()
     {
         Assert.InRange(Pitch(await RenderAsync(Tone(440), new() { ["key"] = "chromatic", ["speed"] = "0 ms", ["humanize"] = "0%", ["fixes"] = "0s-3s B4" })), 70.85, 71.15);
@@ -123,6 +127,7 @@ public sealed class AutotuneTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_same_input_gives_the_same_bytes()
     {
         short[] sharp = Tone(452);

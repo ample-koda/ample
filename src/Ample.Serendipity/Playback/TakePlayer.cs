@@ -17,6 +17,9 @@ public sealed class TakePlayer : IDisposable
     /// <summary>The time a new take gets to be read ahead before it takes over.</summary>
     public static readonly TimeSpan SwapLead = TimeSpan.FromMilliseconds(150);
 
+    /// <summary>The name of the player of the song: it goes with a clock that is followed.</summary>
+    public const string SongName = "song";
+
     private readonly StudioAudioOutput output;
     private TakeVoice? voice;
     private (TimeSpan From, TimeSpan To)? loop;
@@ -71,6 +74,21 @@ public sealed class TakePlayer : IDisposable
     /// <summary>Gets the swaps that took over so far.</summary>
     public long Swaps => voice?.Swaps ?? 0;
 
+    /// <summary>Gets where the take that waits comes in, or null when none waits.</summary>
+    public TimeSpan? SwapsAt => voice is { Swapping: true } v ? TimeSpan.FromSeconds(swapsAt / (double)v.SampleRate) : null;
+
+    private long swapsAt;
+
+    /// <summary>Gives what happened to the swaps since the last call, for the log.</summary>
+    /// <returns>The lines, oldest first.</returns>
+    public IReadOnlyList<string> SwapLines() => voice is { } v ? v.Trace.Drain(Name, v.SampleRate) : [];
+
+    /// <summary>Notes that the clock stood still while this counted as playing (<see cref="StallWatch"/>).</summary>
+    public void NoteStall()
+    {
+        if (voice is { } v) v.Stalled();
+    }
+
     /// <summary>Gets the underruns of the take that plays (a feeder that could not keep up).</summary>
     public long Underruns => voice?.Underruns ?? 0;
 
@@ -103,7 +121,9 @@ public sealed class TakePlayer : IDisposable
         get
         {
             if (released.Count > 0) Collect();
-            return voice?.Position ?? TimeSpan.Zero;
+            if (voice is not { } v) return TimeSpan.Zero;
+            if (!v.IsSong || v.Finished) return v.Position;
+            return TimeSpan.FromSeconds(MidiLive.SongSpeed.Shared.PlaceOf(v.Position.TotalSeconds, loop is { } l ? (l.From.TotalSeconds, l.To.TotalSeconds) : null));
         }
         set
         {
@@ -123,7 +143,7 @@ public sealed class TakePlayer : IDisposable
     public void Play(Stream wav, TimeSpan from)
     {
         ArgumentNullException.ThrowIfNull(wav);
-        Play(new WaveFileReader(new StreamView(wav)), from);
+        Start(new WaveFileReader(new StreamView(wav)), from, wav);
     }
 
     /// <summary>Plays a seekable sound (a WAV, MP3 or other reader) from a place; the player owns the reader from now on.</summary>
@@ -133,10 +153,18 @@ public sealed class TakePlayer : IDisposable
     public void Play(WaveStream sound, TimeSpan from)
     {
         ArgumentNullException.ThrowIfNull(sound);
+        Start(sound, from, null);
+    }
+
+    // source: the stream of the caller that the sound is read from. It is noted as read, like that of a take that is swapped in: without this ReleaseWhenDone closed the first take while it still
+    // played up to the swap, its last half second came from the ring and then it was silent (issue 14)
+    private void Start(WaveStream sound, TimeSpan from, Stream? source)
+    {
         Stop();
         (int rate, int channels) = output.ProbeFormat();
         TakeStream stream = new(sound, rate, channels, Name);
-        TakeVoice made = new(stream, Name) { Gain = volume };
+        if (source is not null) readers.Add((source, stream));
+        TakeVoice made = new(stream, Name) { Gain = volume, IsSong = Name == SongName };
         ApplyLoop(made, stream);
         made.Seek(Frames(from, stream.SampleRate));
         made.Playing = true;
@@ -157,13 +185,21 @@ public sealed class TakePlayer : IDisposable
     /// <param name="point">When it takes over.</param>
     /// <param name="barSeconds">The length of a bar (for <see cref="SwapPoint.Bar"/>), 0 when unknown.</param>
     /// <param name="from">Where to start when nothing is loaded.</param>
+    /// <param name="nextBar">The first bar line at or after a time, in a song whose bars are not all as long (instead of <paramref name="barSeconds"/>), or null.</param>
     /// <param name="loopWholeTake">The loop is the whole take (the step loop, F7): the new take loops over its own length, which may differ from the old one.</param>
-    public void SwapTo(Stream wav, SwapPoint point, double barSeconds, TimeSpan from = default, bool loopWholeTake = false)
+    public void SwapTo(Stream wav, SwapPoint point, double barSeconds, TimeSpan from = default, bool loopWholeTake = false, Func<double, double>? nextBar = null)
     {
         ArgumentNullException.ThrowIfNull(wav);
         if (voice is not { } v || v.Finished)
         {
             Play(wav, voice is null ? from : Position);
+            return;
+        }
+
+        if (output.ProbeFormat() is var now && (now.Rate != v.SampleRate || now.Channels != v.Channels))
+        {
+            // the device has another rate or other channels since this take started: the two takes count other frames, so no boundary means the same in both. The new one starts at the same place
+            Play(wav, Position);
             return;
         }
 
@@ -176,13 +212,17 @@ public sealed class TakePlayer : IDisposable
         {
             SwapPoint.LoopReturn when loopTo > loopFrom => loopFrom,
             SwapPoint.Now => at + lead,
+            _ when nextBar is not null => TakeVoice.InLoop((long)Math.Round(nextBar((at + lead) / (double)rate) * rate), loopFrom, loopTo),
             _ => TakeVoice.NextBoundary(at, barSeconds > 0 ? barSeconds * rate : 0, lead, loopFrom, loopTo),
         };
+        if (loopTo <= loopFrom) boundary = TakeVoice.InTake(boundary, at + lead, v.LengthFrames, next.LengthFrames);
+        v.Trace.Note(SwapEvent.Asked, at, boundary, v.LengthFrames, next.LengthFrames);
         ((long From, long To)? frames, (TimeSpan From, TimeSpan To)? kept) = LoopOfSwap(loop, loopWholeTake, next.LengthFrames, rate);
         if (frames is { } f) next.SetLoop(f.From, f.To);
         loop = kept;   // the old take plays its own loop to the return; the new one loops as this says from there on
 
         next.Seek(boundary);
+        swapsAt = boundary;
         v.SwapTo(next, boundary, (int)Frames(SwapFade, rate));
     }
 

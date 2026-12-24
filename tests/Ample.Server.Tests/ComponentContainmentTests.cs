@@ -9,7 +9,6 @@ namespace Ample.Server.Tests;
 public sealed class ComponentContainmentTests : IDisposable
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "ample-comp-" + Guid.NewGuid().ToString("N"));
-    private readonly PhysicalFileSystem fs = new();
 
     public ComponentContainmentTests()
     {
@@ -21,10 +20,9 @@ public sealed class ComponentContainmentTests : IDisposable
 
     public void Dispose()
     {
-        string link = Path.Combine(folder, "outside");
-        if (Directory.Exists(link))
+        foreach (string link in new[] { Path.Combine(folder, "outside"), Path.Combine(folder, "inner") })
         {
-            Directory.Delete(link);   // the junction only, not what it points at
+            if (Directory.Exists(link)) Directory.Delete(link);   // the link only, not what it points at
         }
 
         foreach (string path in new[] { folder, folder + "-x" })
@@ -42,7 +40,7 @@ public sealed class ComponentContainmentTests : IDisposable
     [Fact]
     public void A_file_inside_the_project_is_found()
     {
-        Assert.Equal(Path.Combine(Path.GetFullPath(folder), "inside.amplec"), ComponentsApi.SafeFull(fs, folder, "inside.amplec"));
+        Assert.Equal(Path.Combine(Path.GetFullPath(folder), "inside.amplec"), ComponentsApi.SafeFull(folder, "inside.amplec"));
     }
 
     [Theory]
@@ -56,13 +54,13 @@ public sealed class ComponentContainmentTests : IDisposable
     public void A_path_that_leaves_the_project_or_names_the_private_folder_is_not_resolved(string pattern)
     {
         string target = pattern.Replace("SIBLING", Path.GetFileName(folder) + "-x", StringComparison.Ordinal);
-        Assert.Null(ComponentsApi.SafeFull(fs, folder, target));
+        Assert.Null(ComponentsApi.SafeFull(folder, target));
     }
 
     [Fact]
     public void An_absolute_path_is_not_resolved()
     {
-        Assert.Null(ComponentsApi.SafeFull(fs, folder, Path.Combine(folder + "-x", "secret.amplec")));
+        Assert.Null(ComponentsApi.SafeFull(folder, Path.Combine(folder + "-x", "secret.amplec")));
     }
 
     [Fact]
@@ -74,13 +72,27 @@ public sealed class ComponentContainmentTests : IDisposable
             return;   // no junction on this system: nothing to prove
         }
 
-        Assert.Null(ComponentsApi.SafeFull(fs, folder, "outside/secret.amplec"));
+        Assert.Null(ComponentsApi.SafeFull(folder, "outside/secret.amplec"));
+    }
+
+    [Fact]
+    public void A_link_in_the_project_that_leads_into_the_private_folder_is_not_followed()
+    {
+        // the text of the path names no private folder; only the link does (security finding 144)
+        Directory.CreateDirectory(Path.Combine(folder, ".ample"));
+        File.WriteAllText(Path.Combine(folder, ".ample", "secret.amplec"), "component secret {\n}\n");
+        string link = Path.Combine(folder, "inner");
+        if (OperatingSystem.IsWindows()) Assert.True(Junction.TryCreate(link, Path.Combine(folder, ".ample")));
+        else Directory.CreateSymbolicLink(link, Path.Combine(folder, ".ample"));
+
+        Assert.Null(ComponentsApi.SafeFull(folder, "inner/secret.amplec"));
+        Assert.Null(ComponentsApi.DiskReader(folder)("inner/secret.amplec"));
     }
 
     [Fact]
     public void A_normal_import_is_read_and_a_missing_or_outside_one_reads_as_missing()
     {
-        Func<string, string?> read = ComponentsApi.DiskReader(fs, folder);
+        Func<string, string?> read = ComponentsApi.DiskReader(folder);
         Assert.Equal("component inside {\n}\n", read("inside.amplec"));
         Assert.Null(read("missing.amplec"));
         Assert.Null(read("../" + Path.GetFileName(folder) + "-x/secret.amplec"));
@@ -91,7 +103,7 @@ public sealed class ComponentContainmentTests : IDisposable
     {
         File.WriteAllText(Path.Combine(folder, "atlimit.amplec"), new string('a', (int)ProjectPath.MaxTextBytes));
         File.WriteAllText(Path.Combine(folder, "big.amplec"), new string('a', (int)ProjectPath.MaxTextBytes + 1));
-        Func<string, string?> read = ComponentsApi.DiskReader(fs, folder);
+        Func<string, string?> read = ComponentsApi.DiskReader(folder);
         Assert.Equal((int)ProjectPath.MaxTextBytes, read("atlimit.amplec")!.Length);
         Assert.Null(read("big.amplec"));
     }

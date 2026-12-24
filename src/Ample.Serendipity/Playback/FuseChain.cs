@@ -112,6 +112,12 @@ public sealed record FusePlan(
                 break;
             }
 
+            if (timing.Song is not null && !Ample.Audio.Engine.RenderClock.PlaysLive(node))
+            {
+                why = $"The tempo or the meter of this song changes later, and {at} counts in bars or beats: it plays from its take, which follows the change.";
+                break;
+            }
+
             if (node.Type == "import-amplet")
             {
                 // P8: the imported song plays live through its own plan (Pulse gives the resolver); else, or when it cannot, the take of the whole song plays
@@ -234,18 +240,18 @@ public sealed record FusePlan(
             }
 
             IStreamingEffect? probe = analysed ? null
-                : StreamingEffects.Create(node.Type, reader, rate, 2, timing: timing, keyed: key.Length == 1, output: via, sections: sectioned, host: policy.HostFor(node));
+                : StreamingEffects.Create(node.Type, reader, rate, 2, timing: From(timing, node, doc), keyed: key.Length == 1, output: via, sections: sectioned, host: policy.HostFor(node));
             (probe as IDisposable)?.Dispose();   // made only to ask whether a twin exists: one with a thread of its own (a plugin effect) must not outlive the question
             if (!analysed && probe is null)
             {
                 // W11: an approximate twin where an exact one is too costly, when the policy allows it for this block
                 IStreamingEffect? near = StreamingEffects.Create(
-                    node.Type, reader, rate, 2, timing: timing, keyed: key.Length == 1, approximate: true, output: via, sections: sectioned);
-                near ??= policy.Pulse ? StreamingEffects.PulseApproximation(node.Type, reader, rate, 2, timing) : null;   // Pulse: a windowed real-time algorithm
+                    node.Type, reader, rate, 2, timing: From(timing, node, doc), keyed: key.Length == 1, approximate: true, output: via, sections: sectioned);
+                near ??= policy.Pulse ? StreamingEffects.PulseApproximation(node.Type, reader, rate, 2, From(timing, node, doc)) : null;   // Pulse: a windowed real-time algorithm
                 if (near is null || !policy.Allows(at))
                 {
-                    string? sectionedWhy = StreamingEffects.SectionedReason(node.Type, reader, rate, 2, sectioned, timing);
-                    why = sectionedWhy is not null ? $"{at} {sectionedWhy}" : WhyNot(at, node.Type, reader, near is not null, via, policy.ProjectRoot);
+                    string? sectionedWhy = StreamingEffects.SectionedReason(node.Type, reader, rate, 2, sectioned, From(timing, node, doc));
+                    why = sectionedWhy is not null ? $"{at} {sectionedWhy}" : WhyNot(node, AmpleVersions.Of(doc), reader, near is not null, via, policy.ProjectRoot);
                     break;
                 }
 
@@ -262,7 +268,8 @@ public sealed record FusePlan(
                     break;
                 }
 
-                keys[at] = keyPlan;
+                // the output that the key line names (drums.kick -> key): a source has no block above it to say so, as with the inputs of a mixer
+                keys[at] = keyPlan.Live.Count == 0 ? keyPlan with { SourceOutput = key[0].Output } : keyPlan;
             }
 
             if (sound.Length != 1)
@@ -372,8 +379,9 @@ public sealed record FusePlan(
     // why a block plays from its take (the status line and the Fuse log): the reason of its type (W24, W29, W30), an approximation the policy refused,
     // or a value over time that its twin cannot follow
     private static string WhyNot(
-        string block, string type, Func<string, string> reader, bool refusedApproximation, string? output = null, string? projectRoot = null)
+        BlockNode node, int songVersion, Func<string, string> reader, bool refusedApproximation, string? output = null, string? projectRoot = null)
     {
+        string block = node.Name, type = node.Type;
         if (refusedApproximation) return $"{block} has only an approximate live twin and approximations are off for it: it plays from its take.";
         if (type == "plugin-effect")
         {
@@ -385,7 +393,7 @@ public sealed record FusePlan(
 
             // the plugin is not here (or is not an effect), or it did not start: the words are one function for the desktop, the web page and the server
             string id = reader("plugin").Trim().Trim('"');
-            bool here = Ample.Plugins.Standard.PluginCatalog.Find(id, reader("version").Trim().Trim('"')) is { Kind: "effect" };
+            bool here = Ample.Plugins.Standard.PluginCatalog.Find(node, songVersion) is { Kind: "effect" };
             return $"{block} " + (Ample.Plugins.Standard.PluginEffectLiveRules.Refusal(here, id.Length == 0 ? "of this block" : id, 0, 0, 1)
                 ?? "has no live plugin here (no project folder, or the plugin did not start): it plays from its take.");
         }
@@ -402,6 +410,7 @@ public sealed record FusePlan(
     private static bool OnePlace(AmpleDocument doc, BlockNode node, FromLine[] notes)
     {
         if (node.Parts.Count == 0) return true;
+        if (node.Type == "tracker" && notes.Length == 0) return true;   // its twin plays all its placements itself, on its own time (TrackerPlaces)
         if (node.Parts.Count > 1) return false;
         if (notes.Length == 0) return true;   // drums from their own text: its bars are its own
         if (notes.Length != 1) return false;
@@ -431,15 +440,6 @@ public sealed record FusePlan(
         AmpleDocument doc, SpecData spec, BlockNode mixer, int most, (string Block, string Name, string Value)? draft, int rate, FusePolicy policy, out string why)
     {
         why = string.Empty;
-        // a bus whose gain follows a curve plays its take, whatever its inputs are
-        string busGain = draft is { } d && d.Block == mixer.Name && d.Name == "gain" ? d.Value : mixer.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value ?? string.Empty;
-        if (mixer.Type == "bus" && Ample.Audio.Engine.Automation.Is(busGain.Trim().Trim('"')))
-        {
-            why = $"the gain of {mixer.Name} follows a curve: its take plays.";
-            return null;
-        }
-
-        // a moving fader (a curve, a control) is applied per sample by the build only (MixFader): the mix plays its take
         string Drafted(string name) => draft is { } dd && dd.Block == mixer.Name && dd.Name == name ? dd.Value : mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
         // a join that is off passes its first input on as it is (its take); the others put their inputs one after the other
         if (mixer.Type == "join" && Drafted("enabled").Trim().Trim('"') == "off")
@@ -448,9 +448,23 @@ public sealed record FusePlan(
             return null;
         }
 
-        if (Ample.Audio.Engine.MixFader.Fixed(Drafted("fader"), Drafted("fader-curve")) is null || mixer.Froms.Any(f => !f.Disabled && f.Input == "fader"))
+        // the curves of a mixer, a bus and a send are read per sample by the live sum, as the build reads them (MixMotion); a control is not, and a text the build refuses has no sound
+        string? unread = null;
+        if (mixer.Type is "mixer" or "bus")
         {
-            why = $"the fader of {mixer.Name} moves: its take plays.";
+            _ = Ample.Audio.Streaming.MixMotion.Of(mixer.Type, Drafted, TimingOf(doc, rate), out unread);
+            if (mixer.Froms.Any(f => !f.Disabled && f.Input == "fader")) unread = "a control moves its fader";
+        }
+        else if (mixer.Type == "send")
+        {
+            _ = Ample.Audio.Streaming.SendMotion.Of(Drafted, TimingOf(doc, rate), out unread);
+        }
+
+        // a control that is connected to the level or the pan of one input (from sweep.level -> gain2)
+        if (mixer.Froms.FirstOrDefault(f => !f.Disabled && MixChannels.Names(mixer.Type).Contains(f.Input)) is { } steering) unread = $"a control moves its {steering.Input}";
+        if (unread is not null)
+        {
+            why = $"{mixer.Name}: {unread}. Its take plays.";
             return null;
         }
 
@@ -519,7 +533,26 @@ public sealed record FusePlan(
     public static StreamTiming TimingOf(AmpleDocument doc, int deviceRate)
     {
         (int rate, int samplesPerBar) = Ample.Engine.Engine.BuildEngine.Clock(doc);
-        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
+        SongClock song = Ample.Engine.Engine.BuildEngine.SongClockOf(doc);
+        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true)
+        {
+            TempoMilli = (long)(((doc.Project?.Tempo ?? 92) * 1000) + 0.5),   // as BuildEngine.Clock
+            Song = song.IsConstant ? null : song,
+        };
+    }
+
+    /// <summary>
+    /// The timing of one block of a song whose tempo or meter changes later: its take starts at the bar where the block (or what feeds it) starts, and its curves count
+    /// from there. The same timing in any other song.
+    /// </summary>
+    /// <param name="timing">The timing of the song (<see cref="TimingOf"/>).</param>
+    /// <param name="node">The block.</param>
+    /// <param name="doc">The song.</param>
+    /// <returns>The timing of the block.</returns>
+    public static StreamTiming From(StreamTiming timing, BlockNode node, AmpleDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(timing);
+        return timing.Song is null ? timing : timing with { Song = Ample.Engine.Engine.BuildEngine.SongClockOf(doc, node) };
     }
 
     /// <summary>The parameter reader of a block in a plan, with the dragged value when it is this block's.</summary>

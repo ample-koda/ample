@@ -63,8 +63,9 @@ test('Watch it think builds and explains itself with made text at every level', 
   if (built) await expect.poll(() => page.locator('#lite-output').evaluate((a) => (a as HTMLAudioElement).src)).not.toBe('');
   else {
     await expect(page.locator('#lite-problems')).toContainText('AMP5311');
-    const errors = await page.locator('#lite-problems').evaluate((e) => [...e.textContent!.matchAll(/Error (AMP\d{4})/g)].map((m) => m[1]));
-    expect(errors).toEqual(['AMP5311']);
+    const errors = await page.locator('#lite-problems li.error').allInnerTexts();   // a failed block carries the code of its cause in its text
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.filter((text) => !text.includes('AMP5311'))).toEqual([]);
   }
   if (!(await page.locator('#lite-songlog-pane').isVisible())) await page.click('#lite-tab-songlog');
   const log = page.locator('#lite-songlog');

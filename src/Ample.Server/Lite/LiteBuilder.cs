@@ -77,14 +77,24 @@ public static partial class LiteBuilder
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(limits);
         ArgumentNullException.ThrowIfNull(outputs);
-        LitePolicy.CheckFiles(entry, files, limits);
-        log?.Invoke($"Checked {files.Count} file{(files.Count == 1 ? string.Empty : "s")}: all are allowed.", 0.02);
         Stopwatch clock = Stopwatch.StartNew();
-        LiteWorkspace workspace = LiteWorkspace.Create(libraryHome, files);
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         // a limit of no seconds stops the build at once; a timer of zero seconds only fires a moment later, and a fast build could be done before it
         if (limits.BuildSeconds <= 0) limit.Cancel();
         else limit.CancelAfter(TimeSpan.FromSeconds(limits.BuildSeconds));
+        LiteTrackerAllowance allowance = LiteTrackerAllowance.ForProject();
+        try
+        {
+            // the modules are read here: that work is part of the time of the build
+            LitePolicy.CheckFiles(entry, files, limits, allowance, limit.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Result([], false, [TookTooLong(limits)], null, clock, 0, 0);
+        }
+
+        log?.Invoke($"Checked {files.Count} file{(files.Count == 1 ? string.Empty : "s")}: all are allowed.", 0.02);
+        LiteWorkspace workspace = LiteWorkspace.Create(libraryHome, files);
         List<LiteDiagnostic> found = [];
         List<LiteObservation> events = [];
         Takebank? bank = null;
@@ -98,12 +108,12 @@ public static partial class LiteBuilder
             // the options of this build (the page's choices): the session layer, over the song, never written to a file and never part of the music
             using Ample.Engine.Modules.ModuleService modules = new(workspace.Root, (Ample.Storage.Library.Library?)null) { ObservationSession = observation ?? new Dictionary<string, string>(StringComparer.Ordinal) };
             log?.Invoke($"Reading {entry} and the components it uses.", 0.04);
-            AmpleDocument doc = modules.ParseExpanded(texts[entry], spec);
+            AmpleDocument doc = modules.ParseExpanded(texts[entry], spec, limit.Token);
             log?.Invoke($"Read the song: {doc.Blocks.Count} blocks.", 0.08);
             found.AddRange(doc.Diagnostics.Where(d => d.Severity != Severity.Info || d.Code.StartsWith("AMP", StringComparison.Ordinal)).Take(200).Select(d => Map(d, workspace.Root)));
             events.AddRange(doc.Observations.Take(200).Select(e => Observe(e, workspace.Root)));
             if (doc.Diagnostics.Any(d => d.Severity == Severity.Error)) return Result(events, false, found, null, clock, 0, 0);
-            LitePolicy.CheckSong(texts, doc, spec, limits);
+            LitePolicy.CheckSong(texts, doc, spec, limits, allowance, limit.Token);
             bank = Takebank.Open(fs, time, workspace.Root);
             Takebank? shared = await OpenCache(cache, log, limit.Token).ConfigureAwait(false);
             log?.Invoke("The song passes the Remix rules. Rendering the blocks (2 at a time).", 0.1);
@@ -160,7 +170,7 @@ public static partial class LiteBuilder
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            found.Add(new LiteDiagnostic("AMPL923", "error", 0, 0, $"The build took longer than {limits.BuildSeconds} seconds and was stopped."));
+            found.Add(TookTooLong(limits));
             return Result(events, false, found, null, clock, 0, 0);
         }
         catch (AmpleException ex)
@@ -192,6 +202,8 @@ public static partial class LiteBuilder
             }
         }
     }
+
+    private static LiteDiagnostic TookTooLong(LiteLimits limits) => new("AMPL923", "error", 0, 0, $"The build took longer than {limits.BuildSeconds} seconds and was stopped.");
 
     private static async Task<byte[]> ReadMaster(Takebank bank, string takeId, CancellationToken cancellationToken)
     {

@@ -105,6 +105,149 @@ public static class FloatTake
     }
 
     /// <summary>
+    /// Reads a take as samples times 32768 in double, the scale the float effects work in: each value is the float <see cref="Decode"/> gives, times 32768.0,
+    /// so the result is that of <c>Decode</c> followed by a scaled copy, without the float arrays in between (plan D step 10). A mono take gives the same array twice.
+    /// </summary>
+    /// <param name="wav">The WAV bytes.</param>
+    /// <returns>The channels, whether the take is stereo, and the sample rate.</returns>
+    public static (double[] Left, double[] Right, bool Stereo, int SampleRate) DecodeScaled(byte[] wav)
+    {
+        FloatView view = new(wav);
+        double[] left = new double[view.Frames], right = view.Stereo ? new double[view.Frames] : left;
+        for (int i = 0; i < left.Length; i++)
+        {
+            left[i] = view.Left(i) * 32768.0;
+            if (view.Stereo) right[i] = view.Right(i) * 32768.0;
+        }
+
+        return (left, right, view.Stereo, view.SampleRate);
+    }
+
+    /// <summary>
+    /// Writes channels kept as samples times 32768 (the scale of the float effects) as a float take: each sample is <c>(float)(v / 32768.0)</c>, the same as
+    /// scaling into float arrays and calling <see cref="Encode"/>, without those arrays (plan D step 10).
+    /// </summary>
+    /// <param name="left">The left channel, or the only one.</param>
+    /// <param name="right">The right channel, or null for mono.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <returns>The WAV bytes.</returns>
+    public static byte[] EncodeScaled(double[] left, double[]? right, int sampleRate)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        if (right is not null && right.Length != left.Length) throw new ArgumentException("The two channels differ in length.", nameof(right));
+        byte[] bytes = Header(left.Length, right is not null, sampleRate);
+        for (int i = 0; i < left.Length; i++)
+        {
+            Write(bytes, i, 0, right is not null, (float)(left[i] / 32768.0));
+            if (right is not null) Write(bytes, i, 1, true, (float)(right[i] / 32768.0));
+        }
+
+        return bytes;
+    }
+
+    /// <summary>A float take of the given length with its canonical header and silent samples, to be filled with <see cref="Write"/>.</summary>
+    /// <param name="frames">The frames.</param>
+    /// <param name="stereo">Whether it has two channels.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <returns>The WAV bytes.</returns>
+    public static byte[] Header(int frames, bool stereo, int sampleRate)
+    {
+        short channels = stereo ? (short)2 : (short)1;
+        int dataBytes = checked(frames * channels * sizeof(float));
+        byte[] bytes = new byte[checked(44 + dataBytes)];
+        Encoding.ASCII.GetBytes("RIFF").CopyTo(bytes, 0);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), checked(36 + dataBytes));
+        Encoding.ASCII.GetBytes("WAVEfmt ").CopyTo(bytes, 8);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(16), 16);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(20), FloatFormat);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(22), channels);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(24), sampleRate);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(28), sampleRate * channels * sizeof(float));
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(32), (short)(channels * sizeof(float)));
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(34), 32);
+        Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(40), dataBytes);
+        return bytes;
+    }
+
+    /// <summary>Writes one sample into a float take made by <see cref="Header"/>.</summary>
+    /// <param name="take">The take.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="channel">The channel (0 left, 1 right).</param>
+    /// <param name="stereo">Whether the take has two channels.</param>
+    /// <param name="value">The sample.</param>
+    public static void Write(byte[] take, int frame, int channel, bool stereo, float value) =>
+        BinaryPrimitives.WriteSingleLittleEndian(take.AsSpan(44 + (((frame * (stereo ? 2 : 1)) + channel) * 4)), value);
+
+    /// <summary>Reads one sample back from a float take made by <see cref="Header"/> (a sum built in place).</summary>
+    /// <param name="take">The take.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="channel">The channel (0 left, 1 right).</param>
+    /// <param name="stereo">Whether the take has two channels.</param>
+    /// <returns>The sample.</returns>
+    public static float Read(byte[] take, int frame, int channel, bool stereo) =>
+        BinaryPrimitives.ReadSingleLittleEndian(take.AsSpan(44 + (((frame * (stereo ? 2 : 1)) + channel) * 4)));
+
+    /// <summary>
+    /// A take read where it lies, without a copy of its samples (plan D step 10): <see cref="Left"/> and <see cref="Right"/> give exactly what
+    /// <see cref="Decode"/> gives at that frame (a float take as it is, a mono take the same value on both sides). A 16-bit take is decoded by
+    /// <see cref="Decode"/> once (only float takes are read in place).
+    /// </summary>
+    public readonly struct FloatView
+    {
+        private readonly byte[] wav;
+        private readonly int start;
+        private readonly float[]? left;
+        private readonly float[]? right;
+
+        /// <summary>Initializes a new instance of the <see cref="FloatView"/> struct.</summary>
+        /// <param name="wav">The WAV bytes.</param>
+        public FloatView(byte[] wav)
+        {
+            ArgumentNullException.ThrowIfNull(wav);
+            if (wav.Length < 44 || Encoding.ASCII.GetString(wav, 0, 4) != "RIFF") throw new InvalidDataException("Not a WAV file.");
+            this.wav = wav;
+            SampleRate = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(24));
+            Stereo = BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(22)) == 2;
+            if (Is(wav))
+            {
+                (start, int length) = Data(wav);
+                Frames = length / (4 * (Stereo ? 2 : 1));
+                return;
+            }
+
+            // a 16-bit take is decoded as Decode does it (it is not read in place)
+            (left, right, _, _) = Decode(wav);
+            Frames = left.Length;
+        }
+
+        /// <summary>Gets the frames.</summary>
+        public int Frames { get; }
+
+        /// <summary>Gets a value indicating whether the take has two channels.</summary>
+        public bool Stereo { get; }
+
+        /// <summary>Gets the sample rate.</summary>
+        public int SampleRate { get; }
+
+        /// <summary>The left channel (or the only one) at a frame.</summary>
+        /// <param name="frame">The frame.</param>
+        /// <returns>The sample.</returns>
+        public float Left(int frame) => At(frame, 0);
+
+        /// <summary>The right channel at a frame (the only one of a mono take).</summary>
+        /// <param name="frame">The frame.</param>
+        /// <returns>The sample.</returns>
+        public float Right(int frame) => At(frame, Stereo ? 1 : 0);
+
+        private float At(int frame, int channel)
+        {
+            if (left is not null) return channel == 0 ? left[frame] : right![frame];
+            return BinaryPrimitives.ReadSingleLittleEndian(wav.AsSpan(start + (((frame * (Stereo ? 2 : 1)) + channel) * 4)));
+        }
+    }
+
+    /// <summary>
     /// A take as 16-bit WAV bytes for a reader that only reads 16 bits (a meter, a slice): a 16-bit take is returned as it is, a float take is rounded
     /// with <see cref="Round"/>, the same step every 16-bit block of the build reads.
     /// </summary>

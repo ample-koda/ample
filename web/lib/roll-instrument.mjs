@@ -1,5 +1,5 @@
 const effects = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator', 'strum', 'marbles']);
-const instruments = new Set(['gm', 'synth', 'piano', 'bass', 'sampler', 'guitar', 'delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'mda-piano']);
+const instruments = new Set(['gm', 'synth', 'piano', 'bass', 'sampler', 'guitar', 'delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'opl', 'mda-piano']);
 const disabled = (node) => !node || node.disabledBy || node.flags?.includes('disabled');
 
 /** Every instrument the clip's active MIDI routing reaches (each with the midi effects in front of it, in order): the blocks that can sound this clip. */

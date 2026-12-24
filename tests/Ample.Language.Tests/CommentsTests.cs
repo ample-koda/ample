@@ -106,7 +106,7 @@ public sealed class CommentsTests
         AmpleDocument doc = Parser.Parse(song, Corpus.Spec);
         (int line, int col) = At(song, "shift(");
         string hover = Queries.HoverAt(doc, Corpus.Spec, line, col)!;
-        Assert.Contains("shift(Duration by) -> Notes", hover, StringComparison.Ordinal);
+        Assert.Contains("shift(Duration by, Choice of) -> Notes", hover, StringComparison.Ordinal);
         Assert.Contains("Move every note in time", hover, StringComparison.Ordinal);
         Assert.Contains("- `Duration by` — How far to move the notes in time", hover, StringComparison.Ordinal);
         Assert.Contains("Built in.", hover, StringComparison.Ordinal);

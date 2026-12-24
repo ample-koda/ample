@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Ample.Serendipity.Playback;
+using Ample.Testing;
 
 namespace Ample.Serendipity.Tests;
 
@@ -131,14 +132,12 @@ public sealed class CardMeterTests
         state.Read("verb", FuseChainHost.MeterIn(meters, parts, "verb"), 0);
         state.Read("lead", FuseChainHost.MeterIn(meters, parts, "lead"), 0);   // a plain block without a meter: asked once too
         Assert.Same(meter, FuseChainHost.MeterIn(meters, parts, "verb"));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 1; i <= 100; i++)
+        Assert.Null(AudioThreadBytes.Steady(100, k =>
         {
+            int i = k + 1;
             meter.Spent(1, 512);
             state.Read("verb", FuseChainHost.MeterIn(meters, parts, "verb"), i * 50 * Ms);
             state.Read("lead", FuseChainHost.MeterIn(meters, parts, "lead"), i * 50 * Ms);
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }));
     }
 }

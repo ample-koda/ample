@@ -102,7 +102,7 @@ public sealed partial class MelodyEditorWindow
         notationToggle.Visibility = melody ? Visibility.Visible : Visibility.Collapsed;
         rollScroll.Visibility = melody && !list && !staff ? Visibility.Visible : Visibility.Collapsed;
         notationScroll.Visibility = staff ? Visibility.Visible : Visibility.Collapsed;
-        if (staff) notation.Show(Melody, BeatsPerBar, TotalBeats);
+        if (staff) notation.Show(Melody, ClipGrid, TotalBeats);
         noteList.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
         if (lane is not null)
         {

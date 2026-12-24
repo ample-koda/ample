@@ -199,7 +199,7 @@ public sealed class NoteFlowCacheTests
     public void A_file_the_pipeline_read_is_an_input()
     {
         string song = Header + Clip("a", NotesA) + Pipe("b", "a.notes\n    |> transpose(+3)\n    |> bake s");
-        BakeOutcome outcome = NoteBake.Bake(song, Corpus.Spec, "b", "s", "bakes/b.notes", null, 100_000);
+        BakeOutcome outcome = NoteBake.Bake(song, Corpus.Spec, "b", "s", "bakes/b.notes", new ParseOptions());
         Func<string, string?> written = path => path == "bakes/b.notes" ? outcome.FileContent : null;
         Func<string, string?> edited = path => path == "bakes/b.notes" ? "1:0:1:64:100 1:1:1:65:100 1:2:1:67:100\n" : null;
         Recomputes(c => Run(outcome.Text, c, readFile: written), c => Run(outcome.Text, c, readFile: edited));

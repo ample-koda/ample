@@ -81,7 +81,8 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
     // the version of the GM renderer is part of it: a sequencer plays its gm channels with that renderer, so a new GM sound must build the sequencer again
     // 6: vol and tune of a channel keep their decimals (#1467, #1485), so a sequence written before is a new take once (607-A); 5: a llama channel is read and its seed
     // comes from a stable hash of its name (4: EngineMath)
-    public string Version => "7/gm" + new SampledInstruments.Gm().Version;   // 7: name_vN without _rN is round robin 1, name_rN alone is round robin N
+    // 7: name_vN without _rN is round robin 1, name_rN alone is round robin N; 8: notes, bends and events count in bars of the song's meter from ample 4 on (SequencerMeter)
+    public string Version => "8/gm" + new SampledInstruments.Gm().Version;
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
@@ -105,7 +106,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
 
         SequenceFile seq = SequenceFile.Parse(sequenceText);
         IReadOnlyDictionary<int, string[]> lanes = seq.ParseLanes(Value("lanes"));
-        int spb = r.SamplesPerBar, length = r.BarCount * spb;
+        int length = r.BarCount * r.SamplesPerBar;
         // ample 3: the gain, the pan, the lane sums and the master gain are made in double and written as float takes (no clip); a channel is summed wide, without a clip (see ChannelBuf)
         bool floating = InstrumentOut.Floats("sequencer", r);
         double[] floatL = new double[floating ? length : 0], floatR = new double[floating ? length : 0];
@@ -221,7 +222,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
     {
         // with a plan the channel is only gathered (its hits, its gm notes, its llama notes) for the streaming twin: nothing is mixed here
         ChannelBuf buf = plan is null ? new(length, wide) : ChannelBuf.Collecting(length);
-        int spb = r.SamplesPerBar;
+        SeqClock time = new(r, SequencerMeter.BarOf(r.Block, r.AmpleVersion, r.BaseBeats));
         short[]? drum = channel.Type == "drum" ? Load(r, "sample", channel.Get("sample"), cache) : null;
         short[]? loop = channel.Type == "loop" ? Load(r, "file", channel.Get("file"), cache) : null;
         int loopBars = Math.Max(1, Whole(channel, "bars", 1));
@@ -268,18 +269,33 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
         int rowPpq = int.TryParse(channel.Get("ppq"), NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPpq) && parsedPpq is >= 1 and <= 1_000_000 ? parsedPpq : 1_000_000;
         Dictionary<int, int> tieBar = [];
         // a formula row (= note pipeline) needs the tempo of the song, for lengths in seconds
-        string tempoText = (240.0 * r.SampleRate / r.SamplesPerBar).ToString("0.###", CultureInfo.InvariantCulture);
+        // the bar the notes, bends and controllers count in (SequencerMeter): the song's meter from ample 4 on, four quarters before
+        (long barQuarters, long over) = SequencerMeter.BarOf(r.Block, r.AmpleVersion, r.BaseBeats);
+        double tempo = r.Span is null ? 60.0 * barQuarters / over * r.SampleRate / r.SamplesPerBar : r.BaseTempo;
+        string tempoText = tempo.ToString("0.###", CultureInfo.InvariantCulture);
         List<MidiPerformanceEvent> performance = [];
-        List<(int Start, int Length, int Bend)> bends = [];
+        List<PitchBend.NoteBend> bends = [];
+        // a bent note over a bar line of the pattern is one glide (TiedBends); each piece knows which part of it it plays
+        bool joinsBends = TiedBends.Joins(r.Block, AmpleVersions.OfBlock(r.Block, r.AmpleVersion));
+        Dictionary<StructuredMidiNote, (decimal From, decimal To)> bendParts = new(ReferenceEqualityComparer.Instance);
+        PitchBend.NoteBend BendOf(StructuredMidiNote n, int from, int length) => bendParts.TryGetValue(n, out (decimal From, decimal To) part)
+            ? new PitchBend.NoteBend(from, length, n.Bend, (double)part.From, (double)part.To)
+            : new PitchBend.NoteBend(from, length, n.Bend);
         List<DelayLlama.Note> llamaNotes = [];
         HashSet<int> windowBars = [];
-        for (int ob = 0; ob < r.BarCount; ob++)
+        IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(r.Block);
+        // the swing of a drums block for this channel (SequencerSwing): the odd steps of a row, and the notes on them, come later
+        int swing = SequencerSwing.Of(r.Block.Parameters.LastOrDefault(p => p.Name == SequencerSwing.Word)?.Value, channel.Get(SequencerSwing.Word))
+            ?? throw new AmpleException("AMP5351", $"The channel setting swing={channel.Get(SequencerSwing.Word)} must be a number from 0 to 60.");
+        int Swung(int bar, int step, int steps) => swing == 0 ? 0 : (int)Swing.Offset(time.Step(bar, step + 1, steps) - time.Step(bar, step, steps), step, swing);
+        for (int ob = 0; ob < time.Bars; ob++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int absolute = r.FirstBar + ob;
-            windowBars.Add(absolute);
-            int song = seq.SourceBar(absolute);
-            int barStart = ob * spb;
+            windowBars.Add(r.Span is null ? absolute : 1);
+            int begun = ClipPlaces.SourceBar(places, absolute);   // placements restart: the playlist begins again at every placement
+            if (begun == 0) continue;
+            int song = seq.SourceBar(begun);
             foreach (SeqClip clip in seq.Clips)
             {
                 if (song < clip.At || song >= clip.At + clip.Bars) continue;
@@ -295,17 +311,17 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                     if (grid.Length == 0) continue;
                     if (grid.Any(c => c is not ('x' or 'X' or 'o' or '.') and not (>= '1' and <= '9'))) throw new AmpleException("AMP5380", $"The steps of '{channel.Name}' may only hold x, X, o, the digits 1 to 9 and . (found '{grid}').");
                     // 16 steps a bar; a bar written with 12 (eighth triplets), 24 (sixteenth triplets) or 32 (thirty-second) characters has that many steps instead
-                    int sixteenths = Math.Max(1, (int)Math.Round(4 * r.BeatsPerBar));
-                    int steps = grid.Length is 12 or 24 or 32 ? grid.Length : sixteenths;
+                    int steps = time.Steps(ob, grid.Length is 12 or 24 or 32 ? grid.Length : 0);
                     for (int st2 = 0; st2 < steps; st2++)
                     {
                         int velocity = Velocity(grid[st2 % grid.Length]);
-                        if (velocity > 0) MixSample(buf, drum, barStart + (steps == 16 && sixteenths == 16 ? st2 * (spb / 16) : (int)((long)st2 * spb / steps)), velocity * 3 / 4, int.MaxValue);
+                        if (velocity > 0) MixSample(buf, drum, time.Step(ob, st2, steps) + Swung(ob, st2, steps), velocity * 3 / 4, int.MaxValue);
                     }
                 }
                 else if (loop is not null)
                 {
-                    if (rows.ContainsKey(channel.Name) && k % loopBars == 0) MixSample(buf, loop, barStart, 24576, Math.Min(loopBars, clip.Bars - k) * spb);
+                    if (rows.ContainsKey(channel.Name) && k % loopBars == 0) MixSample(buf, loop, time.BarStart(ob), 24576,
+                        time.BarStart(ob + Math.Min(Math.Min(loopBars, clip.Bars - k), ClipPlaces.Left(places, absolute))) - time.BarStart(ob));
                 }
                 else if (channel.Type == "guitar")
                 {
@@ -314,11 +330,11 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                     if (!guitarRows.TryGetValue(key, out (string[] Strums, string[] Chords) guitarRow)) guitarRows[key] = guitarRow = ParseGuitarRow(channel, pattern, row);
                     string strum = guitarRow.Strums[patternBar % guitarRow.Strums.Length];
                     int[] chord = SampledInstruments.Guitar.Voice(ChordNotes(guitarRow.Chords[patternBar % guitarRow.Chords.Length], channel, pattern), voicing);
-                    int strumSteps = Math.Max(1, (int)Math.Round(4 * r.BeatsPerBar));
+                    int strumSteps = time.Steps(ob, 0);
                     for (int st2 = 0; st2 < strumSteps; st2++)
                     {
                         char c = strum[st2 % strum.Length];
-                        int at = barStart + (strumSteps == 16 ? st2 * (spb / 16) : (int)((long)st2 * spb / strumSteps));
+                        int at = time.Step(ob, st2, strumSteps) + Swung(ob, st2, strumSteps);
                         if (c == 'x') strums.Add((at, [], true, 0, true));
                         else if (SampledInstruments.Guitar.Strokes.TryGetValue(c, out (bool Down, int Velocity) stroke)) strums.Add((at, chord, stroke.Down, stroke.Velocity, false));
                     }
@@ -329,11 +345,18 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                     string key = pattern.Name + "/" + channel.Name + "/" + row;
                     if (!parsed.TryGetValue(key, out IReadOnlyList<StructuredMidiNote>? notes))
                     {
-                        if (!SequenceRows.TryRead(row, rowPpq, tempoText, out notes, out string readError, AmpleVersions.OfBlock(r.Block, r.AmpleVersion)))
+                        if (!SequenceRows.TryRead(row, rowPpq, tempoText, (decimal)barQuarters / over, out notes, out string readError, AmpleVersions.OfBlock(r.Block, r.AmpleVersion)))
                         {
                             throw new AmpleException("AMP5380", $"The notes of '{channel.Name}' in the pattern '{pattern.Name}': {readError}.");
                         }
+
+                        if (swing > 0) notes = [.. notes.Select(n => SequencerSwing.Note(n, swing, barQuarters * NotePipeline.Beat / over))];
                         parsed[key] = notes;
+                        // the bars of a row count in the bar of SequencerMeter; its length is a whole number of millionths, or the last one is off by less than one
+                        if (joinsBends)
+                        {
+                            foreach ((StructuredMidiNote piece, (decimal, decimal) part) in TiedBends.Parts(notes, b => (b - 1) * barQuarters * 1_000_000L / over)) bendParts[piece] = part;
+                        }
                     }
 
                     if (channel.Type == "gm" && rows.GetValueOrDefault(channel.Name + ".events") is { Length: > 0 } eventsRow)
@@ -343,18 +366,21 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                             string[] f = entry.Split(':');
                             if (f.Length != 5 || !int.TryParse(f[0], NumberStyles.None, CultureInfo.InvariantCulture, out int eventBar) || eventBar != patternBar + 1 || !long.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out long eventTick) || f[2] is not ("c" or "p") ||
                                 !int.TryParse(f[3], NumberStyles.None, CultureInfo.InvariantCulture, out int data1) || !int.TryParse(f[4], NumberStyles.None, CultureInfo.InvariantCulture, out int data2)) continue;
-                            performance.Add(new MidiPerformanceEvent(checked((int)((long)ob * spb + eventTick * spb / (4L * rowPpq))), f[2] == "c" ? SmfEventKind.ControlChange : SmfEventKind.PitchBend, -1, data1, data2));
+                            int eventAt = time.Tick(ob, eventTick, rowPpq);
+                            SmfEventKind kind = f[2] == "c" ? SmfEventKind.ControlChange : SmfEventKind.PitchBend;
+                            performance.Add(new MidiPerformanceEvent(eventAt, kind, -1, data1, data2));
                         }
                     }
 
-                    foreach (StructuredMidiNote n in notes.Where(n => n.Bar == patternBar + 1))
+                    // (a note past the bar line of a shorter bar is cut off with the rest of the pattern)
+                    foreach (StructuredMidiNote n in notes.Where(n => n.Bar == patternBar + 1 && time.Has(ob, n.BeatMicrobeats)))
                     {
                         if (channel.Type == "llama")
                         {
                             // a Delay Llama channel: the notes are sung together at the end (one voice, with glide between notes that touch)
-                            int llamaStart = barStart + (int)((long)n.BeatMicrobeats * spb / 4_000_000);
-                            llamaNotes.Add(new DelayLlama.Note(llamaStart, Math.Max(1, (int)((long)n.LengthMicrobeats * spb / 4_000_000)), Math.Clamp(n.Pitch + shift, 0, 127), n.Velocity, n.Fine));
-                            if (n.Bend != 0) bends.Add((llamaStart, Math.Max(1, (int)((long)n.LengthMicrobeats * spb / 4_000_000)), n.Bend));
+                            (int llamaStart, int llamaLength) = time.Note(ob, n.BeatMicrobeats, n.LengthMicrobeats);
+                            llamaNotes.Add(new DelayLlama.Note(llamaStart, Math.Max(1, llamaLength), Math.Clamp(n.Pitch + shift, 0, 127), n.Velocity, n.Fine));
+                            if (n.Bend != 0) bends.Add(BendOf(n, llamaStart, Math.Max(1, llamaLength)));
                             continue;
                         }
 
@@ -362,7 +388,9 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                         {
                             // a note of the General MIDI drum channel (10) is a hit of the soundfont's drum kit; the others sound with the program and bank of the channel. Pan and fine tune of the note go along.
                             Dictionary<string, object> item = new() { ["bar"] = absolute, ["beat"] = n.BeatMicrobeats / 1_000_000m, ["beats"] = n.LengthMicrobeats / 1_000_000m, ["pitch"] = n.Pitch, ["velocity"] = n.Velocity };
-                            if (n.TicksPerQuarter != 1_000_000) { item["tick"] = n.BeatTicks; item["ticks"] = n.LengthTicks; item["ppq"] = n.TicksPerQuarter; }
+                            (int gmStart, int gmLength) = time.Note(ob, n.BeatMicrobeats, n.LengthMicrobeats);
+                            if (r.Span is not null) time.OnSpan(item, gmStart, gmLength);
+                            else if (n.TicksPerQuarter != 1_000_000) { item["tick"] = n.BeatTicks; item["ticks"] = n.LengthTicks; item["ppq"] = n.TicksPerQuarter; }
                             if (n.TieId >= 0)
                             {
                                 // the piece after the first one of a note cut at a bar line goes on with it (it is not struck again)
@@ -372,14 +400,14 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
 
                             if (n.Pan != 0) item["pan"] = n.Pan;
                             if (n.Fine != 0) item["fine"] = n.Fine;
-                            if (n.Bend != 0) bends.Add((barStart + (int)((long)n.BeatMicrobeats * spb / 4_000_000), Math.Max(1, (int)((long)n.LengthMicrobeats * spb / 4_000_000)), n.Bend));
+                            if (n.Bend != 0) bends.Add(BendOf(n, gmStart, Math.Max(1, gmLength)));
                             (n.Channel == 9 ? gmDrumNotes : gmNotes).Add(item);
                             continue;
                         }
 
-                        int start = barStart + (int)((long)n.BeatMicrobeats * spb / 4_000_000);
-                        int noteLength = Math.Max(r.SampleRate / 100, (int)((long)n.LengthMicrobeats * spb / 4_000_000));
-                        if (n.Bend != 0) bends.Add((start, noteLength, n.Bend));
+                        (int start, int noteLength) = time.Note(ob, n.BeatMicrobeats, n.LengthMicrobeats);
+                        noteLength = Math.Max(r.SampleRate / 100, noteLength);
+                        if (n.Bend != 0) bends.Add(BendOf(n, start, noteLength));
                         int midi = Math.Clamp(n.Pitch + shift, 0, 127);
                         if (instrument is not null) PlaySet(buf, instrument, shifted, midi, n.Velocity, counter++, start, noteLength, r.SampleRate);
                         else PlayTone(buf, wave, midi, n.Velocity, start, noteLength, r.SampleRate);
@@ -419,7 +447,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
     }
 
     // a Delay Llama channel: its settings are the words of the channel (vowel=30 voice=60 glide=120 unison=3 echo=20 ...); the bend of its notes is sung natively
-    private static ChannelBuf SingLlama(RenderRequest r, SeqChannel channel, List<DelayLlama.Note> notes, List<(int Start, int Length, int Bend)> bends, int length, bool wide,
+    private static ChannelBuf SingLlama(RenderRequest r, SeqChannel channel, List<DelayLlama.Note> notes, List<PitchBend.NoteBend> bends, int length, bool wide,
         CancellationToken cancellationToken)
     {
         DelayLlama.Settings settings = LlamaSettingsOf(r, channel, length);
@@ -444,14 +472,11 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
     }
 
     // the bend of the notes of a llama channel in semitones at every sample, or null when nothing bends
-    private static double[]? BendCurve(List<(int Start, int Length, int Bend)> bends, int length)
+    private static double[]? BendCurve(List<PitchBend.NoteBend> bends, int length)
     {
         if (bends.Count == 0) return null;
         double[] bend = new double[length];
-        foreach ((int start, int span, int cents) in bends)
-        {
-            for (int i = Math.Max(0, start); i < Math.Min(length, start + span); i++) bend[i] += cents / 100.0 * (i - start) / Math.Max(1, span);
-        }
+        foreach (PitchBend.NoteBend one in bends) one.AddTo(bend);
 
         return bend;
     }
@@ -506,7 +531,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
 
 
     // the gm block a channel's notes are played by (the soundfont, program and bank of the channel)
-    internal static BlockNode GmBlockOf(SeqChannel channel, bool drum)
+    internal static BlockNode GmBlockOf(SeqChannel channel, bool drum, BlockNode sequencer)
     {
         BlockNode block = new() { Type = "gm", Name = channel.Name };
         void Add(string name, string value) => block.Parameters.Add(new Parameter(name, value, 0));
@@ -516,6 +541,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
         if (drum) Add("channel", "9");   // the renderer takes channel 10 with bank 0 as the drum kit (bank 128)
         Add("gain", "0");
         Add("limiter", "soft");
+        if (SequencerMeter.GmLegacy(sequencer)) Add("meter", MidiMeter.Legacy);   // a migrated sequence of ample 1 or 2: four quarters in every bar here too
         return block;
     }
 
@@ -527,7 +553,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
     private static void PlayGm(ChannelBuf buf, RenderRequest r, SeqChannel channel, List<object> notes, HashSet<int> windowBars, bool drum, bool mix,
         List<MidiPerformanceEvent> performance, CancellationToken cancellationToken)
     {
-        BlockNode block = GmBlockOf(channel, drum);
+        BlockNode block = GmBlockOf(channel, drum, r.Block);
         byte[] json = GmNotesJson(notes, performance);
         // the General MIDI render is exact: the same notes, soundfont, program, bank and timing always give the same audio, so a channel that did not change is not rendered again
         // the cache holds the whole gm take (both sides), so the right pass of a stereo sequencer (SampledInstruments.Stereo) reads the take the left
@@ -696,8 +722,10 @@ internal static class GmChannelCache
         Put(FileHashCache.Sha256Hex(path));
         Put(channel.Get("program", "0"));
         Put(channel.Get("bank", "0"));
+        Put(SequencerMeter.GmLegacy(r.Block) ? MidiMeter.Legacy : string.Empty);
         Put(r.SampleRate.ToString(CultureInfo.InvariantCulture));
         Put(r.SamplesPerBar.ToString(CultureInfo.InvariantCulture));
+        if (r.Span is not null) Put(r.BeatsPerBar.ToString(CultureInfo.InvariantCulture));   // the whole block is one bar there, of this many beats
         Put(r.FirstBar.ToString(CultureInfo.InvariantCulture));
         Put(r.BarCount.ToString(CultureInfo.InvariantCulture));
         Put(length.ToString(CultureInfo.InvariantCulture));

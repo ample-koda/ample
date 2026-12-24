@@ -177,6 +177,7 @@ public sealed class SequencerTwinTests
 
     [Theory]
     [MemberData(nameof(Songs))]
+    [Trait("Speed", "Slow")]
     public async Task In_ample_2_the_mix_and_the_lanes_are_the_16_bit_takes_bit_for_bit(string name, string seq, bool stereoLoop, bool panned)
     {
         using EngineRig rig = await RigAsync(seq, stereoLoop, panned);
@@ -188,6 +189,7 @@ public sealed class SequencerTwinTests
 
     [Theory]
     [MemberData(nameof(Songs))]
+    [Trait("Speed", "Slow")]
     public async Task In_ample_3_the_twin_gives_the_floats_of_the_float_takes(string name, string seq, bool stereoLoop, bool panned)
     {
         using EngineRig rig = await RigAsync(seq, stereoLoop, panned);
@@ -200,6 +202,7 @@ public sealed class SequencerTwinTests
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
+    [Trait("Speed", "Slow")]
     public async Task A_channel_whose_notes_bend_is_played_as_the_channel_Build_makes(int ample)
     {
         string seq = Seq(string.Empty, string.Empty).Replace("  lead 1:0:1:60:100 ", "  lead 1:0:1:60:100;bend=300 ", StringComparison.Ordinal);
@@ -291,6 +294,7 @@ public sealed class SequencerTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_planner_plays_the_main_output_and_two_lanes_from_the_twin_with_no_take()
     {
         using EngineRig rig = await RigAsync(Seq(Llama, LlamaRows), false, true);

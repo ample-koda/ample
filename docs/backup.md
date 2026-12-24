@@ -1,4 +1,4 @@
-> Status: the backup store, the archive (export and import), restore, prune, the CLI and API, and encrypted backups are built; the backup screens are not (see "As built" at the end). The rest of this page is the design the feature started from (profiles, release bundles); where the built version differs, "As built" says so.
+> Status: the backup store, the archive (export and import), restore, prune, the CLI and API, encrypted backups and the backup screens of the web Studio and Serendipity are built (see "As built" at the end). The rest of this page is the design the feature started from (profiles, release bundles); where the built version differs, "As built" says so.
 
 # Backup and restore
 
@@ -96,7 +96,7 @@ Caches and temp files, logs, big models (hash only), drivers and system files (r
 - **Verify** rehashes every stored file (missing and damaged ones are listed) and, when clean, records the backup as the last good one. **Restore** copies each file through a hash check and refuses damaged data; it goes into a new folder (AMP5301 if it is not empty).
 - **Prune** (`--keep N`, `--daily D`) is a dangerous act with a dry run; the newest backup and the last good one are always kept; files that no kept backup uses are removed.
 - **In-place restore** is a dangerous act: files are replaced or added, files that are not in the backup are moved to `.ample/tmp/restore-trash-*` (never deleted), the history comes back as it was. Close other programs that use the project first.
-- **Before dangerous acts:** `ample backup policy --target <folder> --auto on` (or `/api/backup/policy`) makes a backup before every dangerous act the server runs; a failing backup stops the act (AMP5305). The dry run of every act can tell how old the last backup is (`BackupPolicy.Suggestion`).
+- **Before dangerous acts:** `ample backup policy --target <folder> --auto on` (or `/api/backup/policy`) makes a backup before every dangerous act the server runs; a failing backup stops the act (AMP5305). The dry run of every act can tell how old the last backup is (`BackupPolicy.Suggestion`). In Serendipity the automatic backup only goes into the folder that was chosen on this computer, see [History management](history-management.md), section 16.
 
 ### The archive (export and import)
 One zip file (any zip tool reads it): `manifest.json` and `files/<path>`. The manifest is `{ "format": 1, "tool": "ample", "projectId", "projectName", "created", "includesTakes", "entries": [ { "path", "hash": "sha256:...", "size" } ] }`. `ample import` checks every hash while extracting into a new folder (AMP5302, and nothing is left behind), refuses a folder that is not empty, rejects paths that leave the folder, and with `--new-id` gives the project a new id (the default keeps the id). Secrets and locks are never exported.
@@ -105,7 +105,7 @@ One zip file (any zip tool reads it): `manifest.json` and `files/<path>`. The ma
 A project of 40 MB of audio and a few small files: create 209 ms (191 MB/s), verify 193 ms, restore 208 ms.
 
 ### Not built (and where)
-Backup profiles (minimal, standard, complete) and the checklist of what to include (only takes in or out), secrets bundles, release bundles and the git mirror, remote targets, scheduled backups (only "before a dangerous act"), point-in-time restore from AMPLE Redux pre-images, `RESTORE.md` inside the backup, and the backup screens.
+Backup profiles (minimal, standard, complete) and the checklist of what to include (only takes in or out), secrets bundles, release bundles and the git mirror, remote targets, scheduled backups (only "before a dangerous act"), point-in-time restore from AMPLE Redux pre-images, and `RESTORE.md` inside the backup.
 
 ## Encrypted projects (as built)
 When a project is encrypted ([Security](security.md)), every object a backup stores is sealed (AES-256-GCM, frames of 1 MiB) and the backup folder gets a copy of the wrapped key as `encryption.json` (never the passphrase); verify and restore open the objects with the passphrase from `AMPLE_PASSPHRASE`. A folder that holds the key of one project refuses another project's key (AMP5314). Exports stay plain zip files; only their black-box segments stay sealed. Backups never contain the vault (`vault.json` lives in the library folder, outside every project).

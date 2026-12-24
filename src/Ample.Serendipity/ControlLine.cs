@@ -4,7 +4,7 @@ using Ample.Audio.Engine;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The curve of a control take as a lane of the arrangement draws it (plan task C1, web control-lane.js): the bar it starts on, its unit, the values and how many values
+/// The curve of a control take as a lane of the arrangement draws it (plan task C1, web/lib/control-choices.mjs): the bar it starts on, its unit, the values and how many values
 /// make a second. The points are made for the visible part only, one per pixel column, so drawing costs the width of the view and never the length of the song.
 /// </summary>
 /// <param name="FirstBar">The bar the curve starts on (1-based).</param>
@@ -35,7 +35,16 @@ public sealed record ControlLine(int FirstBar, string? Unit, int[] Values, doubl
     public double? ValueAt(double seconds, double secondsPerBar)
     {
         if (Values.Length == 0 || Rate <= 0 || secondsPerBar <= 0) return null;
-        int index = (int)Math.Floor((seconds - ((FirstBar - 1) * secondsPerBar)) * Rate);
+        return ValueInCurve(seconds - ((FirstBar - 1) * secondsPerBar));
+    }
+
+    /// <summary>Gets the value at a time of the curve itself, or null outside it.</summary>
+    /// <param name="seconds">The seconds from the first bar of the curve.</param>
+    /// <returns>The value.</returns>
+    public double? ValueInCurve(double seconds)
+    {
+        if (Values.Length == 0 || Rate <= 0) return null;
+        int index = (int)Math.Floor(seconds * Rate);
         return index < 0 || index >= Values.Length ? null : Values[index] / 1000.0;
     }
 
@@ -63,13 +72,34 @@ public sealed record ControlLine(int FirstBar, string? Unit, int[] Values, doubl
         double start = barOneX + ((FirstBar - 1) * barWidth);
         double pxPerValue = barWidth / secondsPerBar / Rate;
         double end = start + ((Values.Length - 1) * pxPerValue);
+        return Points(x => (x - start) / pxPerValue, start, end, left, right, top, height);
+    }
+
+    /// <summary>Makes the points of the line in a song with later tempos or meters: every column reads the value that sounds at its place.</summary>
+    /// <param name="axis">The bars of the song.</param>
+    /// <param name="barX">The x of a bar, from 0.</param>
+    /// <param name="barAt">The bar, from 0, at an x.</param>
+    /// <param name="left">The left edge of what is visible.</param>
+    /// <param name="right">The right edge of what is visible.</param>
+    /// <param name="top">The top of the lane.</param>
+    /// <param name="height">The height of the lane.</param>
+    /// <returns>The points, left to right (empty when the curve is not in view).</returns>
+    public IReadOnlyList<Point> Points(BarAxis axis, Func<double, double> barX, Func<double, double> barAt, double left, double right, double top, double height)
+    {
+        if (Values.Length == 0 || Rate <= 0) return [];
+        double origin = axis.SecondsAt(FirstBar - 1), end = barX(axis.BarAtSeconds(origin + ((Values.Length - 1) / Rate)));
+        return Points(x => (axis.SecondsAt(barAt(x)) - origin) * Rate, barX(FirstBar - 1), end, left, right, top, height);
+    }
+
+    private List<Point> Points(Func<double, double> valueAt, double start, double end, double left, double right, double top, double height)
+    {
         double from = Math.Max(left, start), to = Math.Min(right, end);
         if (to < from) return [];
         (double low, double high) = Range();
         List<Point> points = [];
         for (double x = from; ; x = Math.Min(to, Math.Floor(x) + 1))
         {
-            int i = Math.Clamp((int)Math.Round((x - start) / pxPerValue), 0, Values.Length - 1);
+            int i = Math.Clamp((int)Math.Round(valueAt(x)), 0, Values.Length - 1);
             double y = top + height - 2 - ((Values[i] - low) / (high - low) * (height - 4));
             points.Add(new Point(x, Math.Clamp(y, top, top + height)));
             if (x >= to) break;

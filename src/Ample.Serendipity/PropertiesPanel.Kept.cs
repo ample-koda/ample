@@ -65,13 +65,14 @@ public sealed partial class PropertiesPanel
             }
 
             SpecData spec = song.Spec ?? panel.specData!;
-            if (Sidechain.Has(found))
+            if (KeyEdits.Has(found))
             {
-                key.Append("sidechain ").Append(Sidechain.Current(song, node.Name)).Append(':');
-                foreach ((string block, string output) in Sidechain.Candidates(song, spec, node.Name)) key.Append(block).Append('.').Append(output).Append(',');
+                key.Append("sidechain ").Append(KeyEdits.Current(song, node.Name)).Append(':');
+                foreach ((string block, string output) in KeyEdits.Candidates(song, spec, node.Name)) key.Append(block).Append('.').Append(output).Append(',');
                 key.Append('\n');
             }
 
+            if (HasTrack(found)) key.Append("track ").Append(TrackKey(song, spec, node.Name)).Append('\n');
             object? peaks = null;
             if (EffectPanels.Has(node.Type))
             {

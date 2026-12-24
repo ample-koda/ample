@@ -3,6 +3,7 @@ using System.IO;
 using Ample.Audio.Streaming;
 using Ample.Language;
 using Ample.Serendipity.Playback;
+using Ample.Testing;
 using NAudio.Wave;
 
 namespace Ample.Serendipity.Tests;
@@ -102,23 +103,21 @@ public sealed class FuseAheadTests
                 if (i == 120) FuseBranch.MarkHot(ahead.Branches(), ["hall"]);   // Z106: a hot ring before the measured windows
             }
 
-            long[] windows = new long[5];
+            string?[] windows = new string?[5];
             for (int w = 0; w < windows.Length; w++)
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 0; i < 100; i++)
+                int window = w;
+                windows[w] = AudioThreadBytes.Steady(100, i =>
                 {
                     Array.Clear(buffer);
                     ahead.Render(buffer, 480);   // empty rings now and then (no wait between buffers): silence, never an allocation
-                    if (i == 50) ahead.SeekTo(12000 * (w + 1));   // a seek on the audio thread: the workers move the branches
-                    if (i == 70) hot.SetHot(w % 2 == 0);   // Z106: the hot set changes while it plays (any thread may say so)
-                }
-
-                windows[w] = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (i == 50) ahead.SeekTo(12000 * (window + 1));   // a seek on the audio thread: the workers move the branches
+                    if (i == 70) hot.SetHot(window % 2 == 0);   // Z106: the hot set changes while it plays (any thread may say so)
+                });
             }
 
-            Assert.True(windows[^1] == 0, "allocated per window: " + string.Join(", ", windows));
-            Assert.True(windows.Count(x => x > 0) <= 1, "allocated per window: " + string.Join(", ", windows));
+            Assert.True(windows[^1] is null, "allocated per window: " + string.Join(", ", windows));
+            Assert.True(windows.Count(x => x is not null) <= 1, "allocated per window: " + string.Join(", ", windows));
         }
         finally
         {

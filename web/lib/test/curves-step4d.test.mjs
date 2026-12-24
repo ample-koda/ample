@@ -52,7 +52,7 @@ test('the gain table is the one of the templates', () => {
 
 test('sequencer: a gain curve fades the channels in, a flat curve is the fixed gain', async () => {
   const note = { bar: 1, beat: 0, beats: 8, pitch: 60, velocity: 60, beatMicro: 0, lengthMicro: 8_000_000 };
-  const plan = { lanes: [], channels: [{ channel: { name: 'a', type: 'notes', settings: {} }, notes: [note], lanes: [] }] };
+  const plan = { lanes: [], barMicro: 4_000_000, channels: [{ channel: { name: 'a', type: 'notes', settings: {} }, notes: [note], lanes: [] }] };
   const signal = new AbortController().signal;
   const curved = (await renderSequenceChannels(plan, { gain: 'auto(1:-30, 3:0)' }, rate, 1, 2, bar, signal)).mix.channels[0];
   assert.ok(energy(curved, 100, 2000) < 0.01 * energy(curved, 4 * rate - 2100 - rate / 20, 2000));

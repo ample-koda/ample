@@ -75,14 +75,9 @@ public sealed partial class AssistantTools
         if (!response.IsSuccessStatusCode) throw new ArgumentException($"The server answered {(int)response.StatusCode}.");
         using CancellationTokenSource slow = new(TimeSpan.FromMinutes(5));
         await using Stream source = await response.Content.ReadAsStreamAsync(slow.Token).ConfigureAwait(false);
-        await using FileStream file = File.Create(target);
-        byte[] chunk = new byte[81920];
-        long total = 0;
-        int read;
-        while ((read = await source.ReadAsync(chunk, slow.Token).ConfigureAwait(false)) > 0)
+        if (!await Ample.Plugins.Package.LimitedDownload.ToFileAsync(source, target, limit, slow.Token).ConfigureAwait(false))
         {
-            if ((total += read) > limit) throw new ArgumentException($"It is larger than {limit / 1_000_000} MB.");
-            await file.WriteAsync(chunk.AsMemory(0, read), slow.Token).ConfigureAwait(false);
+            throw new ArgumentException($"It is larger than {limit / 1_000_000} MB.");
         }
     }
 }

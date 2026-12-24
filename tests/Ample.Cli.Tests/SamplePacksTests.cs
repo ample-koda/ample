@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Ample.Engine.Library;
 
 namespace Ample.Cli.Tests;
 

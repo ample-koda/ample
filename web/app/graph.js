@@ -3,6 +3,7 @@
 
 import { autoLayout } from './geometry.js';
 import { tieGroups } from '../lib/midi-events.js';
+import { hasVoiceOptions } from '../lib/drum-grid.mjs';
 
 // a block pinned at 1.0 sounds as version 1.0 (server: Envelopes and Rounding); a written envelope or rounding line wins
 const OLD_LINE = { compressor: 'envelope', gate: 'envelope', deesser: 'envelope', reverb: 'rounding' };
@@ -55,6 +56,7 @@ export function flatGraph(doc, templates) {
       plugin: t ? t.plugin : null,
       params: withEnvelope(b, Object.fromEntries(b.parameters.map((q) => [q.name, q.value]))),
       hasSections: Array.isArray(b.sections) && b.sections.length > 0,   // a synth 2.0: the browser preview of the 1.x synth is not its sound
+      hasVoiceOptions: hasVoiceOptions(b.type, b.sections),   // new-note, sustain-loop, tuning and the like: the block reads as ample 4
       ampleVersion: b.ampleVersion ?? null,   // a block written in a module or component file: that file's ample version
       saturationModel: b.saturationModel ?? null,   // a distortion's saturation model (DistortionVersions.ModelOf): the 2 -> 3 step leaves it as it is
       flags: b.flags,
@@ -222,43 +224,23 @@ export function containerView(flat, groups, cid = 'root') {
   const g = groups[cid];
   if (!g) return { nodes: [], links: [] };
   const members = flat.nodes.filter((n) => g.members.includes(n.id));
-  const minX = Math.min(...members.map((n) => n.x), 0), maxX = Math.max(...members.map((n) => n.x), 0), minY = Math.min(...members.map((n) => n.y), 0);
+  // the cards of the inputs and outputs stand a card's width (220) and 40 beside the members, wherever on the board those are
+  const edge = (pick, axis) => (members.length ? pick(...members.map((n) => n[axis])) : 0);
+  const minX = edge(Math.min, 'x'), maxX = edge(Math.max, 'x'), minY = edge(Math.min, 'y'), beside = 260;
   const P = ports.get(cid);
+  const proxy = (id, title, x, more) => ({
+    id, proxy: true, groupId: cid, flags: [], title, x: g.proxyPos?.[id]?.x ?? x, y: g.proxyPos?.[id]?.y ?? minY, ins: [], outs: [], ...more,
+  });
+  const named = (side) => P[side].map((p) => [labelOf(g, p, side), p.type]);
+  const keys = (side) => P[side].map((p) => p.key), bound = (side) => P[side].map((p) => p.bound || null);
   return {
     nodes: [
-      { id: 'in', proxy: true, groupId: cid, flags: [], title: 'inputs', x: g.proxyPos?.in?.x ?? minX - 240, y: g.proxyPos?.in?.y ?? minY, ins: [], outs: P.ins.map((p) => [labelOf(g, p, 'ins'), p.type]), inKeys: P.ins.map((p) => p.key), bound: P.ins.map((p) => p.bound || null) },
-      { id: 'out', proxy: true, groupId: cid, flags: [], title: 'outputs', x: g.proxyPos?.out?.x ?? maxX + 240, y: g.proxyPos?.out?.y ?? minY, ins: P.outs.map((p) => [labelOf(g, p, 'outs'), p.type]), outs: [], outKeys: P.outs.map((p) => p.key), bound: P.outs.map((p) => p.bound || null) },
+      proxy('in', 'inputs', minX - beside, { outs: named('ins'), inKeys: keys('ins'), bound: bound('ins') }),
+      proxy('out', 'outputs', maxX + beside, { ins: named('outs'), outKeys: keys('outs'), bound: bound('outs') }),
       ...members,
     ],
     links: P.inner,
   };
-}
-
-let counter = 1;
-
-/** Makes a group of the given blocks (all at the top level). Returns the new groups map, or an error text. */
-export function groupBlocks(flat, groups, ids) {
-  const taken = new Set(Object.values(groups).flatMap((g) => g.members));
-  const members = flat.nodes.filter((n) => ids.includes(n.id) && !taken.has(n.id));
-  if (members.length < 2) return { error: 'Select two or more blocks that are not in a group yet.' };
-  while (groups[`group-${counter}`]) counter++;
-  const id = `group-${counter}`;
-  const g = {
-    id,
-    title: `Group ${counter}`,
-    members: members.map((n) => n.id),
-    expanded: true,
-    x: Math.round((Math.min(...members.map((n) => n.x)) + Math.max(...members.map((n) => n.x))) / 2),
-    y: Math.round((Math.min(...members.map((n) => n.y)) + Math.max(...members.map((n) => n.y))) / 2),
-  };
-  counter++;
-  return { groups: { ...groups, [id]: g }, id };
-}
-
-export function ungroup(groups, id) {
-  const rest = { ...groups };
-  delete rest[id];
-  return rest;
 }
 
 /** Drops members that no longer exist (a block was deleted or renamed in the source) and groups with fewer than two members. */

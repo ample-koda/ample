@@ -20,10 +20,9 @@ internal sealed class GranularRenderer : ExtraEffect
     /// <inheritdoc />
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
-        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
-        (double[] l, double[] rr) = Grains(r, [.. left.Select(v => v * 32768.0)], [.. right.Select(v => v * 32768.0)], rate, stereo, cancellationToken);
-        float[] fl = [.. l.Select(v => (float)(v / 32768.0))];
-        return Out(EncodeFloat(fl, stereo ? [.. rr.Select(v => (float)(v / 32768.0))] : fl, rate, stereo));
+        (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
+        (double[] l, double[] rr) = Grains(r, left, right, rate, stereo, cancellationToken);
+        return Out(EncodeScaled(l, rr, rate, stereo));
     }
 
     // the grains in double at the 16-bit scale; the 16-bit path rounds the result, the float path does not

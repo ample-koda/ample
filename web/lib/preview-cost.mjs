@@ -26,6 +26,7 @@ export const COSTS = {
   sampler2: { plain: 0.004, shaped: 0.016, sampleSeconds: 1 },
   llama: { unisonVoice: 0.041 },
   guitar: { string: 0.0005, strings: 6 },
+  tracker: { channel: 0.0012, base: 0.003 },
 };
 
 /** The text of a fallback for its cost. */
@@ -86,4 +87,9 @@ export function llamaCost(params, rate, firstBar, bars, samplesPerBar) {
 /** Guitar: at most every string from bar 1 to the end of the range (the worker starts later when nothing rings into the range). */
 export function guitarCost(rate, firstBar, bars, samplesPerBar) {
   return (firstBar - 1 + bars) * samplesPerBar / rate * COSTS.guitar.strings * COSTS.guitar.string * COSTS.margin;
+}
+
+/** A tracker: one voice for every channel over the part that is played (what stands before a range is played without output, and costs the same). */
+export function trackerCost(channels, rate, frames) {
+  return frames / rate * (COSTS.tracker.base + COSTS.tracker.channel * Math.max(1, channels)) * COSTS.margin;
 }

@@ -58,6 +58,15 @@ export function initHelpMenu() {
   button.parentElement.addEventListener('keydown', (event) => { if (event.key === 'Escape') { close(); button.focus(); } });
   menu.addEventListener('click', (event) => { if (event.target.closest('[role="menuitem"]')) close(); });   // the switch for text selection stays open: it shows its state
   $('#btn-about').onclick = () => { showAbout(); };
+  for (const [text, title, open] of [
+    ['Doctor…', 'The health of the open song and its project', () => import('./doctor.js').then((m) => m.openDoctor())],
+    ['Analyse the sound…', 'Key, tempo, loudness and spectrum of the built song', () => import('./analysis.js').then((m) => m.openAnalysis())],
+  ]) {
+    const item = el('button', { type: 'button', textContent: text, title });
+    item.setAttribute('role', 'menuitem');
+    menu.append(item);
+    item.onclick = open;
+  }
   const zoom = el('button', { type: 'button', textContent: 'Board zoom…', title: 'How far the board of blocks zooms out and in' });
   zoom.setAttribute('role', 'menuitem');
   menu.append(zoom);

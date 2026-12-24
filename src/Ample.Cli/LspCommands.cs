@@ -21,14 +21,43 @@ internal static class LspCommands
             Ample.Language.SpecData specData = spec.LoadSpecData();
             using StdioChannel channel = new(Console.OpenStandardInput(), Console.OpenStandardOutput());
             if (p.GetValue(project) is not string projectRoot) return await new LspServer(specData, p.GetValue(helpBase) ?? "/help").RunAsync(channel, t);
-            using ModuleService modules = ModuleService.WithUserLibrary(Path.GetFullPath(projectRoot), new SystemClock());
-            LspServer server = new(specData, p.GetValue(helpBase) ?? "/help",
-                components: text => modules.ComponentsForEditors(text, specData), observationProject: () => modules.ProjectLayerInput,
-                projectCapabilities: () => modules.ProjectCapabilities, projectExperimental: () => modules.ProjectExperimental,
-                projectStrict: () => modules.ProjectStrict,
-                projectFiles: ProjectFiles.For(Path.GetFullPath(projectRoot)));
+            string folder = Path.GetFullPath(projectRoot);
+            using UserLibrary library = new();
+            LspServer server = new(
+                specData,
+                p.GetValue(helpBase) ?? "/help",
+                parseOptions: EditorOptions(folder, specData, library.Get),
+                projectFiles: ProjectFiles.For(folder),
+                trackers: Ample.Server.TrackerEditors.For(folder, specData));
             return await server.RunAsync(channel, t);
         });
         return [lsp];
+    }
+
+    /// <summary>The options of every parse of the language server: those of the project's editor, with its settings as project.json has them at that moment.</summary>
+    /// <param name="folder">The project folder.</param>
+    /// <param name="spec">The language data.</param>
+    /// <param name="library">Gives the user's library, asked only for a component that is not in the project; the caller keeps it open from one parse to the next.</param>
+    /// <returns>Gives the options for a text.</returns>
+    internal static Func<string, Ample.Language.ParseOptions> EditorOptions(
+        string folder, Ample.Language.SpecData spec, Func<Ample.Storage.Library.Library?> library)
+    {
+        LiveProjectSettings live = new(folder, () => null);
+        return text =>
+        {
+            using ModuleService modules = ModuleService.ForProject(folder, library, null, live.Read());
+            return modules.EditorOptions(text, spec);
+        };
+    }
+
+    // the user's library, opened when it is first asked and open until the server ends: opening it for each parse costs a database start per key
+    private sealed class UserLibrary : IDisposable
+    {
+        private Ample.Storage.Library.Library? opened;
+
+        public Ample.Storage.Library.Library Get() =>
+            opened ??= Ample.Storage.Library.Library.Open(Ample.Storage.Library.Library.DefaultHome(), new SystemClock());
+
+        public void Dispose() => opened?.Dispose();
     }
 }

@@ -1,0 +1,138 @@
+using System.Globalization;
+
+namespace Ample.Language;
+
+/// <summary>One placement of a block in its own time.</summary>
+/// <param name="Offset">The bars from the first bar of the block to the placement (0 for the first one).</param>
+/// <param name="Bars">The length in bars.</param>
+public readonly record struct ClipPlace(int Offset, int Bars);
+
+/// <summary>
+/// <c>placements restart</c>: what the block plays begins again at every placement. Without it (<c>continue</c>) a second placement goes on in the block's own time. A midi-clip gives its
+/// notes once for every placement, a sequencer its playlist; a tracker has the word since ample 4 and keeps its own reader (TrackerPlaces). The one rule for the renderer, the note
+/// flow and the twins: web/lib/clip-places.mjs has the same, and spec-tests/clip-placements/cases.json holds both to it. @ample:placements
+/// </summary>
+public static class ClipPlaces
+{
+    /// <summary>The parameter.</summary>
+    public const string Parameter = "placements";
+
+    /// <summary>The word that begins again.</summary>
+    public const string Restart = "restart";
+
+    /// <summary>Whether a block says that it begins again at every placement.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>True when it does, also with one placement.</returns>
+    public static bool Restarts(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return block.Parameters.LastOrDefault(p => p.Name == Parameter)?.Value.Trim().Trim('"').Trim() == Restart;
+    }
+
+    /// <summary>The placements of a block that begins again at each, or null when what it plays goes on: it says so, or it has one placement and there is nothing to begin again.</summary>
+    /// <param name="block">The block, with its placements as they are written or counted from 1.</param>
+    /// <param name="autoBars">The bars of a placement that says <c>for auto</c>, or null when its length is known.</param>
+    /// <returns>The placements in order of time, or null.</returns>
+    public static IReadOnlyList<ClipPlace>? Of(BlockNode block, int? autoBars = null)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Parts.Count < 2 || !Restarts(block)) return null;
+        int origin = block.Parts.Min(p => p.At);
+        return [.. block.Parts.OrderBy(p => p.At).Select(p => new ClipPlace(p.At - origin, Math.Max(1, p.Auto && autoBars is { } bars ? bars : p.Length)))];
+    }
+
+    /// <summary>The longest placement.</summary>
+    /// <param name="places">The placements.</param>
+    /// <returns>The bars.</returns>
+    public static int Longest(IReadOnlyList<ClipPlace> places) => places.Max(p => p.Bars);
+
+    /// <summary>
+    /// The notes once for every placement. A note outside the bars of a placement is left out there. In a bar that is shorter than the one the note was written for, a note that begins past
+    /// the end is left out and one that goes over it is cut, as in a copy of a loop.
+    /// </summary>
+    /// <typeparam name="T">A note.</typeparam>
+    /// <param name="places">The placements.</param>
+    /// <param name="notes">The notes of the longest placement, with a loop applied.</param>
+    /// <param name="barOf">The bar of a note, from 0.</param>
+    /// <returns>Every note with the number of its placement (from 0) and the bars it moves.</returns>
+    public static IEnumerable<(T Note, int Place, int Offset)> Apply<T>(IReadOnlyList<ClipPlace> places, IReadOnlyList<T> notes, Func<T, int> barOf)
+    {
+        ArgumentNullException.ThrowIfNull(places);
+        ArgumentNullException.ThrowIfNull(notes);
+        ArgumentNullException.ThrowIfNull(barOf);
+        for (int i = 0; i < places.Count; i++)
+        {
+            foreach (T note in notes)
+            {
+                if (barOf(note) >= 0 && barOf(note) < places[i].Bars) yield return (note, i, places[i].Offset);
+            }
+        }
+    }
+
+    /// <summary>The bar a block plays at a bar of its own time: what a block with a timeline of its own (a sequencer) reads. 0 in a gap, where nothing plays.</summary>
+    /// <param name="places">The placements, or null when it goes on.</param>
+    /// <param name="bar">The bar, from 1.</param>
+    /// <returns>The bar of what it plays, from 1.</returns>
+    public static int SourceBar(IReadOnlyList<ClipPlace>? places, int bar)
+    {
+        if (places is null) return bar;
+        foreach (ClipPlace place in places)
+        {
+            if (bar > place.Offset && bar <= place.Offset + place.Bars) return bar - place.Offset;
+        }
+
+        return 0;
+    }
+
+    /// <summary>How many bars are left in the placement at a bar, that bar with them; as many as there can be when what the block plays goes on.</summary>
+    /// <param name="places">The placements, or null.</param>
+    /// <param name="bar">The bar, from 1.</param>
+    /// <returns>The bars.</returns>
+    public static int Left(IReadOnlyList<ClipPlace>? places, int bar)
+    {
+        if (places is null) return int.MaxValue;
+        foreach (ClipPlace place in places)
+        {
+            if (bar > place.Offset && bar <= place.Offset + place.Bars) return place.Offset + place.Bars + 1 - bar;
+        }
+
+        return 0;
+    }
+
+    /// <summary>A melody with its loop, once for every placement.</summary>
+    /// <param name="places">The placements.</param>
+    /// <param name="melody">The melody.</param>
+    /// <param name="meter">The bars of the clip.</param>
+    /// <param name="loop">The loop, or null.</param>
+    /// <param name="legacyLengths">Read a fraction as one beat.</param>
+    /// <returns>The notes, the bar from 1.</returns>
+    public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> Melody(
+        IReadOnlyList<ClipPlace> places, string melody, ClipBars meter, ClipLoop? loop, bool legacyLengths)
+    {
+        ArgumentNullException.ThrowIfNull(meter);
+        List<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> one = [.. ClipShorthand.MelodyLooped(melody, 1, Longest(places), meter, loop, legacyLengths)];
+        foreach (((int bar, int pitch, double beat, double beats, int velocity), int _, int offset) in Apply(places, one, n => n.Bar - 1))
+        {
+            double room = meter.Beats(bar + offset) - beat;
+            if (offset > 0 && room <= 0) continue;
+            yield return (bar + offset, pitch, beat, offset > 0 ? Math.Min(beats, room) : beats, velocity);
+        }
+    }
+
+    /// <summary>The bars of a progression, once for every placement: the bar it sounds in and the bar of the progression that sounds there.</summary>
+    /// <param name="places">The placements.</param>
+    /// <param name="loop">The loop, or null: the chords go round then.</param>
+    /// <param name="chords">How many chords the progression has.</param>
+    /// <returns>The bars, both from 1.</returns>
+    public static IEnumerable<(int Bar, int Source)> ChordBars(IReadOnlyList<ClipPlace> places, ClipLoop? loop, int chords)
+    {
+        ArgumentNullException.ThrowIfNull(places);
+        return places.SelectMany(p => Enumerable.Range(1, p.Bars).Where(b => loop is not { } rule || rule.Allows(b - 1, chords)).Select(b => (p.Offset + b, b)));
+    }
+
+    /// <summary>What a recipe says of the placements, so that a take of other placements is another one.</summary>
+    /// <param name="places">The placements.</param>
+    /// <returns>The words.</returns>
+    internal static string Words(IReadOnlyList<ClipPlace> places) =>
+        string.Join(',', places.Select(p => p.Offset.ToString(CultureInfo.InvariantCulture) + ":" + p.Bars.ToString(CultureInfo.InvariantCulture)));
+}

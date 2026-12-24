@@ -3,12 +3,19 @@ import { floatAll } from './float-all.mjs';
 import { serverDb } from './server-int.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
+import { roomParams } from './room-curves.mjs';
 import { delayWithSections } from './clientside-delay-two.mjs';
 
 const CYCLES = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/4t': 6, '1/8t': 12, '1/16t': 24 };   // note values per bar, as the server's FilterLfoCycles
+/** The `sync` of a delay: its note value, and whether it holds for a whole bar (`1/8 step`) in a song whose tempo changes (twin of AudioEffects.DelaySync). */
+export function delaySync(text) {
+  const t = String(text ?? 'off').trim(), step = t.endsWith(' step');
+  return { note: step ? t.slice(0, -5).trimEnd() : t, step };
+}
+
 /** The echo time in samples when `sync` locks it to the tempo (a whole number of samples of the bar, as the server), or 0 when sync is off. */
 export function syncSamples(params, rate, tempo = 120) {
-  const cycles = CYCLES[String(params?.sync ?? 'off').trim()];
+  const cycles = CYCLES[delaySync(params?.sync).note];
   if (!cycles) return 0;
   const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round((Number(tempo) || 120) * 1000));
   // a note value is a part of a whole note (four beats) in any meter, as the server (delay 2): 1/8 is an eighth note in 3/4 too
@@ -18,9 +25,11 @@ export function syncSamples(params, rate, tempo = 120) {
 const value = (text, fallback) => serverDb(text, fallback);
 
 /** Applies AMPLE's bounded integer-delay topology over decoded buffers; floats keep the result approximate. */
-export async function delayAudio(audio, params, signal, tempo = 120, firstBar = 1, options = {}) {
-  if (params.enabled === 'off') return audio;
-  if (params.$sections !== undefined || options.sections) return delayWithSections(audio, params, signal, tempo, firstBar, options);
+export async function delayAudio(audio, written, signal, tempo = 120, firstBar = 1, options = {}) {
+  if (written.enabled === 'off') return audio;
+  if (written.$sections !== undefined || options.sections) return delayWithSections(audio, written, signal, tempo, firstBar, options);
+  // a float take with curves ample-legacy-v0.3.0 plays the default time and feedback, as ample 3 did (RoomCurves)
+  const params = roomParams('delay', written, floatAll());
   // curves step 9: a time or a feedback written as a curve (auto, lfo, env) is read through a moving pointer (twin of AudioEffects.DelayCurved)
   const isCurve = (text) => /^\s*"?\s*(auto|lfo|env)\(/.test(String(text ?? ''));
   if (isCurve(params.time) || isCurve(params.feedback)) return delayCurved(audio, params, signal, tempo, firstBar);

@@ -68,6 +68,41 @@ public sealed class SecurityCommandTests : IDisposable
     }
 
     [Fact]
+    public void Verify_trust_fails_for_the_signature_of_someone_else_and_for_a_project_without_a_signature()
+    {
+        string project = Path.Combine(folder, "song"), mine = Path.Combine(folder, "mine"), theirs = Path.Combine(folder, "theirs");
+        Assert.Equal(0, Run("new", project).Code);
+        Environment.SetEnvironmentVariable("AMPLE_VAULT_PASSPHRASE", Passphrase);
+        Assert.Equal(0, Run("keys", "generate", "--home", mine).Code);
+        Assert.Equal(0, Run("keys", "generate", "--home", theirs).Code);
+        string me = new Ample.Storage.Security.SigningKeys(mine).Active!.KeyId, other = new Ample.Storage.Security.SigningKeys(theirs).Active!.KeyId;
+
+        // a new project has no record to sign yet; this act is journaled
+        Environment.SetEnvironmentVariable("AMPLE_PASSPHRASE", Passphrase);
+        Assert.Equal(0, Run("encrypt", "enable", "--project", project, "--accept", "encrypt this project", "--reason", "test").Code);
+
+        // no signature at all: fine to check, but not signed by the key that is trusted
+        Assert.Equal(0, Run("verify", "--project", project).Code);
+        Assert.Equal(1, Run("verify", "--project", project, "--trust", me).Code);
+
+        Assert.Equal(0, Run("sign", "--project", project, "--home", theirs).Code);
+        Assert.Equal(0, Run("verify", "--project", project, "--trust", other).Code);
+        string log = Ample.Storage.Security.Signatures.LogOf(project);
+        File.WriteAllText(log, File.ReadAllText(log).Replace(other, me, StringComparison.Ordinal));
+        (int code, string text) = Run("verify", "--project", project, "--trust", me);
+        Assert.Equal(1, code);
+        Assert.Contains("AMP5312", text, StringComparison.Ordinal);
+
+        string file = Path.Combine(folder, "f.txt");
+        File.WriteAllText(file, "text");
+        Assert.Equal(0, Run("sign", "--file", file, "--home", theirs).Code);
+        File.WriteAllText(file + ".sig", File.ReadAllText(file + ".sig").Replace(other, me, StringComparison.Ordinal));
+        (code, text) = Run("verify", "--file", file, "--trust", me);
+        Assert.Equal(1, code);
+        Assert.Contains("AMP5312", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Encrypt_sign_and_verify_work_end_to_end()
     {
         string project = Path.Combine(folder, "song");

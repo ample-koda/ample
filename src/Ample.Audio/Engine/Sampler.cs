@@ -174,6 +174,7 @@ public sealed class SampleSet
     public static string? FolderOf(string? projectRoot, string? ampleRoot, BlockNode block)
     {
         ArgumentNullException.ThrowIfNull(block);
+        if (block.Type == "tracker") return null;   // its samples parameter is a folder for the outside samples of a module (TrackerFiles)
         bool hasProject = projectRoot is not null;   // without a project only an installed pack can be found
         foreach (string name in Parameters)
         {
@@ -471,7 +472,7 @@ public sealed class SampleSet
     {
         if (!folder.StartsWith("pack:", StringComparison.Ordinal))
         {
-            return Path.GetFullPath(projectRoot);
+            return Path.GetFullPath(EngineFiles.ReadRootOf(projectRoot));   // a build that reads in place (the VLC player) bounds its SFZ by that folder
         }
 
         string relative = folder["pack:".Length..];
@@ -553,7 +554,7 @@ public sealed class SampleSet
             else if (id == "data")
             {
                 dataAt = body;
-                dataLength = size < 0 || body + size > b.Length ? b.Length - body : size;
+                dataLength = size < 0 || size > b.Length - body ? b.Length - body : size;   // body + size went past what an int holds (SA-14)
                 break;
             }
 
@@ -611,7 +612,16 @@ public sealed class SampleSet
         return cents % 100 == 0 ? Shift(sample, cents / 100) : Resample(sample, TimeStretch.RatioQ16Cents(Math.Clamp(cents, -2400, 2400)));
     }
 
-    /// <summary>The read step of <see cref="ShiftCents"/> in Q16.</summary>
+    /// <summary><see cref="ShiftCents(short[], int)"/> by cents with a fraction (a key of a tuning); whole cents take the same step as before.</summary>
+    internal static short[] ShiftCents(short[] sample, double cents) =>
+        cents == Math.Truncate(cents) ? ShiftCents(sample, (int)cents) : Resample(sample, RatioQ16OfCents(cents));
+
+    /// <summary>The read step of <see cref="ShiftCents(short[], double)"/> in Q16.</summary>
+    internal static long RatioQ16OfCents(double cents) => cents == Math.Truncate(cents)
+        ? RatioQ16OfCents((int)cents)
+        : (long)Math.Round(65536 * EngineMath.Exp2(Math.Clamp(cents, -2400, 2400) / 1200));
+
+    /// <summary>The read step of <see cref="ShiftCents(short[], int)"/> in Q16.</summary>
     internal static long RatioQ16OfCents(int cents) => cents % 100 == 0 ? RatioQ16Of(cents / 100) : TimeStretch.RatioQ16Cents(Math.Clamp(cents, -2400, 2400));
 
     /// <summary>The MIDI note a file name stands for (<c>a2</c>, <c>eb3</c>, <c>c#4</c>; C4 is 60), or null when it is not a note name.</summary>

@@ -63,10 +63,14 @@ public static class PluginControls
     /// <param name="sections">What to show.</param>
     /// <param name="line">What a line of the block says.</param>
     /// <param name="commit">Writes lines as one change; an empty value takes a line away.</param>
+    /// <param name="ui">What the block says about the look, by parameter id.</param>
+    /// <param name="configure">Opens the dialog of a control, or null.</param>
+    /// <param name="learn">Makes a control learnable, or null.</param>
+    /// <param name="block">The block, for the menu of MIDI Learn.</param>
     /// <returns>The panel.</returns>
     public static FrameworkElement Build(InstalledPlugin plugin, IReadOnlyList<PluginSection> sections, Func<string, string> line,
         Action<IReadOnlyList<(string Name, string Value)>> commit, IReadOnlyDictionary<string, UiSpec>? ui = null,
-        Action<PluginParam>? configure = null)
+        Action<PluginParam>? configure = null, LearnHook? learn = null, string? block = null)
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(sections);
@@ -100,7 +104,7 @@ public static class PluginControls
                 if (Find(plugin, id) is { } p)
                 {
                     bool written = inSettings.Contains(p.Id) || line(plugin.LineOf(p.Id)).Length > 0;
-                    items.Children.Add(Control(p, values[p.Id], written, commit, plugin.LineOf, ui?.GetValueOrDefault(p.Id), configure));
+                    items.Children.Add(Control(p, values[p.Id], written, commit, plugin.LineOf, ui?.GetValueOrDefault(p.Id), configure, learn, block));
                 }
             }
 
@@ -218,7 +222,7 @@ public static class PluginControls
     private static int Decimals(PluginParam p) => p.Step >= 1 ? 0 : p.Max - p.Min >= 20 ? 1 : 2;
 
     private static FrameworkElement Control(PluginParam p, double value, bool written, Action<IReadOnlyList<(string Name, string Value)>> commit, Func<string, string> lineOf,
-        UiSpec? said, Action<PluginParam>? configure = null)
+        UiSpec? said, Action<PluginParam>? configure = null, LearnHook? learn = null, string? block = null)
     {
         string name = lineOf(p.Id);
         ResolvedControl look = PluginControlHints.Resolve(p, said is null ? null : PluginControlHints.From(said));
@@ -236,22 +240,28 @@ public static class PluginControls
             MaxWidth = 150,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        FrameworkElement made;
+        FrameworkElement made, inner;
+        Action<double, string>? show = null;
+        double Read(string text) => SectionRows.Number(text) ?? value;
+        Func<double>? turned = null;   // what a fader or a knob shows now: those get the menu of every control
         switch (look.Kind)
         {
             case "rotary":
                 RotarySwitchControl rotary = new() { Labels = p.Labels ?? [], Index = (int)Math.Round(value - p.Min), Alt = look.Alt };
                 rotary.Changed += index => Write(p.Min + index);
+                inner = rotary;
                 made = Stack(caption, rotary);
                 break;
             case "wave":
                 WaveSelectControl wave = new() { Shapes = WaveShapes(p), Index = (int)Math.Round(value - p.Min), Alt = look.Alt };
                 wave.Changed += index => Write(p.Min + index);
+                inner = wave;
                 made = Stack(caption, wave);
                 break;
             case "toggle":
                 ToggleControl toggle = new() { IsOn = value >= 0.5, Alt = look.Alt };
                 toggle.Toggled += on => Write(on ? p.Max : p.Min);
+                inner = toggle;
                 made = Stack(caption, toggle);
                 break;
             case "fader":
@@ -259,14 +269,24 @@ public static class PluginControls
                 TextBlock shown = new() { Text = Number(value) + (p.Unit is null ? string.Empty : " " + p.Unit), FontSize = 11, Foreground = Paint(0xF1, 0xF1, 0xF1) };
                 fader.Moving += at => shown.Text = Number(Math.Round(look.Min + (at * (look.Max - look.Min)), Decimals(p))) + (p.Unit is null ? string.Empty : " " + p.Unit);
                 fader.Committed += at => Write(look.Min + (at * (look.Max - look.Min)));
+                show = (_, text) =>
+                {
+                    fader.Position = (Read(text) - look.Min) / Math.Max(1e-9, look.Max - look.Min);
+                    shown.Text = text;
+                };
+                inner = fader;
                 made = Stack(caption, fader, shown);
+                turned = () => Math.Round(look.Min + (fader.Position * (look.Max - look.Min)), Decimals(p));
                 break;
             default:
                 Knob knob = new(look.Label, value, look.Min, look.Max, p.Unit ?? string.Empty, Decimals(p)) { Width = 84, Height = 80 };
                 knob.Committed += Write;
-                made = knob;
+                made = inner = knob;
+                turned = () => knob.Value;
                 break;
         }
+
+        bool learns = learn?.Invoke(inner, name, show) == true;
 
         AutomationProperties.SetName(made, p.Name);
         made.Margin = new Thickness(0, 2, 10, 4);
@@ -289,7 +309,25 @@ public static class PluginControls
             menu.Items.Add(more);
         }
 
-        if (menu.Items.Count > 0) made.ContextMenu = menu;
+        // one menu for the control: what it is, then what this block adds, then MIDI Learn
+        if (menu.Items.Count > 0 || turned is not null)
+        {
+            inner.ContextMenu = null;
+            if (learns && block is not null) LearnMenu.Into(menu, () => new LearnTarget(block, name));
+            made.ContextMenu = menu;
+        }
+
+        if (turned is { } now)
+        {
+            string unit = p.Unit ?? string.Empty;
+            ControlMenu.Attach(made, () => new ControlFacts(look.Label, () => ControlMenu.CopiedText(now(), unit), () => now(), Write)
+            {
+                Unit = unit,
+                Min = look.Min,
+                Max = look.Max,
+                NoCurve = "A value of a plugin gets no curve from here.",
+            });
+        }
 
         return made;
     }

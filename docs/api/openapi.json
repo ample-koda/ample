@@ -1341,6 +1341,31 @@
         }
       }
     },
+    "/api/ai/context/import-tracker": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "For an AI task: brings a module of the project into a song of the proposal as a tracker block, as text or as tracks; the answer lists what is lost. Nothing changes in the project before Accept.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/ai/context/install-pack": {
       "get": {
         "tags": [
@@ -1916,6 +1941,31 @@
           "ai"
         ],
         "summary": "For an AI task: shows the user what the AI is thinking about right now (a short note that replaces the previous one).",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/context/tracker": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "For an AI task: a part of a tracker block, a .ampletracker text or a module file (what: info, pattern, instrument, sample, orders, timeline, effects, dependencies or losses; a pattern in parts of at most 64 rows of 16 channels). Read-only.",
         "description": "Read only.",
         "security": [
           {
@@ -3058,6 +3108,129 @@
           "ai"
         ],
         "summary": "Removes the Codex identity of this project (its login and its Codex home); the Codex of the user is not touched.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/analysis/analysers": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "The analysers for a take (tempo, key, loudness, spectrum, pitch, melody), the installed analysis plugins with what they ask for and whether they are approved for this project, and the limits of a job.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/analysis/approvals": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Approves an installed analysis plugin for this project, on this machine, exactly as it was shown: the plugin and the hash.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/analysis/cancel": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Stops an analysis job; what it had finished stays.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/analysis/master": {
+      "get": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "The state, progress and results of an analysis job (the newest without job).",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "Starts one analysis job on the master of the last whole build of a song, or on a chosen take of the project (of any song in it) (a second one is refused with AMP5345 while it runs); the results are kept next to the project.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
@@ -4746,6 +4919,31 @@
         }
       }
     },
+    "/api/doc/song-edits": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Makes a list of editor edits of the song text (docs/song-edits.md: the view block, chains, sends, templates, sequences), all of them or none, as one version step. The answer holds the document and what is chosen after the edit.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/doc/symbols": {
       "get": {
         "tags": [
@@ -4777,6 +4975,31 @@
           "documents"
         ],
         "summary": "The song files of the project.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/doctor/song": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "The Doctor of a song, read-only: its errors and warnings and the files it names that are missing (each with its line), the sound packs, the project, the storage and the last backup.",
         "description": "Read only.",
         "security": [
           {
@@ -6340,6 +6563,56 @@
         }
       }
     },
+    "/api/migrate/midi": {
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Reads which tracks a MIDI file (the body) brings into a new song, with what each becomes at first; nothing is kept. audio in the query is the name of a WAV that comes along (once per file).",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/migrate/song": {
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Makes a new song from a MIDI file and WAV files of the project: a line per track, connected to a mixer and a master.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/modal/samples": {
       "get": {
         "tags": [
@@ -6444,6 +6717,31 @@
           "modules"
         ],
         "summary": "Writes the module body through the project command bus.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/module/doc/song-edits": {
+      "post": {
+        "tags": [
+          "modules"
+        ],
+        "summary": "Makes a list of editor edits of a project module body, as /api/doc/song-edits does for a song.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
@@ -6661,6 +6959,129 @@
         }
       }
     },
+    "/api/packs/install": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "How the download of a sound pack goes: pack, state (idle, running, ready, failed or cancelled), step and percent.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Starts to fetch a sound pack (pack) into the pack folder of this computer. Only a name from AMPLE\u0027s own list is taken, and the SHA-256 of the download is checked against the one in the program.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/packs/install/cancel": {
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Stops the download of a sound pack; nothing is installed.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/packs/missing": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "The sound packs that blocks of a song (path) play and that are not on this computer: name, title, size, the blocks, and whether the pack is on AMPLE\u0027s own list (known), so that it can be fetched.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/packs/without": {
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "summary": "The text of a song (path) with the blocks whose sound pack is missing switched off, to build as a draft (/api/build/text) and hear the rest. The song is not changed.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/ping": {
       "get": {
         "tags": [
@@ -6858,7 +7279,7 @@
         "tags": [
           "project"
         ],
-        "summary": "Streams a project audio file with range support for the shared player.",
+        "summary": "Streams a project audio file with range support for the shared player; as=wav gives a FLAC file as WAV.",
         "description": "Read only.",
         "security": [
           {
@@ -7179,7 +7600,7 @@
         "tags": [
           "project"
         ],
-        "summary": "Marks the first-time setup wizard as walked through (the same again does nothing more) and says what the studio opens: the demo song of a new project (play: true), otherwise the song that was open (play: false).",
+        "summary": "Marks the first-time setup wizard as walked through (the same again does nothing more) and says what the studio opens: the demo song of a new project (play: true), otherwise the song that was open (play: false). With start: beat a new project gets a song made from the Beat template and opens that one instead (play: false).",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
@@ -7452,7 +7873,7 @@
         "tags": [
           "project"
         ],
-        "summary": "The project settings: AMPLE Redux budget and retention, default engine, Faer routes, linked folders, master seed (as text).",
+        "summary": "The project settings: AMPLE Redux budget and retention, default engine, Faer routes, linked folders, master seed (as text), the workflow the project prefers for its interface (ample, nectar or null), and the layers every check of a song reads (language: capabilities, limits, experimental, strict, observation).",
         "description": "Read only.",
         "security": [
           {
@@ -8346,8 +8767,33 @@
         "tags": [
           "project"
         ],
-        "summary": "Creates a new song in the project with a settings line holding the project defaults of the plugins (the project-level plugin settings are only the starting point for new songs).",
+        "summary": "Creates a new song in the project with a settings line holding the project defaults of the plugins (the project-level plugin settings are only the starting point for new songs). An optional template (/api/songs/templates) says what it starts from.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/songs/templates": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "The starting points of a new song: id, label, description and tempo.",
+        "description": "Read only.",
         "security": [
           {
             "sessionToken": []
@@ -8547,6 +8993,54 @@
           "storage"
         ],
         "summary": "Compresses the plain WAV takes of the project in place, losslessly (the takes and their ids do not change), in the background with progress.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/storage/folders": {
+      "get": {
+        "tags": [
+          "storage"
+        ],
+        "summary": "The folders outside the project that its storage options name, and what the person decided about each on this computer.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "summary": "Keeps, on this computer, what the person decided about those folders: use it, use another folder, or stay inside the project.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
@@ -8873,6 +9367,406 @@
         ],
         "summary": "The block templates, port types and classes of the language (the palette is generated from this).",
         "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/text/song-edits": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Makes a list of editor edits of a text that the page holds itself (a sequence before it is applied) and gives the new text; nothing of the project changes.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/text/take-plan": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "What take.connect (docs/song-edits.md) would do for the parts of a take in a text that the page holds: how each clip gets its sound, in words; nothing changes.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/audition": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "A short WAV: one note (instrument, note, seconds) or one pattern (pattern). The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/dependencies": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "The sample files and the plugins a tracker needs, and which are missing. The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/edit": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Changes a tracker text with commands ({op, ...}), all or none, as one step. baseVersion is the version of the song, or the version of the file as info gives it. The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/export": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Writes a tracker as a module into the folder trackers, or as a download (target, subsong, acceptedPlanId when something is lost, into project|download). It never replaces a file. The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/export/plan": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "What an export of a tracker would lose, and the planId that accepts it (target original|ampletracker|mod|s3m|xm|it|mptm, subsong). The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/export/sound": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "The sound of a tracker from its beginning as a download; the parts come as a zip (format wav|flac|mp3, stems none|channels|instruments, wholeBars, bits16). The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/import": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Takes a module of the project into a song (path, mode original|edit|tracks, subsong, lanes none|channels|instruments, takeTempo, inline, flac, song and baseVersion; without a song it makes one). New files and the song together, or nothing. With keepSong the files are written and the new text of the song only comes back, for a page that keeps its own Undo.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/info": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "What is in a tracker: its songs, channels, instruments, samples, what is missing and what the reader found. The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/sample": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "One sample of a tracker as a WAV with its loops, at most 32 MiB (n, from 1). The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/samples/resolve": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Copies a WAV of the project (file) to where a missing sample (sample or name) is looked for. The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/song": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "What goes on between a tracker and its song; it answers with the new text, the commands and the files, and writes nothing (action blocks|channels|notes|bars|record|play-with|use|sampler|extract|embed|editable|tempo, song, from or block, and for notes and record to: the tracker that gets them).",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/text": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "The .ampletracker text of a tracker; for a module the text it would become (nothing is written). The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/timeline": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "The rows of a tracker with their frames, in pages of 20,000 (page, rate). The tracker is named by path (a module or an .ampletracker file) or by song and block.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/tracker/upload": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Puts a MOD, S3M, XM, IT or MPTM module into the folder trackers under a free name; the content is checked before anything is written (name).",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []

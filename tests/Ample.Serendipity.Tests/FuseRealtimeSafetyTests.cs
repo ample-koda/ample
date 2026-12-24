@@ -2,6 +2,7 @@ using System.IO;
 using Ample.Audio.Streaming;
 using Ample.Language;
 using Ample.Serendipity.Playback;
+using Ample.Testing;
 using NAudio.Wave;
 
 namespace Ample.Serendipity.Tests;
@@ -129,21 +130,19 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
         for (int guard = 0; guard < 100 && new[] { a, b, c, d }.Any(t => t.Available < 4); guard++) Thread.Sleep(10);
         // Z78: five windows of 100 buffers; the runtime's own work while methods move up a tier (seen once in a loaded parallel run, never alone or under a CPU
         // load on this thread) can land in an early window; the chain itself must allocate nothing once it runs, so the last window must be 0
-        long[] windows = new long[5];
+        string?[] windows = new string?[5];
         for (int w = 0; w < windows.Length; w++)
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++)
+            windows[w] = AudioThreadBytes.Steady(100, _ =>
             {
                 Array.Clear(buffer);
                 top.Render(buffer, 480);
-            }
-
-            windows[w] = GC.GetAllocatedBytesForCurrentThread() - before;
+            });
         }
 
-        Assert.True(windows[^1] == 0, "allocated per window: " + string.Join(", ", windows));
-        Assert.True(windows.Count(x => x > 0) <= 1, "allocated per window: " + string.Join(", ", windows));   // more than one window is a real allocation
+        Assert.True(windows[^1] is null, "allocated per window: " + string.Join(", ", windows));
+        // more than one window is a real allocation
+        Assert.True(windows.Count(x => x is not null) <= 1, "allocated per window: " + string.Join(", ", windows));
     }
 
     [Fact]
@@ -200,18 +199,15 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
                 voice.Render(mix, 480);   // warm-up: JIT, first-use state, one whole loop of the take
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
             double peak = 0;
-            for (int i = 0; i < 200; i++)
+            string? allocated = AudioThreadBytes.Steady(200, _ =>
             {
                 Array.Clear(mix);
                 voice.Render(mix, 480);
                 foreach (float s in mix) peak = Math.Max(peak, Math.Abs(s));   // no LINQ: a method-group delegate allocates
-            }
-
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            });
             Assert.True(peak > 0.01, $"{instrument.BlockType} made sound while it was measured");
-            Assert.True(allocated == 0, $"{instrument.BlockType} allocated {allocated} bytes");
+            Assert.True(allocated is null, $"{instrument.BlockType} allocated:{allocated}");
         }
     }
 
@@ -251,16 +247,13 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
 
         for (int guard = 0; guard < 100 && source.Available < 4; guard++) Thread.Sleep(10);
         source.Seek(Rate * 2);   // asked before the count; the voice sees the jump and seeks back for the warm-up inside it
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++)
+        string? allocated = AudioThreadBytes.Steady(200, _ =>
         {
             Array.Clear(mix);
             voice.Render(mix, 480);
-        }
-
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        });
         Assert.True(stages[^1].Item3.PeakOut > 0, "the chain made sound while it was measured");
-        Assert.Equal(0, allocated);
+        Assert.True(allocated is null, allocated);   // Assert.Null cuts the text off before the buffer and the bytes
     }
 
     [Fact]
@@ -303,19 +296,16 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
 
         for (int guard = 0; guard < 100 && source.Available < 4; guard++) Thread.Sleep(10);
         source.Seek(SongRate * 2);   // asked before the count: the voice warms up inside the measured loop
-        long before = GC.GetAllocatedBytesForCurrentThread();
         double peak = 0;
-        for (int i = 0; i < 200; i++)
+        string? allocated = AudioThreadBytes.Steady(200, _ =>
         {
             Array.Clear(mix);
             chain.Render(mix, 480);
             played.Render(mix, 480);
             foreach (float s in mix) peak = Math.Max(peak, Math.Abs(s));
-        }
-
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        });
         Assert.True(peak > 0.01, "the voices made sound while they were measured");
-        Assert.Equal(0, allocated);
+        Assert.True(allocated is null, allocated);   // Assert.Null cuts the text off before the buffer and the bytes
     }
 
     [Fact]

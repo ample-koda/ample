@@ -22,11 +22,12 @@ internal static class DrumSynthSounds
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="ampleRoot">The AMPLE folder, or null.</param>
     /// <param name="samplesPerBar">The samples per bar of the song: the synth runs at the tempo of the song.</param>
+    /// <param name="beatsPerBar">The quarter notes of that bar.</param>
     /// <param name="cancellationToken">The token of the build.</param>
     /// <returns>The function (block name, MIDI note, frames) to the samples, or null when the block is not a synth of the song.</returns>
     public static Func<string, int, int, short[]?> For(
         AmpleDocument doc, SpecData spec, IReadOnlyDictionary<string, IBlockRenderer> renderers, int rate, string projectRoot, string? ampleRoot,
-        int samplesPerBar, CancellationToken cancellationToken)
+        int samplesPerBar, double beatsPerBar, CancellationToken cancellationToken)
     {
         Dictionary<(string, int, int), short[]?> made = [];
         return (name, pitch, frames) =>
@@ -36,7 +37,6 @@ internal static class DrumSynthSounds
             BlockNode? block = doc.Blocks.FirstOrDefault(b => !b.Skipped && b.Type == "synth" && b.Name == name);
             if (block is null || frames < 1 || frames > MaxFrames || !renderers.TryGetValue("synth", out IBlockRenderer? renderer)) return made[key] = null;
             cancellationToken.ThrowIfCancellationRequested();
-            double beatsPerBar = doc.Project?.BeatsPerBar ?? 4.0;
             int tail = rate / 2;   // room for the release of the note
             int length = frames + tail;
             int spb = Math.Max(1, samplesPerBar);

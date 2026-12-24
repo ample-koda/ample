@@ -71,6 +71,40 @@ public sealed class StorageServiceTests
     }
 
     [Fact]
+    [Trait("Tracker", "P-10")]
+    public async Task A_clean_up_leaves_modules_and_their_samples_alone_and_keeps_a_take_that_a_tracker_text_names()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            await MakeAsync(bank, "block:t", "{\"v\":1}", "sound one");
+            await MakeAsync(bank, "block:t", "{\"v\":2}", "sound two");
+            string victim = Assert.Single(Service(root, bank).Plan().TakeIds);
+            string trackers = Path.Combine(root, "trackers"), samples = Path.Combine(trackers, "samples");
+            Directory.CreateDirectory(samples);
+            string text = Path.Combine(trackers, "tune.ampletracker");
+            File.WriteAllText(text, "tracker 1\n# made from " + victim + "\n");
+            Assert.Empty(Service(root, bank).Plan().TakeIds);
+
+            File.WriteAllText(text, "tracker 1\n");
+            byte[] module = [73, 77, 80, 77, 1, 2, 3];
+            File.WriteAllBytes(Path.Combine(trackers, "tune.it"), module);
+            File.WriteAllBytes(Path.Combine(samples, "kick.wav"), module);
+            StorageService service = Service(root, bank);
+            StorageCleanPlan plan = service.Plan();
+            Assert.Equal(victim, Assert.Single(plan.TakeIds));   // the plan has takes only, never a file of the project
+            await service.RunAsync(plan, null, CancellationToken.None);
+            Assert.Equal(module, File.ReadAllBytes(Path.Combine(trackers, "tune.it")));
+            Assert.Equal(module, File.ReadAllBytes(Path.Combine(samples, "kick.wav")));
+            Assert.Equal("tracker 1\n", File.ReadAllText(text));
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    [Fact]
     public void Takes_of_the_last_fifteen_minutes_are_protected_by_default_and_the_setting_round_trips()
     {
         Assert.Equal(15, StorageSettings.Default.KeepMinutes);

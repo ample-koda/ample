@@ -89,7 +89,7 @@ export const masterLimiter = (params) => { const v = Number.parseInt(String(para
  * render (live-lfo.mjs) that starts at the loop position, so the sweep has the phase it has in the render and restarts with the loop. set({ hz, type, key, wave }): hz and the oscillator type
  * serve the free-running one; key names the wave (nothing is rebuilt while it is the same) and wave() makes the value function of the sample index.
  */
-function lfoNode(context, clock) {
+export function lfoNode(context, clock) {
   const out = context.createGain();
   let osc = null, buffered = null, key = '';
   if (!clock) { osc = context.createOscillator(); osc.connect(out); osc.start(); }
@@ -202,7 +202,15 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     const biquads = node(context.createGain()), pairGain = node(context.createGain());
     stages.reduce((from, stage) => from.connect(stage), input).connect(biquads).connect(wet);
     // the plain filter (no resonance, 12 dB, low or high pass) is the server's pair of one-poles: a worklet runs it (a biquad is a sample late at the top, -28 dB from the render)
-    const pair = workletReady(context) ? node(new AudioWorkletNode(context, 'ample-filter-pair', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: {} } })) : null;
+    // it starts with the values of the block: a message can reach it after the first buffers, which then had a cutoff of 1000 Hz and no wobble
+    const wobble = (params) => (FILTER_CYCLES[params.lfo_rate ?? params.lfo_sync] || 0) * barBeats() / 4;
+    const wobbleDepth = (params) => (wobble(params) ? clamp(number(params, 'lfo_depth', 0), 0, 8) : 0);
+    const pairParams = (params) => ({ cutoff: cutoffHz(params.cutoff), highpass: filterLaw(params).kind === 'highpass', depth: wobbleDepth(params) });
+    const pairOptions = {
+      numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
+      processorOptions: { params: pairParams(initial) },
+    };
+    const pair = workletReady(context) ? node(new AudioWorkletNode(context, 'ample-filter-pair', pairOptions)) : null;
     if (pair) input.connect(pair, 0, 0), pair.connect(pairGain).connect(wet);
     // the cutoff wobble: cutoff * 2^(depth * wave), wave 0..1, as cents on every stage (an oscillator of -1..1 times depth*600 cents on top of depth*600 cents)
     const lfo = lfoNode(context, clock), lfoGain = node(context.createGain());
@@ -210,13 +218,13 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     if (pair) lfo.out.connect(pair, 0, 1);
     updateEffect = (params) => {
       const law = filterLaw(params), { kind, passes, scale, q } = law;   // the server's pair of one-poles or state-variable filter (live-filter-law.mjs)
-      const cycles = (FILTER_CYCLES[params.lfo_rate ?? params.lfo_sync] || 0) * barBeats() / 4, depth = cycles ? clamp(number(params, 'lfo_depth', 0), 0, 8) : 0;
+      const cycles = wobble(params), depth = wobbleDepth(params);
       const shape = params.lfo_shape === 'saw' ? 'saw' : ['triangle', 'square'].includes(params.lfo_shape) ? params.lfo_shape : 'sine', bpm = Math.max(1, Number(tempo) || 120), barSamples = Math.floor(barBeats() * 60 * context.sampleRate / bpm);
       lfo.set({ hz: Math.max(.01, cycles * bpm / (barBeats() * 60)), type: shape === 'saw' ? 'sawtooth' : shape, key: `filter:${shape}:${cycles}:${barSamples}`, wave: () => filterWave(shape, cycles, barSamples) });
       set(lfoGain.gain, depth * 600);
       const useWorklet = Boolean(pair) && law.pair;
       set(biquads.gain, useWorklet ? 0 : 1); set(pairGain.gain, useWorklet ? 1 : 0);
-      if (useWorklet) pair.port.postMessage({ params: { cutoff: cutoffHz(params.cutoff), highpass: kind === 'highpass', depth } });
+      if (useWorklet) pair.port.postMessage({ params: pairParams(params) });
       // an unused stage is a peaking filter at 0 dB (exactly flat, no phase shift); an allpass with the (dB or zero) Q of the used stages is not: Chrome turns an allpass with Q <= 0 into a polarity flip
       stages.forEach((stage, index) => { const used = index < passes; stage.type = used ? kind : 'peaking'; set(stage.frequency, cutoffHz(params.cutoff) * scale); set(stage.Q, used ? q : 1); set(stage.gain, 0); set(stage.detune, depth * 600); });
     };

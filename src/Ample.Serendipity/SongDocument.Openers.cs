@@ -45,8 +45,7 @@ public sealed partial class SongDocument
 
                 if (!loops && model.Blocks.FirstOrDefault(b => b.Name == block)?.Parts.FirstOrDefault() is { } first && model.Project is { } project)
                 {
-                    double barSeconds = (project.BeatsPerBar > 0 ? project.BeatsPerBar : 4) * 60 / (project.Tempo > 0 ? project.Tempo : 120);
-                    int bars = Math.Max(1, (int)Math.Ceiling((seconds / barSeconds) - 1e-6));
+                    int bars = SongTime.BarsOf(project, seconds, first.At);
                     (string? fitted, _) = TimelineEdits.WithPart(model, current, block, 0, first.At, bars);
                     if (fitted is not null) current = fitted;
                 }

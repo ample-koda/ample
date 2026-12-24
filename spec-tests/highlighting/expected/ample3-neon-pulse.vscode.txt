@@ -1,0 +1,215 @@
+1  keyword.control.word:composition string.quoted.double:"neon pulse" punctuation.separator:{ keyword.control.ample:ample constant.numeric:3 keyword.control.word:takes constant.numeric:16 keyword.control.word:tempo constant.numeric:126 keyword.control.word:master-seed constant.numeric:20261029 punctuation.separator:}
+3  comment.line.number-sign:# NEON PULSE: a modern techno tr~112
+4 x2  comment.line.number-sign:#
+5  comment.line.number-sign:#   bars  1-8   intro        kic~50
+6  comment.line.number-sign:#   bars  9-16  build        + c~86
+7  comment.line.number-sign:#   bars 17-32  drop         eve~95
+8  comment.line.number-sign:#   bars 33-40  break        no ~94
+9  comment.line.number-sign:#   bars 41-56  drop 2       the~94
+10  comment.line.number-sign:#   bars 57-64  outro        kic~53
+12  comment.line.number-sign:# Components used (all in techno~127
+13  comment.line.number-sign:# acidBass, stabs, pad and lead ~131
+14  comment.line.number-sign:# pump (the sidechain), master. ~100
+15 x2  keyword.control.definition:import string.quoted.double:"Testjes/Components/techno/compo~55
+16  keyword.control.definition:import string.quoted.double:"Testjes/Components/techno/compo~53
+18  keyword.control.definition:import string.quoted.double:"Testjes/Components/techno/compo~51
+19  keyword.control.definition:import string.quoted.double:"Testjes/Components/techno/compo~49
+20 x2  keyword.control.definition:import string.quoted.double:"Testjes/Components/techno/compo~50
+21  keyword.control.definition:import string.quoted.double:"Testjes/Components/techno/compo~54
+23  keyword.control.definition:import string.quoted.double:"Testjes/Components/techno/compo~52
+25  comment.line.number-sign:# ------------------------------~120
+26  entity.name.type.block:midi-clip variable.other.readwrite:bassRiffA keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:1 punctuation.separator:{
+27  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:29 punctuation.separator:: constant.numeric:60 constant.numeric:1 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:29 punctuation.separator:: constant.numeric:60 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:29 punctuation.separator:: constant.numeric:112 constant.numeric:1 punctuation.separator:: +115 9454c7fb
+28 x46  punctuation.separator:}
+30  entity.name.type.block:midi-clip variable.other.readwrite:bassRiffB keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:2 punctuation.separator:{
+31  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:29 punctuation.separator:: constant.numeric:60 constant.numeric:1 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:29 punctuation.separator:: constant.numeric:60 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:41 punctuation.separator:: constant.numeric:112 constant.numeric:1 punctuation.separator:: +259 6e4116e4
+34  entity.name.type.block:midi-clip variable.other.readwrite:stabRiffA keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:4 punctuation.separator:{
+35  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:53 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:56 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:60 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: +547 085efc5b
+38  entity.name.type.block:midi-clip variable.other.readwrite:stabRiffB keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:4 punctuation.separator:{
+39  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:53 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:56 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:60 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: +511 53023ff4
+42  entity.name.type.block:midi-clip variable.other.readwrite:padRiff keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+43  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:4 punctuation.separator:: constant.numeric:41 punctuation.separator:: constant.numeric:78 punctuation.separator:; variable.other.property.parameter:tie keyword.operator:= constant.numeric:1 constant.numeric:2 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:4 punctuation.separator:: constant.numeric:41 punctuation.separator:: constant.numeric:78 punctuation.separator:; variable.other.property.parameter:tie keyword.operator:= constant.numeric:1 constant.numeric:1 punctuation.separator:: constant.numeric:0 +387 d50d1b0a
+46  entity.name.type.block:midi-clip variable.other.readwrite:arpRiff keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:4 punctuation.separator:{
+47  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:65 punctuation.separator:: constant.numeric:104 constant.numeric:1 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:68 punctuation.separator:: constant.numeric:88 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:72 punctuation.separator:: constant.numeric:88 constant.numeric:1 punctuation.separator:: +547 f36a4b1f
+50  entity.name.type.block:midi-clip variable.other.readwrite:melodyRiff keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:4 punctuation.separator:{
+51  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:1.5 punctuation.separator:: constant.numeric:77 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:75 punctuation.separator:: constant.numeric:90 constant.numeric:2 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:72 punctuation.separator:: constant.numeric:96 constant.numeric:2 punctuation.separator:: +34 bc4ac7d8
+55  entity.name.type.block:koda.techno.loopBars variable.other.readwrite:bassA8 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+56 x2  variable.other.property.parameter:times constant.numeric:8
+57  keyword.control.word:from variable.other.readwrite:bassRiffA punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:source
+60  entity.name.type.block:koda.techno.loopBars variable.other.readwrite:bassB16 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:16 punctuation.separator:{
+62  keyword.control.word:from variable.other.readwrite:bassRiffB punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:source
+65  entity.name.type.block:koda.techno.loopBars variable.other.readwrite:stabA16 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:16 punctuation.separator:{
+66 x3  variable.other.property.parameter:times constant.numeric:4
+67  keyword.control.word:from variable.other.readwrite:stabRiffA punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:source
+70  entity.name.type.block:koda.techno.loopBars variable.other.readwrite:stabB16 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:16 punctuation.separator:{
+72  keyword.control.word:from variable.other.readwrite:stabRiffB punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:source
+75  entity.name.type.block:koda.techno.loopBars variable.other.readwrite:padLoop keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:24 punctuation.separator:{
+76  variable.other.property.parameter:times constant.numeric:3
+77  keyword.control.word:from variable.other.readwrite:padRiff punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:source
+80  entity.name.type.block:koda.techno.loopBars variable.other.readwrite:arpLoop8 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+81 x2  variable.other.property.parameter:times constant.numeric:2
+82 x2  keyword.control.word:from variable.other.readwrite:arpRiff punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:source
+85  entity.name.type.block:koda.techno.loopBars variable.other.readwrite:arpLoop16 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:16 punctuation.separator:{
+90  entity.name.type.block:koda.techno.loopBars variable.other.readwrite:melodyLoop keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+92  keyword.control.word:from variable.other.readwrite:melodyRiff punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:source
+96  comment.line.number-sign:# ------------------------------~104
+97  entity.name.type.block:koda.techno.arrange variable.other.readwrite:bassPlan keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:64 punctuation.separator:{
+98 x2  variable.other.property.parameter:s1 constant.numeric:8 constant.numeric.unit:bar
+99  variable.other.property.parameter:s2 constant.numeric:16 constant.numeric.unit:bar
+100 x2  variable.other.property.parameter:s3 constant.numeric:40 constant.numeric.unit:bar
+101  variable.other.property.parameter:s4 constant.numeric:56 constant.numeric.unit:bar
+102  keyword.control.word:from variable.other.readwrite:bassA8 punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p1
+103  keyword.control.word:from variable.other.readwrite:bassB16 punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p2
+104  keyword.control.word:from variable.other.readwrite:bassB16 punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p3
+105  keyword.control.word:from variable.other.readwrite:bassA8 punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p4
+108  entity.name.type.block:koda.techno.arrange variable.other.readwrite:stabPlan keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:64 punctuation.separator:{
+109  variable.other.property.parameter:s1 constant.numeric:16 constant.numeric.unit:bar
+110  variable.other.property.parameter:s2 constant.numeric:40 constant.numeric.unit:bar
+111  keyword.control.word:from variable.other.readwrite:stabA16 punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p1
+112  keyword.control.word:from variable.other.readwrite:stabB16 punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p2
+115  entity.name.type.block:koda.techno.arrange variable.other.readwrite:padPlan keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:64 punctuation.separator:{
+117 x2  variable.other.property.parameter:s2 constant.numeric:32 constant.numeric.unit:bar
+118  keyword.control.word:from variable.other.readwrite:padLoop punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p1
+119  keyword.control.word:from variable.other.readwrite:padLoop punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p2
+122  entity.name.type.block:koda.techno.arrange variable.other.readwrite:leadPlan keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:64 punctuation.separator:{
+123  variable.other.property.parameter:s1 constant.numeric:24 constant.numeric.unit:bar
+126  keyword.control.word:from variable.other.readwrite:arpLoop8 punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p1
+127  keyword.control.word:from variable.other.readwrite:melodyLoop punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p2
+128  keyword.control.word:from variable.other.readwrite:arpLoop16 punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:p3
+131  comment.line.number-sign:# ------------------------------~105
+132  entity.name.type.block:koda.techno.acidBass variable.other.readwrite:bass keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:64 punctuation.separator:{
+133  variable.other.property.parameter:cutoff constant.numeric:3740
+134  variable.other.property.parameter:drive constant.numeric:16 constant.numeric.unit:dB
+135  keyword.control.word:from variable.other.readwrite:bassPlan punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+138  entity.name.type.block:koda.techno.stabs variable.other.readwrite:stabs keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:64 punctuation.separator:{
+139  variable.other.property.parameter:echo constant.numeric:60 constant.numeric.unit:%
+140  variable.other.property.parameter:brightness constant.numeric:5131
+141  keyword.control.word:from variable.other.readwrite:stabPlan punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+144  entity.name.type.block:koda.techno.pad variable.other.readwrite:pad keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:64 punctuation.separator:{
+145  variable.other.property.parameter:level constant.numeric:-5 constant.numeric.unit:dB
+146  variable.other.property.parameter:brightness constant.numeric:3495
+147  variable.other.property.parameter:space constant.numeric:63 constant.numeric.unit:%
+148  keyword.control.word:from variable.other.readwrite:padPlan punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+151  entity.name.type.block:koda.techno.lead variable.other.readwrite:lead keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:64 punctuation.separator:{
+152  keyword.control.word:from variable.other.readwrite:leadPlan punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+155  comment.line.number-sign:# the music goes through one pum~57
+156  entity.name.type.block:mixer variable.other.readwrite:music punctuation.separator:{
+157 x6  variable.other.property.parameter:inputs constant.numeric:4
+158  variable.other.property.parameter:gains string.quoted.double:"-5 -9 -11 -8"
+159  keyword.control.word:from variable.other.readwrite:bass punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:in1
+160  keyword.control.word:from variable.other.readwrite:stabs punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:in2
+161  keyword.control.word:from variable.other.readwrite:pad punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:in3
+162  keyword.control.word:from variable.other.readwrite:lead punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:in4
+165  entity.name.type.block:koda.techno.pump variable.other.readwrite:pump punctuation.separator:{
+166  variable.other.property.parameter:depth constant.numeric:10 constant.numeric.unit:dB
+167  variable.other.property.parameter:release constant.numeric:170
+168  keyword.control.word:from variable.other.readwrite:music punctuation.separator:. variable.other.property:mix keyword.operator:-> variable.other.property.port:audio
+171  comment.line.number-sign:# ------------------------------~143
+172  entity.name.type.block:drums variable.other.readwrite:kickIntro keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:32 punctuation.separator:{
+173 x13  variable.other.property.parameter:math punctuation.separator:. constant.numeric:2.2
+174 x13  variable.other.property.parameter:kit keyword.operator:/
+175 x2  variable.other.property.parameter:pattern variable.other.property.parameter:kick punctuation.separator:: string.quoted.double:x...x...x...x...
+178  entity.name.type.block:drums variable.other.readwrite:kickDrop2 keyword.control.word:at constant.numeric:41 keyword.control.word:for constant.numeric:24 punctuation.separator:{
+184  entity.name.type.block:mixer variable.other.readwrite:kicks punctuation.separator:{
+186  variable.other.property.parameter:gains string.quoted.double:"0 0 0 0"
+187  keyword.control.word:from variable.other.readwrite:kickIntro punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio1
+188  keyword.control.word:from variable.other.readwrite:kickDrop2 punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio2
+192  entity.name.type.block:drums variable.other.readwrite:clapBuild keyword.control.word:at constant.numeric:9 keyword.control.word:for constant.numeric:24 punctuation.separator:{
+195 x2  variable.other.property.parameter:pattern variable.other.property.parameter:snare punctuation.separator:: string.quoted.double:....x.......x...
+198  entity.name.type.block:drums variable.other.readwrite:clapDrop2 keyword.control.word:at constant.numeric:41 keyword.control.word:for constant.numeric:16 punctuation.separator:{
+204  entity.name.type.block:drums variable.other.readwrite:rollBuild keyword.control.word:at constant.numeric:16 keyword.control.word:for constant.numeric:1 punctuation.separator:{
+207 x2  variable.other.property.parameter:pattern variable.other.property.parameter:snare punctuation.separator:: string.quoted.double:xxxxxxxxxxxxxxxx
+210  entity.name.type.block:drums variable.other.readwrite:rollBreak keyword.control.word:at constant.numeric:40 keyword.control.word:for constant.numeric:1 punctuation.separator:{
+216  entity.name.type.block:mixer variable.other.readwrite:claps punctuation.separator:{
+218  variable.other.property.parameter:gains string.quoted.double:"0 0 -3 -3"
+219  keyword.control.word:from variable.other.readwrite:clapBuild punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio1
+220  keyword.control.word:from variable.other.readwrite:clapDrop2 punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio2
+221  keyword.control.word:from variable.other.readwrite:rollBuild punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio3
+222  keyword.control.word:from variable.other.readwrite:rollBreak punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio4
+226  entity.name.type.block:drums variable.other.readwrite:hatsA keyword.control.word:at constant.numeric:5 keyword.control.word:for constant.numeric:28 punctuation.separator:{
+229 x2  variable.other.property.parameter:pattern variable.other.property.parameter:hat punctuation.separator:: string.quoted.double:x.xxx.xxx.xxx.xx
+232  entity.name.type.block:drums variable.other.readwrite:hatsB keyword.control.word:at constant.numeric:37 keyword.control.word:for constant.numeric:28 punctuation.separator:{
+238  entity.name.type.block:drums variable.other.readwrite:openA keyword.control.word:at constant.numeric:13 keyword.control.word:for constant.numeric:20 punctuation.separator:{
+241 x2  variable.other.property.parameter:pattern variable.other.property.parameter:open punctuation.separator:: string.quoted.double:..x...x...x...x.
+244  entity.name.type.block:drums variable.other.readwrite:openB keyword.control.word:at constant.numeric:41 keyword.control.word:for constant.numeric:16 punctuation.separator:{
+250  entity.name.type.block:mixer variable.other.readwrite:hats punctuation.separator:{
+252  variable.other.property.parameter:gains string.quoted.double:"0 0 -2 -2"
+253  keyword.control.word:from variable.other.readwrite:hatsA punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio1
+254  keyword.control.word:from variable.other.readwrite:hatsB punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio2
+255  keyword.control.word:from variable.other.readwrite:openA punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio3
+256  keyword.control.word:from variable.other.readwrite:openB punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio4
+260  entity.name.type.block:drums variable.other.readwrite:tomsFill1 keyword.control.word:at constant.numeric:32 keyword.control.word:for constant.numeric:1 punctuation.separator:{
+263 x2  variable.other.property.parameter:pattern variable.other.property.parameter:tom punctuation.separator:: string.quoted.double:......x.x.x.xxxx
+266  entity.name.type.block:drums variable.other.readwrite:tomsGroove keyword.control.word:at constant.numeric:49 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+269  variable.other.property.parameter:pattern variable.other.property.parameter:tom punctuation.separator:: string.quoted.double:..x...x..x..x...
+272  entity.name.type.block:drums variable.other.readwrite:tomsFill2 keyword.control.word:at constant.numeric:56 keyword.control.word:for constant.numeric:1 punctuation.separator:{
+278  entity.name.type.block:mixer variable.other.readwrite:percs punctuation.separator:{
+280  variable.other.property.parameter:gains string.quoted.double:"-2 -4 -2 0"
+281  keyword.control.word:from variable.other.readwrite:tomsFill1 punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio1
+282  keyword.control.word:from variable.other.readwrite:tomsGroove punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio2
+283  keyword.control.word:from variable.other.readwrite:tomsFill2 punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio3
+287  entity.name.type.block:koda.techno.drumBus variable.other.readwrite:drumBus punctuation.separator:{
+288  variable.other.property.parameter:kickLevel constant.numeric:6 constant.numeric.unit:dB
+289  variable.other.property.parameter:snareLevel constant.numeric:0 constant.numeric.unit:dB
+290  variable.other.property.parameter:hatLevel constant.numeric:-4 constant.numeric.unit:dB
+291  variable.other.property.parameter:percLevel constant.numeric:-3 constant.numeric.unit:dB
+292  keyword.control.word:from variable.other.readwrite:kicks punctuation.separator:. variable.other.property:mix keyword.operator:-> variable.other.property.port:kick
+293  keyword.control.word:from variable.other.readwrite:claps punctuation.separator:. variable.other.property:mix keyword.operator:-> variable.other.property.port:snare
+294  keyword.control.word:from variable.other.readwrite:hats punctuation.separator:. variable.other.property:mix keyword.operator:-> variable.other.property.port:hats
+295  keyword.control.word:from variable.other.readwrite:percs punctuation.separator:. variable.other.property:mix keyword.operator:-> variable.other.property.port:perc
+298  comment.line.number-sign:# ------------------------------~76
+299  entity.name.type.block:mixer variable.other.readwrite:final punctuation.separator:{
+301  variable.other.property.parameter:gains string.quoted.double:"8 5 0 0"
+302  keyword.control.word:from variable.other.readwrite:drumBus punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:in1
+303  keyword.control.word:from variable.other.readwrite:pump punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:in2
+307  entity.name.type.block:koda.techno.master variable.other.readwrite:finish punctuation.separator:{
+308  keyword.control.word:from variable.other.readwrite:final punctuation.separator:. variable.other.property:mix keyword.operator:-> variable.other.property.port:audio
+311  entity.name.type.block:master variable.other.readwrite:out punctuation.separator:{
+312  variable.other.property.parameter:tail keyword.control.word:off
+313  keyword.control.word:from variable.other.readwrite:finish punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:mix
+315  keyword.control.word:layout variable.other.readwrite:bassRiffA constant.numeric:20 constant.numeric:20
+316  keyword.control.word:layout variable.other.readwrite:bassRiffB constant.numeric:360 constant.numeric:20
+317  keyword.control.word:layout variable.other.readwrite:kickIntro constant.numeric:700 constant.numeric:20
+318  keyword.control.word:layout variable.other.readwrite:kickDrop2 constant.numeric:1040 constant.numeric:20
+319  keyword.control.word:layout variable.other.readwrite:clapBuild constant.numeric:1380 constant.numeric:20
+320  keyword.control.word:layout variable.other.readwrite:clapDrop2 constant.numeric:1720 constant.numeric:20
+321  keyword.control.word:layout variable.other.readwrite:rollBuild constant.numeric:2060 constant.numeric:20
+322  keyword.control.word:layout variable.other.readwrite:rollBreak constant.numeric:2400 constant.numeric:20
+323  keyword.control.word:layout variable.other.readwrite:hatsA constant.numeric:2740 constant.numeric:20
+324  keyword.control.word:layout variable.other.readwrite:hatsB constant.numeric:3080 constant.numeric:20
+325  keyword.control.word:layout variable.other.readwrite:openA constant.numeric:3420 constant.numeric:20
+326  keyword.control.word:layout variable.other.readwrite:openB constant.numeric:3760 constant.numeric:20
+327  keyword.control.word:layout variable.other.readwrite:tomsFill1 constant.numeric:4100 constant.numeric:20
+328  keyword.control.word:layout variable.other.readwrite:tomsGroove constant.numeric:4440 constant.numeric:20
+329  keyword.control.word:layout variable.other.readwrite:tomsFill2 constant.numeric:4780 constant.numeric:20
+330  keyword.control.word:layout variable.other.readwrite:stabRiffA constant.numeric:5120 constant.numeric:20
+331  keyword.control.word:layout variable.other.readwrite:stabRiffB constant.numeric:5460 constant.numeric:20
+332  keyword.control.word:layout variable.other.readwrite:padRiff constant.numeric:5800 constant.numeric:20
+333  keyword.control.word:layout variable.other.readwrite:arpRiff constant.numeric:6140 constant.numeric:20
+334  keyword.control.word:layout variable.other.readwrite:melodyRiff constant.numeric:6480 constant.numeric:20
+335  keyword.control.word:layout variable.other.readwrite:bassA8 constant.numeric:1380 constant.numeric:270
+336  keyword.control.word:layout variable.other.readwrite:bassB16 constant.numeric:1720 constant.numeric:270
+337  keyword.control.word:layout variable.other.readwrite:kicks constant.numeric:2060 constant.numeric:270
+338  keyword.control.word:layout variable.other.readwrite:claps constant.numeric:2400 constant.numeric:270
+339  keyword.control.word:layout variable.other.readwrite:hats constant.numeric:2740 constant.numeric:270
+340  keyword.control.word:layout variable.other.readwrite:percs constant.numeric:3080 constant.numeric:270
+341  keyword.control.word:layout variable.other.readwrite:stabA16 constant.numeric:3420 constant.numeric:270
+342  keyword.control.word:layout variable.other.readwrite:stabB16 constant.numeric:3760 constant.numeric:270
+343  keyword.control.word:layout variable.other.readwrite:padLoop constant.numeric:4100 constant.numeric:270
+344  keyword.control.word:layout variable.other.readwrite:arpLoop8 constant.numeric:4440 constant.numeric:270
+345  keyword.control.word:layout variable.other.readwrite:arpLoop16 constant.numeric:4780 constant.numeric:270
+346  keyword.control.word:layout variable.other.readwrite:melodyLoop constant.numeric:5120 constant.numeric:270
+347  keyword.control.word:layout variable.other.readwrite:bassPlan constant.numeric:2570 constant.numeric:540
+348  keyword.control.word:layout variable.other.readwrite:drumBus constant.numeric:2910 constant.numeric:540
+349  keyword.control.word:layout variable.other.readwrite:stabPlan constant.numeric:3250 constant.numeric:540
+350  keyword.control.word:layout variable.other.readwrite:padPlan constant.numeric:3590 constant.numeric:540
+351  keyword.control.word:layout variable.other.readwrite:leadPlan constant.numeric:3930 constant.numeric:540
+352  keyword.control.word:layout variable.other.readwrite:bass constant.numeric:3590 constant.numeric:940
+353  keyword.control.word:layout variable.other.readwrite:stabs constant.numeric:3930 constant.numeric:940
+354  keyword.control.word:layout variable.other.readwrite:pad constant.numeric:4270 constant.numeric:940
+355  keyword.control.word:layout variable.other.readwrite:lead constant.numeric:4610 constant.numeric:940
+356  keyword.control.word:layout variable.other.readwrite:music constant.numeric:3590 constant.numeric:1280
+357  keyword.control.word:layout variable.other.readwrite:pump constant.numeric:3590 constant.numeric:1550
+358  keyword.control.word:layout variable.other.readwrite:final constant.numeric:3250 constant.numeric:1900
+359  keyword.control.word:layout variable.other.readwrite:finish constant.numeric:3250 constant.numeric:2160
+360  keyword.control.word:layout variable.other.readwrite:out constant.numeric:3250 constant.numeric:2510

@@ -40,7 +40,7 @@
       "type": "text",
       "default": "ample-circuit",
       "kind": "sampleset",
-      "doc": "A built-in kit (ample-circuit, 808, 909, chip, ample-legacy-v0.1.32: the sound of AMPLE 0.1.32 and before, byte for byte), the installed Big Rusty samples (pack:big-rusty), or a sample kit (a folder of the project with WAV files). Without kit the block plays ample-circuit. A .ampledrum file of the project (kit drums/808.ampledrum) is a kit made of the voices of that file: the engine makes them, with the seeds a drum-voice block gives the same voices, and the file is part of the take. synth:<name of a drum-voice block> and synth:<file.ampledrum> are kits made of the voices of that block or file (the block can itself start from a kit). A kit that cannot be found (a missing folder or one without WAV files, a pack that is not installed, a word that is no kit) plays silence and gives the warning AMP1129; builtin and kit/tape still mean the old sound."
+      "doc": "A built-in kit (ample-circuit, 808, 909, chip, ample-legacy-v0.1.32: the sound of AMPLE 0.1.32 and before, byte for byte; it is for old songs only and is not used in new work; builtin and kit/tape are old spellings of the same kit and warn from ample 4, AMP1156), the installed Big Rusty samples (pack:big-rusty), or a sample kit (a folder of the project with WAV files). Without kit the block plays ample-circuit. A .ampledrum file of the project (kit drums/808.ampledrum) is a kit made of the voices of that file: the engine makes them, with the seeds a drum-voice block gives the same voices, and the file is part of the take. synth:<name of a drum-voice block> and synth:<file.ampledrum> are kits made of the voices of that block or file (the block can itself start from a kit). A kit that cannot be found (a missing folder or one without WAV files, a pack that is not installed, a word that is no kit) plays silence and gives the warning AMP1129; builtin and kit/tape still mean the old sound."
     },
     {
       "name": "pattern",
@@ -164,6 +164,17 @@
       "kind": "text",
       "doc": "The sections in order: a pattern name with an optional number of bars, for example verse*4 fill chorus*8. The word pattern is the plain pattern of the block. The sequence repeats when the block is longer. Empty: the plain pattern plays on every bar.",
       "placeholder": "verse*4 fill chorus*8"
+    },
+    {
+      "name": "placements",
+      "type": "text",
+      "default": "continue",
+      "kind": "choice",
+      "options": [
+        "continue",
+        "restart"
+      ],
+      "doc": "What a second placement of the block does (at 1 for 8, 17 for 8). continue: the song of patterns goes on, so bar 17 plays bar 17 of it. restart: the song, and a pattern of several bars, begin again at every placement."
     },
     {
       "name": "channels",

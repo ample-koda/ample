@@ -32,7 +32,16 @@ public sealed partial class SegmentJobs : IDisposable
 
         public CancellationTokenSource Cancel { get; } = new();
 
-        public List<(SegmentInput Input, int Epoch)> Inputs { get; } = [];   // guarded by SegmentJobs.gate
+        // who waits for the window, and the place each one asked for it. The array is replaced under SegmentJobs.gate (Join) and never changed once it is here, so the
+        // stale check of a running job reads it without the gate
+        private volatile (SegmentInput Input, int Epoch)[] inputs = [];
+
+        public (SegmentInput Input, int Epoch)[] Inputs => inputs;
+
+        /// <summary>Under the gate: adds an input, or renews the place of one that is here already.</summary>
+        /// <param name="input">The input.</param>
+        /// <param name="epoch">The place it asks for (<see cref="SegmentInput.SeekGeneration"/>).</param>
+        public void Join(SegmentInput input, int epoch) => inputs = Joined(inputs, input, epoch);
 
         public SegmentTicket? Ticket { get; set; }
 
@@ -52,7 +61,7 @@ public sealed partial class SegmentJobs : IDisposable
     private int serving;                         // callers (a subset of foreground) whose request the walk works for: a seek's key; the walk does not stand aside for them (T11 S5)
     private int closing;                         // set when the jobs are disposed: the walk lanes drop what they hold
     private long lastForeground;                   // the time (Stopwatch ticks) a foreground caller last let go of the planner
-    private readonly object gate = new();          // guards: live and the input lists of its entries; never held while work runs
+    private readonly object gate = new();          // guards: live and who joins its entries; never held while work runs
     private readonly Dictionary<string, Entry> live = new(StringComparer.Ordinal);
     private readonly List<Attachment> attached = [];   // guarded by gate; the feeder thread reads a copy
     private Thread? feeder;
@@ -131,6 +140,7 @@ public sealed partial class SegmentJobs : IDisposable
     /// <returns>The key.</returns>
     public string KeyOf(string block, long start, long end, Func<bool>? obsolete)
     {
+        WaitForExactStart(obsolete);
         // closing makes every key obsolete: a cold key pass can take minutes, and Dispose waits for the thread that runs it
         Func<bool>? caller = obsolete;
         obsolete = () => Volatile.Read(ref closing) != 0 || (caller?.Invoke() ?? false);
@@ -235,7 +245,8 @@ public sealed partial class SegmentJobs : IDisposable
     }
 
     /// <summary>
-    /// Asks for the window the input reports as missing. A job for the same window of the same block is joined, not made twice. Returns null when nothing is missing.
+    /// Asks for the window the input reports as missing. A job for the same window of the same block is joined, not made twice. Returns null when nothing is
+    /// missing, or when a seek has left the place the window was found for (the next feed finds the window of the new place).
     /// </summary>
     /// <param name="block">The block whose take the input plays.</param>
     /// <param name="input">The input; it is fed when the window is held.</param>
@@ -246,18 +257,16 @@ public sealed partial class SegmentJobs : IDisposable
     public SegmentTicket? Ensure(string block, SegmentInput input, IReadOnlyList<string> reads, SegmentClass cls, long deadline)
     {
         ArgumentNullException.ThrowIfNull(input);
-        long start = input.MissingStart, end = input.MissingEnd;
-        if (start < 0 || end <= start) return null;
-        int epoch = input.SeekGeneration;
+        if (input.Missing is not { } missing || missing.End <= missing.Start) return null;
+        (long start, long end, int epoch) = missing;   // the place comes with the window: read apart, a seek in between would make the old window wanted at the new place
         string windowKey = $"{block}|{start}|{end}";
         Entry entry;
         lock (gate)
         {
+            if (input.SeekGeneration != epoch) return null;   // under the gate, so an old place never replaces a newer one that joined the same window
             if (live.TryGetValue(windowKey, out Entry? shared) && shared.Ticket is { End: SegmentJobEnd.Pending })
             {
-                int at = shared.Inputs.FindIndex(i => ReferenceEquals(i.Input, input));
-                if (at >= 0) shared.Inputs[at] = (input, epoch);
-                else shared.Inputs.Add((input, epoch));
+                shared.Join(input, epoch);
                 scheduler.Raise(shared.Scheduled, cls, deadline);
                 return shared.Ticket;
             }
@@ -268,7 +277,7 @@ public sealed partial class SegmentJobs : IDisposable
             string scheduled = windowKey + "#" + Interlocked.Increment(ref serial);   // a joined job is joined here, so a job that is finishing is never joined by mistake
             entry = new Entry(block, start, end, windowKey, scheduler.Generation, reads, store.Cover(span.Start, span.End), cls, deadline);
             entry.Scheduled = scheduled;
-            entry.Inputs.Add((input, epoch));
+            entry.Join(input, epoch);
             live[windowKey] = entry;
             entry.Ticket = scheduler.Submit(new SegmentJob(scheduled, cls, deadline, reads, entry.Generation, () => Step(entry)));
             Tried(input, epoch, start, entry.Ticket);
@@ -605,17 +614,52 @@ public sealed partial class SegmentJobs : IDisposable
         return true;
     }
 
+    // The stale check of every worker, asked every few hundred frames, so "wanted" is answered without the gate. "Not wanted" ends the job and is rare,
+    // so that answer is only given under the gate: an input that joined before it is always seen
     private bool AnyWanted(Entry e)
     {
-        lock (gate)
-        {
-            foreach ((SegmentInput input, int epoch) in e.Inputs)
-            {
-                if (input.SeekGeneration == epoch) return true;
-            }
+        if (AnyAtItsPlace(e.Inputs)) return true;
+        BeforeNotWanted?.Invoke();
+        lock (gate) return AnyAtItsPlace(e.Inputs);
+    }
 
-            return false;
+    /// <summary>The inputs of a job once an input asks for it from a place. The given array is never changed: running stale checks may be reading it.</summary>
+    /// <param name="now">The inputs so far.</param>
+    /// <param name="input">The input that asks.</param>
+    /// <param name="epoch">The place it asks for.</param>
+    /// <returns>The same array when the input is in it with that place, or else one new array.</returns>
+    internal static (SegmentInput Input, int Epoch)[] Joined((SegmentInput Input, int Epoch)[] now, SegmentInput input, int epoch)
+    {
+        int at = 0;
+        while (at < now.Length && !ReferenceEquals(now[at].Input, input)) at++;
+        if (at < now.Length && now[at].Epoch == epoch) return now;
+        (SegmentInput Input, int Epoch)[] next = new (SegmentInput, int)[Math.Max(now.Length, at + 1)];
+        now.CopyTo(next, 0);
+        next[at] = (input, epoch);
+        return next;
+    }
+
+    private static bool AnyAtItsPlace((SegmentInput Input, int Epoch)[] inputs)
+    {
+        foreach ((SegmentInput input, int epoch) in inputs)
+        {
+            if (input.SeekGeneration == epoch) return true;
         }
+
+        return false;
+    }
+
+    /// <summary>Gets or sets a test seam: runs when a stale check found no input at its place, before it makes sure under the gate.</summary>
+    internal Action? BeforeNotWanted { get; set; }
+
+    /// <summary>Gets or sets a test seam: runs when a job is about to leave the live jobs, while its ticket is still pending (an input may join it here).</summary>
+    internal Action? BeforeForget { get; set; }
+
+    /// <summary>For tests: runs an action while the gate is held (what a stale check of wanted work must not wait for).</summary>
+    /// <param name="action">The action.</param>
+    internal void HoldingGate(Action action)
+    {
+        lock (gate) action();
     }
 
     private List<SegmentInput> Wanted(Entry e)
@@ -625,6 +669,7 @@ public sealed partial class SegmentJobs : IDisposable
 
     private void Forget(Entry e)
     {
+        BeforeForget?.Invoke();
         lock (gate)
         {
             if (live.TryGetValue(e.Key, out Entry? now) && ReferenceEquals(now, e)) live.Remove(e.Key);

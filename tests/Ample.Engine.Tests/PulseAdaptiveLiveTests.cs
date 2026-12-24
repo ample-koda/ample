@@ -76,6 +76,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
             planner.Approximate, planner.EffectsApproximate, planner.InstrumentFrames, planner.EffectFrames, planner.Restored, planner.EffectsRestored, planner.ConvolutionWarmups);
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_approximate_range_never_reaches_the_exact_store_the_ledger_or_the_statistics()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -98,6 +99,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_preroll_is_deterministic_for_a_given_N_whatever_the_parallelism()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -116,6 +118,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_preroll_that_reaches_the_start_of_the_blocks_is_Builds_take_and_a_shorter_one_is_not()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -321,6 +324,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_quick_start_that_differs_is_said_in_the_log_with_the_blocks_where_the_difference_starts()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -338,6 +342,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_quick_start_that_reaches_the_start_of_the_song_is_checked_and_said_to_equal_Build()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -401,6 +406,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_far_seek_gives_audio_before_the_exact_key_is_ready_and_the_exact_segments_take_over_exactly()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -484,6 +490,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_jobs_pre_roll_is_the_option_a_longer_one_gives_a_better_first_audio()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -494,6 +501,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Without_Adaptive_Live_a_seek_delivers_Builds_bytes_and_makes_nothing_approximate()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -514,6 +522,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Without_Adaptive_Live_a_stuck_key_is_silence_and_nothing_approximate_is_made()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -550,6 +559,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task In_quick_mode_a_seek_is_heard_soon_after_its_first_frames_and_not_after_the_wait_cap()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
@@ -567,6 +577,7 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Adaptive_Live_is_heard_without_a_measuring_wait_when_its_first_unit_is_made_faster_than_real_time()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Song);

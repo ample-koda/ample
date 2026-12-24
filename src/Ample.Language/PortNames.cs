@@ -73,4 +73,17 @@ public static class PortNames
 
     /// <summary>The internal name of the port a song means, or the text itself when there is no such port.</summary>
     public static string Resolve(IReadOnlyList<PortSpec> ports, string name, bool output) => Find(ports, name, output)?.Name ?? name;
+
+    /// <summary>
+    /// Gets the 0-based lane of a mixer input name: the song writes <c>audio1</c>, the parser keeps the template's name <c>in1</c>; both are lane 1.
+    /// </summary>
+    /// <param name="input">The input name.</param>
+    /// <returns>The lane (0..63), or -1 when the name is not a lane.</returns>
+    public static int LaneOf(string input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        int digits = input.StartsWith("audio", StringComparison.Ordinal) ? 5 : input.StartsWith("in", StringComparison.Ordinal) ? 2 : -1;
+        return digits > 0 && int.TryParse(input.AsSpan(digits), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n)
+            && n is >= 1 and <= 64 ? n - 1 : -1;
+    }
 }

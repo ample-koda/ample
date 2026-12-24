@@ -43,6 +43,7 @@ public partial class MainWindow
         System.Windows.Automation.AutomationProperties.SetName(window, "Controls of " + block);
         window.Closed += (_, _) => controlsWindows.RemoveAll(w => ReferenceEquals(w.Window, window));
         controlsWindows.Add((window, panel, doc, block));
+        WindowKeys.Follow(window);   // Space and the F keys work here too (issue 38)
         if (!RefreshControlsWindow(window, panel, doc, block)) return;
         window.Show();
     }

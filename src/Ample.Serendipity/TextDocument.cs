@@ -1,6 +1,7 @@
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Ample.Language;
+using Ample.Serendipity.Tracker;
 
 namespace Ample.Serendipity;
 
@@ -13,7 +14,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     /// <summary>The extensions (lower case, with the dot) that open as a text document.</summary>
     public static readonly IReadOnlySet<string> Extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        ".amplec", ".seq", ".ampleseq", ".txt", ".md", ".json", ".lrc", ".lyr", ".amplelrc",   // V3: a lyrics file opens as text too
+        ".amplec", ".seq", ".ampleseq", ".ampletracker", ".txt", ".md", ".json", ".lrc", ".lyr", ".amplelrc",   // V3: a lyrics file opens as text too
     };
 
     private readonly CodeEditor editor;
@@ -72,7 +73,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
             }
         };
         Content = editor;
-        if (IsSequence(path))
+        if (IsSequence(path) && !session.ReadOnly)   // of an older state the text is shown: the sequencer plays and writes the file of now
         {
             // plan I1: a sequence opens in the sequencer workspace; the text stays the source (each edit is one change of this editor, so Undo takes it back)
             Sequencer = new SequencerView(session, path);
@@ -118,12 +119,32 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
             Content = views;
         }
 
+        if (IsTracker(path))
+        {
+            // a tracker opens in its own workspace; the text stays the source and each edit is one step of this editor's Undo
+            Tracker = new Tracker.TrackerView(Serendipity.Tracker.TrackerHosts.OfFile(
+                session, relativePath, () => editor.Text, (next, description) => RestoreText(next, description), Undo, Redo, line => GoToLine(line + 1, 1)));
+            views = new TabControl { Style = (System.Windows.Style)System.Windows.Application.Current.FindResource("DocumentViewTabs") };
+            views.Items.Add(new TabItem { Header = "Tracker", Content = Tracker });
+            views.Items.Add(new TabItem { Header = "Text", Content = editor });
+            System.Windows.Automation.AutomationProperties.SetName(views, "Tracker views");
+            System.Windows.Automation.AutomationProperties.SetName(editor, "Tracker text");
+            views.SelectedIndex = 0;
+            Tracker.StatusChanged += line => StatusChanged?.Invoke(line);
+            editor.TextChanged += (_, _) => Tracker.Controller.Refresh();
+            editor.Assist = new SongLanguage(session.Spec, session.Parse) { TrackerFile = relativePath.Replace('\\', '/') };
+            editor.AssistStatus += line => StatusChanged?.Invoke(line);
+            editor.TextReplaced += (next, description) => RestoreText(next, description);
+            Tracker.Controller.Changed += ShowTrackerIssues;
+            Content = views;
+        }
+
         if (ComponentFileLanguage.IsComponentFile(path))
         {
             // plan A11: a component file gets the language help of the editor (IntelliSense, hover, go to definition, rename, quick actions) and its problems, as in the web
             componentFile = true;
             editor.Assist = new SongLanguage(
-                session.Spec, t => ComponentFileLanguage.Parse(session.Spec, session.ProjectRoot, t), null, ComponentFileLanguage.AttributeCompletions);
+                session.Spec, t => ComponentFileLanguage.Parse(session, t), null, ComponentFileLanguage.AttributeCompletions);
             editor.AssistStatus += line => StatusChanged?.Invoke(line);
             editor.TextReplaced += (next, description) => RestoreText(next, description);
             checkTimer.Tick += (_, _) =>
@@ -133,9 +154,9 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
             };
             _ = CheckAsync();
         }
-        if (FileSwitcher.IsGeneratedLock(relativePath))
+        if (session.ReadOnly || FileSwitcher.IsGeneratedLock(relativePath))
         {
-            editor.IsReadOnly = true;   // the generated lock is written by AMPLE only (as in the web Studio)
+            editor.IsReadOnly = true;   // the generated lock is written by AMPLE only (as in the web Studio); an older state is only looked at
             IsReadOnly = true;
         }
     }
@@ -145,6 +166,24 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     /// <returns>True when it is.</returns>
     public static bool IsSequence(string path) =>
         System.IO.Path.GetExtension(path ?? string.Empty) is { } ext && (ext.Equals(".seq", StringComparison.OrdinalIgnoreCase) || ext.Equals(".ampleseq", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a path is a tracker text.</summary>
+    /// <param name="path">The path.</param>
+    /// <returns>True for .ampletracker.</returns>
+    public static bool IsTracker(string path) => string.Equals(System.IO.Path.GetExtension(path ?? string.Empty), ".ampletracker", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Gets the tracker of a tracker text, or null for any other file.</summary>
+    public Tracker.TrackerView? Tracker { get; }
+
+    // what the reader of the core says about the text, in the Error List and under the lines
+    private void ShowTrackerIssues()
+    {
+        if (closed || Tracker?.Controller.Document is not { } document) return;
+        diagnostics = [.. document.Load.Issues.Select(i => TrackerDiagnostics.Of(i, document.LineOf(i), document.Load.Fill))];
+        if (diagnostics.Count == 0 && document.Module is null) diagnostics = [TrackerDiagnostics.Unreadable(document.Load.Message ?? "The tracker text cannot be read.")];
+        editor.ShowDiagnostics(diagnostics);
+        Checked?.Invoke(diagnostics);
+    }
 
     /// <summary>Gets the sequencer workspace of a sequence file, or null for any other file.</summary>
     public SequencerView? Sequencer { get; }
@@ -160,7 +199,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
         }
     }
 
-    /// <summary>Gets or sets the view that is shown: 0 the sequencer, 1 the text (only a sequence has views).</summary>
+    /// <summary>Gets or sets the view that is shown: 0 the sequencer or the tracker, 1 the text (only those two have views).</summary>
     public int ViewIndex
     {
         get => views?.SelectedIndex ?? 0;
@@ -170,7 +209,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     private readonly TabControl? views;
     private readonly DispatcherTimer sequenceSave = new() { Interval = TimeSpan.FromMilliseconds(600) };
 
-    /// <summary>Gets whether the file is shown read-only (the generated lock): typing and saving are refused.</summary>
+    /// <summary>Gets whether the file is shown read-only (the generated lock, a file of an older state): typing and saving are refused.</summary>
     public bool IsReadOnly { get; }
 
     /// <inheritdoc/>
@@ -199,12 +238,10 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     {
         long mine = ++checkVersion;
         string text = editor.Text;
-        SpecData spec = session.Spec;
-        string root = session.ProjectRoot;
         AmpleDocument doc;
         try
         {
-            doc = await Task.Run(() => ComponentFileLanguage.Parse(spec, root, text));
+            doc = await Task.Run(() => ComponentFileLanguage.Parse(session, text));
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.IO.IOException)
         {
@@ -230,7 +267,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     {
         if (IsReadOnly)
         {
-            StatusChanged?.Invoke(System.IO.Path.GetFileName(Path) + " is generated by AMPLE and read-only: it is not saved.");
+            StatusChanged?.Invoke(session.ReadOnly ? StudioSession.LookOnlyRefusal : System.IO.Path.GetFileName(Path) + " is generated by AMPLE and read-only: it is not saved.");
             return;
         }
 
@@ -286,6 +323,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     /// <inheritdoc/>
     public void GoToLine(int line, int col)
     {
+        if (Tracker is not null) ViewIndex = 1;   // a line is a place in the text
         Dispatcher.BeginInvoke(() =>
         {
             int at = Math.Clamp(line, 1, Math.Max(1, editor.LineCount));
@@ -303,6 +341,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
         checkTimer.Stop();
         sequenceSave.Stop();
         Sequencer?.StopPlaying();
+        Tracker?.Close();
         FlushRedux();
     }
 
@@ -337,6 +376,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     {
         if (!Dirty || IsReadOnly) return false;
         RestoreText(savedText, "Reverted to the saved text (Undo brings the changes back).");
+        if (!Dirty) draftKeeper.KeepNow(savedText, savedText, false);   // now, and not after the pause: a Studio that ends in between must not offer the text again
         return true;
     }
 
@@ -344,6 +384,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     public void RestoreText(string text, string description)
     {
         ArgumentNullException.ThrowIfNull(text);
+        if (session.ReadOnly) { StatusChanged?.Invoke(StudioSession.LookOnlyRefusal); return; }
         editor.ReplaceChanged(text);   // one change of the editor's own undo, only the changed part (the caret and the foldings stay)
         StatusChanged?.Invoke(description);
     }

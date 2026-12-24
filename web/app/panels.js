@@ -1,17 +1,21 @@
 import { isQuoted, quoteLiteral, unquoteLiteral } from '../lib/string-literal.mjs';
+import { keySources } from '../lib/mixer-lanes.mjs';
 import { offeredTemplates } from '../lib/hidden-blocks.mjs';
 import { SEED_LINE } from '../lib/seed-line.mjs';
+import { parseSeed } from '../lib/freeze-ladder.mjs';
+import { matchesRow } from '../lib/display-text.mjs';
 import { aceDefaults, withEngineModel } from '../lib/ace-generation.mjs';
-import { linesToDrop, withoutTags } from '../lib/speech-defaults.mjs';
-import { propertiesIn, renderComponentUi, usesLayout } from './component-ui.js';
+import { voiceChanges } from '../lib/speech-defaults.mjs';
+import { renderComponentUi } from './component-ui.js';
+import { propertiesIn, usesLayout } from '../lib/component-values.mjs';
 import { liveOptions } from './component-live-ui.js';
-const MAX_SEED = 18446744073709551615n;
 // The library (palette), the properties panel, the bottom panel and the left file lists.
 // @ample:templates @ample:properties @ample:structure-browser
 
 import { $, activatable, el, showMenu, ask, toast } from './ui.js';
 import { withJamIcon } from './window-chrome.js';
-import { S, tplOf, applyText, build, editsDone, current, edit, editAll, flat, notify, readOnly, paramProblem, saveNotes, select, container } from './store.js';
+import { S, tplOf, applyText, build, editsDone, current, edit, flat, notify, readOnly, paramProblem, songEdits, saveNotes, select, container } from './store.js';
+import { renameGroup } from './view-edits.js';
 import { noteAbove, withNoteAbove } from '../lib/block-notes.mjs';
 import { openAdvancedFor, addBlock, alignSelected, deleteSelected, distributeSelected, enter, fit, focusNode, groupSelected, selectAll, toggleFlag, ungroupNode, up } from './canvas.js';
 import { W } from './geometry.js';
@@ -30,10 +34,14 @@ import { renderDrumGrid, renderStrum } from './stepseq.js';
 import { meter } from './studio/meter.js';
 import { fieldFor, kindOf } from './fields.js';
 import { renderEffectCard } from './effects-ui.js';
-import { automatable, openAutomationEditor } from './automation-editor.js';
+import { mixerTrackRow } from './mixer-track.js';
+import { automatable } from './automation-editor.js';
+import { editCurve, hasCurve } from './automation-actions.js';
 import { openMidiFileRoll, openRoll } from './roll-views.js';
 import { V } from './views.js';
 import { TINTS, tintOf } from '../lib/tint.mjs';
+import { readTempo } from '../lib/tempo-line.mjs';
+import { writeTempo } from './tempo-box.js';
 
 let structureQuery = '';
 
@@ -280,22 +288,12 @@ function renderMasterMeter() {
 }
 
 function sidechainRow(n, disabled) {
-  const current = S.doc.blocks.find((b) => b.name === n.id)?.froms?.find((f) => f.input === 'key');
-  const candidates = flat().nodes.filter((b) => b.id !== n.id && !b.isGroup && !b.proxy && (b.outs || []).some((p) => p[1] === 'audio'));
+  const current = S.doc.blocks.find((b) => b.name === n.id)?.froms?.find((f) => f.input === 'key')?.block ?? null;
   const select = el('select', { disabled, 'aria-label': 'Sidechain from', title: 'The sound of this block drives the reduction (the key)' }, [
     el('option', { value: '', textContent: 'none' }),
-    ...candidates.map((b) => el('option', { value: b.id, textContent: b.title || b.id, selected: current?.block === b.id })),
+    ...keySources(flat(), n.id).map((b) => el('option', { value: b.id, textContent: b.title, selected: current === b.id })),
   ]);
-  select.onchange = async () => {
-    const ops = [];
-    if (current) ops.push({ type: 'disconnect', to: n.id, input: 'key' });
-    if (select.value) {
-      const source = candidates.find((b) => b.id === select.value);
-      ops.push({ type: 'connect', from: select.value, output: (source.outs.find((p) => p[1] === 'audio') || source.outs[0])[0], to: n.id, input: 'key' });
-    }
-
-    if (ops.length) await editAll(ops);   // the old key goes only when the new one is accepted
-  };
+  select.onchange = () => songEdits([{ type: 'key.set', block: n.id, from: select.value || null }]);
   return el('div', { className: 'row sidechain-row' }, [el('label', { textContent: 'Sidechain from ' }), select]);
 }
 
@@ -351,7 +349,16 @@ export function renderProps() {
     box.append(el('h4', { textContent: 'Song properties' }));
     const p = S.doc && S.doc.project;
     row('name', Object.assign(el('input', { value: p ? p.name : '', disabled: true })));
-    row('tempo', Object.assign(el('input', { value: p ? p.tempo : '', disabled: true })));
+    const later = p?.timeline?.length ?? 0;
+    // the same rules and the same edit as the tempo box on top: a number that cannot be used is refused with the reason and the old one comes back
+    const tempo = el('input', { type: 'text', inputMode: 'decimal', value: p ? String(p.tempo) : '', disabled: ro || !p || S.moduleStack.length > 0,
+      'aria-label': 'Song tempo', title: later ? `The tempo at bar 1; ${later} later ${later === 1 ? 'change' : 'changes'} in the tempo lane` : 'The tempo of the song in beats per minute' });
+    tempo.onchange = async () => {
+      const { tempo: next, error } = readTempo(tempo.value);
+      if (error) { toast(error); tempo.value = String(p.tempo); return; }
+      if (!(await writeTempo(next))) tempo.value = String(p.tempo);
+    };
+    row(later ? 'tempo at bar 1' : 'tempo', tempo);
     const seedLine = SEED_LINE;
     const seedMatch = seedLine.exec(S.doc?.text || '');
     const projectSeed = String(S.project?.masterSeed ?? '');
@@ -359,7 +366,7 @@ export function renderProps() {
     const seedInput = el('input', { type: 'text', inputMode: 'numeric', value: seedOverride, placeholder: `Project seed (${projectSeed})`, disabled: ro || !seedMatch || S.moduleStack.length > 0, 'aria-label': 'Song seed override', title: 'Leave blank to follow the project master seed. Set a value to override it for this song.' });
     seedInput.onchange = async () => {
       const requested = seedInput.value.trim();
-      if (requested && (!/^\d{1,20}$/.test(requested) || BigInt(requested) > MAX_SEED)) { toast('Enter an unsigned 64-bit whole-number seed.'); seedInput.value = seedOverride; return; }
+      if (requested && parseSeed(requested) === null) { toast('Enter an unsigned 64-bit whole-number seed.'); seedInput.value = seedOverride; return; }
       if (!seedMatch || !projectSeed) { seedInput.value = seedOverride; return; }
       const nextSeed = requested || projectSeed;
       const nextText = (S.doc?.text || '').replace(seedLine, (_line, before, _oldSeed, after) => `${before}${nextSeed}${after}`);
@@ -376,7 +383,7 @@ export function renderProps() {
   if (n.proxy) { pad.append(el('p', { className: 'note', textContent: 'These dots are the ports of the group you are inside.' })); box.append(pad); return; }
   const title = el('input', { value: n.title, disabled: ro });
   title.onchange = async () => {
-    if (n.isGroup) { S.groups[n.id].title = title.value; notify(); return; }
+    if (n.isGroup) { if (!(await renameGroup(n.id, title.value))) title.value = n.title; return; }
     if (!(await edit([{ type: 'rename', block: n.id, newName: title.value }]))) title.value = n.title;
   };
   if (!n.isGroup) {
@@ -398,7 +405,9 @@ export function renderProps() {
     row('tint', swatches);
   }
   if (n.isGroup) {
-    pad.append(el('p', { className: 'note', textContent: `${S.groups[n.id].members.length} blocks: ${S.groups[n.id].members.join(', ')}. Groups are kept in this view for now; the source is unchanged.` }));
+    const { members } = S.groups[n.id];
+    const kept = 'The group is kept in the view block of the song; it changes no sound.';
+    pad.append(el('p', { className: 'note', textContent: `${members.length} blocks: ${members.join(', ')}. ${kept}` }));
     const r = el('div', { className: 'row' });
     r.append(el('button', { textContent: 'Open ⤢', onclick: () => enter(n) }), el('button', { textContent: 'Ungroup', title: 'Ungroup (Ctrl+Shift+G)', onclick: () => ungroupNode(n) }));
     pad.append(r);
@@ -441,7 +450,7 @@ export function renderProps() {
   }
   pad = parametersPane;
   // the pane reads Actions (what you can open from this block), then Parameters; the build / source / delete buttons below the tabs are the Management part
-  const hasActions = ['midi', 'sequencer', 'midi-clip'].includes(n.tpl);
+  const hasActions = ['midi', 'sequencer', 'tracker', 'midi-clip'].includes(n.tpl);
   pad.append(el('h4', { textContent: hasActions ? 'Actions' : 'Parameters', style: 'padding-left:0' }));
   let fixedParams = [];   // parameters the chosen model does not let you change (shown, but not editable)
   const params = { ...(t?.parameters || []).reduce((all, p) => ({ ...all, [p.name]: p.default }), {}), ...n.params };
@@ -453,6 +462,8 @@ export function renderProps() {
   const effect = renderEffectCard(n.tpl, t?.parameters || [], params, { disabled: ro || locked, readOnly: ro, take: S.build.takes[n.id], block: n.id, openAdvanced: () => openAdvancedFor(n), build: () => build(n.id), getParams: () => flat().nodes.find((item) => item.id === n.id)?.params || params, setParameter: (name, value) => edit([{ type: 'setParameter', block: n.id, name, value }]) });
   if (effect) pad.append(effect);
   if (n.ins.some((p) => p[0] === 'key')) pad.append(sidechainRow(n, ro || locked));
+  const track = mixerTrackRow(n, ro);
+  if (track) pad.append(track);
   if (!effect && n.tpl === 'midi') {
     const view = el('button', { type: 'button', textContent: '🎹 Show notes', title: 'See the notes of the MIDI file in a piano roll (read-only) and make an editable copy', disabled: !n.params.file });
     view.onclick = () => openMidiFileRoll(n.id);
@@ -461,6 +472,11 @@ export function renderProps() {
   if (!effect && n.tpl === 'sequencer') {
     const open = el('button', { type: 'button', id: 'open-sequencer', className: 'primary', textContent: 'Open the sequencer', title: 'The workspace of this block: channels, patterns, a playlist and the lanes', disabled: ro });
     open.onclick = () => import('./sequencer.js').then((m) => m.openSequencer(n.id));
+    pad.append(el('div', { className: 'row' }, [open]));
+  }
+  if (!effect && n.tpl === 'tracker') {
+    const open = el('button', { type: 'button', id: 'open-tracker', className: 'primary', textContent: 'Open the tracker', title: 'The patterns, orders, instruments and samples of this block' });
+    open.onclick = () => import('./tracker.js').then((m) => m.openTracker(n.id));
     pad.append(el('div', { className: 'row' }, [open]));
   }
   if (!effect && n.tpl === 'midi-clip') {
@@ -557,12 +573,8 @@ export function renderProps() {
       const button = el('button', { type: 'button', textContent: '∿', className: 'mini', title: `Automate ${k}: draw how it changes over the bars`, 'aria-label': `Automate ${k}`, disabled: ro || locked });
       const followButton = el('button', { type: 'button', textContent: '\u2307', className: 'mini', title: `Steer ${k} with a control (a follow, curve or map block)`, 'aria-label': `Steer ${k} with a control`, disabled: ro || locked });
       followButton.onclick = () => chooseControl(n, k);
-      button.onclick = async () => {
-        const bars = Math.max(0, ...flat().nodes.flatMap((node) => (node.parts || []).map((part) => part.at + part.length)));
-        const result = await openAutomationEditor({ type: n.tpl, name: k, title: `${n.title} ${k}`, text: val, bars, tempo: S.doc?.project?.tempo, block: n.id });
-        if (result === undefined) return;
-        await edit([result === '' ? { type: 'removeParameter', block: n.id, name: k } : { type: 'setParameter', block: n.id, name: k, value: result }]);
-      };
+      button.onclick = () => editCurve({ block: n.id, name: k });
+      if (hasCurve({ block: n.id, name: k })) { button.classList.add('on'); button.title = `${k} follows a curve: click to edit it`; }
       return el('span', { className: 'row', style: 'margin:0;gap:2px' }, [button, followButton]);
     };
     if (field) {
@@ -791,18 +803,18 @@ export function renderStructure() {
   const search = el('input', { type: 'search', placeholder: 'Search blocks..', value: structureQuery, title: 'Search block names and types', 'aria-label': 'Search Structure blocks' });
   const list = el('div', { className: 'structure-block-list' });
   const empty = el('div', { className: 'dim', textContent: 'No matching blocks.', style: 'padding:2px 6px' });
+  const rowOf = new Map();
   search.oninput = () => {
     structureQuery = search.value;
-    const q = structureQuery.trim().toLowerCase();
     let matches = 0;
-    list.querySelectorAll('.blk').forEach((row) => { row.hidden = !row.dataset.search.includes(q); if (!row.hidden) matches++; });
+    list.querySelectorAll('.blk').forEach((row) => { row.hidden = !matchesRow(rowOf.get(row), structureQuery); if (!row.hidden) matches++; });
     empty.hidden = matches > 0;
   };
   box.append(search, list);
   const v = current();
   v.nodes.filter((n) => !n.proxy).forEach((n) => {
     const r = el('div', { className: `blk${S.selSet.has(n.id) ? ' sel' : ''}` });
-    r.dataset.search = `${n.id} ${n.title} ${n.tpl} ${n.cls}`.toLowerCase();
+    rowOf.set(r, { name: n.id, title: n.title, type: n.tpl, class: n.cls });
     r.append(el('span', { textContent: n.isGroup ? '▣' : '▫' }), el('span', { textContent: n.title }), el('span', { className: `cls ${n.cls}`, textContent: n.tpl }));
     r.onclick = () => { select(n.id); notify(); focusNode(n); };
     // a double-click goes to the block in the source (like a double-click on its card); a group or a module has no text of its own
@@ -831,21 +843,16 @@ function saveField(n, k, meta, toStored, text) {
   return edit([{ type: 'setParameter', block: n.id, name: k, value }]);
 }
 
-/** An emptied voice takes its line away; a voice chosen for another engine chooses flite too. */
+/** An emptied voice takes its line away; a voice chosen for another engine chooses flite too, with what goes with it. */
 function voiceOps(n, voice, value) {
   if (voice === '') return [{ type: 'removeParameter', block: n.id, name: 'voice' }];
-  const set = { type: 'setParameter', block: n.id, name: 'voice', value };
   const flite = String(n.params?.engine ?? '').replace(/^"|"$/g, '') === 'flite';
-  return flite ? [set] : [{ type: 'setParameter', block: n.id, name: 'engine', value: '"flite"' }, set];
+  return flite ? [{ type: 'setParameter', block: n.id, name: 'voice', value }] : speechOps(n, voice === 'kal16' ? 'flite' : `flite:${voice}`);
 }
 
-/** A new speech engine, and the lines of the old one that it refuses (the same rule as the speech panel). */
-function engineSwitchOps(n, value) {
-  const drop = linesToDrop(String(value).replace(/^"|"$/g, ''), n.params);
-  const ops = [{ type: 'setParameter', block: n.id, name: 'engine', value }, ...drop.map((name) => ({ type: 'removeParameter', block: n.id, name }))];
-  const text = n.params?.text;
-  if (String(value).replace(/^"|"$/g, '') !== 'flite' && text !== undefined && withoutTags(text) !== String(text)) {
-    ops.push({ type: 'setParameter', block: n.id, name: 'text', value: withoutTags(text) });
-  }
-  return ops;
-}
+/** A new speech engine, and what goes with it: the same change as the speech panel makes. */
+const engineSwitchOps = (n, value) => speechOps(n, String(value).replace(/^"|"$/g, ''));
+
+const speechOps = (n, key) => voiceChanges(key, n.params ?? {}).map(({ name, value, remove }) => (remove
+  ? { type: 'removeParameter', block: n.id, name }
+  : { type: 'setParameter', block: n.id, name, value }));

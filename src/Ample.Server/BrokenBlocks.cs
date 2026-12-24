@@ -19,16 +19,17 @@ internal static class BrokenBlocks
     /// <summary>Leaves the blocks with errors out of a song text, round after round (a block that read from a skipped one may become an error itself).</summary>
     /// <param name="text">The song text.</param>
     /// <param name="spec">The language data.</param>
+    /// <param name="options">Gives the options of a parse, from the factory of the project: a block that breaks a limit of the project is broken too.</param>
     /// <param name="skipped">The blocks that were left out, in the order they were found.</param>
     /// <returns>The cleaned text, or null when the song cannot be built even without its broken blocks.</returns>
-    internal static string? Skip(string text, SpecData spec, out IReadOnlyList<SkippedBlock> skipped)
+    internal static string? Skip(string text, SpecData spec, Func<string, ParseOptions> options, out IReadOnlyList<SkippedBlock> skipped)
     {
         List<SkippedBlock> found = [];
         skipped = found;
         string current = text;
         for (int round = 0; round < 12; round++)
         {
-            AmpleDocument document = Parser.Parse(current, spec);
+            AmpleDocument document = Parser.Parse(current, spec, options(current));
             List<Diagnostic> errors = [.. document.Diagnostics.Where(d => d.Severity == Severity.Error)];
             if (errors.Count == 0) return current;
             if (DiagnosticKinds.GraphBroken(document)) return null;

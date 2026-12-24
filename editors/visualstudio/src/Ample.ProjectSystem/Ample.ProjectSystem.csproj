@@ -40,6 +40,8 @@
       <Link>Ample.Echo.exe</Link>
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
+    <!-- the lexer and the token table all highlighters share (spec/highlighting.json) -->
+    <Compile Include="..\..\..\..\src\Ample.Language\Highlighting\*.cs" LinkBase="Highlighting" />
     <!-- syntax colouring: the TextMate grammar of the VS Code extension (one source), registered by Grammars.pkgdef -->
     <Content Include="..\..\..\vscode\syntaxes\amplet.tmLanguage.json">
       <Link>Grammars\amplet.tmLanguage.json</Link>

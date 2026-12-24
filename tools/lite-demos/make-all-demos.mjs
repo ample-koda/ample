@@ -13,7 +13,7 @@ const demosDir = path.join(root, 'web/remix/demos');
 const ID = 'all-demos';
 const catalogPath = path.join(demosDir, 'catalog.json');
 const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')).filter((d) => d.id !== ID);
-const isText = (file) => /\.(amplet|amplec|ampleseq|txt|md|json)$/i.test(file);
+const isText = (file) => /\.(amplet|amplec|ampleseq|ampletracker|txt|md|json)$/i.test(file);
 const read = (d, file) => fs.readFileSync(path.join(demosDir, d.id, file));
 
 const files = new Map();
@@ -36,7 +36,7 @@ for (const d of catalog) {
 files.set('README.md', Buffer.from(['# All AMPLE demos', '', 'song.amplet (Welcome to AMPLE) is the song that opens. Every other demo is in its own folder: open its song and play it.', '', ...index, ''].join('\n'), 'utf8'));
 
 const total = files.size + [...assets.values()].reduce((n, a) => n + a.files.length, 0);
-if (total > 190) throw new Error(`All demos in one project would be ${total} files; a Remix project has at most 200: split it.`);
+if (total > 198) throw new Error(`All demos in one project would be ${total} files; a Remix project has at most 200: split it.`);
 
 const out = path.join(demosDir, ID);
 fs.rmSync(out, { recursive: true, force: true });

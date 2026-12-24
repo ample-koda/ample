@@ -5,10 +5,13 @@
     <ProjectReference Include="../Ample.Language/Ample.Language.csproj" />
     <ProjectReference Include="../Ample.Speech/Ample.Speech.csproj" />
     <ProjectReference Include="../Ample.Math/Ample.Math.csproj" />
+    <ProjectReference Include="../Ample.Tracker/Ample.Tracker.csproj" />
     <InternalsVisibleTo Include="Ample.Core.Tests" />
     <InternalsVisibleTo Include="Ample.Audio.Tests" />
     <InternalsVisibleTo Include="Ample.Storage.Tests" />
+    <InternalsVisibleTo Include="Ample.Serendipity.Tests" />
     <InternalsVisibleTo Include="Ample.Engine.Tests" />
+    <InternalsVisibleTo Include="Ample.Server.Tests" />
     <InternalsVisibleTo Include="Ample.Audio" />
     <InternalsVisibleTo Include="Ample.Storage" />
     <InternalsVisibleTo Include="Ample.Engine" />

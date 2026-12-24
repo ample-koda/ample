@@ -14,13 +14,13 @@ public sealed class LlamaAvatarTests
     [Fact]
     public void The_size_goes_into_the_view_block_and_one_takes_it_out_again()
     {
-        string sized = ViewSizes.Set(Song, ViewSizes.LlamaKey("llama"), 0.75);
+        string sized = ViewEdits.Size(Song, ViewSizes.LlamaKey("llama"), 0.75).Text!;
         Assert.Contains("view {\n  size \"llama:llama\" 0.75\n}", sized, StringComparison.Ordinal);
         Assert.Equal(0.75, ViewSizes.Read(sized, "llama:llama"));
-        string bigger = ViewSizes.Set(sized, "llama:llama", 1.2);
+        string bigger = ViewEdits.Size(sized, "llama:llama", 1.2).Text!;
         Assert.Contains("  size \"llama:llama\" 1.2\n", bigger, StringComparison.Ordinal);
         Assert.DoesNotContain("0.75", bigger, StringComparison.Ordinal);
-        string back = ViewSizes.Set(bigger, "llama:llama", 1);
+        string back = ViewEdits.Size(bigger, "llama:llama", 1).Text!;
         Assert.DoesNotContain("view", back, StringComparison.Ordinal);
         Assert.Equal(Song.TrimEnd(), back.TrimEnd());
     }
@@ -29,7 +29,7 @@ public sealed class LlamaAvatarTests
     public void Other_lines_of_the_view_block_stay_and_the_size_is_held_in_steps_of_005()
     {
         string text = Song + "\nview {\n  pin llama\n  size line 1.5\n}\n";
-        string sized = ViewSizes.Set(text, "llama:llama", 0.6);
+        string sized = ViewEdits.Size(text, "llama:llama", 0.6).Text!;
         Assert.Contains("  pin llama\n", sized, StringComparison.Ordinal);
         Assert.Contains("  size line 1.5\n", sized, StringComparison.Ordinal);
         Assert.Equal(1.5, ViewSizes.Read(sized, "line"));

@@ -12,7 +12,7 @@ public sealed class SequenceRowsTests
     public void A_formula_row_gives_the_same_notes_as_the_plain_row_that_says_the_same()
     {
         SequenceFile seq = SequenceFile.Parse(Sequence);
-        Assert.True(SequenceRows.TryChannelNotes(seq, "bass", "100", out List<SemNote> all, out string error), error);
+        Assert.True(SequenceRows.TryChannelNotes(seq, "bass", "100", 4m, out List<SemNote> all, out string error), error);
         Assert.Equal(8, all.Count);
         List<SemNote> first = [.. all.Where(n => n.Start < 8_000_000)], second = [.. all.Where(n => n.Start >= 8_000_000).Select(n => n with { Start = n.Start - 8_000_000 })];
         NoteComparison same = NoteSemantics.Compare(first, second);
@@ -23,7 +23,7 @@ public sealed class SequenceRowsTests
     public void A_formula_with_an_error_says_so_with_the_pattern_it_is_in()
     {
         SequenceFile seq = SequenceFile.Parse(Sequence.Replace("|> repeat(2)", "|> nonsense(2)", StringComparison.Ordinal));
-        Assert.False(SequenceRows.TryChannelNotes(seq, "bass", "100", out _, out string error));
+        Assert.False(SequenceRows.TryChannelNotes(seq, "bass", "100", 4m, out _, out string error));
         Assert.Contains("pattern 'a'", error, StringComparison.Ordinal);
         Assert.Contains("nonsense", error, StringComparison.Ordinal);
     }

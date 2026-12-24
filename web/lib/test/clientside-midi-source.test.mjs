@@ -13,12 +13,23 @@ test('SMF note ticks become song bars and beats with placement offset', () => {
   ]);
 });
 
-test('SMF notes clip at the MIDI block length and repeat for each placement', () => {
-  const events = midiSourceEvents({ ppq: 96, notes: [{ start: 0, end: 1200, pitch: 48, velocity: 80 }] }, [{ at: 2, length: 1 }, { at: 5, length: 2 }], 8);
-  assert.deepEqual(events, [
+test('a second placement goes on in the file, as the engine does, and begins again with placements restart', () => {
+  const data = { ppq: 96, notes: [{ start: 0, end: 1200, pitch: 48, velocity: 80 }, { start: 1536, end: 1632, pitch: 50, velocity: 80 }] };
+  const parts = [{ at: 2, length: 1 }, { at: 5, length: 2 }];   // the bars 1, 4 and 5 of the file; a bar is 384 ticks
+  assert.deepEqual(midiSourceEvents(data, parts, 8, 4), [
+    { bar: 2, beat: 0, beats: 4, pitch: 48, velocity: 80, pan: 0 },
+    { bar: 5, beat: 0, beats: 0.5, pitch: 48, velocity: 80, pan: 0, tie: true },
+    { bar: 6, beat: 0, beats: 1, pitch: 50, velocity: 80, pan: 0 },
+  ]);
+  assert.deepEqual(midiSourceEvents(data, parts, 8, 4, true), [
     { bar: 2, beat: 0, beats: 4, pitch: 48, velocity: 80, pan: 0 },
     { bar: 5, beat: 0, beats: 8, pitch: 48, velocity: 80, pan: 0 },
   ]);
+});
+
+test('two placements that touch are one stretch: a note goes on over the seam', () => {
+  const events = midiSourceEvents({ ppq: 96, notes: [{ start: 288, end: 480, pitch: 48, velocity: 80 }] }, [{ at: 3, length: 1 }, { at: 4, length: 1 }], 8, 4);
+  assert.deepEqual(events, [{ bar: 3, beat: 3, beats: 2, pitch: 48, velocity: 80, pan: 0 }]);
 });
 
 test('invalid, malformed or truncated MIDI note responses fall back safely', () => {

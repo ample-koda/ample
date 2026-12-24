@@ -363,6 +363,7 @@ public sealed class MdaReferenceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Subsynth_fast_sine_is_the_correctly_rounded_float_of_the_exact_sine()
     {
         // the oscillator takes the library sine and checks the rounding; the bits must be those of the double-double routine on every phase it can reach

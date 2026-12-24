@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Ample.Audio.Engine;
+using Ample.Testing;
 
 namespace Ample.Audio.Tests;
 
@@ -66,9 +67,10 @@ public sealed class MdaRePsychoCorpusTests
     {
         MdaRePsycho d = new(-12, 0, -20, 50, 100, true);
         d.Step(0.5f, 0.5f, 0);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int k = 1; k < 100000; k++) d.Step(MathF.Sin(k * 0.3f) * 0.6f, 0.2f, k);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(1, _ =>
+        {
+            for (int k = 1; k < 100000; k++) d.Step(MathF.Sin(k * 0.3f) * 0.6f, 0.2f, k);
+        }));
     }
 
     private static MdaRePsycho New(JsonElement c) => new(

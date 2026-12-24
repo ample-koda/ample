@@ -1,0 +1,88 @@
+1  comment:# every kind of token of a song ~95
+2  keyword:composition string:"every token" punctuation:{ ample-word:ample number:4 keyword:takes keyword:tempo number:92.5 keyword:meter number:7 operator:/ number:8 keyword:master-seed number:424242 keyword:strict keyword:on punctuation:}
+3  keyword:features punctuation:{ propertyName:quality keyword:on propertyName:assist keyword:diff punctuation:}
+4  keyword:settings punctuation:{ propertyName:pulse punctuation:. propertyName:mode string:exact propertyName:pulse punctuation:. propertyName:buffer number:500 punctuation:}
+5  keyword:lint punctuation:{ propertyName:L001 keyword:off propertyName:L005 keyword:warning punctuation:}
+6  definitionKeyword:import string:"lib/loops.amplec" operatorKeyword:as variableName:loops
+8  comment:/* a block comment
+9  comment:   over two lines with a # and a~42
+10  comment:/** Doc comment. @param n the no~38
+11  definitionKeyword:type typeName:Mode operator:= typeName:Notes operator:| typeName:Int
+12  definitionKeyword:error typeName:Broken operatorKeyword:extends typeName:Error punctuation:{ typeName:Int variableName:bar punctuation:}
+13  definitionKeyword:let variableName.definition:root operator:= atom:D#3
+14  definitionKeyword:let variableName.definition:gate operator:= number:0.5 unit:beat
+15  definitionKeyword:dynamic definitionKeyword:helper variableName.definition.function:now punctuation:( typeName:Int variableName:hour operator:= number:3 punctuation:) operator:-> typeName:Int punctuation:{ variableName.function.standard:currentTime punctuation:(). propertyName:hour operator:+ variableName:hour punctuation:}
+17  definitionKeyword:helper variableName.definition.function:riff punctuation:( typeName:Notes variableName:source punctuation:, typeName:Int variableName:copies operator:= number:2 punctuation:) operator:-> typeName:Notes punctuation:{
+18  comment:# comment after code
+19  definitionKeyword:var variableName.definition:i operator:= number:0
+20  controlKeyword:while variableName:i operator:< variableName:copies controlKeyword:max number:8 controlKeyword:stop punctuation:{
+21  variableName:i operator:= variableName:i operator:+ number:1
+22 x20  punctuation:}
+23  controlKeyword:if punctuation:( variableName:copies operator:> number:1 operator:&& bool:true punctuation:) punctuation:{
+24  controlKeyword:for variableName:n controlKeyword:in number:0 operator:.. variableName:copies punctuation:{
+25  controlKeyword:emit variableName:source operator:|> variableName.function.standard:transpose punctuation:( number:+12 punctuation:) operator:|> variableName.function.standard:shift punctuation:( variableName:n operator:* number:1 unit:bar punctuation:) comment:# C#4 is a note, this is a comme~34
+27  punctuation:} controlKeyword:else punctuation:{
+28  keyword:fail punctuation:( string:"no copies" punctuation:, propertyName:hint operator:= string:"write 2" punctuation:)
+30  controlKeyword:try punctuation:{ keyword:require punctuation:( variableName:copies operator:!= number:0 punctuation:, string:"zero" punctuation:) punctuation:} controlKeyword:catch punctuation:( typeName:Error variableName:e punctuation:) punctuation:{ keyword:log punctuation:( variableName:e punctuation:. propertyName:message punctuation:, propertyName:level operator:= number:1 punctuation:) punctuation:} controlKeyword:finally punctuation:{ +3 7ae1c6ba
+31  definitionKeyword:let variableName.definition:r operator:= punctuation:{ variableName:a punctuation:: number:1 punctuation:, string:"b" punctuation:: punctuation:[ number:1 punctuation:, number:2.5 punctuation:, number:-3 punctuation:]}
+32  definitionKeyword:let variableName.definition:v operator:= operatorKeyword:bake variableName.function:riff2 punctuation:( variableName:r punctuation:. propertyName:a punctuation:) operatorKeyword:as number:3 punctuation:@ atom:abc operatorKeyword:override
+33  definitionKeyword:let variableName.definition:q operator:= variableName:copies operatorKeyword:is typeName:Int operator:? number:1 punctuation:: number:0
+34  controlKeyword:return variableName:source operatorKeyword:as typeName:Notes
+37  typeName:midi-clip variableName:tune keyword:at number:1 keyword:for number:4 punctuation:, number:9 keyword:for keyword:auto keyword:as string:"again" punctuation:{
+38  propertyName:key atom:D# atom:minor
+39  propertyName:random-stream variableName:walk variableName.function.standard:stable punctuation:( string:"walk" punctuation:)
+40  propertyName:notes variableName.function.standard:walk punctuation:( atom:D# punctuation:, atom:phrygian punctuation:, propertyName:steps operator:= number:8 punctuation:, propertyName:step operator:= number:0.25 unit:beat punctuation:) operator:|> variableName.function.standard:merge punctuation:( variableName.function:riff punctuation:([ atom:C4 punctuation:, atom:F#2 punctuation:, atom:Bb3 punctuation:], propertyName:copies operator:= number:3 +1 0cc629a9
+41  operator:|> variableName.function.standard:bars punctuation:( number:1 operator:..= number:4 punctuation:)
+42  operator:|> variableName.function.standard:strum punctuation:( number:12 unit:ms punctuation:, propertyName:ties operator:= variableName:restrike punctuation:)
+43  operator:|> operatorKeyword:bake variableName:take1 punctuation:{
+44  variableName:notes number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:60 punctuation:: number:100 punctuation:; propertyName:tie operator:= number:1
+47  typeName:midi-clip variableName:fields punctuation:{
+48  propertyName:notes punctuation:{
+49  propertyName:note atom:A2 propertyName:at number:1 punctuation:: number:0 propertyName:len number:1 propertyName:vel number:100
+52  typeName:drums variableName:beats keyword:bake keyword:lock punctuation:{
+53  propertyName:kit
+54  propertyName:level number:-3.5 unit:dB punctuation:; propertyName:swing number:55 unit:%
+55  propertyName:pattern punctuation:{
+56  propertyName:kick string:X...x... operator:| string:x7..r3x?50 propertyName:level number:-2 unit:dB propertyName:pan number:10 unit:%
+57  propertyName:hat string:x.x.x.x. punctuation:; propertyName:snare string:....X... propertyName:muted
+59  propertyName:pattern propertyName:kick punctuation:: string:X.....x. propertyName:snare punctuation:: string:....x...
+60  propertyName:pattern string:x...b...f...r...
+62  typeName:synth string:"lead synth" atom:pinned@2.1 keyword:at number:1 keyword:for number:8 keyword:freeze keyword:seeds punctuation:{
+63  propertyName:osc number:1 punctuation:{ propertyName:wave propertyName:level number:-6 unit:dB punctuation:}
+64  propertyName:osc number:2 punctuation:{ propertyName:wave propertyName:unison punctuation:{ propertyName:voices number:5 propertyName:blend number:60 unit:% punctuation:} propertyName:level number:2 punctuation:}
+65  propertyName:mod number:1 punctuation:{ propertyName:from propertyName:to punctuation:. punctuation:. propertyName:amount number:40 unit:% punctuation:}
+66  propertyName:env punctuation:{
+67  propertyName:attack number:5 unit:ms
+68  propertyName:release number:200 unit:ms
+70  propertyName:gain variableName.function.standard:auto punctuation:( number:1 punctuation:: number:0 punctuation:, number:5 punctuation:: number:-6 punctuation:, number:9 punctuation:: number:0 punctuation:)
+71  propertyName:cutoff number:110 unit:Hz operator:+ number:1100 operator:* variableName:level punctuation:. propertyName:level
+72  propertyName:tail number:1 unit:bar
+73  propertyName:size keyword:default
+74  keyword:from variableName:tune punctuation:. propertyName:notes operator:-> labelName:notes
+75  keyword:from string:"lead synth" punctuation:. propertyName:audio operator:-> labelName:sidechain keyword:disabled
+77  typeName:meter variableName:level punctuation:{
+78  keyword:from variableName:beats punctuation:. propertyName:audio operator:-> labelName:audio
+80  typeName:koda.techno.loopBars punctuation:@ atom:^1.2 variableName:loop keyword:at number:1 keyword:for number:8 punctuation:{
+81  propertyName:times number:8
+82  operator://
+83  keyword:from variableName:tune punctuation:. propertyName:notes operator:-> labelName:source
+85  typeName:sequencer variableName:seq keyword:disabled punctuation:{
+86  propertyName:sequence punctuation:{
+87  propertyName:a punctuation:: string:x..x
+90  typeName:master variableName:out punctuation:{
+91  propertyName:type
+92  propertyName:version number:2
+93  keyword:from variableName:loop punctuation:. propertyName:audio operator:-> labelName:audio
+95  keyword:use typeName:grooves/shuffle punctuation:@ atom:1.0 keyword:as variableName:intro punctuation:{
+96  propertyName:amount number:3
+98  keyword:layout variableName:beats number:120 number:-40
+99  keyword:view punctuation:{
+100  keyword:section string:"Drop" keyword:at number:33 keyword:for number:32
+101  keyword:group variableName:rhythm punctuation:{
+102  keyword:title string:"Rhythm"
+103  keyword:member variableName:beats
+104  keyword:x number:20
+106  keyword:size variableName:beats number:2
+107  keyword:pin variableName:beats
+108  keyword:line variableName:beats string:"Low end"
+109  keyword:order variableName:beats variableName:out

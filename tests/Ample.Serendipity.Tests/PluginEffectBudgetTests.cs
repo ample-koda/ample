@@ -327,7 +327,7 @@ public sealed class PluginEffectBudgetTests
     {
         BlockNode block = Parse().Blocks.First(b => b.Name == "verb");
 
-        string reason = FuseReasons.Of(Spec, block);
+        string reason = FuseReasons.Of(Spec, block, AmpleVersions.Current);
 
         Assert.Equal("verb the plugin vendor.verb is not installed, its take plays", reason);
     }

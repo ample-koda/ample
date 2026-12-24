@@ -1,0 +1,30 @@
+{
+  "about": "What the mouse means on steps and clips in the two schemes. Read by web/lib/test/rack-gestures.test.mjs and tests/Ample.Serendipity.Tests/RackGesturesTests.cs.",
+  "paint": [
+    { "button": 0, "first": ".", "scheme": "ample", "value": "x" },
+    { "button": 0, "first": "x", "scheme": "ample", "value": "." },
+    { "button": 0, "first": ".", "scheme": "nectar", "value": "x" },
+    { "button": 0, "first": "X", "scheme": "nectar", "value": "x" },
+    { "button": 2, "first": "x", "scheme": "ample", "value": "." },
+    { "button": 2, "first": ".", "scheme": "nectar", "value": "." },
+    { "button": 1, "first": ".", "scheme": "nectar", "value": null }
+  ],
+  "click": [
+    { "first": ".", "scheme": "ample", "shift": false, "key": false, "does": "next" },
+    { "first": "o", "scheme": "ample", "shift": false, "key": false, "does": "next" },
+    { "first": ".", "scheme": "nectar", "shift": false, "key": false, "does": "x" },
+    { "first": "x", "scheme": "nectar", "shift": false, "key": false, "does": "nothing" },
+    { "first": "x", "scheme": "nectar", "shift": true, "key": false, "does": "X" },
+    { "first": "o", "scheme": "nectar", "shift": true, "key": false, "does": "x" },
+    { "first": "x", "scheme": "nectar", "shift": false, "key": true, "does": "." },
+    { "first": ".", "scheme": "nectar", "shift": false, "key": true, "does": "x" }
+  ],
+  "right": [
+    { "scheme": "ample", "does": "menu" },
+    { "scheme": "nectar", "does": "delete" },
+    { "scheme": "nectar", "touch": true, "does": "menu" },
+    { "scheme": "nectar", "alt": true, "does": "menu" },
+    { "scheme": "nectar", "onName": true, "does": "menu" },
+    { "scheme": "nectar", "locked": true, "does": "menu" }
+  ]
+}

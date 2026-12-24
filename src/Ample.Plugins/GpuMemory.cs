@@ -92,7 +92,7 @@ public static class GpuMemory
     {
         try
         {
-            ProcessStartInfo info = new("nvidia-smi", "--query-gpu=memory.free,memory.total --format=csv,noheader,nounits")
+            ProcessStartInfo info = new(Ample.Core.Abstractions.ProgramSearch.Full("nvidia-smi"), "--query-gpu=memory.free,memory.total --format=csv,noheader,nounits")
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,

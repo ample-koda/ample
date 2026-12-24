@@ -106,6 +106,7 @@ public sealed class MdaLeslieTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Settings))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_makes_the_samples_of_the_build_in_any_buffer_size(string settings, bool mono)
     {
         (short[] l, short[] r) = Input(mono);

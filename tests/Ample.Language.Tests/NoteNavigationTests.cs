@@ -73,7 +73,7 @@ public sealed class NoteNavigationTests
         var second = Queries.SignatureAt(doc, before + "+2st, ")!.Value;
         Assert.Equal(2, second.Active);
         var catalog = Queries.SignatureAt(doc, "notes theme.notes |> shift(")!.Value;
-        Assert.Equal("shift(Duration by) -> Notes", catalog.Label);
+        Assert.Equal("shift(Duration by, Choice of) -> Notes", catalog.Label);
         Assert.Null(Queries.SignatureAt(doc, "notes theme.notes"));
     }
 }

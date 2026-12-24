@@ -1,6 +1,7 @@
 using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
 using Ample.Language;
+using Ample.Tracker;
 
 namespace Ample.Core.Tests;
 
@@ -105,7 +106,17 @@ public sealed class RewindTests : IDisposable
         Assert.InRange(lag * 8, (int)(0.1 * Rate), (int)(0.3 * Rate));   // and about a fifth of a second behind when it has settled
         AmpleException bad = await Assert.ThrowsAsync<AmpleException>(async () => await RenderAsync(new() { ["events"] = "at 6 seconds scratch two" }, source));
         Assert.Equal("AMP5396", bad.DiagnosticCode);
-        Assert.Equal(2, RewindEvents.Parse("at 1s scratch 1s back 1s; at 4.5 scratch 500ms back -1s", Rate, Rate).Count);
-        Assert.Equal(4 * Rate + (Rate / 2), RewindEvents.Parse("at 4.5", Rate, Rate)[0].At);
+        Assert.Equal(2, RewindEvents.Parse("at 1s scratch 1s back 1s; at 4.5 scratch 500ms back -1s", Rate, Rate, null).Count);
+        Assert.Equal(4 * Rate + (Rate / 2), RewindEvents.Parse("at 4.5", Rate, Rate, null)[0].At);
+    }
+
+    [Fact]
+    public void Bars_of_an_event_are_those_of_the_place_where_it_stops()
+    {
+        ProjectInfo project = new("t", 120, 1, 0, 4) { Timeline = new SongTimeline([TimelineEntry.OfTempo(3, Rational.One, 60)]) };
+        SongClock clock = SongClock.Of(project, Rate);   // bars of 2 seconds, from bar 3 on of 4
+        IReadOnlyList<RewindEvent> events = RewindEvents.Parse("at 1 scratch 0.5 back 1; scratch 0.5 back 1 at 2.5", Rate, 2 * Rate, clock);
+        Assert.Equal(new RewindEvent(2 * Rate, Rate, 2 * Rate), events[0]);
+        Assert.Equal(new RewindEvent(6 * Rate, 2 * Rate, 4 * Rate), events[1]);
     }
 }

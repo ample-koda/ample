@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Ample.Language;
+using Ample.Language.Highlighting;
 using ICSharpCode.AvalonEdit;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Editing;
@@ -22,6 +24,12 @@ namespace Ample.Serendipity;
 public sealed partial class CodeEditor : ContentControl
 {
     private static readonly Brush BackgroundBrush = Frozen(0x1E, 0x1E, 0x1E);
+    /// <summary>Gets the background the colours of the editor are made for, the same in every theme.</summary>
+    internal static Brush Paper => BackgroundBrush;
+
+    /// <summary>Gets the colour of text that has none of its own.</summary>
+    internal static Brush Ink => TextBrush;
+
     private static readonly Brush TextBrush = Frozen(0xDC, 0xDC, 0xDC);
     private static readonly Brush CurrentLineBrush = Frozen(0x28, 0x28, 0x28);
     private static readonly Brush SelectionBrush = Frozen(0x26, 0x4F, 0x78);
@@ -523,86 +531,41 @@ public sealed partial class CodeEditor : ContentControl
         return pen;
     }
 
-    /// <summary>Whether each line starts inside a block comment, kept for the whole document.</summary>
+    /// <summary>What each line starts in (a block comment, a call that goes on, a block), kept for the whole document.</summary>
     internal sealed class CommentStates
     {
-        private readonly List<AmpleToken> scratch = new();
-        private int[] starts = { 0, 0 };   // per line: bit 0 = starts in a block comment, the rest = the open parentheses of a call that goes on
+        private readonly HighlightStates states = new();
 
         /// <summary>The lines tokenized so far (for the tests: an edit tokenizes from its line until the state is the old one again).</summary>
-        internal long LinesTokenized { get; private set; }
+        internal long LinesTokenized => states.LinesTokenized;
 
         /// <summary>Whether the 1-based line starts inside a block comment.</summary>
-        public bool StartsInComment(int lineNumber) => lineNumber >= 1 && lineNumber < starts.Length && (starts[lineNumber] & 1) != 0;
+        public bool StartsInComment(int lineNumber) => StateAt(lineNumber).Comment;
 
-        /// <summary>The number of parentheses still open where the 1-based line starts (a call that goes over several lines).</summary>
-        public int StartDepth(int lineNumber) => lineNumber >= 1 && lineNumber < starts.Length ? starts[lineNumber] >> 1 : 0;
+        /// <summary>What the 1-based line starts in, for the lexer.</summary>
+        public HighlightState StateAt(int lineNumber) => states.StateAt(lineNumber);
 
         /// <summary>Recomputes the states of the whole document; returns true when a line may need new colours.</summary>
-        public bool Recompute(TextDocument document)
-        {
-            var next = new int[document.LineCount + 1];
-            int state = 0;
-            bool any = false;
-            foreach (DocumentLine line in document.Lines)
-            {
-                next[line.LineNumber] = state;
-                any |= state != 0;
-                state = Tokenize(document, line, state);
-            }
+        public bool Recompute(TextDocument document) => states.Reset(document.LineCount, Reader(document, 1));
 
-            bool hadAny = starts.Any(s => s != 0);
-            bool changed = (any || hadAny) && !next.AsSpan().SequenceEqual(starts);
-            starts = next;
-            return changed;
-        }
-
-        /// <summary>
-        /// Recomputes the states after one change: the lines before it keep theirs (a state depends only on the text above), and the lines from the changed one on are
-        /// tokenized until a line after the change starts in the state it had before; the rest move with the line count. Returns true when a line outside the changed
-        /// ones starts in another state (it needs new colours).
-        /// </summary>
+        /// <summary>Recomputes the states after one change; returns true when a line outside the changed ones starts in another state (it needs new colours).</summary>
         public bool Recompute(TextDocument document, DocumentChangeEventArgs change)
         {
-            int inserted = Newlines(change.InsertedText), removed = Newlines(change.RemovedText), delta = inserted - removed;
-            if (starts.Length - 1 + delta != document.LineCount || change.Offset > document.TextLength) return Recompute(document);
-            int first = document.GetLineByOffset(change.Offset).LineNumber, lastChanged = first + inserted;
-            int[] old = starts;
-            var next = new int[document.LineCount + 1];
-            Array.Copy(old, next, first + 1);
-            bool changed = false;
-            DocumentLine? line = document.GetLineByNumber(first);
-            int state = next[first];
-            while (line is not null)
-            {
-                state = Tokenize(document, line, state);
-                int below = line.LineNumber + 1;
-                if (below > document.LineCount) break;
-                next[below] = state;
-                if (below > lastChanged)
-                {
-                    int before = old[below - delta];
-                    if (before == state)
-                    {
-                        Array.Copy(old, below - delta, next, below, old.Length - (below - delta));   // from here on every line is as before, moved by the change
-                        break;
-                    }
-
-                    changed = true;
-                }
-
-                line = line.NextLine;
-            }
-
-            starts = next;
-            return changed;
+            int inserted = Newlines(change.InsertedText), delta = inserted - Newlines(change.RemovedText);
+            if (states.LineCount + delta != document.LineCount || change.Offset > document.TextLength) return Recompute(document);
+            int first = document.GetLineByOffset(change.Offset).LineNumber, last = first + inserted;
+            return states.Change(first, last, document.LineCount, Reader(document, first)) > last;
         }
 
-        private int Tokenize(TextDocument document, DocumentLine line, int state)
+        /// <summary>The lines of a document that are asked for one after the other, without a search for each.</summary>
+        private static Func<int, string> Reader(TextDocument document, int first)
         {
-            LinesTokenized++;
-            bool inComment = AmpleSyntax.TokenizeLine(document.GetText(line), (state & 1) != 0, scratch, state >> 1, out int depth);
-            return (depth << 1) | (inComment ? 1 : 0);
+            DocumentLine? line = null;
+            return number =>
+            {
+                line = line is null ? document.GetLineByNumber(first) : line.NextLine;
+                return document.GetText(line);
+            };
         }
 
         private static int Newlines(ITextSource? text)
@@ -619,22 +582,11 @@ public sealed partial class CodeEditor : ContentControl
         }
     }
 
-    /// <summary>Colours the AMPLE tokens of each line.</summary>
+    /// <summary>Colours the pieces of each line with the colours of the web editor, the same in every theme (spec/highlighting.json).</summary>
     private sealed class AmpleColorizer : DocumentColorizingTransformer
     {
-        private static readonly Brush CommentBrush = Frozen(0x6A, 0x99, 0x55);
-        private static readonly Brush StringBrush = Frozen(0xCE, 0x91, 0x78);
-        private static readonly Brush NumberBrush = Frozen(0xB5, 0xCE, 0xA8);
-        private static readonly Brush TypeBrush = Frozen(0x4E, 0xC9, 0xB0);
-        private static readonly Brush KeywordBrush = Frozen(0x56, 0x9C, 0xD6);
-        private static readonly Brush PunctuationBrush = Frozen(0xD4, 0xD4, 0xD4);
-        private static readonly Brush ParameterBrush = Frozen(0x9C, 0xDC, 0xFE);
-        private static readonly Brush FunctionBrush = Frozen(0xDC, 0xDC, 0xAA);   // VS dark: a function; new in this palette
-        private static readonly Brush UserFunctionBrush = Frozen(0xD7, 0xBA, 0x7D);   // a helper of the song: a darker gold of the same family
-        private static readonly Brush OperatorBrush = Frozen(0xC5, 0x86, 0xC0);   // VS dark: control flow; the pipe and the ranges
-
         private readonly CommentStates states;
-        private readonly List<AmpleToken> tokens = new();
+        private readonly List<HighlightPiece> pieces = new();
 
         private readonly Func<TextLanguage> language;
 
@@ -648,28 +600,23 @@ public sealed partial class CodeEditor : ContentControl
         {
             if (line.Length == 0) return;
             string text = CurrentContext.Document.GetText(line);
-            if (language() == TextLanguage.Lyrics) TextLanguages.TokenizeLyricsLine(text, tokens);   // V3: a lyrics file colours its tags only
-            else AmpleSyntax.TokenizeLine(text, states.StartsInComment(line.LineNumber), tokens, states.StartDepth(line.LineNumber), out _);
-            foreach (AmpleToken token in tokens)
+            if (language() == TextLanguage.Lyrics) TextLanguages.TokenizeLyricsLine(text, pieces);   // V3: a lyrics file colours its tags only
+            else AmpleHighlighter.TokenizeLine(text, states.StateAt(line.LineNumber), pieces);
+            foreach (HighlightPiece piece in pieces)
             {
-                Brush? brush = token.Kind switch
+                int start = piece.Start;
+                int end = Math.Min(piece.Start + piece.Length, line.Length);
+                if (end <= start) continue;
+                HighlightLook look = HighlightTable.Look(piece.Kind);
+                Brush brush = HighlightBrushes.Of(piece.Kind);
+                ChangeLinePart(line.Offset + start, line.Offset + end, element =>
                 {
-                    AmpleTokenKind.Comment => CommentBrush,
-                    AmpleTokenKind.String => StringBrush,
-                    AmpleTokenKind.Number or AmpleTokenKind.Variable => NumberBrush,   // the web editor gives numbers and variables the same colour
-                    AmpleTokenKind.Keyword => KeywordBrush,
-                    AmpleTokenKind.BlockType => TypeBrush,
-                    AmpleTokenKind.Parameter or AmpleTokenKind.Property => ParameterBrush,
-                    AmpleTokenKind.Function => FunctionBrush,
-                    AmpleTokenKind.UserFunction => UserFunctionBrush,
-                    AmpleTokenKind.Operator => OperatorBrush,
-                    AmpleTokenKind.Brace or AmpleTokenKind.Arrow => PunctuationBrush,
-                    _ => null,
-                };
-                int start = token.Start;
-                int end = Math.Min(token.Start + token.Length, line.Length);
-                if (brush is null || end <= start) continue;
-                ChangeLinePart(line.Offset + start, line.Offset + end, element => element.TextRunProperties.SetForegroundBrush(brush));
+                    element.TextRunProperties.SetForegroundBrush(brush);
+                    if (look is { Weight: 400, Italic: false }) return;
+                    Typeface plain = element.TextRunProperties.Typeface;
+                    FontStyle style = look.Italic ? FontStyles.Italic : FontStyles.Normal;
+                    element.TextRunProperties.SetTypeface(new Typeface(plain.FontFamily, style, FontWeight.FromOpenTypeWeight(look.Weight), plain.Stretch));
+                });
             }
         }
     }
@@ -681,29 +628,30 @@ public sealed partial class CodeEditor : ContentControl
         {
             var result = new List<NewFolding>();
             var open = new Stack<int>();
-            var tokens = new List<AmpleToken>();
-            bool inComment = false;
+            var pieces = new List<HighlightPiece>();
+            HighlightState state = default;
             int blobEnd = 0;
             foreach (DocumentLine line in document.Lines)
             {
                 if (line.LineNumber <= blobEnd) continue;
-                if (!inComment && BlobFold(document, line) is { } blob)
+                if (!state.Comment && BlobFold(document, line) is { } blob)
                 {
                     result.Add(blob.Fold);
                     blobEnd = blob.LastLine;
                     continue;
                 }
 
-                inComment = AmpleSyntax.TokenizeLine(document.GetText(line), inComment, tokens);
-                foreach (AmpleToken token in tokens)
+                state = AmpleHighlighter.TokenizeLine(document.GetText(line), state, pieces);
+                foreach (HighlightPiece piece in pieces)
                 {
-                    if (token.Kind != AmpleTokenKind.Brace) continue;
-                    int offset = line.Offset + token.Start;
-                    if (document.GetCharAt(offset) == '{')
+                    if (piece.Kind != HighlightKind.Punctuation) continue;   // a brace in a string or a comment is no fold
+                    int offset = line.Offset + piece.Start;
+                    char brace = document.GetCharAt(offset);
+                    if (brace == '{')
                     {
                         open.Push(offset);
                     }
-                    else if (open.Count > 0)
+                    else if (brace == '}' && open.Count > 0)
                     {
                         int start = open.Pop();
                         if (document.GetLineByOffset(start).LineNumber != line.LineNumber)
@@ -719,14 +667,17 @@ public sealed partial class CodeEditor : ContentControl
         }
     }
 
-    /// <summary>Gets the fold of a <c>blob "id" { ... }</c> block that starts on a line (bytes a song carries, closed by default), or null; its lines are not tokenized.</summary>
+    /// <summary>
+    /// Gets the fold of a <c>blob "sha256:..." { ... }</c> block that starts on a line (bytes a song carries, closed by default), or null; its lines are not tokenized.
+    /// The rule of the web's <c>web/lib/blob-fold.mjs</c>: an empty blob, one that is not closed and one with another id stay as they are.
+    /// </summary>
     /// <param name="document">The text.</param>
     /// <param name="line">The line that may be the header.</param>
     /// <returns>The fold and the number of the closing line.</returns>
     internal static (NewFolding Fold, int LastLine)? BlobFold(TextDocument document, DocumentLine line)
     {
         string head = document.GetText(line.Offset, line.Length).Trim();
-        if (!head.StartsWith("blob \"", StringComparison.Ordinal) || !head.EndsWith('{')) return null;
+        if (!SafeRegex.IsMatch(BlobHeader(), head) || line.NextLine is not { } first || document.GetText(first.Offset, first.Length).Trim() == "}") return null;
         long characters = 0;
         for (DocumentLine next = line.NextLine; next is not null; next = next.NextLine)
         {
@@ -739,13 +690,16 @@ public sealed partial class CodeEditor : ContentControl
 
             int open = line.Offset + document.GetText(line.Offset, line.Length).LastIndexOf('{');
             long bytes = characters * 3 / 4;
-            string size = bytes >= 1024 ? (bytes / 1024) + " KB" : bytes + " bytes";
+            string size = bytes >= 1024 ? WebRounding.HalfUp(bytes / 1024.0, 1).ToString("0.0", CultureInfo.InvariantCulture) + " KB" : bytes + " bytes";
             int close = next.Offset + document.GetText(next.Offset, next.Length).IndexOf('}');
             return (new NewFolding(open, close + 1) { Name = "{ metadata blob: content hidden, " + size + " }", DefaultClosed = true }, next.LineNumber);
         }
 
         return null;
     }
+
+    [GeneratedRegex(@"^blob\s+""sha256:[0-9a-f]{64}""\s*\{\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BlobHeader();
 
     /// <summary>A text range with a diagnostic; it moves with edits until the next <see cref="ShowDiagnostics"/>.</summary>
     private sealed class DiagnosticSegment : TextSegment

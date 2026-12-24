@@ -547,6 +547,7 @@ public sealed partial class PropertiesPanel : UserControl
         bool sectioned = parsedBlock is { Sections.Count: > 0 };
         List<TemplateParameterSpec> shown = [.. template.ParameterSpecs.Values
             .Where(p => !laidOut.Contains(p.Name))
+            .Where(p => !MixChannels.Has(blockType) || MixChannels.Of(p.Name) is null || written.ContainsKey(p.Name))   // of the 32 values of single inputs those the song has
             .Where(p => !PeqFlatOfSectionBand(p.Name, sectionBands))
             .Where(p => !sectioned || written.ContainsKey(p.Name) || !SectionRows.IsFlatReplaced(parsedBlock, blockType, p.Name))
             .Where(p => filter.Length == 0
@@ -560,10 +561,12 @@ public sealed partial class PropertiesPanel : UserControl
         int row = 0;
         AddNameRow(table, row++);   // (Name) first, as in Visual Studio: a rename here is a refactor of every use
         if (filter.Length == 0 || "tint".Contains(filter, StringComparison.OrdinalIgnoreCase)) AddTintRow(table, row++);
-        if (Sidechain.Has(template) && owner?.Parsed is not null && (filter.Length == 0 || "sidechain".Contains(filter, StringComparison.OrdinalIgnoreCase)))
+        if (KeyEdits.Has(template) && owner?.Parsed is not null && (filter.Length == 0 || "sidechain".Contains(filter, StringComparison.OrdinalIgnoreCase)))
         {
             AddSidechainRow(table, row++);
         }
+
+        if (HasTrack(template) && owner?.Parsed is not null && (filter.Length == 0 || "mixer track".Contains(filter, StringComparison.OrdinalIgnoreCase))) AddTrackRow(table, row++);
 
         bool cards = CardLook;   // a block with sections: main card, section cards, then the panel and over time
         if (filter.Length == 0 && owner is not null && EffectPanels.Has(blockType) && !cards) row = AddEffectPanel(table, row);
@@ -575,7 +578,7 @@ public sealed partial class PropertiesPanel : UserControl
 
         if (filter.Length == 0 && owner is not null && EngineChoice.Types.Contains(blockType) && template.ParameterSpecs.ContainsKey("engine")) row = AddEngineField(table, row);
         if (filter.Length == 0 && owner is not null && template.Dynamic) row = AddSeeds(table, row);
-        if (filter.Length == 0 && owner is not null && !cards && (AutomationModel.Automatable.ContainsKey(blockType) || FadeModel.FadeableParameter(blockType) is not null))
+        if (filter.Length == 0 && owner is not null && !cards && (AutomationModel.Targets(template).Count > 0 || FadeModel.FadeableParameter(blockType) is not null))
         {
             row = AddAutomationRow(table, row);
         }
@@ -617,7 +620,7 @@ public sealed partial class PropertiesPanel : UserControl
         if (cards && filter.Length == 0 && owner is not null)
         {
             if (EffectPanels.Has(blockType)) row = AddEffectPanel(table, row);
-            if (AutomationModel.Automatable.ContainsKey(blockType) || FadeModel.FadeableParameter(blockType) is not null) row = AddAutomationRow(table, row);
+            if (AutomationModel.Targets(template).Count > 0 || FadeModel.FadeableParameter(blockType) is not null) row = AddAutomationRow(table, row);
         }
 
         // the controls of a plugin come under the rows of the block itself (plugin, version, preset, gain)
@@ -762,8 +765,8 @@ public sealed partial class PropertiesPanel : UserControl
         SongDocument target = owner!;
         AmpleDocument model = target.Parsed!;
         string name = block!;
-        string? current = Sidechain.Current(model, name);
-        List<string> choices = ["none", .. Sidechain.Candidates(model, model.Spec ?? specData!, name).Select(c => c.Block)];
+        string? current = KeyEdits.Current(model, name);
+        List<string> choices = ["none", .. KeyEdits.Candidates(model, model.Spec ?? specData!, name).Select(c => c.Block)];
         if (current is not null && !choices.Contains(current)) choices.Add(current);
         ComboBox choice = new()
         {
@@ -882,7 +885,7 @@ public sealed partial class PropertiesPanel : UserControl
         SongDocument target = owner!;
         string name = block!;
         PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
-        ProjectInfo? project = target.Parsed?.Project;
+        ProjectInfo? project = SongTime.Here(target.Parsed, name);
         EffectPanelContext context = new(
             blockType,
             written,
@@ -894,6 +897,7 @@ public sealed partial class PropertiesPanel : UserControl
                 Write(target, made, () => target.SetParameters(name, changes));
             })
         {
+            Song = project,
             Input = target.InputPeaks(name),   // the sound that comes in, after a build (F9: rewind, denoise, chop)
             Audition = (parameter, value) => FuseChainHost.Preview(name, parameter, value),   // F4: a knob is heard while it turns when the block runs live
             LiveMeter = () => FuseChainHost.Meter(name),
@@ -918,6 +922,21 @@ public sealed partial class PropertiesPanel : UserControl
             InputAudio = () => target.InputAudioAsync(name),   // F9: the sung pitch of the autotune
         };
         if (EffectPanels.Build(context) is not { } panel) return row;
+        foreach (Knob knob in FindKnobs(panel).Where(k => k.Learn is not null))
+        {
+            string parameter = knob.Learn!.Name;
+            ControlMenu.Attach(knob, () => new ControlFacts(knob.Label, () => knob.Text, () => knob.Value, knob.SetAndCommit)
+            {
+                Unit = knob.Unit,
+                Min = knob.Min,
+                Max = knob.Max,
+                Default = CurveTargets.PlainNumber(template?.ParameterSpecs.GetValueOrDefault(parameter)?.Default, knob.Unit),
+                Song = target,
+                Block = name,
+                Parameter = parameter,
+            });
+        }
+
         if (CardLook) return AddSpanning(table, row, "Panel", panel);
         const string category = "Panel";
         bool open = !collapsed.Contains(category);
@@ -943,7 +962,7 @@ public sealed partial class PropertiesPanel : UserControl
         {
             Write(target, made, () => target.SetParameters(name, changes));
         }, (parameter, value) => FuseChainHost.Preview(name, parameter, value), _ => FuseChainHost.Meter(name) is { } meter ? meter.PeakOut : null,
-            parameter => JamButton(target, name, parameter), values => FuseChainHost.PreviewMany(name, values));
+            parameter => JamButton(target, name, parameter), values => FuseChainHost.PreviewMany(name, values), SongLearn.For(target, name));
         // F5: the live row of the controls (the meter of the block while it runs live in the chain that plays, else the Live button)
         StackPanel withLive = new();
         withLive.Children.Add(new LiveMeterStrip(() => FuseChainHost.Meter(name), () => FuseChainHost.ListenTo(target, name), false, name));
@@ -960,7 +979,7 @@ public sealed partial class PropertiesPanel : UserControl
         TemplateSpec shape = template!;
         IReadOnlyDictionary<string, string> values = written;
         string Current(string key) => values.TryGetValue(key, out string? v) ? v : shape.ParameterSpecs.TryGetValue(key, out TemplateParameterSpec? p) ? p.Default : string.Empty;
-        double beats = target.Parsed?.Project?.BeatsPerBar ?? 4;
+        double beats = SongTime.Here(target.Parsed, name)?.BeatsPerBar ?? 4;
         int width = StepPatterns.StepsOfBlock(Current("steps"), beats);
         void Commit(IReadOnlyList<(string Name, string Value)> changes)
         {
@@ -972,6 +991,7 @@ public sealed partial class PropertiesPanel : UserControl
         {
             Kit = drums ? DrumKitVoices.Of(target.ProjectRoot, Current("kit")) : null,
             Listen = target.ListenToSample,
+            ListenVoice = drums ? voice => target.ListenToVoice(name, voice) : null,
             Loop = () => target.RequestBlockLoop(name),
             Looping = target.LoopingBlock == name,
             Written = values,
@@ -1010,14 +1030,23 @@ public sealed partial class PropertiesPanel : UserControl
         string name = block!;
         WrapPanel buttons = new() { Margin = new Thickness(6, 4, 6, 6) };
         System.Windows.Automation.AutomationProperties.SetName(buttons, "Over time");
-        IEnumerable<string> automatable = AutomationModel.Automatable.TryGetValue(blockType, out IReadOnlyDictionary<string, AutoRange>? names) ? names.Keys : [];
-        foreach (string parameter in automatable)
+        BlockNode? shownNode = target.Parsed?.Blocks.FirstOrDefault(b => b.Name == name);
+        IReadOnlyList<CurveTarget> targets = [.. AutomationModel.Targets(template).Where(t => !MixChannels.Has(blockType) || MixChannels.Shown(shownNode, t.Name))];
+        foreach (CurveTarget curve in targets.Take(targets.Count > 4 ? 3 : 4))
         {
-            string p = parameter;
+            string p = curve.Name;
             System.Windows.Controls.Primitives.ButtonBase automate = LitButton($"Automate {p}…");
             System.Windows.Automation.AutomationProperties.SetName(automate, $"Automate {p}");
             automate.Click += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.EditAutomation(name, p)));
             buttons.Children.Add(automate);
+        }
+
+        if (targets.Count > 4)
+        {
+            System.Windows.Controls.Primitives.ButtonBase more = LitButton("More…");
+            System.Windows.Automation.AutomationProperties.SetName(more, "Automate more");
+            more.Click += (_, _) => target.ShowAutomationMenu(name, targets, more);
+            buttons.Children.Add(more);
         }
 
         if (FadeModel.FadeableParameter(blockType) is { } fadeable)
@@ -1231,6 +1260,7 @@ public sealed partial class PropertiesPanel : UserControl
             ToolTip = p.Name,
         };
         Border nameBack = new() { Background = Back, Child = nameText };
+        if (owner is { } curved && block is { } curvedBlock) CurveMark.Attach(nameBack, () => curved.FollowsCurve(curvedBlock, p.Name), () => curved.EditAutomation(curvedBlock, p.Name));
         Border gutter = new() { Width = GutterWidth, Background = CategoryBack };
         DockPanel.SetDock(gutter, Dock.Left);
         DockPanel nameLine = new();
@@ -1384,6 +1414,13 @@ public sealed partial class PropertiesPanel : UserControl
                 heard.Begin(startText);
             }
 
+            ControlMenu.Attach(slider, () => new ControlFacts(p.Name, () => TextOf(shown), () => current, v =>
+            {
+                slider.Value = v;
+                Commit(v);
+            })
+            { Unit = p.Unit ?? string.Empty, Min = min, Max = max, Default = CurveTargets.PlainNumber(p.Default, p.Unit), Song = target, Block = blockName, Parameter = p.Name });
+
             void Revert()
             {
                 if (heard.Cancelled() is { } back) FuseChainHost.Preview(blockName, p.Name, back);
@@ -1434,6 +1471,7 @@ public sealed partial class PropertiesPanel : UserControl
                     FuseChainHost.Preview(blockName, p.Name, now);   // heard while it is dragged when the block runs live (written on release)
                 }
             };
+            SongLearn.For(target, blockName)?.Invoke(slider, p.Name, (_, text) => slider.Value = OptionValues.Judge(limits, text).Number ?? slider.Value);
             slider.PreviewMouseUp += (_, _) => Commit(slider.Value);
             slider.KeyUp += (_, e) =>
             {

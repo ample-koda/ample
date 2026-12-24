@@ -33,36 +33,36 @@ internal sealed class ConvolutionRenderer : ExtraEffect
     /// <inheritdoc />
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
-        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
         ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, SampleMath.Of(r), ProjectFileWhere.Of(r));
         if (impulse.Passes)
         {
-            return Out(EncodeFloat(left, right, rate, stereo));
+            return Out(EncodeScaled(left, right, rate, stereo));
         }
 
         double[]? mixCurve = CurveReader.PerSample(Text(r, "mix"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 0, 100);
         double[]? levelCurve = CurveReader.PerSample(Text(r, "level"), r.SamplesPerBar, rate, r.FirstBar, left.Length, -24, 12);
-        float[] l = ConvolveAndBlendFloat(left, impulse, mixCurve, levelCurve, cancellationToken);
-        float[] rr = stereo ? ConvolveAndBlendFloat(right, impulse, mixCurve, levelCurve, cancellationToken) : l;
-        return Out(EncodeFloat(l, rr, rate, stereo));
+        double[] l = ConvolveAndBlendFloat(left, impulse, mixCurve, levelCurve, cancellationToken);
+        double[] rr = stereo ? ConvolveAndBlendFloat(right, impulse, mixCurve, levelCurve, cancellationToken) : l;
+        return Out(EncodeScaled(l, rr, rate, stereo));
     }
 
-    // the same convolution and blend in double at the 16-bit scale: nothing is rounded or clipped, the take is divided by 32768
-    private static float[] ConvolveAndBlendFloat(float[] input, ConvolutionImpulse impulse, double[]? mixCurve, double[]? levelCurve, CancellationToken token)
+    // the same convolution and blend in double at the 16-bit scale: nothing is rounded or clipped; the blend is written over the dry input, which is
+    // read only at the same position before
+    private static double[] ConvolveAndBlendFloat(double[] dry, ConvolutionImpulse impulse, double[]? mixCurve, double[]? levelCurve, CancellationToken token)
     {
-        double[] dry = [.. input.Select(v => v * 32768.0)];
         double[] wet = ScratchPool.Rent<double>(dry.Length, clear: true);
         try
         {
             Convolve(dry, impulse, wet, token);
-            float[] y = new float[dry.Length];
+            double[] y = dry;
             for (int i = 0; i < y.Length; i++)
             {
                 int w = i - impulse.Predelay;
                 bool has = w >= 0 && w < dry.Length;
                 double mix = mixCurve is null ? impulse.Mix : mixCurve[i] / 100;
                 double level = levelCurve is null ? impulse.Level : Dsp.DbToLinear(levelCurve[i], impulse.Maths);
-                y[i] = (float)(ConvolutionImpulse.BlendD(dry[i], has, has ? wet[w] : 0, mix, level) / 32768.0);
+                y[i] = ConvolutionImpulse.BlendD(dry[i], has, has ? wet[w] : 0, mix, level);
             }
 
             return y;

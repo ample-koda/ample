@@ -1,15 +1,17 @@
 // Starts the app: token, project, panels, header buttons, event stream. @ample:layout
 
-import { extensionOf, AUDIO_EXTENSIONS, MIDI_EXTENSIONS, SEQUENCE_EXTENSIONS, LYRICS_EXTENSIONS, TEXT_EXTENSIONS } from '../lib/file-types.mjs';
+import { extensionOf, AUDIO_EXTENSIONS, MIDI_EXTENSIONS, SEQUENCE_EXTENSIONS, LYRICS_EXTENSIONS, MODULE_EXTENSIONS, TEXT_EXTENSIONS, TRACKER_EXTENSIONS } from '../lib/file-types.mjs';
 import { $, el, showMenu, toast } from './ui.js';
 import { api, connectEvents, initToken } from './api.js';
-import { S, bakeDynamicHelpers, quiet, redo, build, dirty, flat, graphBroken, loadHistory, loadProject, notify, onBlockProgress, onBuildProgress, openDoc, readOnly, refreshInputs, reloadDoc, save, select, stopBuild, subscribe, subscribeSelection, undo, errors } from './store.js';
+import { S, bakeDynamicHelpers, changeWhileEditing, quiet, redo, build, dirty, flat, graphBroken, loadHistory, loadProject, notify, onBlockProgress, onBuildProgress, openDoc, readOnly, refreshInputs, reloadDoc, save, select, stopBuild, subscribe, subscribeSelection, undo, errors } from './store.js';
 import { applyView, initCanvas, paintSelection, renderGraph } from './canvas.js';
-import { initKeymap } from './keymap.js';
+import { initKeymap, keyHint, onKeys, registerSongCommands } from './keymap.js';
 import { initMixerView } from './mixer-view.js';
 import { initBuildProgress } from './build-progress.js';
 import { refreshMounts, renderBottom, renderFiles, renderLib, renderPlugins, renderProps, renderStructure, setBottomTab } from './panels.js';
 import { initLayout } from './layout.js';
+import { initNectarLayout, startLanes } from './nectar-layout.js';
+import { loadProjectWorkflow } from './project-workflow.js';
 import { initCanvasHint } from './canvas-hint.js';
 import { initHistory, renderBranches, renderDetail, renderEditHistory, renderHistory, renderHistoryHeader } from './history.js';
 import { renderVariants } from './variants.js';
@@ -17,7 +19,7 @@ import { initArrangement, previewSong, renderArrangement } from './arrangement.j
 import { initPlayLights } from './play-fx.js';
 import { stopTranscription } from './transcription.js';
 import { V, initViews, setView, updateBanner } from './views.js';
-import { initTabs, openedElsewhere, beginTabOpen, isTabReactivation } from './tabs.js';
+import { initTabs, openedElsewhere, beginTabOpen, isTabReactivation, leaveTab } from './tabs.js';
 import { initSource, openProjectTextFile, resetSourceFile, confirmLeaveTextFile } from './source.js';
 import { initProjectPanel, refreshProjectPanel, revealInProject } from './projectpanel.js';
 import { createSaveControl } from './savecontrol.js';
@@ -25,13 +27,22 @@ import { mountStudioGallery } from './studio/index.js';
 import { initLyrics, openLyrics } from './lyrics.js';
 import { initPluginUi } from './pluginui.js';
 import { askPluginApprovals } from './plugin-approvals.js';
+import { askStorageFolders } from './storage-folders.js';
 import { initPatternView } from './patternview.js';
 import { initSequencer } from './sequencer.js';
+import { initTracker } from './tracker.js';
 import { initLibraryUi, refreshLibrary } from './libraryui.js';
 import { initBranchManager, renderBranchManager } from './branchmgr.js';
 import { initProjects } from './projects.js';
-import { onPlayer, play, playerState, playProjectFile, setLoop, stop } from './player.js';
+import { onPlayer, pause, play, playerState, playProjectFile, setLoop, stop, toggle } from './player.js';
 import { initVolumeUi } from './volume-ui.js';
+import { onWay, wayToPlay } from './play-way.js';
+import { initTransportBar, othersPlay, playPause, registerPlayer, stopAll } from './transport-bar.js';
+import { onLoopPlayer } from './loopplayer.js';
+import { initPatternPlayer } from './pattern-player.js';
+import { songBarNow } from './play-fx.js';
+import { onStartBar, startBar, startSeconds } from './start-place.js';
+import { behaviour, onBehaviour } from './workflow.js';
 import { initHelpMenu } from './about.js';
 import { initSelectionGuard } from './selection-guard.js';
 import { initMobile, initMobileCanvas } from './mobile.js';
@@ -39,16 +50,23 @@ import { renderMidiPropertyTools } from './midi-editors.js';
 import { renderTemplates } from './templates.js';
 import { initKoda, toggleKoda } from './koda.js';
 import { initKeysDock } from './keys-dock.js';
+import { initKeysLive } from './keys-live.js';
+import { initLaunchkey } from './launchkey.js';
+import { initSimulator } from './display-simulator.js';
+import { initMidiTransport } from './midi-commands.js';
 import { blockedReason, buildButton, failedBadge, masterTakeOf, playButton, playingLabel, runningText, songState, stopButton } from '../lib/transport-model.mjs';
 import { liveActive, onLiveChange, stopLive } from './component-live.js';
 import './live-chain-ui.js';   // the bar of the Fuse chain (the chain itself starts from the Studio window of an effect)
 import { buildAndPlayClientPreview, cancelClientPreview, clientPreviewProgress, clientPreviewRunning, subscribePreviewProgress } from './clientside-preview.js';
 import { announcement, buildState, percentOf } from '../lib/build-status.mjs';
+import { missingPacks, offerPacks } from './packs-card.js';
+import { missingLabel } from '../lib/packs-card.mjs';
 
 const masterTake = () => masterTakeOf(S.build.takes || {}, flat().nodes.map((n) => n.id), flat().nodes);
 
 const songStatus = () => songState(flat().nodes, S.build.takes || {}, S.build.status || {});
-const transportContext = () => ({ hasDoc: !!S.doc, peek: !!S.peek && !S.peek.ai, errors: S.doc ? S.doc.diagnostics.filter((d) => d.severity === 'error').length : 0, building: !!S.build.running || clientPreviewRunning() });
+const transportContext = () => ({ hasDoc: !!S.doc, peek: !!S.peek && !S.peek.ai, errors: S.doc ? S.doc.diagnostics.filter((d) => d.severity === 'error').length : 0,
+  building: !!S.build.running || clientPreviewRunning(), live: wayToPlay() === 'live' });
 
 const PLAY_GLYPH = '<svg class="glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';
 const STOP_GLYPH = '<svg class="glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>';
@@ -59,17 +77,20 @@ function renderPlaybackState(state = playerState()) {
   const button = $('#btn-stop');
   if (!button) return;
   // the player calls this every frame while a song plays: write the header only when what it shows changed
-  const key = [state.playing, state.loading, state.take, state.source, state.auditionBlock, state.loop, !!S.aiPlaying, liveActive(),
+  const others = othersPlay(), waits = startBar() > 1;   // standing still behind bar 1: Stop goes back to bar 1
+  const key = [others, waits, state.playing, state.songPreview, state.loading, state.take, state.source, state.auditionBlock, state.loop, !!S.aiPlaying, liveActive(),
     !!S.build.running, clientPreviewRunning(), masterTake(), Object.keys(S.build.takes || {}).length].join('|');
   if (key === lastPlaybackKey && button.isConnected) return;
   lastPlaybackKey = key;
-  const hearing = state.playing || !!state.loading || !!S.aiPlaying || liveActive();   // a live preview of a component is something Stop ends too   // pending playback can be cancelled with Stop too
+  // a live preview of a component is something Stop ends too, and a playback that is still being fetched
+  const hearing = state.playing || !!state.loading || !!S.aiPlaying || liveActive() || others;
   const clientBuilding = clientPreviewRunning() && !S.build.running;
   const stopper = stopButton({ building: !!S.build.running || clientPreviewRunning(), playing: hearing });
   if (!clientBuilding && stopper.label === '■ Stop') button.innerHTML = STOP_GLYPH; else button.textContent = clientBuilding ? '■ Cancel preview' : stopper.label;   // the plain Stop is the SVG square (issue 134)
   button.setAttribute('aria-label', clientBuilding ? 'Cancel client preview' : stopper.label.replace('■ ', ''));
   button.title = clientBuilding ? 'Cancel the client-side preview currently being prepared.' : stopper.title;
-  button.disabled = stopper.disabled;
+  button.disabled = stopper.disabled && !waits;
+  if (stopper.disabled && waits) button.title = 'Back to bar 1.';
   button.dataset.mode = stopper.mode;
   button.classList.toggle('playing', hearing);
   button.setAttribute('aria-pressed', String(hearing));
@@ -80,7 +101,7 @@ function renderPlaybackState(state = playerState()) {
   loop.textContent = `${state.loop ? '✓ ' : ''}⟳ Loop`;
   const text = playingLabel(state, S.build.takes || {}, masterTake());
   const label = $('#b-playing');
-  const shown = text || (S.aiPlaying ? '▶ the AI proposal' : '');
+  const shown = text || (S.aiPlaying ? '▶ the AI proposal' : others ? '▶ the pattern' : '');
   label.style.visibility = shown ? '' : 'hidden';   // it keeps its room: Stop does not move when the badge appears (issue 132)
   label.textContent = shown;
 }
@@ -89,12 +110,12 @@ function renderTransport() {
   const ctx = transportContext(), state = songStatus();
   const b = buildButton(ctx);
   $('#btn-build').disabled = b.disabled;
-  $('#btn-build').title = `${b.title} (Ctrl+B)`;
+  $('#btn-build').title = `${b.title}${keyHint('build')}`;
   const p = playButton(ctx, state, masterTake());
   const play = $('#btn-preview');
   if (p.label === '▶ Play') play.innerHTML = PLAY_GLYPH; else play.textContent = p.label;
   play.setAttribute('aria-label', p.label.replace('▶ ', ''));
-  play.title = `${p.title} (Space)`;
+  play.title = `${p.title}${keyHint('play-pause')}`;
   play.disabled = p.disabled;
   play.dataset.action = p.action;
   const bake = $('#btn-bake-dyn');
@@ -113,17 +134,46 @@ function renderTransport() {
   }
   const badge = failedBadge(state);
   const failed = $('#b-failed');
-  failed.style.display = badge && !S.build.running ? '' : 'none';
-  if (badge) { failed.textContent = badge.text; failed.title = badge.title; }
+  // a block whose sound pack is not here fails, or plays silence with only a warning (the kit of a drums block): the label says it either way, and opens the card that fetches the pack
+  const packs = Object.keys(S.build.status || {}).length ? packsAfterBuild() : [];
+  failed.style.display = (badge || packs.length) && !S.build.running ? '' : 'none';
+  if (badge || packs.length) {
+    failed.textContent = packs.length ? missingLabel(packs) : badge.text;
+    failed.title = packs.length ? 'A sound pack this song plays is not on this computer, so blocks fail or are silent. Click to get it.' : badge.title;
+  }
+}
+
+// which packs the last build missed: asked once per build, and the header is drawn again when the answer is there
+let packsFor = null, packsMissed = [];
+function packsAfterBuild() {
+  if (S.build.running) return [];
+  if (packsFor !== S.build) {
+    packsFor = S.build; packsMissed = [];
+    const asked = S.build;
+    missingPacks().then((packs) => { if (S.build === asked && packs.length) { packsMissed = packs; renderTransport(); } });
+  }
+  return packsMissed;
 }
 
 /** Play the built song, or build what is out of date first and then play it (the Play button and the space bar). */
 async function playSong() {
+  // Nectar: Space and Play play what there is while a build runs, and leave the build alone; AMPLE says that a build runs, as it always did
+  if (S.build.running && behaviour('transport.modes') === 'pattern-song' && masterTake()) { try { await play(masterTake(), startSeconds()); } catch (e) { if (!e.toasted) toast(e.message); } return; }
   const p = playButton(transportContext(), songStatus(), masterTake());
   if (p.disabled) { toast(p.title); return; }
-  if (p.action === 'play') { try { await play(masterTake()); } catch (e) { if (!e.toasted) toast(e.message); } return; }
+  if (p.action === 'play') { try { await (paused && paused === masterTake() ? resumeSong() : play(masterTake(), startSeconds())); } catch (e) { if (!e.toasted) toast(e.message); } return; }
+  if (wayToPlay() === 'live') { await buildAndPlayClientPreview({ from: S.range ? 0 : startSeconds() }); return; }
   await previewSong();
 }
+
+// a pause of the song: the take that waits. Only where Play is also Pause (transport.modes); else Space and Stop end the song as they always did
+let paused = null;
+const resumeSong = () => { const take = paused; paused = null; return toggle(take); };
+const songPlayer = {
+  id: 'song', front: () => true, play: () => playSong(), stop: () => { paused = null; return stopSomething(); }, bar: () => (playerState().playing ? songBarNow() : null),
+  playing: () => playerState().playing || !!S.aiPlaying || liveActive(), busy: () => !!playerState().loading || !!S.build.running || clientPreviewRunning(),
+  get pause() { return behaviour('transport.modes') === 'pattern-song' && playerState().playing && playerState().take === masterTake() ? () => { paused = masterTake(); pause(); } : undefined; },
+};
 
 /** Stop: cancel the build when one runs, otherwise stop the audio. */
 function stopSomething() {
@@ -227,6 +277,12 @@ async function openProjectFile(path, stillWanted) {
   if (SEQUENCE_EXTENSIONS.includes(extension)) { const { getRecoveryDraft } = await import('../lib/recovery-drafts.mjs'); const draft = getRecoveryDraft(localStorage, S.project?.id || '', path); if (draft) return openProjectTextFile(path, stillWanted);   // unsaved text (from Koda, or typed) is shown as text, not hidden behind the sequencer
     // in the Source view a tab of a sequence file shows its text there (switching between the song and its sequence file); elsewhere it opens the sequencer
     if (node?.tpl === 'sequencer' && V.mode !== 'src') { const { openSequencer } = await import('./sequencer.js'); if (!stillWanted()) return false; openSequencer(node.id); return true; } return openProjectTextFile(path, stillWanted); }
+  // a tracker file or a module: the tracker editor; in the Source view a tracker text shows its text there
+  if (MODULE_EXTENSIONS.includes(extension) || (TRACKER_EXTENSIONS.includes(extension) && V.mode !== 'src')) {
+    const { openTracker } = await import('./tracker.js');
+    return stillWanted() && Boolean(await openTracker(path));
+  }
+  if (TRACKER_EXTENSIONS.includes(extension)) return openProjectTextFile(path, stillWanted);
   if (LYRICS_EXTENSIONS.includes(extension) && node?.tpl === 'lyrics') { await openLyrics(node); return true; }
   if (TEXT_EXTENSIONS.includes(extension)) return openProjectTextFile(path, stillWanted);
   toast(`${path} is selected in the Project panel; no editor is registered for this file type.`);
@@ -243,8 +299,11 @@ function wire() {
   $('#btn-redo').onclick = redo;
   $('#btn-build').onclick = () => build();
   $('#btn-bake-dyn').onclick = () => bakeDynamicHelpers();
-  $('#btn-stop').onclick = stopSomething;
-  $('#btn-preview').onclick = () => playSong();
+  registerPlayer(songPlayer);
+  initPatternPlayer();
+  initTransportBar();
+  $('#btn-stop').onclick = () => stopAll();
+  $('#btn-preview').onclick = () => (behaviour('transport.modes') === 'pattern-song' ? playPause() : playSong());
   $('#btn-loop').onclick = () => { const on = !playerState().loop; setLoop(on); import('./ai.js').then((m) => m.setPreviewLoop(on)); };
   const popup = (button, menu) => {
     const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false'); };
@@ -258,15 +317,19 @@ function wire() {
   initVolumeUi();
   $('#btn-play-range').onclick = () => { if (S.range) previewSong(S.range); };
   const openLog = () => $('#btabs button[data-t="log"]')?.click();
-  $('#b-failed').onclick = openLog;
-  $('#b-failed').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLog(); } };
-  // Space plays or stops, Ctrl+B builds (Ctrl+Enter already applies the source editor); never while typing or in a dialog
-  document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.altKey || document.querySelector('dialog[open]')) return;
-    const target = e.target, typing = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(target.tagName) || !!target.closest?.('.cm-editor, [role="slider"]'));
-    if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !typing) { e.preventDefault(); if (playerState().playing) stop(); else playSong(); }
-    else if ((e.key === 'b' || e.key === 'B') && e.ctrlKey && !e.shiftKey) { e.preventDefault(); if (!$('#btn-build').disabled) build(); }
+  const openFailed = async () => { if (!(packsAfterBuild().length && await offerPacks({ again: () => previewSong(), play, force: true }))) openLog(); };
+  $('#b-failed').onclick = openFailed;
+  $('#b-failed').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openFailed(); } };
+  // the keys of these are in the key sets (web/lib/key-sets.mjs): in the set AMPLE Space plays or stops and Ctrl+B builds (Ctrl+Enter already applies the source editor).
+  // Space and Stop go through the transport bar, which knows every player (the song, a pattern, the sequencer that is in front)
+  registerSongCommands({
+    // Nectar: Space is the button Play, on the player that is in front. AMPLE: Space is the song and nothing else, as it always was
+    playOrStop: () => { if (behaviour('transport.modes') === 'pattern-song') return playPause(); if (playerState().playing) return stop(); return playSong(); },
+    build: () => { if (!$('#btn-build').disabled) build(); },
+    stop: () => stopAll(),
   });
+  onWay(renderTransport); onBehaviour(renderTransport);   // the button Play says what it plays
+  onKeys(renderTransport);   // the tooltips name the keys that hold
   initHistory();
   initKeymap();
   initMixerView();
@@ -280,12 +343,15 @@ function wire() {
   initPluginUi();
   initPatternView();
   initSequencer();
+  initTracker();
   initLibraryUi();
   initBranchManager();
   initProjects();
-  askPluginApprovals();
+  askStorageFolders().then(askPluginApprovals);   // one question at a time
   onPlayer(renderPlaybackState);
   onLiveChange(() => renderPlaybackState());
+  onStartBar(() => renderPlaybackState());
+  onLoopPlayer(() => renderPlaybackState());   // a pattern that goes round has a player of its own
   async function handleOpen(request) {
     const path = request.detail;
     if (openedElsewhere(path)) return;
@@ -341,10 +407,16 @@ async function start() {
   import('./ai.js').then((m) => m.aiStatus()).catch(() => {});
   mountStudioGallery();
   initLayout();
+  initNectarLayout();
   initCanvasHint();
   initKoda();
   $('#btn-koda').onclick = () => toggleKoda();
   initKeysDock();
+  initMidiTransport();
+  initKeysLive();
+  initLaunchkey();
+  initSimulator();
+  import('./typing-keys.js').then((m) => m.startTypingKeys()).catch((error) => console.warn('typing keys', error));   // the computer keyboard as a piano, when the person has it on
   initCanvas();
   initMobileCanvas();
   initArrangement();
@@ -356,8 +428,13 @@ async function start() {
   connectEvents({
     'build.progress': onBuildProgress,
     'build.block': onBlockProgress,
-    'doc.changed': (e) => { const version = e.Version ?? e.version; if (S.doc && !S.peek && !quiet.edits && version > S.doc.version) reloadDoc().catch(() => {}); refreshProjectPanel().catch(() => {}); },
-    'files.changed': () => { refreshProjectPanel().catch(() => {}); refreshInputs().catch(() => {}); },
+    'doc.changed': (e) => {
+      const version = e.Version ?? e.version;
+      if (quiet.edits) changeWhileEditing(e.Path ?? e.path, version);
+      if (S.doc && !S.peek && !quiet.edits && version > S.doc.version) reloadDoc().catch(() => {});
+      refreshProjectPanel().catch(() => {});
+    },
+    'files.changed': () => { document.dispatchEvent(new CustomEvent('ample:files-changed')); refreshProjectPanel().catch(() => {}); refreshInputs().catch(() => {}); },
     'history.changed': () => { loadHistory().catch(() => {}); },
     'library.changed': () => { refreshLibrary().catch(() => {}); refreshMounts(); },
     'plugins.changed': () => { askPluginApprovals(); api.get('/api/plugins').then((p) => { S.plugins = p.plugins || []; notify(); }).catch(() => {}); },
@@ -365,12 +442,15 @@ async function start() {
   });
   try {
     loadHistory().catch(() => {});   // the history graph is the slowest answer of the start (seconds on a big project) and nothing on the first screen needs it: it fills in when it arrives
-    await loadProject();
+    await Promise.all([loadProject(), loadProjectWorkflow()]);
     initProjectPanel();
     initTabs();
     renderLib();
     refreshMounts();
-    if (graphBroken()) { setView('src', true); toast('This project opened with errors that stop the blocks from being read, so it starts in the code view. Fix them to use the Blocks view.'); }
+    if (graphBroken()) {
+      setView('src', true);
+      toast('This project opened with errors that stop the blocks from being read, so it starts in the code view. Fix them to use the Blocks view.');
+    } else startLanes();
     setTimeout(() => import('./storage.js').then((m) => m.storageHint()), 4000);
     setTimeout(() => import('./browser-view.js').then((m) => m.watchBrowserView()), 3000);   // the browser of the assistant shows here when it waits for a person (sign-in, a human check)
     api.get('/api/health').then((h) => { if ((h.pendingRegens || []).length || h.pendingRegens > 0) toast('A regeneration is waiting for your decision: select the block and look at its controls. The previous take is still the one in use.'); }).catch(() => {});
@@ -393,14 +473,25 @@ function hideBoot() {
 }
 setTimeout(hideBoot, 20000);
 
-/** The first-time setup wizard (plan/first-run-wizard.md): while the project still has to do it, nothing opens by itself; at Finish a new project opens the demo song, builds it and plays it. */
+/** Opens a song the way every list does, so that it gets its tab; done when it is open. */
+const openAsAsked = (path) => new Promise((resolve) => {
+  const request = new CustomEvent('ample:open', { detail: path });
+  const answered = (event) => { if (event.detail.request !== request) return; document.removeEventListener('ample:open-result', answered); resolve(event.detail.ok); };
+  document.addEventListener('ample:open-result', answered);
+  document.dispatchEvent(request);
+});
+
+/** The first start of a project (first-run.js): the question how the person likes to work, once; then a new project opens its first song: the Beat, or the demo, which then plays. */
 async function runFirstTimeWizard() {
   try {
-    const { firstRunState, runFirstRunWizard } = await import('./first-run.js');
+    const { firstRunState, firstStart } = await import('./first-run.js');
     const state = await firstRunState();
     if (!state?.pending) return;
-    const result = await runFirstRunWizard(state, S.project?.name || '');
-    if (result.open) await openDoc(result.open);
+    const result = await firstStart(state);
+    const before = S.path;
+    if (result.open) await openAsAsked(result.open);
+    if (before && S.path !== before) leaveTab(before);   // the page had opened the demo song before the question: only the first song is meant to be open
+    startLanes();   // the workflow was chosen just now: its first view
     if (result.play) playSong().catch((e) => { if (!e.toasted) toast(e.message); });
   } catch (e) { console.error('first-run', e); }
 }

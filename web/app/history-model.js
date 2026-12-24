@@ -1,7 +1,9 @@
 // What the history views draw, derived from GET /api/history/graph. Pure, no DOM. @ample:history @ample:branches
 
+import { byName } from '../lib/fuzzy.mjs';
+
 /** Orders lines: studio, garage, then the others by name. */
-const order = (a, b) => (a.name === 'studio' ? -1 : b.name === 'studio' ? 1 : a.name === 'garage' ? -1 : b.name === 'garage' ? 1 : a.name.localeCompare(b.name));
+const order = (a, b) => (a.name === 'studio' ? -1 : b.name === 'studio' ? 1 : a.name === 'garage' ? -1 : b.name === 'garage' ? 1 : byName(a.name, b.name));
 
 export function histModel(h) {
   if (!h) return null;

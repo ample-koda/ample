@@ -48,6 +48,19 @@ test('a plugin folder inside a project is caught, the installed folders are not'
   assert.ok(!hit('plugin-from-project', 'PluginHost.Discover(InstalledPluginFolders(s.AmpleRoot));'));
 });
 
+test('a program started by its bare name is caught, one through ProgramSearch is not (findings 134 and 157)', () => {
+  const id = 'program-by-bare-name';
+  assert.ok(hit(id, 'ProcessStartInfo start = new("ffmpeg") { };'));
+  assert.ok(hit(id, 'ProcessStartInfo info = new("nvidia-smi", "--query-gpu=memory.free") { };'));
+  assert.ok(hit(id, '? new ProcessStartInfo("dpkg-deb") { ArgumentList = { "-x", file, stage } }'));
+  assert.ok(hit(id, 'System.Diagnostics.ProcessStartInfo info = new("cmd.exe", Arguments(link, target));'));
+  assert.ok(hit(id, 'start.FileName = "node";'));
+  assert.ok(hit(id, 'Process.Start("winget", arguments);'));
+  assert.ok(!hit(id, 'ProcessStartInfo info = new(ProgramSearch.Full("nvidia-smi"), "--query-gpu=memory.free") { };'));
+  assert.ok(!hit(id, 'ProcessStartInfo start = new("/sbin/mount") { };'));
+  assert.ok(!hit(id, 'public const string FileName = "ample.lock";'));
+});
+
 test('an ffmpeg input that may name a network address is caught, a local-only or piped one is not', () => {
   const id = 'ffmpeg-input-without-protocol-whitelist';
   assert.ok(hit(id, 'new[] { "-v", "error", "-y", "-i", path, "-vn" }'));
@@ -138,11 +151,18 @@ test('a temporary file under a fixed name next to its file is caught, a random o
   assert.ok(!hit(id, 'using FileStream target = AtomicFile.CreateTemp(file, out string part);'));
   assert.ok(!hit(id, 'if (f.Extension is ".ckp" or ".trn" or ".tmp") yield return f;'));
   assert.ok(!hit(id, 'if (name.EndsWith(".part", StringComparison.Ordinal)) continue;'));
+  assert.ok(hit(id, 'string partial = destination + ".restore";'));   // the restore of a backup (finding 172)
+  assert.ok(!rule(id).skip.test('src/Ample.Storage/Backup/Archive.cs'));
   assert.ok(rule(id).skip.test('src/Ample.Audio/IO/AtomicFile.cs') && !rule(id).skip.test('src/Ample.Storage/Takes/StorageService.cs'));
 });
 
 test('a folder or file outside the project taken from a request without ServerPaths is caught (finding 124)', () => {
   const id = 'server-path-from-request';
+  assert.ok(hit(id, 'Mount m = s.Library.Relocate(Str(b, "mount"), Str(b, "path"), true);'));
+  assert.ok(hit(id, 'return Ok(StorageApi.StartMove(s, Opt(b, "path"), (name, data) => events.Publish(name, data)));'));
+  assert.ok(hit(id, 'Str(b, "path"), Opt(b, "mode") ?? "anyway", Opt(b, "targetFolder"), Opt(b, "newFolder"),'));
+  assert.ok(!hit(id, 'Mount m = s.Library.Relocate(Str(b, "mount"), folder, force);'));
+  assert.ok(!hit(id, 'string f = ServerPaths.Folder(Str(b, "newFolder"), "project folder");'));
   assert.ok(hit(id, 'string folder = Path.GetFullPath(Str(await Body(c), "folder"));'));
   assert.ok(hit(id, 'act = new(new Ample.Storage.Backup.BackupStore(Str(b, "target"), s.Clock), rules);'));
   assert.ok(hit(id, 'new BackupStore( Opt(b, "target") ?? fallback, s.Clock)'));
@@ -173,4 +193,76 @@ test('the file of a library asset joined onto its folder is caught, FileInMount 
   assert.ok(hit(id, 'string source = Path.Combine(mount.Path, asset.RelPath );'));
   assert.ok(!hit(id, 'string? full = Library.FileInMount(m, a.RelPath);'));
   assert.ok(!hit(id, 'string relative = "assets/" + asset.RelPath;'));
+});
+
+test('a Vorbis stream decoded past the header check is caught (finding 162)', () => {
+  const id = 'vorbis-outside-its-reader';
+  assert.ok(hit(id, 'using NVorbis.VorbisReader reader = new(stream, true);'));
+  assert.ok(hit(id, 'using NVorbis.Contracts;'));
+  assert.ok(!hit(id, 'short[]? data = OggVorbis.Decode(bytes, room);'));
+});
+
+test('a gate over all routes that looks at the case of the path is caught (finding 145)', () => {
+  const id = 'gate-path-with-case';
+  assert.ok(hit(id, 'if (!publicPing && (context.Request.Path.StartsWithSegments("/api", StringComparison.Ordinal) || other)'));
+  assert.ok(hit(id, 'context.Request.Path.StartsWithSegments("/lsp", StringComparison.Ordinal)) && !TokenOk(context, token, auth)'));
+  assert.ok(!hit(id, 'path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)'));
+  // what lets a request through stays exact: another spelling of it needs the token
+  assert.ok(!hit(id, 'context.Request.Path.StartsWithSegments("/api/ai/context", StringComparison.Ordinal)'));
+  assert.ok(rule(id).only.test('src/Ample.Server/AmpleServer.cs'));
+});
+
+test('a root script that works in the folder of a user is caught, the same step as that user is not (finding 159)', () => {
+  const id = 'root-in-the-folder-of-a-user';
+  assert.ok(hit(id, 'install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 700 "$DATA/build"'));
+  assert.ok(hit(id, 'mkdir -p "$HOME_DIR/.ssh"; chmod 700 "$HOME_DIR/.ssh"; touch "$AUTH"'));
+  assert.ok(hit(id, 'ls -1d x | while read -r old; do rm -rf -- "${DATA:?}/build/$old"; done'));
+  assert.ok(!hit(id, 'as_user mkdir -p -m 700 "$DATA/build"'));
+  assert.ok(!hit(id, 'runuser -u "$NAME" -- chmod -R u+rwX,go-rwx "$DATA/library/audio-packs"'));
+  assert.ok(rule(id).only.test('tools/remote/dev/deploy-root.sh') && !rule(id).only.test('src/Ample.Server/Routes.cs'));
+});
+
+test('a path joined onto the working folder of a task is caught, TaskFiles is not (finding 160)', () => {
+  const id = 'task-folder-without-link-check';
+  assert.ok(hit(id, 'string target = Path.Combine(task.Workspace, "assets", "web", name);'));
+  assert.ok(hit(id, "string file = System.IO.Path.Combine(task.ProjectDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));"));
+  assert.ok(hit(id, 'string to = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, destination);'));
+  assert.ok(!hit(id, 'string to = TaskFiles.InProject(task, destination);'));
+  assert.ok(!hit(id, 'string root = Path.Combine(task.Workspace, "project");'));
+  assert.ok(rule(id).only.test('src/Ample.Server/AiNotes.cs') && rule(id).skip.test('src/Ample.Server/TaskFiles.cs'));
+});
+
+test('a language route of the public Remix without a turn is caught (finding 164)', () => {
+  const id = 'public-check-without-turn';
+  assert.ok(hit(id, 'app.MapPost("/api/remix/notes/origins", async (HttpContext context) =>'));
+  assert.ok(hit(id, 'await new LspServer(spec, "/help", parseOptions: options).RunAsync(lite, token);'));
+  assert.ok(!hit(id, 'Route("/api/remix/notes/origins", (read, body, cancellation) =>'));
+  assert.ok(!hit(id, 'await new LspServer(spec, "/help", parseOptions: options, hostLimits: host)'));
+});
+
+test('a file of a task that is opened by its name is caught, TaskFiles is not (finding 163)', () => {
+  const id = 'task-file-opened-by-name';
+  assert.ok(hit(id, 'byte[] wav = File.ReadAllBytes(TaskFiles.InProject(task, rel));'));
+  assert.ok(hit(id, 'File.Move(TaskFiles.InWork(task, source), to);'));
+  assert.ok(hit(id, 'foreach (string f in LinkWalk.Files(task.ProjectDir, "*.amplet"))'));
+  assert.ok(!hit(id, 'byte[] wav = TaskFiles.ReadBytes(task, TaskFiles.InProject(task, rel));'));
+  assert.ok(!hit(id, 'TaskFiles.CopyIn(task, file, TaskFiles.InWork(task, "assets/x.wav"));'));
+  assert.ok(rule(id).only.test('src/Ample.Server/AiNotes.cs') && rule(id).skip.test('src/Ample.Server/TaskFiles.cs'));
+});
+
+test('a browser that starts without the proxy for public addresses is caught (finding 161)', () => {
+  const id = 'browser-without-public-proxy';
+  assert.ok(hit(id, 'await browserPlaywright.Chromium.LaunchPersistentContextAsync(profile, new BrowserTypeLaunchPersistentContextOptions { Headless = true });'));
+  assert.ok(hit(id, 'await playwright.Chromium.LaunchAsync(options);'));
+  assert.ok(hit(id, 'await playwright.Chromium.ConnectOverCDPAsync(address);'));
+  assert.ok(!hit(id, 'await browserPlaywright.Chromium.LaunchPersistentContextAsync(profile, BrowserLaunch(browserProxy, browserHeaded));'));
+});
+
+test('the name of an import is never joined onto the project folder (finding 170)', () => {
+  const id = 'import-path-combined';
+  assert.ok(hit(id, 'string full = Path.GetFullPath(Path.Combine(root, current));'));
+  assert.ok(hit(id, 'string full = Path.GetFullPath(Path.Combine(s.Root, target));'));
+  assert.ok(hit(id, 'string component = Path.GetFullPath(Path.Combine(s.Root, source.Origin));'));
+  assert.ok(!hit(id, 'string? full = ComponentsApi.SafeFull(root, current);'));
+  assert.ok(!hit(id, 'string file = Path.GetFullPath(Path.Combine(root, "docs", "help"));'));
 });

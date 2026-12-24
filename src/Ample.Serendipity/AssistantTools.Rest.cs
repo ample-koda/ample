@@ -19,7 +19,7 @@ public sealed partial class AssistantTools
 
     private const int MaxBatch = 12;
 
-    private static readonly string[] OutsideExtensions = [".txt", ".md", ".json", ".csv", ".amplet", ".amplec", ".ampleseq", ".lyr"];
+    private static readonly string[] OutsideExtensions = [".txt", ".md", ".json", ".csv", ".amplet", ".amplec", ".ampleseq", ".ampletracker", ".lyr"];
 
     /// <summary>The person's settings, read for the permission to write outside (the tests give their own).</summary>
     public Func<AssistantSettings> Permissions { get; set; } = () => StudioSettings.Load(StudioSettings.DefaultPath).Assistant;
@@ -112,7 +112,8 @@ public sealed partial class AssistantTools
         if (string.IsNullOrWhiteSpace(path) || ProjectPath.IsPrivate(path)) throw new ArgumentException("Give a file of your copy.");
         string full = ProjectPath.Resolve(new PhysicalFileSystem(), root, path);
         if (!File.Exists(full)) throw new ArgumentException($"There is no file '{path}' in your copy.");
-        if (new FileInfo(full).Length > MaxSongBytes) throw new ArgumentException("That file is too big (over 2 MB).");
+        long most = Ample.Engine.Tracker.TrackerAssist.IsText(full) ? AssistantWorkspace.MaxTrackerBytes : MaxSongBytes;
+        if (new FileInfo(full).Length > most) throw new ArgumentException($"That file is too big (over {most / 1024 / 1024} MB).");
         string text = File.ReadAllText(full);
         int start = Math.Clamp(offset, 0, text.Length);
         int length = Math.Min(FilePage, text.Length - start);
@@ -173,7 +174,7 @@ public sealed partial class AssistantTools
         ? $"Sound {number} is taken back."
         : throw new ArgumentException($"There is no presented sound {number}.");
 
-    private static string MachineReport() => DoctorChecks.Report(DoctorChecks.Machine(
+    private static string MachineReport() => DoctorReport.Text(DoctorChecks.Machine(
         ExportEngines.Here(fresh: true), SongExport.FindFfmpeg(), CodexLocator.Find(null) is not null, [.. AudioDevices.List().Select(d => d.Name)]));
 
     private string WriteOutside(string path, string text)

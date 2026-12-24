@@ -1272,6 +1272,7 @@ public sealed class SpeechRendererTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_memory_estimate_is_above_what_a_clustergen_voice_allocates()
     {
         string text = string.Concat(Enumerable.Repeat("The quick brown fox jumps over the lazy dog. ", 8));

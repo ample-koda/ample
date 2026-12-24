@@ -122,6 +122,7 @@ public partial class MainWindow
     private async Task CloseProjectAsync()
     {
         if (session is not { } closing) return;
+        if (!await SettleEditsAsync([.. OpenDocuments()]) || !ReferenceEquals(session, closing)) return;
         if (!AskAboutUnsaved(out bool save)) return;
         if (save && !await SaveAllAsync()) return;
         if (!ReferenceEquals(session, closing)) return;
@@ -158,6 +159,7 @@ public partial class MainWindow
         EditorButtons.ApplyApp(Ample.Storage.Projects.ProjectLooks.Default);
         closing.RecordProject("Closed the project");
         closing.Dispose();
+        MemoryMayBeFreed();
         session = null;
         Explorer.Show(string.Empty);
         ProjectChipText.Text = "No project";

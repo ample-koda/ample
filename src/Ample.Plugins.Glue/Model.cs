@@ -44,21 +44,29 @@ internal sealed class ScanInfo
 /// <summary>
 /// An event inside one block, at a frame of that block. The kinds: <c>on</c> and <c>off</c> (note, velocity), <c>param</c> (id, value), and the expression kinds
 /// <c>bend</c> (value -1 to 1), <c>cc</c> (note = the controller, value 0 to 127), <c>pressure</c> (channel pressure, value 0 to 1) and <c>poly</c> (note, value 0 to 1).
+/// A tracker module also sends <c>program</c> (note = the program) and <c>midi</c> (a system message as hex in id: only the legacy and CLAP formats take one).
 /// </summary>
 internal readonly record struct Ev(int At, string Type, int Note, int Velocity, string Param, double Value)
 {
+    /// <summary>The longest system message that is passed on, in bytes.</summary>
+    public const int MaxMessage = 4096;
+
+    /// <summary>Gets the MIDI channel, from 0. A host that sends no channel means the first one.</summary>
+    public int Channel { get; init; }
+
     /// <summary>Whether this glue plays a kind of event; any other kind is left out without an error.</summary>
     /// <param name="type">The kind.</param>
     /// <returns>True for the kinds above.</returns>
-    public static bool Known(string type) => type is "on" or "off" or "param" or "bend" or "cc" or "pressure" or "poly";
+    public static bool Known(string type) => type is "on" or "off" or "param" or "bend" or "cc" or "pressure" or "poly" or "program" or "midi";
 
-    /// <summary>Gets the three bytes of a MIDI message on channel 1 for an expression kind, or null for any other kind.</summary>
+    /// <summary>Gets the three bytes of a MIDI message for an expression kind or a program change, or null for any other kind.</summary>
     /// <returns>Status, first data byte, second data byte.</returns>
     public (byte Status, byte Data1, byte Data2)? Midi() => Type switch
     {
-        "cc" => (0xB0, (byte)Math.Clamp(Note, 0, 127), (byte)Math.Clamp(Math.Round(Value), 0, 127)),
-        "pressure" => (0xD0, (byte)Math.Clamp(Math.Round(Value * 127), 0, 127), 0),
-        "poly" => (0xA0, (byte)Math.Clamp(Note, 0, 127), (byte)Math.Clamp(Math.Round(Value * 127), 0, 127)),
+        "program" => (Status(0xC0), (byte)Math.Clamp(Note, 0, 127), 0),
+        "cc" => (Status(0xB0), (byte)Math.Clamp(Note, 0, 127), (byte)Math.Clamp(Math.Round(Value), 0, 127)),
+        "pressure" => (Status(0xD0), (byte)Math.Clamp(Math.Round(Value * 127), 0, 127), 0),
+        "poly" => (Status(0xA0), (byte)Math.Clamp(Note, 0, 127), (byte)Math.Clamp(Math.Round(Value * 127), 0, 127)),
         "bend" => Bend(Value),
         _ => null,
     };
@@ -74,10 +82,24 @@ internal readonly record struct Ev(int At, string Type, int Note, int Velocity, 
         _ => null,
     };
 
-    private static (byte, byte, byte) Bend(double value)
+    /// <summary>The first byte of a message on the channel of this event.</summary>
+    /// <param name="kind">The kind, with an empty low half.</param>
+    /// <returns>The byte.</returns>
+    public byte Status(int kind) => (byte)(kind | (Channel & 15));
+
+    /// <summary>Gets the bytes of a system message (kind <c>midi</c>), or null for any other kind and for a text that is no message.</summary>
+    /// <returns>The bytes.</returns>
+    public byte[]? Message()
+    {
+        if (Type != "midi" || Param.Length is 0 or > 2 * MaxMessage || Param.Length % 2 != 0 || !Param.All(char.IsAsciiHexDigit)) return null;
+        byte[] bytes = Convert.FromHexString(Param);
+        return bytes[0] == 0xF0 ? (bytes[^1] == 0xF7 ? bytes : null) : bytes[0] > 0xF0 && bytes.Length <= 3 ? bytes : null;   // a sysex without its end is no message
+    }
+
+    private (byte, byte, byte) Bend(double value)
     {
         int fourteen = (int)Math.Clamp(Math.Round((Math.Clamp(value, -1, 1) + 1) * 8192), 0, 16383);
-        return (0xE0, (byte)(fourteen & 0x7F), (byte)(fourteen >> 7));
+        return (Status(0xE0), (byte)(fourteen & 0x7F), (byte)(fourteen >> 7));
     }
 }
 

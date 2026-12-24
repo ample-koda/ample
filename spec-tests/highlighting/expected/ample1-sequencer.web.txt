@@ -1,0 +1,24 @@
+1  keyword:composition string:"Local sequencer preview" punctuation:{ ample-word:ample number:1 keyword:tempo number:104 keyword:master-seed number:5 punctuation:}
+3  typeName:sequencer variableName:sq keyword:at number:1 keyword:for number:8 punctuation:{
+4  propertyName:lanes propertyName:lane1 operator:= string:bass propertyName:lane2 operator:= string:lead
+5  propertyName:sequence punctuation:{
+6  propertyName:sequencer number:1
+7  propertyName:channel propertyName:vol operator:= number:-6
+8  propertyName:channel propertyName:wave operator:= string:triangle propertyName:vol operator:= number:-10
+9 x2  propertyName:pattern propertyName:bars operator:= number:2
+10  propertyName:bass number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:45 punctuation:: number:100 number:1 punctuation:: number:2 punctuation:: number:1 punctuation:: number:45 punctuation:: number:90 number:2 punctuation:: number:0 punctuation:: number:1 punctuation:: number:43 punctuation:: number:100 number:2 punctuation:: +7 cf393da4
+11  propertyName:lead number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:69 punctuation:: number:96 number:1 punctuation:: number:1 punctuation:: number:1 punctuation:: number:72 punctuation:: number:96 number:1 punctuation:: number:2 punctuation:: number:2 punctuation:: number:76 punctuation:: number:96 number:2 punctuation:: +7 f5fbfdd3
+13  propertyName:bass number:1 punctuation:: number:0 punctuation:: number:2 punctuation:: number:41 punctuation:: number:100 number:2 punctuation:: number:0 punctuation:: number:2 punctuation:: number:48 punctuation:: number:100
+14  propertyName:lead number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:77 punctuation:: number:100 number:1 punctuation:: number:1 punctuation:: number:1 punctuation:: number:76 punctuation:: number:96 number:1 punctuation:: number:2 punctuation:: number:2 punctuation:: number:72 punctuation:: number:96 number:2 punctuation:: +7 b8a7ab6d
+15  propertyName:playlist
+16  propertyName:clip propertyName:track operator:= number:1 propertyName:at operator:= number:1 propertyName:for operator:= number:4
+17  propertyName:clip propertyName:track operator:= number:1 propertyName:at operator:= number:5 propertyName:for operator:= number:4
+18 x5  punctuation:}
+21  typeName:reverb variableName:space punctuation:{
+22  keyword:from variableName:sq punctuation:. propertyName:lane2 operator:-> labelName:audio
+23  propertyName:mix number:25
+26  typeName:mixer variableName:mix punctuation:{
+27  keyword:from variableName:sq punctuation:. propertyName:lane1 operator:-> labelName:audio1
+28  keyword:from variableName:space punctuation:. propertyName:audio operator:-> labelName:audio2
+31  typeName:master variableName:master keyword:bake punctuation:{
+32  keyword:from variableName:mix punctuation:. propertyName:audio operator:-> labelName:audio

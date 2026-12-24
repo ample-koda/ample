@@ -13,8 +13,21 @@ namespace Ample.Serendipity;
 /// <param name="BeatsPerBar">Quarter beats per bar.</param>
 public sealed record SequencerUser(string SongPath, string SongText, string Block, double Tempo, double BeatsPerBar)
 {
+    /// <summary>Gets the composition line from the bar where the block starts, when the tempo or the meter changes after it; null for one tempo.</summary>
+    public ProjectInfo? Map { get; init; }
+
     /// <summary>Gets the seconds of one bar.</summary>
     public double SecondsPerBar => BeatsPerBar * 60 / Math.Max(1, Tempo);
+
+    /// <summary>Where a bar of the block lies in its take.</summary>
+    /// <param name="bar">From 1, with a fraction.</param>
+    /// <returns>The seconds.</returns>
+    public double SecondsAt(double bar) => Map is { } map ? SongPlaces.SecondsAt(map, bar) : (bar - 1) * SecondsPerBar;
+
+    /// <summary>The bar of the block at a place in its take.</summary>
+    /// <param name="seconds">The seconds.</param>
+    /// <returns>From 1, with a fraction.</returns>
+    public double BarAt(double seconds) => Map is { } map ? SongPlaces.BarsAt(map, seconds) : 1 + (seconds / SecondsPerBar);
 }
 
 /// <summary>
@@ -56,8 +69,9 @@ public static class SequencerSongs
                 }
 
                 if (!string.Equals(full, wanted, StringComparison.OrdinalIgnoreCase)) continue;
-                double tempo = doc.Project?.Tempo is { } t && t > 0 ? t : 120;
-                return new SequencerUser(path, text, block.Name, tempo, doc.Project?.BeatsPerBar ?? 4);
+                ProjectInfo? here = SongTime.Here(doc, block.Name);
+                double tempo = here?.Tempo is { } t && t > 0 ? t : 120;
+                return new SequencerUser(path, text, block.Name, tempo, here?.BeatsPerBar ?? 4) { Map = SongPlaces.Changes(here) ? here : null };
             }
         }
 

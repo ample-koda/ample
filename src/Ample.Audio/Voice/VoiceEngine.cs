@@ -26,7 +26,8 @@ public static class VoiceEngine
             VoiceSegment s = segments[i];
             long start = s.Start;
             double level = 0;
-            if (lastOfSlot.TryGetValue(s.Slot, out int prev))
+            // a voice that a new note made fade has nothing left to go on from: the next note on it starts from silence
+            if (lastOfSlot.TryGetValue(s.Slot, out int prev) && segments[prev].FadeAt == long.MaxValue)
             {
                 (long prevStart, long prevGate, double prevLevel) = times[prev];
                 VoiceSegment p = segments[prev];
@@ -84,8 +85,10 @@ public static class VoiceEngine
             VoiceSegment s = segments[i];
             (long envStart, long gate, double startLevel) = times[i];
             int after = next[i];
-            bool fade = after >= 0 && segments[after].Start == s.End && times[after].EnvelopeStart == segments[after].Start && times[after].StartLevel == 0;
+            bool goesOn = after >= 0 && segments[after].Start == s.End && times[after].EnvelopeStart != segments[after].Start;
+            bool fade = (s.Cut && !goesOn) || (after >= 0 && segments[after].Start == s.End && times[after].EnvelopeStart == segments[after].Start && times[after].StartLevel == 0);
             long cut = fade ? s.End + declick : s.End;
+            if (s.FadeAt != long.MaxValue) cut = Math.Min(cut, s.FadeAt + settings.FadeFrames);
             long end = Math.Min(cut, gate == long.MaxValue ? long.MaxValue : gate + release);
             long gateRel = gate == long.MaxValue ? long.MaxValue : gate - envStart;
             double phase = phaseOfSlot.TryGetValue(s.Slot, out (long Frame, double Phase) carried) && carried.Frame == s.Start ? carried.Phase : 0;
@@ -94,6 +97,7 @@ public static class VoiceEngine
                 double level = Envelope.Level(amp, f - envStart, gateRel, sampleRate, s.Velocity, s.Note, startLevel);
                 if (level == 0 && f >= gate) break;
                 if (f >= s.End) level *= 1 - ((f - s.End + 1) / (double)(declick + 1));
+                if (f >= s.FadeAt) level *= 1 - ((f - s.FadeAt + 1) / (double)(settings.FadeFrames + 1));
                 double pitch = VoiceAllocator.PitchAt(s, f, settings);
                 output[f] += level * source(s, pitch, f - s.Start, phase);
                 phase += 440 * EngineMath.Exp2((pitch - 69) / 12.0) / sampleRate;

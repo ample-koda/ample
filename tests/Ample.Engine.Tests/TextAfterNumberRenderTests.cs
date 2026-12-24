@@ -36,6 +36,7 @@ public sealed class TextAfterNumberRenderTests
 
     [Theory]
     [MemberData(nameof(Songs))]
+    [Trait("Speed", "Slow")]
     public async Task An_ample_1_song_migrates_to_the_played_number_and_plays_the_same_bytes(string shape, string old, string written, string other)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

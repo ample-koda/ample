@@ -98,6 +98,7 @@ public sealed class NoteExpressionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_song_with_the_marks_and_curves_in_its_notes_builds_with_them_and_defaults_change_nothing()
     {
         string plain = await BuiltMaster(string.Empty);

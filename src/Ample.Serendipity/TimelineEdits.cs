@@ -44,6 +44,8 @@ public static class TimelineEdits
         string lenText = length.ToString(CultureInfo.InvariantCulture);
         if (!keepAuto && raw[lenStart..lenEnd] != lenText) edits.Add(new TextEdit(b.Line + 1, lenStart + 1, b.Line + 1, lenEnd + 1, lenText));
 
+        // notes that begin again at every clip
+        if (edits.Count > 0) edits.AddRange(Edits.NotesFollow(doc, b, [.. b.Parts.Select((p, i) => i == partIndex ? p with { At = at, Length = length } : p)]));
         return edits.Count == 0 ? (text, null) : (Edits.Apply(text, edits), null);
     }
 
@@ -71,7 +73,7 @@ public static class TimelineEdits
 
         // the first part goes with the comma after it (up to the next part), any other part with the comma before it (from the end of the one before)
         (int from, int to) = partIndex == 0 ? (ranges[0].AtStart, ranges[1].AtStart) : (ranges[partIndex - 1].End, ranges[partIndex].End);
-        return (Edits.Apply(text, [new TextEdit(b.Line + 1, from + 1, b.Line + 1, to + 1, string.Empty)]), null);
+        return (Edits.Apply(text, [new TextEdit(b.Line + 1, from + 1, b.Line + 1, to + 1, string.Empty), .. Edits.NotesFollow(doc, b, [.. b.Parts.Where((_, i) => i != partIndex)])]), null);
     }
 
     // the character ranges of every part of a header: its start number, its length, and where the part ends (after "as name")

@@ -1,0 +1,24 @@
+1  keyword:composition text:"Old song synth-nectar a1" punctuation:{ ampleWord:ample number:1 keyword:tempo number:100 keyword:master-seed number:2515 punctuation:}
+3  comment:# synth 2.0 with the nectar Fast~113
+5  blockType:midi-clip name:phrase keyword:at number:1 keyword:for number:2 punctuation:{
+6  parameter:bars number:2
+7  parameter:notes number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:57 punctuation:: number:100 number:1 punctuation:: number:1 punctuation:: number:1 punctuation:: number:60 punctuation:: number:100 number:1 punctuation:: number:2 punctuation:: number:1 punctuation:: number:64 punctuation:: number:100 number:1 punctuation:: +25 8512e75a
+8 x9  punctuation:}
+9  blockType:synth name:fast keyword:at number:1 keyword:for number:2 punctuation:{
+10 x2  parameter:osc number:1 punctuation:{
+11 x2  parameter:wave
+13 x2  parameter:filter number:1 punctuation:{
+14 x2  parameter:type
+15 x2  parameter:model
+16  parameter:cutoff number:2400 unit:Hz
+17  parameter:resonance number:40
+19 x2  parameter:gain number:-9 unit:dB
+20 x2  keyword:from name:phrase punctuation:. property:notes operator:-> port:notes
+23  blockType:synth name:svf keyword:at number:1 keyword:for number:2 punctuation:{
+30  parameter:cutoff number:1800 unit:Hz
+31  parameter:resonance number:30
+37  blockType:mixer name:mix punctuation:{
+38  keyword:from name:fast punctuation:. property:audio operator:-> port:audio1
+39  keyword:from name:svf punctuation:. property:audio operator:-> port:audio2
+42  blockType:master name:master punctuation:{
+43  keyword:from name:mix punctuation:. property:audio operator:-> port:audio

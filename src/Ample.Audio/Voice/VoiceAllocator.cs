@@ -1,3 +1,5 @@
+using Ample.Tracker.Foundations;
+
 namespace Ample.Audio.Voice;
 
 /// <summary>What happens at a frame: a note starts or ends, or the sustain pedal goes down or up.</summary>
@@ -21,7 +23,9 @@ public enum VoiceEventKind
 /// <param name="Kind">What happens.</param>
 /// <param name="Note">The note (0..127), unused for the pedal.</param>
 /// <param name="Velocity">The velocity (1..127), unused for an off or the pedal.</param>
-public readonly record struct VoiceEvent(long Frame, VoiceEventKind Kind, int Note = 0, int Velocity = 0);
+/// <param name="Channel">The MIDI channel, read by the rules of <see cref="VoiceSettings.Rules"/> only.</param>
+/// <param name="Id">The number of the note, the same for its start and its end, read with those rules only: a note that is struck again ends by itself.</param>
+public readonly record struct VoiceEvent(long Frame, VoiceEventKind Kind, int Note = 0, int Velocity = 0, int Channel = 0, int Id = -1);
 
 /// <summary>Voice handling (plan instrument-depth M9).</summary>
 /// <param name="Polyphony">Voices that may sound at once, 1..64 (each unison voice of a later stage counts).</param>
@@ -33,6 +37,8 @@ public readonly record struct VoiceEvent(long Frame, VoiceEventKind Kind, int No
 /// <param name="GlideCurve">linear (in semitones) or exponential (fast first, then slower).</param>
 /// <param name="ReleaseFrames">How long a voice is still busy after its note ended (its release), in frames.</param>
 /// <param name="AccentThreshold">The velocity from which a note is accented (TS404/303), 128 for never.</param>
+/// <param name="Rules">poly: what a new note does to the notes before it on its channel, or null for nothing.</param>
+/// <param name="FadeFrames">How long a fade of those rules takes, in frames.</param>
 public sealed record VoiceSettings(
     int Polyphony = 16,
     string Mode = "poly",
@@ -42,7 +48,9 @@ public sealed record VoiceSettings(
     long GlideFrames = 0,
     string GlideCurve = "linear",
     long ReleaseFrames = 0,
-    int AccentThreshold = 128)
+    int AccentThreshold = 128,
+    VoiceRules? Rules = null,
+    long FadeFrames = 0)
 {
     /// <summary>The modes.</summary>
     public static readonly IReadOnlyList<string> Modes = ["poly", "mono", "legato"];
@@ -75,7 +83,12 @@ public sealed record VoiceSettings(
 /// <param name="Accent">Whether the note is accented.</param>
 /// <param name="GlideStart">The pitch the glide starts from: where the note before it had got to, which is not <paramref name="GlideFrom"/> while that note
 /// was still gliding itself (owner 2026-12-01); NaN means <paramref name="GlideFrom"/>.</param>
-public sealed record VoiceSegment(int Slot, long Start, long End, long GateOff, int Note, int Velocity, bool Retrigger, int GlideFrom, bool Accent, double GlideStart = double.NaN);
+/// <param name="Source">The number of the note (<see cref="VoiceEvent.Id"/>) with the rules of a new note, or -1.</param>
+/// <param name="Cut">A new note cut it at <paramref name="End"/>: it falls silent there at once, whatever voice plays next.</param>
+/// <param name="FadeAt">The frame a new note made it fade from, or <see cref="long.MaxValue"/>; it is silent <see cref="VoiceSettings.FadeFrames"/> later.</param>
+public sealed record VoiceSegment(
+    int Slot, long Start, long End, long GateOff, int Note, int Velocity, bool Retrigger, int GlideFrom, bool Accent, double GlideStart = double.NaN,
+    int Source = -1, bool Cut = false, long FadeAt = long.MaxValue);
 
 /// <summary>
 /// The one voice allocator of the voice engine (plan instrument-depth M9): poly, mono and legato, note priority, voice stealing, glide, the sustain pedal and accent.
@@ -102,8 +115,11 @@ public static class VoiceAllocator
 
     private static bool Accent(VoiceSettings s, int velocity) => velocity >= s.AccentThreshold;
 
-    private sealed class Open(int slot, long start, int note, int velocity, int index)
+    private sealed class Open(int slot, long start, int note, int velocity, int index, int channel, int id)
     {
+        public int Channel = channel;
+        public int Id = id;
+        public long Silent = long.MaxValue;   // where a cut or a fade has ended it
         public int Slot = slot;
         public long Start = start;
         public int Note = note;
@@ -130,6 +146,39 @@ public static class VoiceAllocator
             result[o.Index] = result[o.Index] with { GateOff = o.GateOff };
         }
 
+        bool Sounds(Open o, long frame) => o.Silent > frame && (o.Held || o.GateOff + s.ReleaseFrames > frame);
+
+        // the rules of a tracker: what a new note does to the notes that started before it on its channel
+        void Meet(VoiceEvent e, VoiceRules rules)
+        {
+            foreach (Open? o in slots)
+            {
+                if (o is null || o.Channel != e.Channel || o.Start >= e.Frame || !Sounds(o, e.Frame)) continue;
+                Suffer(o, e.Frame, rules.OnDuplicate(o.Note, 0, e.Note, 0));
+                Suffer(o, e.Frame, rules.OnNewNote());
+            }
+        }
+
+        void Suffer(Open o, long frame, VoiceFate fate)
+        {
+            if (o.Silent <= frame) return;   // cut already
+            if (fate == VoiceFate.Release)
+            {
+                Close(o, frame);
+            }
+            else if (fate == VoiceFate.Cut)
+            {
+                o.Held = false;   // the gate stays as it is: the sound keeps its level while it falls silent in a moment, also with a release of 0
+                o.Silent = frame;
+                result[o.Index] = result[o.Index] with { End = frame, Cut = true };
+            }
+            else if (fate == VoiceFate.Fade && result[o.Index].FadeAt == long.MaxValue)
+            {
+                o.Silent = frame + s.FadeFrames;
+                result[o.Index] = result[o.Index] with { FadeAt = frame };
+            }
+        }
+
         foreach (VoiceEvent e in events)
         {
             switch (e.Kind)
@@ -148,7 +197,9 @@ public static class VoiceAllocator
                     break;
                 case VoiceEventKind.Off:
                     {
-                        Open? o = slots.Where(x => x is not null && x.Held && x.Note == e.Note).OrderBy(x => x!.Start).FirstOrDefault();
+                        Open? o = s.Rules is not null && e.Id >= 0
+                            ? slots.FirstOrDefault(x => x is not null && x.Held && x.Id == e.Id)
+                            : slots.Where(x => x is not null && x.Held && x.Note == e.Note).OrderBy(x => x!.Start).FirstOrDefault();
                         if (o is null) break;
                         if (pedal) sustained.Add(e.Note);
                         else Close(o, e.Frame);
@@ -159,12 +210,14 @@ public static class VoiceAllocator
                 default:
                     {
                         int slot = -1;
+                        bool overlapping = slots.Any(x => x is not null && x.Held && x.Silent > e.Frame) || lastOff == e.Frame;
+                        if (s.Rules is { } rules) Meet(e, rules);
                         if (s.Steal == "same")
                         {
-                            slot = Array.FindIndex(slots, x => x is not null && x.Note == e.Note && (x.Held || x.GateOff + s.ReleaseFrames > e.Frame));
+                            slot = Array.FindIndex(slots, x => x is not null && x.Note == e.Note && Sounds(x, e.Frame));
                         }
 
-                        if (slot < 0) slot = Array.FindIndex(slots, x => x is null || (!x.Held && x.GateOff + s.ReleaseFrames <= e.Frame));
+                        if (slot < 0) slot = Array.FindIndex(slots, x => x is null || !Sounds(x, e.Frame));
                         if (slot < 0)
                         {
                             IEnumerable<int> busy = Enumerable.Range(0, voices);
@@ -173,19 +226,19 @@ public static class VoiceAllocator
                                 : busy.OrderBy(i => slots[i]!.Start).ThenBy(i => i).First();
                         }
 
-                        if (slots[slot] is { } old)
+                        if (slots[slot] is { } old && old.Silent > e.Frame)
                         {
                             result[old.Index] = result[old.Index] with { End = e.Frame, GateOff = Math.Min(old.GateOff, e.Frame) };
                             sustained.Remove(old.Note);
                         }
 
-                        bool overlapping = slots.Any(x => x is not null && x.Held) || lastOff == e.Frame;
                         int glideFrom = s.Glide == "always" && lastNote >= 0 || (s.Glide == "legato" && overlapping && lastNote >= 0) ? lastNote : -1;
-                        Open open = new(slot, e.Frame, e.Note, e.Velocity, result.Count);
+                        Open open = new(slot, e.Frame, e.Note, e.Velocity, result.Count, e.Channel, e.Id);
                         slots[slot] = open;
                         // a glide starts from the pitch the last note had reached, which is not its note while its own glide still runs (owner 2026-12-01)
                         double glideStart = glideFrom >= 0 && lastIndex >= 0 ? PitchAt(result[lastIndex], e.Frame, s) : double.NaN;
-                        result.Add(new VoiceSegment(slot, e.Frame, long.MaxValue, long.MaxValue, e.Note, e.Velocity, true, glideFrom, Accent(s, e.Velocity), glideStart));
+                        result.Add(new VoiceSegment(
+                            slot, e.Frame, long.MaxValue, long.MaxValue, e.Note, e.Velocity, true, glideFrom, Accent(s, e.Velocity), glideStart, s.Rules is null ? -1 : e.Id));
                         lastNote = e.Note;
                         lastIndex = result.Count - 1;
                         break;

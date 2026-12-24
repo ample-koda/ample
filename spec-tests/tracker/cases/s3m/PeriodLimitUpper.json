@@ -1,0 +1,14 @@
+{
+ "name": "PeriodLimitUpper",
+ "says": "the sound never passes period 32767",
+ "id": [],
+ "text": [
+  "tracker 1", "format s3m", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 file \"s/loop.wav\" rate 8363 volume 64 loop 10..74",
+  "pattern 0 rows 2 {", "  0 1 C-1 01 ... EC8", "  1 1 ... .. ... E00", "}", "sequence 1 { 0 } speed 6"
+ ],
+ "ticks": 12,
+ "expect": [{"channel": 1, "field": "hertz", "from": 9, "values": [436.9375, 436.9375, 436.9375]}],
+ "changes": ["apply-upper-period-limit"]
+}

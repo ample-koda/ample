@@ -1,0 +1,576 @@
+{
+  "about": "Notes between a tracker and the song: read by TrackerNoteTakeTests.cs and web/lib/test/tracker-note-take.test.mjs. decode notes: [frame, channel, note, instrument, volume, off, cents (0 when left out), parameter of the effect (0 when left out)].",
+  "grids": [
+    {"samplesPerBar": 84672, "beatsPerBar": 4, "ppq": 84672, "points": [[0, 0], [21168, 84672], [84671, 338684]]},
+    {"samplesPerBar": 77175, "beatsPerBar": 3.5, "ppq": 154350, "points": [[22050, 154350], [1, 7]]},
+    {"samplesPerBar": 992250, "beatsPerBar": 7.5, "ppq": 960000, "points": [[1, 7], [132300, 960000], [992249, 7199993]]},
+    {"samplesPerBar": 56700, "beatsPerBar": 3, "ppq": 56700, "points": [[18900, 56700]]}
+  ],
+  "encode": [
+    {
+      "name": "N-01 the note of row 4 stands on the second beat, exact to the frame",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 1,
+      "restart": false,
+      "events": [
+        {"frame": 0, "frames": 21168, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false},
+        {"frame": 21168, "frames": 21168, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false}
+      ],
+      "notes": [
+        {"bar": 1, "pitch": 60, "beat": 0.0, "beats": 1.0, "velocity": 127, "tick": 0, "ticks": 84672, "ppq": 84672, "channel": 0},
+        {"bar": 1, "pitch": 60, "beat": 1.0, "beats": 1.0, "velocity": 127, "tick": 84672, "ticks": 84672, "ppq": 84672, "channel": 0}
+      ]
+    },
+    {
+      "name": "N-03 a note over two bar lines is three pieces, the last two tied",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 3,
+      "restart": false,
+      "events": [
+        {"frame": 80000, "frames": 100000, "channel": 2, "instrument": 17, "pitch": 48, "cents": 0, "velocity": 64, "pan": -40, "tied": false}
+      ],
+      "notes": [
+        {"bar": 1, "pitch": 48, "beat": 3.779289, "beats": 0.220711, "velocity": 64, "tick": 320000, "ticks": 18688, "ppq": 84672, "channel": 0, "pan": -40},
+        {"bar": 2, "pitch": 48, "beat": 0.0, "beats": 4.0, "velocity": 64, "tick": 0, "ticks": 338688, "ppq": 84672, "channel": 0, "tie": true, "pan": -40},
+        {"bar": 3, "pitch": 48, "beat": 0.0, "beats": 0.503401, "velocity": 64, "tick": 0, "ticks": 42624, "ppq": 84672, "channel": 0, "tie": true, "pan": -40}
+      ]
+    },
+    {
+      "name": "N-04 the pieces of a slide are one note with a curve on its pitch",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 1,
+      "restart": false,
+      "events": [
+        {"frame": 0, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false},
+        {"frame": 5292, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 60, "cents": 50, "velocity": 127, "pan": 0, "tied": true},
+        {"frame": 10584, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 61, "cents": 0, "velocity": 127, "pan": 0, "tied": true},
+        {"frame": 15876, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 62, "cents": 0, "velocity": 127, "pan": 0, "tied": true}
+      ],
+      "notes": [
+        {"bar": 1, "pitch": 60, "beat": 0.0, "beats": 1.0, "velocity": 127, "tick": 0, "ticks": 84672, "ppq": 84672, "channel": 0, "curves": {"pitch": "auto(0:0,0.5:100,0.75:200)"}}
+      ]
+    },
+    {
+      "name": "a piece that does not touch the one before it is a note of its own",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 1,
+      "restart": false,
+      "events": [
+        {"frame": 0, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false},
+        {"frame": 10584, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 62, "cents": 0, "velocity": 127, "pan": 0, "tied": true}
+      ],
+      "notes": [
+        {"bar": 1, "pitch": 60, "beat": 0.0, "beats": 0.25, "velocity": 127, "tick": 0, "ticks": 21168, "ppq": 84672, "channel": 0},
+        {"bar": 1, "pitch": 62, "beat": 0.5, "beats": 0.25, "velocity": 127, "tick": 42336, "ticks": 21168, "ppq": 84672, "channel": 0}
+      ]
+    },
+    {
+      "name": "placements restart plays the notes at every place and cuts them at its end",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [
+        [1, 1],
+        [3, 1]
+      ],
+      "bars": 0,
+      "restart": true,
+      "events": [
+        {"frame": 0, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false},
+        {"frame": 74088, "frames": 21168, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false}
+      ],
+      "notes": [
+        {"bar": 1, "pitch": 60, "beat": 0.0, "beats": 0.25, "velocity": 127, "tick": 0, "ticks": 21168, "ppq": 84672, "channel": 0},
+        {"bar": 1, "pitch": 60, "beat": 3.5, "beats": 0.5, "velocity": 127, "tick": 296352, "ticks": 42336, "ppq": 84672, "channel": 0},
+        {"bar": 3, "pitch": 60, "beat": 0.0, "beats": 0.25, "velocity": 127, "tick": 0, "ticks": 21168, "ppq": 84672, "channel": 0},
+        {"bar": 3, "pitch": 60, "beat": 3.5, "beats": 0.5, "velocity": 127, "tick": 296352, "ticks": 42336, "ppq": 84672, "channel": 0}
+      ]
+    },
+    {
+      "name": "placements continue leaves out what stands in the gap",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [
+        [1, 1],
+        [3, 1]
+      ],
+      "bars": 0,
+      "restart": false,
+      "events": [
+        {"frame": 0, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false},
+        {"frame": 89964, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false},
+        {"frame": 174636, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 60, "cents": 0, "velocity": 127, "pan": 0, "tied": false}
+      ],
+      "notes": [
+        {"bar": 1, "pitch": 60, "beat": 0.0, "beats": 0.25, "velocity": 127, "tick": 0, "ticks": 21168, "ppq": 84672, "channel": 0},
+        {"bar": 3, "pitch": 60, "beat": 0.25, "beats": 0.25, "velocity": 127, "tick": 21168, "ticks": 21168, "ppq": 84672, "channel": 0}
+      ]
+    },
+    {
+      "name": "a note between two channels and pitches sorts by place, pitch, channel; a fine tune goes along",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 1,
+      "restart": false,
+      "events": [
+        {"frame": 0, "frames": 5292, "channel": 2, "instrument": 1, "pitch": 64, "cents": -7, "velocity": 127, "pan": 0, "tied": false},
+        {"frame": 0, "frames": 5292, "channel": 1, "instrument": 1, "pitch": 67, "cents": 0, "velocity": 127, "pan": 0, "tied": false}
+      ],
+      "notes": [
+        {"bar": 1, "pitch": 64, "beat": 0.0, "beats": 0.25, "velocity": 127, "tick": 0, "ticks": 21168, "ppq": 84672, "channel": 0, "fine": -7},
+        {"bar": 1, "pitch": 67, "beat": 0.0, "beats": 0.25, "velocity": 127, "tick": 0, "ticks": 21168, "ppq": 84672, "channel": 0}
+      ]
+    }
+  ],
+  "decode": [
+    {
+      "name": "N-06 three notes one after the other take channel 1",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 62, "tick": 84672, "ticks": 84672, "ppq": 84672, "velocity": 64, "channel": 0},
+        {"bar": 2, "pitch": 64, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0}
+      ] },
+      "notes": [
+        [0, 1, 61, 2, 64, false],
+        [21168, 1, 0, 0, 0, true],
+        [21168, 1, 63, 2, 32, false],
+        [42336, 1, 0, 0, 0, true],
+        [84672, 1, 65, 2, 64, false],
+        [105840, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "a chord takes three channels, the lowest pitch first",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 67, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 64, "tick": 0, "ticks": 169344, "ppq": 84672, "velocity": 127, "channel": 0}
+      ] },
+      "notes": [
+        [0, 1, 61, 2, 64, false],
+        [0, 2, 65, 2, 64, false],
+        [0, 3, 68, 2, 64, false],
+        [21168, 1, 0, 0, 0, true],
+        [21168, 3, 0, 0, 0, true],
+        [42336, 2, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "a tied piece behind a bar line goes on with its note",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "tick": 254016, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 2, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0, "tie": true}
+      ] },
+      "notes": [
+        [63504, 1, 61, 2, 64, false],
+        [105840, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "a tie without a note before it strikes",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 2, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0, "tie": true}
+      ] },
+      "notes": [
+        [84672, 1, 61, 2, 64, false],
+        [105840, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "note-channels gives the instrument of a MIDI channel",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "ins1=3",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 2},
+        {"bar": 1, "pitch": 60, "tick": 84672, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 4}
+      ] },
+      "notes": [
+        [0, 1, 61, 1, 64, false],
+        [21168, 1, 0, 0, 0, true],
+        [21168, 1, 61, 2, 64, false],
+        [42336, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "a note without ticks is read by its beats",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "beat": 1.5, "beats": 0.5}
+      ] },
+      "notes": [
+        [31752, 1, 61, 2, 48, false],
+        [42336, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "a note over B-9 is left out and said",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 125, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0}
+      ] },
+      "notes": [
+        [0, 1, 61, 2, 64, false],
+        [21168, 1, 0, 0, 0, true]
+      ],
+      "warnings": 1
+    },
+    {
+      "name": "a fine tune bends the note",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0, "fine": 12}
+      ] },
+      "notes": [
+        [0, 1, 61, 2, 64, false, 12],
+        [21168, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "a pitch curve is a bend every 512 frames until its last point, and the pan is the effect of the format",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0, "fine": 10, "pan": -50, "curves": {"pitch": "auto(0:0,0.1:200)"}}
+      ] },
+      "notes": [
+        [0, 1, 61, 2, 64, false, 10, 64],
+        [512, 1, 0, 0, 0, false, 58],
+        [1024, 1, 0, 0, 0, false, 107],
+        [1536, 1, 0, 0, 0, false, 155],
+        [2048, 1, 0, 0, 0, false, 203],
+        [2560, 1, 0, 0, 0, false, 210],
+        [21168, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "a piece behind a bar line has a curve of its own; one that is not of the pitch is said",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "tick": 254016, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0, "curves": {"pressure": "auto(0:50)"}},
+        {"bar": 2, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0, "tie": true, "curves": {"pitch": "auto(0:-100)"}}
+      ] },
+      "notes": [
+        [63504, 1, 61, 2, 64, false],
+        [84672, 1, 0, 0, 0, false, -100],
+        [105840, 1, 0, 0, 0, true]
+      ],
+      "warnings": 1
+    },
+    {
+      "name": "placements restart keeps the notes of the first place",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [
+        [1, 1],
+        [3, 1]
+      ],
+      "bars": 2,
+      "restart": true,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 3, "pitch": 62, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0}
+      ] },
+      "notes": [
+        [0, 1, 61, 2, 64, false],
+        [21168, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "placements continue leaves out a note in the gap",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [
+        [1, 1],
+        [3, 1]
+      ],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 60, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 2, "pitch": 61, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 3, "pitch": 62, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0}
+      ] },
+      "notes": [
+        [0, 1, 61, 2, 64, false],
+        [21168, 1, 0, 0, 0, true],
+        [169344, 1, 63, 2, 64, false],
+        [190512, 1, 0, 0, 0, true]
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "N-07 the 65th note at once takes the channel of the one that sounds longest",
+      "clock": {"rate": 44100, "beatsPerBar": 4, "tempoMilli": 125000, "samplesPerBar": 84672},
+      "parts": [],
+      "bars": 2,
+      "restart": false,
+      "instrument": 2,
+      "noteChannels": "",
+      "take": { "ppq": 960, "notes": [
+        {"bar": 1, "pitch": 30, "tick": 0, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 31, "tick": 4, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 32, "tick": 8, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 33, "tick": 12, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 34, "tick": 16, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 35, "tick": 20, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 36, "tick": 24, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 37, "tick": 28, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 38, "tick": 32, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 39, "tick": 36, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 40, "tick": 40, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 41, "tick": 44, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 42, "tick": 48, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 43, "tick": 52, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 44, "tick": 56, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 45, "tick": 60, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 46, "tick": 64, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 47, "tick": 68, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 48, "tick": 72, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 49, "tick": 76, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 50, "tick": 80, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 51, "tick": 84, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 52, "tick": 88, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 53, "tick": 92, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 54, "tick": 96, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 55, "tick": 100, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 56, "tick": 104, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 57, "tick": 108, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 58, "tick": 112, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 59, "tick": 116, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 60, "tick": 120, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 61, "tick": 124, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 62, "tick": 128, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 63, "tick": 132, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 64, "tick": 136, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 65, "tick": 140, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 66, "tick": 144, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 67, "tick": 148, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 68, "tick": 152, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 69, "tick": 156, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 70, "tick": 160, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 71, "tick": 164, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 72, "tick": 168, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 73, "tick": 172, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 74, "tick": 176, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 75, "tick": 180, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 76, "tick": 184, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 77, "tick": 188, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 78, "tick": 192, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 79, "tick": 196, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 80, "tick": 200, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 81, "tick": 204, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 82, "tick": 208, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 83, "tick": 212, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 84, "tick": 216, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 85, "tick": 220, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 86, "tick": 224, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 87, "tick": 228, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 88, "tick": 232, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 89, "tick": 236, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 90, "tick": 240, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 91, "tick": 244, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 92, "tick": 248, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 93, "tick": 252, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0},
+        {"bar": 1, "pitch": 94, "tick": 256, "ticks": 84672, "ppq": 84672, "velocity": 127, "channel": 0}
+      ] },
+      "notes": [
+        [0, 1, 31, 2, 64, false],
+        [1, 2, 32, 2, 64, false],
+        [2, 3, 33, 2, 64, false],
+        [3, 4, 34, 2, 64, false],
+        [4, 5, 35, 2, 64, false],
+        [5, 6, 36, 2, 64, false],
+        [6, 7, 37, 2, 64, false],
+        [7, 8, 38, 2, 64, false],
+        [8, 9, 39, 2, 64, false],
+        [9, 10, 40, 2, 64, false],
+        [10, 11, 41, 2, 64, false],
+        [11, 12, 42, 2, 64, false],
+        [12, 13, 43, 2, 64, false],
+        [13, 14, 44, 2, 64, false],
+        [14, 15, 45, 2, 64, false],
+        [15, 16, 46, 2, 64, false],
+        [16, 17, 47, 2, 64, false],
+        [17, 18, 48, 2, 64, false],
+        [18, 19, 49, 2, 64, false],
+        [19, 20, 50, 2, 64, false],
+        [20, 21, 51, 2, 64, false],
+        [21, 22, 52, 2, 64, false],
+        [22, 23, 53, 2, 64, false],
+        [23, 24, 54, 2, 64, false],
+        [24, 25, 55, 2, 64, false],
+        [25, 26, 56, 2, 64, false],
+        [26, 27, 57, 2, 64, false],
+        [27, 28, 58, 2, 64, false],
+        [28, 29, 59, 2, 64, false],
+        [29, 30, 60, 2, 64, false],
+        [30, 31, 61, 2, 64, false],
+        [31, 32, 62, 2, 64, false],
+        [32, 33, 63, 2, 64, false],
+        [33, 34, 64, 2, 64, false],
+        [34, 35, 65, 2, 64, false],
+        [35, 36, 66, 2, 64, false],
+        [36, 37, 67, 2, 64, false],
+        [37, 38, 68, 2, 64, false],
+        [38, 39, 69, 2, 64, false],
+        [39, 40, 70, 2, 64, false],
+        [40, 41, 71, 2, 64, false],
+        [41, 42, 72, 2, 64, false],
+        [42, 43, 73, 2, 64, false],
+        [43, 44, 74, 2, 64, false],
+        [44, 45, 75, 2, 64, false],
+        [45, 46, 76, 2, 64, false],
+        [46, 47, 77, 2, 64, false],
+        [47, 48, 78, 2, 64, false],
+        [48, 49, 79, 2, 64, false],
+        [49, 50, 80, 2, 64, false],
+        [50, 51, 81, 2, 64, false],
+        [51, 52, 82, 2, 64, false],
+        [52, 53, 83, 2, 64, false],
+        [53, 54, 84, 2, 64, false],
+        [54, 55, 85, 2, 64, false],
+        [55, 56, 86, 2, 64, false],
+        [56, 57, 87, 2, 64, false],
+        [57, 58, 88, 2, 64, false],
+        [58, 59, 89, 2, 64, false],
+        [59, 60, 90, 2, 64, false],
+        [60, 61, 91, 2, 64, false],
+        [61, 62, 92, 2, 64, false],
+        [62, 63, 93, 2, 64, false],
+        [63, 64, 94, 2, 64, false],
+        [64, 1, 0, 0, 0, true],
+        [64, 1, 95, 2, 64, false],
+        [21169, 2, 0, 0, 0, true],
+        [21170, 3, 0, 0, 0, true],
+        [21171, 4, 0, 0, 0, true],
+        [21172, 5, 0, 0, 0, true],
+        [21173, 6, 0, 0, 0, true],
+        [21174, 7, 0, 0, 0, true],
+        [21175, 8, 0, 0, 0, true],
+        [21176, 9, 0, 0, 0, true],
+        [21177, 10, 0, 0, 0, true],
+        [21178, 11, 0, 0, 0, true],
+        [21179, 12, 0, 0, 0, true],
+        [21180, 13, 0, 0, 0, true],
+        [21181, 14, 0, 0, 0, true],
+        [21182, 15, 0, 0, 0, true],
+        [21183, 16, 0, 0, 0, true],
+        [21184, 17, 0, 0, 0, true],
+        [21185, 18, 0, 0, 0, true],
+        [21186, 19, 0, 0, 0, true],
+        [21187, 20, 0, 0, 0, true],
+        [21188, 21, 0, 0, 0, true],
+        [21189, 22, 0, 0, 0, true],
+        [21190, 23, 0, 0, 0, true],
+        [21191, 24, 0, 0, 0, true],
+        [21192, 25, 0, 0, 0, true],
+        [21193, 26, 0, 0, 0, true],
+        [21194, 27, 0, 0, 0, true],
+        [21195, 28, 0, 0, 0, true],
+        [21196, 29, 0, 0, 0, true],
+        [21197, 30, 0, 0, 0, true],
+        [21198, 31, 0, 0, 0, true],
+        [21199, 32, 0, 0, 0, true],
+        [21200, 33, 0, 0, 0, true],
+        [21201, 34, 0, 0, 0, true],
+        [21202, 35, 0, 0, 0, true],
+        [21203, 36, 0, 0, 0, true],
+        [21204, 37, 0, 0, 0, true],
+        [21205, 38, 0, 0, 0, true],
+        [21206, 39, 0, 0, 0, true],
+        [21207, 40, 0, 0, 0, true],
+        [21208, 41, 0, 0, 0, true],
+        [21209, 42, 0, 0, 0, true],
+        [21210, 43, 0, 0, 0, true],
+        [21211, 44, 0, 0, 0, true],
+        [21212, 45, 0, 0, 0, true],
+        [21213, 46, 0, 0, 0, true],
+        [21214, 47, 0, 0, 0, true],
+        [21215, 48, 0, 0, 0, true],
+        [21216, 49, 0, 0, 0, true],
+        [21217, 50, 0, 0, 0, true],
+        [21218, 51, 0, 0, 0, true],
+        [21219, 52, 0, 0, 0, true],
+        [21220, 53, 0, 0, 0, true],
+        [21221, 54, 0, 0, 0, true],
+        [21222, 55, 0, 0, 0, true],
+        [21223, 56, 0, 0, 0, true],
+        [21224, 57, 0, 0, 0, true],
+        [21225, 58, 0, 0, 0, true],
+        [21226, 59, 0, 0, 0, true],
+        [21227, 60, 0, 0, 0, true],
+        [21228, 61, 0, 0, 0, true],
+        [21229, 62, 0, 0, 0, true],
+        [21230, 63, 0, 0, 0, true],
+        [21231, 64, 0, 0, 0, true],
+        [21232, 1, 0, 0, 0, true]
+      ],
+      "warnings": 1
+    }
+  ]
+}

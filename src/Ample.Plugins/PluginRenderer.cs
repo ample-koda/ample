@@ -71,7 +71,7 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
                     plugin = p.Manifest.Id,
                     version = p.Manifest.Version,
                     reported = toolprint,
-                    settingsSchema = JsonSerializer.Deserialize<JsonElement>(p.Manifest.SettingsSchemaJson)
+                    settingsSchema = ToolprintSchema(p.Manifest.SettingsSchemaJson)
                 }), jobsFolder, own, timeout)
                 {
                     projectRoot = projectRoot,
@@ -81,6 +81,26 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// The settings schema as the toolprint holds it: without the settings marked <c>"x-toolprint": false</c>. Such a setting never changes the sound (a permission
+    /// of the person), so a plugin that gains one keeps the takes that were made before.
+    /// </summary>
+    /// <param name="schemaJson">The settings schema of the plugin.</param>
+    /// <returns>The schema for the toolprint.</returns>
+    internal static JsonElement ToolprintSchema(string schemaJson)
+    {
+        JsonElement schema = JsonSerializer.Deserialize<JsonElement>(schemaJson);
+        if (schema.ValueKind != JsonValueKind.Object || !schema.TryGetProperty("properties", out JsonElement properties) || properties.ValueKind != JsonValueKind.Object) return schema;
+        string[] silent = [.. properties.EnumerateObject().Where(IsSilent).Select(p => p.Name)];
+        if (silent.Length == 0) return schema;
+        JsonObject copy = JsonNode.Parse(schemaJson)!.AsObject();
+        foreach (string name in silent) copy["properties"]!.AsObject().Remove(name);
+        return JsonSerializer.SerializeToElement(copy);
+
+        static bool IsSilent(JsonProperty p) =>
+            p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("x-toolprint", out JsonElement mark) && mark.ValueKind == JsonValueKind.False;
     }
 
     // The settings of the song, typed by the plugin's schema, with the plugin's own defaults filled in. The project-level defaults are only a starting point for new songs: they are not read here.

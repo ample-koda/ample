@@ -81,7 +81,7 @@ public sealed partial class SynthWindow
         if (zoned) file = zones.FirstOrDefault(z => z.Path == selectedZone)?.File ?? zones[0].File;
         if (!string.Equals(file, loadedFile, StringComparison.Ordinal)) LoadPeaks(file);
         zonedView = zoned;
-        wave.SetBlock(zoned ? null : node);
+        wave.SetBlock(zoned || node is { Sections.Count: 0 } ? null : node);   // the markers of the played part and the loop belong to a sampler with sections
     }
 
     private void FillZones(IReadOnlyList<SamplerZone> zones, string? sfz)
@@ -128,7 +128,7 @@ public sealed partial class SynthWindow
             {
                 if (source.IsCancellationRequested) return;
                 wave.SetPeaks(done.Result, done.Result is null ? "No waveform" : string.Empty);
-                wave.SetBlock(zonedView ? null : Node);
+                wave.SetBlock(zonedView || Node is { Sections.Count: 0 } ? null : Node);
             }));
         }, TaskScheduler.Default);
     }

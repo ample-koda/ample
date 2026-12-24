@@ -1,0 +1,1313 @@
+{
+ "files": [
+  {
+   "name": "mod-magic-M.K.",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8NXz1sPrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PACFTEn8=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "ProTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-M!K!",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8FX0VsTrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PALXQEmU=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "ProTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-M&K!",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8FXzVsTrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PAMp/Emo=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "His Master's Noise",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-N.T.",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8NML0cPrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PAEqpEok=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "NoiseTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-PATT",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwCHAMCcHrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PAD5/EsQ=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "ProTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-NSMS",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8Av2DcbrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PAF+eEsw=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "ProTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-LARD",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8HEMcsHrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PAOOMEq4=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "ProTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-FEST",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwcHMNDsHrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PACGBEr0=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "His Master's Noise",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-.M.K",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAE+SWpeZiiAgwa/EwMLAz4AOOo7KjsqCzNZevxK6AD0PPV88Ynv4ZRQYZhFIyCUTB8gWFUaX1plCHD+WXdjd3LzqPzASKDEn8=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "ProTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-FLT4",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwcPMJMcHrxDUyCgyjYBSMguELDKNK60ujDBnOL+tu7F52Hp0PAL5pEqU=",
+   "expect": {
+    "channels.length": 4,
+    "provenance.dialect": "StarTrekker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.7": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-OKTA",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8PcOcaREP+MaGQWGUTAKRsEoGAWjYBQMPWAYVVpfGmXIcH5Zd2P3svPofADhNBK6",
+   "expect": {
+    "channels.length": 8,
+    "provenance.dialect": "Octalyser",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.15": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-CD61",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwcHYxMyRFPeMaGQWGUTAKRsEoGAXDAxhGldaXRhkynF/W3di97Dw6HwDsbhJ5",
+   "expect": {
+    "channels.length": 6,
+    "provenance.dialect": "Octalyser",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.11": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-CD81",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwcHaxMKREP+MaGQWGUTAKRsEoGAWjYBQMPWAYVVpfGmXIcH5Zd2P3svPofADgqRJ7",
+   "expect": {
+    "channels.length": 8,
+    "provenance.dialect": "Octalyser",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.15": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-5CHN",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwMHX28CNGHeMaGQWGUTAKRsEoGG7AMKq0vjTKkOH8su7G7mXn0fkAHo8SmQ==",
+   "expect": {
+    "channels.length": 5,
+    "provenance.dialect": "TakeTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.9": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-12CH",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwMDRy9qCl+YxrZBQYRsEoGAWjYBSMglEwCkbBKBgFgwcYRpXWl0YZMpxf1t3Yvew8Oh8AmAYSeQ==",
+   "expect": {
+    "channels.length": 12,
+    "provenance.dialect": "FastTracker 2",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.23": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-16CN",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwMDRz9htI+xnXyCgwjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjgA6DAFGl9aVRhgznl3U3di87j84HAAFVEoM=",
+   "expect": {
+    "channels.length": 16,
+    "provenance.dialect": "TakeTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.31": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-TDZ3",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwCHGJMsbqtDUyCgyjYBSMBGAYVVpfGmXIcH5Zd2P3svPofABDABKw",
+   "expect": {
+    "channels.length": 3,
+    "provenance.dialect": "TakeTracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.5": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-magic-FA06",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwwwcHM0MCNVD+MaGQWGUTAKRsEoGAXDAxhGldaXRhkynF/W3di97Dw6HwD0hhJ4",
+   "expect": {
+    "channels.length": 6,
+    "provenance.dialect": "Digital Tracker",
+    "patterns.length": 1,
+    "samples.0.frames": 32,
+    "patterns.0.cells.11": [61, 1, 0, 0, 13, 32],
+    "profile.format": 0
+   }
+  },
+  {
+   "name": "mod-flt8",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLVA3PigAI3nxALhlEwCkbBiAaMawRGA2EUjIJRQBAwRwiYj4bCKBgFo2AUjIJRMMSBYVRpfWmUIcP5Zd2N3cvOo/MBUmQTIg==",
+   "expect": {
+    "channels.length": 8,
+    "provenance.dialect": "StarTrekker",
+    "patterns.length": 2,
+    "sequences.0.orders": [0, 1],
+    "patterns.0.cells.5": [61, 1, 0, 0, 0, 0],
+    "patterns.1.cells.24": [49, 1, 0, 0, 1, 55]
+   }
+  },
+  {
+   "name": "mod-grave",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBRgcGJgYWBjwAcZR2VHZUVlay+KXpgfw1fPWw+vENQIMo2AUjIJRMApGwSgYhsAwqrS+NMqQ4fyy7sbuZefR+QDhjBHd",
+   "expect": {"channels.length": 8, "provenance.dialect": "Mod's Grave", "patterns.0.cells.7": [61, 1, 0, 0, 0, 0]}
+  },
+  {
+   "name": "mod-sample",
+   "ids": "KF-02",
+   "bytes": "eNoLySx5mcOACpIYiovZGTCAAL8GAxMDCwM+wDgqOyo7KktrWfzS9AC+et56DKNgFIyCkQsMo0rrS6MMGc4v627sXnYenQ8A61ATNg==",
+   "expect": {
+    "title": "Titél",
+    "samples.length": 31,
+    "samples.0.name": "b ss␇",
+    "samples.0.frames": 32,
+    "samples.0.finetune": -1,
+    "samples.0.volume": 40,
+    "samples.0.loop.start": 4,
+    "samples.0.loop.end": 12,
+    "samples.0.data": [
+     0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49, 0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90,
+     -117, -127, -117, -90, -49
+    ],
+    "samples.0.c5Rate": 8287,
+    "channels.0.pan": 0,
+    "channels.1.pan": 256,
+    "channels.2.pan": 256,
+    "channels.3.pan": 0,
+    "sequences.0.restart": 0
+   }
+  },
+  {
+   "name": "mod-one-shot-loop",
+   "ids": "KF-02",
+   "bytes": "eNpjYMAEiQxYgQC7A5BkZcAHGEdlR2VHZWkti1+aHsBXz1uPYRSMglEwcoFhVGl9aZQhw/ll3Y3dy86j8wGhZA/R",
+   "expect": {"samples.0.finetune": 7, "samples.0.loop.start": 0, "samples.0.loop.end": 10, "samples.0.loop.oneShotFirst": true}
+  },
+  {
+   "name": "mod-noisetracker",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBRg0GJgYWBjwAcZR2VHZUVlayzLWMwww8NXz1mNcI0BlU3nFGEbBKBgFQwMYRpXWl0YZMpxf1t3Yvew8Oh8Aj/wSZw==",
+   "expect": {
+    "profile.amigaLimits": true,
+    "profile.quirks.bits.84": 1,
+    "profile.quirks.bits.140": 1,
+    "patterns.0.cells.20": [0, 0, 0, 0, 14, 0],
+    "profile.quirks.bits.83": 0,
+    "profile.quirks.bits.85": 1
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "mod-pan-7-bit",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBRg0GJgYWBjwAcZR2VHZUVlay+KXpgfw1fPWY1wjgSbK4YDGb0DjL2EYBaNgFAwPYBhVWl8aZchwfll3Y/ey8+h8AMOOE0k=",
+   "expect": {
+    "profile.amigaLimits": true,
+    "patterns.0.cells.0": [61, 1, 0, 0, 9, 0],
+    "patterns.0.cells.4": [0, 0, 0, 0, 9, 128],
+    "patterns.0.cells.8": [0, 0, 0, 0, 9, 255],
+    "patterns.0.cells.12": [0, 0, 0, 0, 20, 145],
+    "profile.quirks.bits.83": 0,
+    "profile.quirks.bits.84": 0,
+    "profile.quirks.bits.85": 1
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "mod-of-a-pc",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBRg0GJgYWBjwAcZR2VHZUVlay+KXpgfw1fPWY9sggCbKK8YwCkbBKBgZwDCqtL40ypDh/LLuxu5l59H5AG/fEfE=",
+   "expect": {
+    "profile.name": "protracker-2.3",
+    "profile.amigaLimits": false,
+    "patterns.0.cells.0": [37, 1, 0, 0, 0, 0],
+    "patterns.0.cells.4": [0, 0, 0, 0, 14, 22],
+    "profile.quirks.bits.83": 0,
+    "profile.quirks.bits.84": 0,
+    "profile.quirks.bits.85": 0,
+    "profile.quirks.bits.88": 1,
+    "profile.quirks.bits.89": 1,
+    "profile.quirks.bits.138": 0,
+    "profile.quirks.bits.140": 0,
+    "profile.quirks.bits.142": 1
+   }
+  },
+  {
+   "name": "mod-loop-of-nothing",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBRg0GAgBxlHZUdlRWVrLMtYzDDDw1fPWY1wjwDAKRsEoGKHAMKq0vjTKkOH8su7G7mXn0fkA2dMSPg==",
+   "expect": {"profile.amigaLimits": false, "profile.quirks.bits.84": 0, "profile.quirks.bits.140": 0, "samples.0.loop": null}
+  },
+  {
+   "name": "mod-swaps",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBRg0GJgYWPDLMuADjKOyo7KjspTL4pemBzBz9vBjXCOAQ1YBhzit1Y+CUTAKRsEooAswjCqtL40yZDi/rLuxe9l5UvkA+woiUw==",
+   "expect": {"profile.quirks.bits.85": 1, "profile.quirks.bits.89": 1, "profile.quirks.bits.140": 0}
+  },
+  {
+   "name": "mod-startrekker-effects",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBRg0GJgYWBjwAcZR2VHZUVlayzLWMwwwcPMJMWFcIzcZVZTfgWEUjIJRMDKAYVRpfWmUIcP5Zd2N3cvOo/MBfpcTWg==",
+   "expect": {"patterns.0.cells.0": [61, 1, 0, 0, 0, 0], "patterns.0.cells.4": [0, 0, 0, 0, 16, 31], "profile.vBlank": true},
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "mod-noise-arpeggio",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBZg1GJgYWBjwAcZR2VHZUVlayzLWMwwwcHMNDmFcI87MMApGwSgYmcAwqrS+NMqQ4fyy7sbuZefR+QBMzxKP",
+   "expect": {"patterns.0.cells.0": [61, 1, 0, 0, 37, 1795], "samples.0.finetune": -2, "profile.quirks.bits.5": 1},
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "mod-loop-into-the-next",
+   "ids": "KF-02",
+   "bytes": "eNpjYMAEiQxYAQeDBgMbA1sSdlkWoCwDAyMDPjAqOyo7KksFWcZ6hgEGvnreeoxrBBhGwSgYBSMUGEaV1pdGGTKcX9bd2L3sPCcHOxsrCzMTAPSsCqc=",
+   "expect": {
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49, 9, 8, 7, 6, 5, 4, 3, 2],
+    "samples.0.loop.start": 12,
+    "samples.0.loop.end": 24,
+    "samples.1.data": [9, 8, 7, 6, 5, 4, 3, 2]
+   }
+  },
+  {
+   "name": "mod-hidden-order",
+   "ids": "KF-03",
+   "bytes": "eNpjYMAEefmZxakYokwRDBpAipEBHxiVHZUdlaW5LGM9ARU0B7563noMo2AUjIIRCx6OglEwCkbBEAEAhX0jIQ==",
+   "expect": {"patterns.length": 1, "samples.0.frames": 1200}
+  },
+  {
+   "name": "mod-inconexia",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEORg0gCQjAz4wKjsqOypLc1nGeoYBBr4gZ6wRYBgFo2AUjFBgqCnN9e3p9fPnrz/9xiWtCQAhKwtf",
+   "expect": {
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "samples.0.source.storage": 1,
+    "profile.quirks.bits.84": 1
+   }
+  },
+  {
+   "name": "mod-soundtracker-2",
+   "ids": "KF-04",
+   "bytes": "eNpjYMAEJfl5qViEBRiMGFgY2BjwAcZR2cEgy1jBMMCAcY3MBNJ08CpgmiGvzDAKRsEoGHrAMKq0vjTKkOH8su7G7mXn0fkA9MIS/w==",
+   "expect": {
+    "samples.length": 15,
+    "madeWith": "SoundTracker 2.0 to 2.2",
+    "patterns.0.cells.0": [61, 1, 0, 0, 13, 16],
+    "patterns.0.cells.12": [0, 0, 0, 0, 14, 0],
+    "patterns.0.cells.17": [61, 1, 0, 0, 16, 3],
+    "samples.0.frames": 28,
+    "samples.0.loop.start": 0,
+    "samples.0.loop.end": 12,
+    "samples.0.data": [
+     127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49, 0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117,
+     -90, -49
+    ],
+    "sequences.0.tempo": 1250000
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "mod-soundtracker-3",
+   "ids": "KF-04",
+   "bytes": "eNpjYMAEJfl5qViEBRiMgCQjAz4wKjsoZBkrGEY84GWijE8aYFwjzzoa5qNgFECBYVRpfWmUIcP5Zd2N3cvOo/MBUiURjg==",
+   "expect": {"patterns.0.cells.32": [0, 0, 0, 0, 11, 2], "patterns.0.cells.60": [61, 1, 0, 0, 16, 5]},
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "mod-unused-patterns",
+   "ids": "KF-03",
+   "bytes": "eNrt0LENggAURdEHoZcxrEiYwAGIC9DbSgM1sWYPKnZhJVujxs5YeE73/u1+8mocrpc35/pwTJkqnxSqqn67lnNyyi+dm64JAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8KLbaE+Bftf00T32bfV1uy7o/7zuO9BKT",
+   "expect": {"patterns.length": 64, "patterns.63.cells.0": [61, 1, 0, 0, 0, 0], "sequences.0.orders": [0, 0]}
+  },
+  {
+   "name": "mod-raw-period",
+   "ids": "KF-05",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8NXz1mNcK0BQHeMaYVYEj58VVZZfAZXPNxmVzyvEMApGwSgYnMAwqrS+NMqQ4fyy7sbuZefR+QB2axQc",
+   "expect": {
+    "patterns.0.cells.0": [61, 1, 0, 0, 0, 0],
+    "rawPeriods.length": 1,
+    "rawPeriods.0.value": 429,
+    "rawPeriods.0.row": 0,
+    "rawPeriods.0.channel": 1,
+    "patterns.0.cells.9": [61, 1, 0, 0, 4, 5],
+    "patterns.0.cells.12": [0, 0, 0, 0, 16, 5],
+    "patterns.0.cells.16": [0, 0, 0, 0, 17, 32],
+    "patterns.0.cells.20": [0, 0, 0, 0, 19, 147],
+    "patterns.0.cells.24": [0, 0, 0, 0, 14, 18]
+   }
+  },
+  {
+   "name": "mod-adpcm",
+   "ids": "KF-02",
+   "bytes": "eNpjYMAEBQxYARODA5BkZMAHRmVHZUdlaS7LWM8wwMBXz1uPYRSMglEwYoGjS4CzLwMjEwuHgIIDw/9/f358eHBAcQYABokLZA==",
+   "expect": {"samples.0.data": [1, 3, 3, 2], "samples.0.source.storage": 4}
+  },
+  {
+   "name": "mod-vblank",
+   "ids": "KF-01",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzbUMwww8NXz1mNg4DdAFeVnZhgFo2AUjAxgGFVaXxplyHB+WXdj97Lz6HwAFXgSZg==",
+   "expect": {"profile.name": "protracker-vblank", "profile.vBlank": true}
+  },
+  {
+   "name": "mod-15-samples",
+   "ids": "KF-04",
+   "bytes": "eNpjYMAExSW6BoZWSak5OSjCAgxGQJKRAR8YlR0UsowVDAMMGNcImqOKMCkwjIJRMApGBjCMKq0vjTJkOL+su7F72Xl0PgCDdxMw",
+   "expect": {
+    "samples.length": 15,
+    "provenance.dialect": "Ultimate SoundTracker",
+    "profile.name": "soundtracker-15",
+    "samples.0.name": "st-01:bell",
+    "patterns.0.cells.0": [61, 1, 0, 0, 1, 55],
+    "patterns.0.cells.4": [0, 0, 0, 0, 3, 2]
+   }
+  },
+  {
+   "name": "mod-tail",
+   "ids": "KF-02",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8NXz1mMYBaNgFIxcYBhVWl8aZchwfll3Y/ey8+j83PyiVADFWRNJ",
+   "expect": {"extras.0.id": "tail", "extras.0.data": [109, 111, 114, 101]},
+   "issues": ["AMP7055"]
+  },
+  {
+   "name": "mod-cut-sample",
+   "ids": "KS-04",
+   "bytes": "eNpjYMAEJfl5qViEBfg1GJgYWBjwAcZR2VHZUVlayzLWMwww8NXz1mMYBaNgFIxcYBhVWl8aZchwfll3Y/ey8xA+AOYDDIo=",
+   "expect": {"samples.0.frames": 22},
+   "issues": ["AMP7044"]
+  },
+  {
+   "name": "s3m-instruments",
+   "ids": "KF-06 KF-07 KF-08",
+   "bytes": "eNpzKcrPS2XADqQEGBjYGNgZGIFsBWEmhmDnIF8HttoNAsiKOBg5/+MBDP8YgCQHAy+DEIM4gwyDIoMagw6SdsYQfz9XvWDfADBPmwFkNgsQ8wCxAVB6tQJUHVR9CW7ngtwXzOTj6uiCJKZo6M/w6VJQMchEGyAfZh4MpOUq5KQmpuAyz5OZyuaxUNk8Viqbx0Zl89ipbF7Dxltf/3+9tbHBX42bkVvNP5xB1YGRwUGBoYGBtZGFnyHhH8MChgbp8gaNcgZqAABlsHE4",
+   "expect": {
+    "title": "Drone",
+    "provenance.dialect": "ScreamTracker 3",
+    "profile.name": "scream-tracker-3-sb",
+    "madeWith": "ScreamTracker 3.20",
+    "samples.length": 7,
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "samples.0.name": "tone",
+    "samples.0.fileName": "TONE.SMP",
+    "samples.0.volume": 48,
+    "samples.0.loop.start": 4,
+    "samples.0.loop.end": 12,
+    "samples.0.source.unsigned": true,
+    "samples.1.encoding": 2,
+    "samples.1.volume": 60,
+    "samples.1.opl.bytes": [33, 49, 79, 0, 242, 210, 82, 115, 0, 0, 12, 0],
+    "samples.1.name": "fm lead",
+    "samples.6.missing": true,
+    "profile.quirks.bits.38": 1,
+    "profile.quirks.bits.79": 0,
+    "channels.length": 6,
+    "channels.0.pan": 51,
+    "channels.1.pan": 204,
+    "channels.4.s3mType": 255,
+    "channels.4.muted": true,
+    "sequences.0.orders": [0, 65534, 0],
+    "sequences.0.speed": 6,
+    "sequences.0.tempo": 1250000,
+    "profile.globalVolume": 256,
+    "profile.samplePreAmp": 48,
+    "patterns.0.cells.5": [61, 1, 0, 0, 0, 0],
+    "patterns.0.cells.6": [0, 0, 1, 32, 0, 0],
+    "patterns.0.cells.12": [0, 0, 0, 0, 0, 5],
+    "patterns.0.cells.13": [0, 0, 0, 0, 11, 15],
+    "patterns.0.cells.18": [254, 0, 2, 32, 0, 0]
+   },
+   "issues": ["AMP7052"]
+  },
+  {
+   "name": "s3m-stereo",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBiBkIGBUZiJIdg5yNeBrXaDwB+YCqAMByPnfzyA4T8ngwCDgr4GOwNRgDHE389VL9g3AMzjY+BAkjNgYGBbrQBhs0LFSnA7H+TeYIYGho0Mtxi+MvwH4ltAdgODP4MaAzfQ6dxA2j+cQdWBkcFBASjO2sjCz5Dwj2EBQ4N0eYNGOQM1AACBODhF",
+   "expect": {
+    "samples.0.channels": 2,
+    "samples.0.frames": 8,
+    "samples.0.encoding": 1,
+    "samples.0.data": [0, 0, 12544, -12544, 23040, -23040, 29952, -29952, 32512, -32512, 29952, -29952, 23040, -23040, 12544, -12544],
+    "profile.name": "scream-tracker-3-gus",
+    "channels.0.pan": 0,
+    "channels.1.pan": 256,
+    "channels.2.pan": 137,
+    "channels.3.pan": 204
+   }
+  },
+  {
+   "name": "s3m-signed-old",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBiBGMgQZmQIdg7ydWCr3SDA4B/i4RoEUSTQ+B8fYGRgByrihZvJGOLv56oX7BsA5vGATIYDAyBerQBVBxUrwe08kHuCGQyjSutLowwZzi/rbuxedj6cQdWBkcFBgaGBgbWRhZ8h4R/DAoYG6fIGjXIGagAAVIE30g==",
+   "expect": {
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "samples.0.source.unsigned": false,
+    "profile.fastVolumeSlides": true,
+    "profile.amigaLimits": true,
+    "extras.0.place": 6,
+    "channels.1.pan": 128,
+    "channels.1.s3mType": 16,
+    "channels.2.muted": true,
+    "patterns.0.cells.0": [0, 0, 0, 0, 0, 0],
+    "patterns.length": 2
+   }
+  },
+  {
+   "name": "s3m-openmpt",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYgDQjEBsEMjEEOwf5OrDVbuBAVvQfP2D4z45iZjiDqgMjg4MCQwMDayMLP0PCP4YFDA3S5Q0a5QzUAACc1yul",
+   "expect": {"madeWith": "OpenMPT 1.30", "profile.name": "s3m-openmpt", "patterns.0.cells.24": [0, 0, 0, 0, 37, 10359]},
+   "issues": ["AMP7054"]
+  },
+  {
+   "name": "s3m-liquid",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYgDQjEBsEMjEEOwf5OrDVbhBAVvQfP2D4z45iZjiDqgMjg4MCQwMDayMLP0PCP4YFDA3S5Q0a5QzUAAChtyut",
+   "expect": {"madeWith": "Liquid Tracker 1.30", "profile.quirks.bits.111": 1}
+  },
+  {
+   "name": "s3m-modplug",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBgEGBiBkIFBQZiJIdg5yNeBrXYDwx8kRRyMnP/xAAY0PhfQRAV9BqIBY4i/n6tesG8AmMcP1I0ABkC8WgGqDipWgts7IPcHN2y89fX/11sbG/zVuBm51fz9GBrEUhpZ+BkahB82Cj9ioBQAAJGmRIU=",
+   "expect": {
+    "provenance.dialect": "ModPlug Tracker",
+    "patterns.0.cells.0": [0, 0, 0, 0, 23, 64],
+    "patterns.0.cells.1": [0, 0, 0, 0, 11, 15],
+    "patterns.0.cells.4": [0, 0, 0, 0, 0, 0],
+    "patterns.0.cells.5": [0, 0, 0, 0, 20, 226],
+    "profile.quirks.bits.8": 1,
+    "profile.quirks.bits.78": 0,
+    "profile.quirks.bits.81": 1,
+    "profile.quirks.bits.88": 0
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "s3m-schism-old",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBiBkIFBQZiJIdg5yNeBrXYDwx8kRRyMnP/xAIb/nAz8DAr6DEQCxhB/P1e9YN8AMI+PQQBJzgCIVytA1UHFSnA7H+Te4IaNt77+/3prY4O/Gjcjt5q/H0ODWEojCz9Dg/DDRuFHDJQCALFQNoI=",
+   "expect": {
+    "provenance.dialect": "Schism Tracker",
+    "patterns.0.cells.0": [0, 0, 0, 0, 23, 100],
+    "profile.quirks.bits.78": 0,
+    "profile.quirks.bits.81": 1
+   }
+  },
+  {
+   "name": "s3m-old-commands",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBghUJiJIdg5yNeBrXYDiiIORs7/eADDf3YGXiTljCH+fq56wb4BYB4PgwCSnAEQ72GCqoOKleB2Hsg9wQ0bb339//XWxgZ/NW5GbjX/aIYFDozCCxYCiYVN/AwMDVIMjVL8TVIszVL8DFQAANiiNuY=",
+   "expect": {
+    "profile.name": "scream-tracker-3-sb",
+    "patterns.0.cells.0": [61, 1, 0, 0, 20, 131],
+    "patterns.0.cells.1": [61, 1, 0, 0, 20, 131],
+    "patterns.0.cells.2": [0, 0, 0, 0, 0, 0],
+    "patterns.0.cells.4": [0, 0, 0, 0, 20, 128],
+    "patterns.0.cells.5": [0, 0, 0, 0, 20, 143],
+    "samples.0.c5Rate": 1024,
+    "profile.quirks.bits.147": 1
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "s3m-old-commands-gus",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBiBkIGBUZiJIdg5yNeBrXYCiiIORs7/eADDf3YGXiTljCH+fq56wb4BYB4PgwCSnAEQFwgygtmcULES3M4DuSe4YeOtr/+/3trY4K/Gzcit5h/NsMCBUXjBQiCxsImfgaFBiqFRir9JiqVZip+BCgAAlyc2kQ==",
+   "expect": {
+    "profile.name": "scream-tracker-3-gus",
+    "patterns.0.cells.0": [61, 1, 0, 0, 0, 0],
+    "samples.0.c5Rate": 65535,
+    "profile.samplePreAmp": 48,
+    "profile.quirks.bits.79": 1,
+    "profile.quirks.bits.107": 0
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "s3m-like-scream",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBiBkIFBQZiJIdg5yNeBrXaDALIiDkbO/3gAw392Bl4k5Ywh/n6uesG+AWAeDwOyWQZAvFoB1Q0luJ0Hck9ww8ZbX/9/vbWxwV+Nm5FbzT+cQdWBkcFBgaGBgbWRhZ8h4R/DAoYG6fIGjXIGagAA4XE23w==",
+   "expect": {
+    "madeWith": "a program that calls itself ScreamTracker",
+    "profile.name": "s3m-openmpt",
+    "profile.quirks.bits.78": 1,
+    "profile.quirks.bits.128": 0
+   }
+  },
+  {
+   "name": "s3m-velvet",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBiBkIFBQZiJIdg5yNeBrXYDiiIORs7/eADDf3YGXiTljCH+fq56wb4BYB4PgwCSnAEQr1ZAdUMJbueB3BPcsPHW1/9fb21s8FfjZuRW8w9nUHVgZHBQYGhgYG1k4WdI+MewgKFBurxBo5yBGgAA0bE2zw==",
+   "expect": {"madeWith": "Velvet Studio", "profile.name": "s3m-openmpt"}
+  },
+  {
+   "name": "s3m-impulse",
+   "ids": "KF-06",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBiBkIFBxIiJIdg5yNeBrXaDALIiDkbO/3gAw392Bl4k5Ywh/n6uesG+AWAeDwOyWQZAvFoBqg4qVoLbeSD3BDdsvPX1/9dbGxv81bgZudX8wxlUHRgZHBQYGhhYG1n4GRL+MSxgaJAub9AoZ6AGAAD1gjbz",
+   "expect": {
+    "provenance.dialect": "Impulse Tracker",
+    "profile.quirks.bits.148": 1,
+    "profile.quirks.bits.107": 1,
+    "profile.quirks.bits.78": 0
+   }
+  },
+  {
+   "name": "s3m-cut",
+   "ids": "KS-04",
+   "bytes": "eNpzKcrPS2XADqQEGBjYGNgZGIFsBWEmhmDnIF8HttoNAsiKOBg5/+MBDP8YgCQHAy+DEIM4gwyDIoMagw6SdsYQfz9XvWDfADBPmwFkNgsQ8wCxAVB6tQJUHVR9CW7ngtwXzOTj6uiCJKZo6M/w6VJQMchEGyAfZh4MpOUq5KQmpuAyz5OZyuaxUNk8Viqbx0Yl8wBk8FiO",
+   "expect": {"patterns.length": 1},
+   "issues": ["AMP7042"]
+  },
+  {
+   "name": "s3m-endless-sample",
+   "ids": "KS-04",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBiBkIFBQZiJIdg5yNeBrXaDALIiDkbO/3gAw392Bl4k5Ywh/n6uesG+AWAeDwNYDRQYAPFqBag6qFgJbueB3BPcsPHW1/9fb21s8FfjZuRW8w9nUHVgZHBQYGhgYG1k4WdI+MewgKFBurxBo5yBGgAAjnw6zA==",
+   "expect": {},
+   "issues": ["AMP7044"]
+  },
+  {
+   "name": "xm-104",
+   "ids": "KF-09 KF-10",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUm6JxSUhRYnJ2alFCmVGegYGCgoKLIwijAwMzAyMDExgyAhk9zAAqRENOEEEC4MogyFjAI9CQ3MiU8v5GYrCLZ9nGDBOcALLcgAxOzCYclITUzANYGdi0CDDXkYSAQODAwMXgwKDDtHxpcDACtRDLGBmAqULBkZ2ViZOOTYGFkZmDQYeDFUC4MCCBImBAOMJHoa0zKLiEix2Q9SA1Ds0CDX8ZihOTc7Pwww+Q01prm9Pr58/f/3pNy5pTWagCIMmgzTQq98YnjJcZzgPhNeBrG9AEWkGTUWgltTcgpJKbF4ARQMArHEzyw==",
+   "expect": {
+    "title": "An XM",
+    "provenance.dialect": "FastTracker 2",
+    "profile.name": "fasttracker-2.09",
+    "profile.pitch": 2,
+    "channels.length": 2,
+    "sequences.0.orders": [0, 1, 0],
+    "sequences.0.restart": 1,
+    "sequences.0.tempo": 1400000,
+    "sequences.0.speed": 3,
+    "patterns.length": 2,
+    "patterns.0.rows": 4,
+    "patterns.1.rows": 8,
+    "patterns.0.cells": [
+     [61, 1, 1, 64, 13, 32], [0, 0, 0, 0, 0, 0], [255, 2, 0, 0, 0, 0], [0, 0, 2, 60, 0, 0], [0, 0, 0, 0, 28, 19],
+     [0, 0, 11, 3, 0, 0], [0, 0, 0, 0, 37, 12289], [0, 0, 0, 0, 1, 66]
+    ],
+    "instruments.length": 2,
+    "instruments.0.name": "lead",
+    "instruments.0.xmTypeByte": 7,
+    "instruments.0.fadeout": 1024,
+    "instruments.0.midiChannel": 4,
+    "instruments.0.midiProgram": 41,
+    "instruments.0.pitchWheelDepth": 12,
+    "instruments.0.map.12.sample": 1,
+    "instruments.0.map.60.sample": 2,
+    "instruments.0.map.60.note": 61,
+    "instruments.0.map.5.sample": 0,
+    "instruments.0.volumeEnvelope.points.length": 3,
+    "instruments.0.volumeEnvelope.points.2.tick": 300,
+    "instruments.0.volumeEnvelope.points.1.value": 32,
+    "instruments.0.volumeEnvelope.on": true,
+    "instruments.0.volumeEnvelope.sustain.start": 1,
+    "instruments.0.volumeEnvelope.loop.start": 0,
+    "instruments.0.volumeEnvelope.loop.end": 2,
+    "instruments.0.panEnvelope.points.1.value": 32,
+    "instruments.0.panEnvelope.loop.end": 1,
+    "instruments.0.panEnvelope.sustain": null,
+    "instruments.1.name": "empty",
+    "samples.length": 2,
+    "samples.0.name": "first",
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "samples.0.loop.start": 4,
+    "samples.0.loop.end": 12,
+    "samples.0.volume": 48,
+    "samples.0.finetune": 16,
+    "samples.0.relativeNote": 12,
+    "samples.0.pan": 200,
+    "samples.0.c5Rate": 16847,
+    "samples.0.vibrato.wave": 4,
+    "samples.0.vibrato.sweep": 9,
+    "samples.0.vibrato.depth": 30,
+    "samples.0.vibrato.speed": 6,
+    "samples.1.data": [3, 12547, 23043, 29955, 32515, 29955, 23043, 12547, 3, -12541, -23037, -29949, -32509, -29949, -23037, -12541],
+    "samples.1.encoding": 1,
+    "samples.1.loop.kind": 1,
+    "samples.1.loop.start": 4,
+    "samples.1.loop.end": 12,
+    "samples.1.finetune": -128,
+    "samples.1.c5Rate": 5914
+   },
+   "issues": ["AMP7054"]
+  },
+  {
+   "name": "xm-0102",
+   "ids": "KF-09",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUm6JxSUhRYnJ2alFCmVGegYGCgoKTIwijAwMQMTABCRBNBtDLcNIB+zAgMhJTUzBIsPEoEGGgYwkAgYGBwYuBgUGHUZibVBgYAXqIRYwMzECI5yBkZ2ViVOOjYGFkVmDgQdDlQAQswAxBxAbCDCe4GFIyywqLsFiN0QNSL1Dg1DDb4bi1OT8PIzg4wBbLcpgyBjAo9DQnMjUcn6GonDL5xkGjBOcGAw1pbm+Pb1+/vz1p9+4pDWZGRgMGTQZpIHh8I3hKcN1hvNAeB3I+gYUkWbQBABWtTEr",
+   "expect": {
+    "profile.pitch": 1,
+    "patterns.0.rows": 4,
+    "patterns.0.cells.0": [61, 1, 1, 64, 13, 32],
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "samples.1.data": [3, 12547, 23043, 29955, 32515, 29955, 23043, 12547, 3, -12541, -23037, -29949, -32509, -29949, -23037, -12541]
+   }
+  },
+  {
+   "name": "xm-0103",
+   "ids": "KF-09",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUm6JxSUhRYnJ2alFCmVGegYGCgoKzIwijAwMQMTABCRBNBtDLcNIB+zAgMhJTUzBIsPEoEGGgYwkAgYGBwYuBgUGHUZibVBgYAXqIRYwMzECI5yBkZ2ViVOOjYGFkVmDgQdDlQAQswAxBxAbCDCe4GFIyywqLsFiN0QNSL1Dg1DDb4bi1OT8PIzg42QAGyjKYMgYwKPQ0JzI1HJ+hqJwy+cZBowTnBgMNaW5vj29fv789affuKQ1mRkYDBk0GaSBAfGN4SnDdYbzQHgdyPoGFJFm0AQAdDcxLg==",
+   "expect": {
+    "profile.pitch": 1,
+    "patterns.0.rows": 4,
+    "patterns.0.cells.0": [61, 1, 1, 64, 13, 32],
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "samples.1.data": [3, 12547, 23043, 29955, 32515, 29955, 23043, 12547, 3, -12541, -23037, -29949, -32509, -29949, -23037, -12541]
+   }
+  },
+  {
+   "name": "xm-pathead-long",
+   "ids": "KF-09",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUm6JxSUhRYnJ2alFCmVGegYGCgoKLIwijAwMQMTABCRBkI2hlmGkAz4QwcLAwcDIxMzCCg6eZkNGdiCdk5qYgqmenYlBgwxrGEkEDAwODFwMCgw6jMTaoMDACtRDLGBmYgQmAwZGdlYmTjk2BhZGZg0GHgxVAuCwYQCGDgODgQDjCR6GtMyi4hIsdkPUgNQ7NAg1/GYoTk3Oz8MMPkNNaa5vT6+fP3/96TcuaU1moAiDJoM00KvfGJ4yXGc4D4TXgaxvQBFpBk0ATxwqqA==",
+   "expect": {
+    "patterns.0.rows": 4,
+    "patterns.0.cells.0": [0, 1, 0, 0, 0, 0],
+    "patterns.0.cells.1": [61, 1, 0, 0, 0, 0],
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49]
+   }
+  },
+  {
+   "name": "xm-pathead-short",
+   "ids": "KF-09",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUm6JxSUhRYnJ2alFCmVGegYGCgoKLIwijAwMQMTABCRBkI2hlmGkAw4QwQKkQAHTbMjIDqRzUhNTMFWyMzFokGEBI4mAgcGBgYtBgUGHkVgbFBhYgXqIBcxMjMAEwMDIzsrEKcfGwMLIrMHAg6FKABwqkOAxEGA8wcOQlllUXILFbogakHqHBqGG3wzFqcn5eZjBZ6gpzfXt6fXz568//cYlrckMFGHQZJAGevUbw1OG6wzngfA6kPUNKCLNoAkA13Eqkw==",
+   "expect": {
+    "patterns.0.rows": 4,
+    "patterns.0.cells.0": [0, 1, 0, 0, 0, 0],
+    "patterns.0.cells.1": [61, 1, 0, 0, 0, 0],
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49]
+   }
+  },
+  {
+   "name": "xm-storage",
+   "ids": "KF-10 KF-14",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUv4FqXm+ASEKhnrGBnoGZnoGhgwMLIwijAwMQMTABCRBkI2hlmGkA04QAQoUdiBRjF0NM4PGiAkPFiS2AwNDA8PagsTk7NQUdHUCKOoUGoCBV5JalJqPrk4DRZ0AUF1+ejo2ixmZWDgEFBwY/v/78+PDgwOKMxgMNaW5vj29znD++tNvXNKaCkBF/unpwYR8AAC81SdU",
+   "expect": {
+    "samples.0.data": [1, 3, 3, 2],
+    "samples.0.source.storage": 4,
+    "samples.1.channels": 2,
+    "samples.1.frames": 8,
+    "samples.1.data": [0, 0, 49, -49, 90, -90, 117, -117, 127, -127, 117, -117, 90, -90, 49, -49],
+    "samples.2.missing": true,
+    "samples.2.source.storage": 5,
+    "samples.2.frames": 0,
+    "provenance.dialect": "OpenMPT",
+    "profile.name": "xm-openmpt"
+   },
+   "issues": ["AMP7052"]
+  },
+  {
+   "name": "xm-openmpt",
+   "ids": "KF-17",
+   "bytes": "eNrlUsFKw0AQfbtJGxtaKOLJgOyxAVlSBA9ebDUWBGNLDdJrMSsIJZEmYi+Fgr/mwVuP+YL+Qg56cVZPmiLVq292hmX27c7Ovj2bZSqOVCSCJHqYqCPRjcUowFfs9u9VHAxC0ZYHnvQOpdcGTLbDABrgFLVVMcd/R00H/SgWhYkaR2WKxdH6w8nslwA6sCGwzzatIFChPZvC4IyUB7MqvLZXpe9gtFAvsZrkJvkWuddkL3Xc3k3TbE3tT47mdxbbizek6iaJy8/Xdh27WOXLZb4qbMc1KAMXDrVaYIUcS7KcZgVlHLiZmmVakyRWjewxaYjBZTfQxc7jbJr80N4p8bRMJ+M0/b52sUbXUTgIpOz3OGqGlMNrjldcfeRC38QTMfywNzTxTLc57vu+AcaNdyyEPrQ=",
+   "expect": {
+    "message": "one\ntwo\n",
+    "patterns.0.name": "Intro",
+    "channels.1.name": "Lead",
+    "instruments.0.fadeout": 777,
+    "instruments.0.volumeRamp": 250,
+    "sequences.0.tempo": 1312500,
+    "extras.0.id": "?ODD",
+    "extras.0.place": 2,
+    "extras.0.data": [1, 2, 3]
+   },
+   "issues": ["AMP7053"]
+  },
+  {
+   "name": "xm-openmpt-117",
+   "ids": "KF-09",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUv4FqXm+ASEKhnqG5noGRnomlgwMLIwijEASKM3EAGQAMRtDLQPDP4b/DCMYcDKAg4KdYc5nZoEZ/AwAhvgRMQ==",
+   "expect": {
+    "patterns.0.cells": [[0, 0, 0, 0, 4, 64], [0, 0, 0, 0, 0, 0]],
+    "sequences.0.orders": [0, 0, 65535],
+    "profile.mix": 4,
+    "profile.quirks.bits.0": 1,
+    "profile.quirks.bits.6": 1,
+    "profile.quirks.bits.7": 0,
+    "profile.quirks.bits.8": 0,
+    "profile.quirks.bits.51": 0,
+    "profile.quirks.bits.98": 1
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "xm-nitro",
+   "ids": "KF-09",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUn6ZJUX5IUWJydmpRTBBFkYRRgYGIGJgApIgyMZQyzDSAScDOEA4GZoNGZsTGZsYG9iBQZSTmpiCqZadiUGDDCsYSQQMDA4MXAwKDDqMxNqgwMAK1EMsYGZiBPqYgZGdlYlTjg2YLpg1GHgwVAmAkgwQcwCxgQDjCR6GtMyi4hIsdkPUgNQ7NAg1/GYoTk3Oz8MMPkNNaa5vT6+fP3/96TcuaU1moAiDJoM00KvfGJ4yXGc4D4TXgaxvQBFpBk0AnZ8rQg==",
+   "expect": {"patterns.0.cells": [[61, 1, 0, 0, 0, 0], [255, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]]},
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "xm-cut-sample",
+   "ids": "KS-04",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUm6JxSUhRYnJ2alFCmVGegYGCgoKLIwijAwMQMTABCRBkI2hlmGkA04QwcIgymDIGMCj0NCcyNRyfoaicMvnGQaME5zYgcGVk5qYgqmPnYlBgwzrGEkEDAwODFwMCgw6jMTaoMDACtRDLGBmYgQmBwZGdlYmTjk2BhZGZg0GHgxVAuAwYmDgAGIDAcYTPAxpmUXFJVjshqgBqXdoEGr4zVCcmpyfhxl8hprSXN+eXj9//vrTb1zSmsxAEQZNBmmgV78BAFqhKtY=",
+   "expect": {"samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49], "samples.1.frames": 6},
+   "issues": ["AMP7044"]
+  },
+  {
+   "name": "xm-cut-pattern",
+   "ids": "KS-04",
+   "bytes": "eNpzrShJzUtJTVHwzU8pzUm1UnDMU4jwZUAFUm6JxSUhRYnJ2alFCmVGegYGCgoKLIwijAwMQMTABCRBkI2hlmGkA04QwcIgymDIGMCj0NCcyNRyHgBruxHc",
+   "expect": {"patterns.0.cells.2": [255, 2, 0, 0, 0, 0], "instruments.length": 1},
+   "issues": ["AMP7042"]
+  },
+  {
+   "name": "it-214",
+   "ids": "KF-11 KF-12 KF-13",
+   "bytes": "eNqtk8tPU1EQxuf7bi8UbG3V6xvxClXxhS2+qKLeqmiv2lJtBcEHAr3Sai0IRd0YW0jcsHXB0lU3LmTJX0C6Yy1sTIwbVyzdCN5SE03sDn4nczJnJvNlJpljRmKRUFY3E1INh1cVCO2jUaPb9vP+mrd5cckXOzswOJQUI/lRXweGbqwLWcHq6ne7GY8i0m/bZ6XSetjKZEbcuZQ1ZokZiZlmNN5qJsxKUiG88tOf9Gr1GiGjA0mpzuIH1aUIQChwQEUNauFEHeqxCS64sRkeeLEFW7ENGrZjB3ZiF3ZjD/aiAfvQiP3QcQBNaIYPB3EIh9GCIziKYziOE2jFSfgRQBtO4TTO4CzOoR1BnMcFdOAiL/EyDYZ4hVd5jZ28zhsM0+RN3uJtRhhlF2O8w7uMM8F77GYP77OXfXzAh3zEx+znEw5wkENM0uJTDjPFNJ/xOTN8wSxHOMqXHOM4c5zgK75miZ7yyDBENKdIo2wAYPn+KqLXycZQWFPURZYdsnHYmxJPdEU7W3tC3WuBtkCLlR5O5apPNestfxLbXLY1VSqkHFu0t1B938j/9AzFGE+/yVlWtooeNe8/r0/6X//Hn61uFrUyvacDfsfkFMJSWJaCs1aRgro6OaWulKSAX1OYFAn0Tbyb6AvIQnG6MF1cyEsxPB9bSn1rX0rNx4rhvPTOBWd9Mw0l30xwtnfuN9KZhH4=",
+   "expect": {
+    "title": "An IT",
+    "provenance.dialect": "Impulse Tracker",
+    "profile.name": "impulse-tracker-2.14",
+    "profile.pitch": 4,
+    "profile.instrumentMode": true,
+    "profile.oldEffects": false,
+    "profile.compatibleGxx": false,
+    "message": "Hello\nthere",
+    "channels.length": 4,
+    "channels.0.pan": 0,
+    "channels.1.pan": 256,
+    "channels.1.volume": 32,
+    "channels.2.surround": true,
+    "channels.3.muted": true,
+    "channels.3.pan": 128,
+    "sequences.0.orders": [0, 65534, 1],
+    "patterns.length": 2,
+    "patterns.1.exists": false,
+    "patterns.1.rows": 64,
+    "patterns.0.rows": 5,
+    "patterns.0.cells.0": [61, 1, 1, 48, 11, 130],
+    "patterns.0.cells.2": [73, 0, 0, 0, 0, 0],
+    "patterns.0.cells.4": [61, 1, 1, 48, 11, 130],
+    "patterns.0.cells.8": [0, 0, 0, 0, 4, 3],
+    "patterns.0.cells.12": [255, 0, 2, 2, 0, 0],
+    "patterns.0.cells.14": [254, 0, 11, 7, 0, 0],
+    "patterns.0.cells.16": [0, 0, 0, 0, 0, 0],
+    "patterns.0.cells.18": [251, 0, 0, 0, 0, 0],
+    "extras.0.id": "IT reserved",
+    "extras.0.data": [97, 98, 99, 100],
+    "instruments.0.name": "pad",
+    "instruments.0.fileName": "INS.ITI",
+    "instruments.0.nna": 3,
+    "instruments.0.dct": 2,
+    "instruments.0.dca": 1,
+    "instruments.0.fadeout": 512,
+    "instruments.0.pitchPanSeparation": -8,
+    "instruments.0.pitchPanCenter": 49,
+    "instruments.0.globalVolume": 100,
+    "instruments.0.pan": 64,
+    "instruments.0.randomVolume": 20,
+    "instruments.0.randomPan": 10,
+    "instruments.0.cutoff": 90,
+    "instruments.0.resonance": 20,
+    "instruments.0.midiChannel": 5,
+    "instruments.0.midiProgram": 12,
+    "instruments.0.midiBank": 3,
+    "instruments.0.map.0.note": 2,
+    "instruments.0.map.60.sample": 2,
+    "instruments.0.map.119.note": 120,
+    "instruments.0.volumeEnvelope.carry": true,
+    "instruments.0.volumeEnvelope.points.length": 3,
+    "instruments.0.volumeEnvelope.loop.end": 1,
+    "instruments.0.volumeEnvelope.sustain.start": 1,
+    "instruments.0.panEnvelope.points.0.value": -32,
+    "instruments.0.pitchEnvelope.isFilter": true,
+    "instruments.0.pitchEnvelope.points.1.value": -16,
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "samples.0.globalVolume": 50,
+    "samples.0.volume": 40,
+    "samples.0.pan": 192,
+    "samples.0.loop.start": 4,
+    "samples.0.loop.end": 12,
+    "samples.0.sustain.end": 16,
+    "samples.0.c5Rate": 22050,
+    "samples.0.vibrato.speed": 5,
+    "samples.0.vibrato.depth": 6,
+    "samples.0.vibrato.sweep": 30,
+    "samples.0.vibrato.wave": 2,
+    "samples.1.data": [0, 9800, 18000, 23400, 25400, 23400, 18000, 9800, 0, -9800, -18000, -23400, -25400, -23400, -18000, -9800],
+    "samples.1.pan": null,
+    "samples.1.source.unsigned": true,
+    "samples.1.source.bigEndian": true,
+    "samples.1.encoding": 1
+   }
+  },
+  {
+   "name": "it-old-instruments",
+   "ids": "KF-12",
+   "bytes": "eNrdk81TknEQx/cDPGCESWmWqUSSZW8IGFlmBQXBkyKkBEUvakm+IZpKnhp9YKaL/wdn/4wujf+KN09JP+HSwXGc8dZnZy/f3Z3ZnfmunkglwkW3npajsDiRRlixElTKls/6Y+ufDvcpCZ0S+a2W2DeJxMwieiKlJ0cjXj2tN7azCaiaU0zqBmS5MCPHgmrHjAVNnWujiTPYOYuDZs7RgpPzXKCVNi7SziUu08EVOumiGxdXcXONHjxcp5cb3KSPW9zmDne5h5d+fPgJMMB9gjxgkIc8YojHDPOEpzwjRJjnvCBClJfEiKPzihFGSTBGkhSvGWeCNG/IkOUt78jxng985BOTTDHNZ74wQ56vzDLHPAssUmCJIsus8I1V1linxHc2kP+FkN3dJrXayQeUUybSybGoNxvO1IWAvy8/Pzu3frQtdpyHz6DSobKnMSGH2qpynfbTZfKIVteMlmF8lnKFuBh7YjTZzGJotXJFO/glBn8qlEX8udJmKeeX3eq2sV3d/QspDV0M",
+   "expect": {
+    "madeWith": "Impulse Tracker 1.06",
+    "profile.pitch": 5,
+    "profile.oldEffects": true,
+    "profile.compatibleGxx": true,
+    "instruments.0.name": "old",
+    "instruments.0.fadeout": 1024,
+    "instruments.0.nna": 2,
+    "instruments.0.dct": 1,
+    "instruments.0.volumeEnvelope.points.length": 3,
+    "instruments.0.volumeEnvelope.points.1.value": 32,
+    "instruments.0.volumeEnvelope.loop.end": 1,
+    "instruments.0.volumeEnvelope.sustain.start": 1,
+    "instruments.0.volumeEnvelope.sustain.end": 2
+   }
+  },
+  {
+   "name": "it-packed",
+   "ids": "KF-15",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBhBJAMjgwiTCBMnkN1gwFbbgKRCgULgQCFguAp0hCrQlaVAfBSIRZkYGDx9A4JD/P1c9cIdw8CudOB0SGTABRgVJJB4qxUQbAcmCI3NvCSc5rHiNC8Ep3n8DslkmJeN0zxuhxQ8/hXAYd5VqHnKDKxgupHfhtGApamZ0YOh8QNDIwc7M0Mj6/+mZtZ/JxgaGf82MzYxCAGTBxvnv/8eNw59ODaBgVH5Wz2DKAMD2zH2P8wMLgzzGnjY9jH84f7wXl7BGGjiBMYHf5zZgIzn8ufs4cHM1sADpE4wdAgncD7gYFA4/LOdB6LCyBgsUfBPmRmY9j7LP4drUmB2AJmTwnCEcwNLAQvjhId/3NkgKiRB4cXBwBf0p61s3/d7K9wW1hvOv+UPsgkALMZ1UQ==",
+   "expect": {
+    "samples.0.data": [0, 1, 1, 2, 3, 3, 2, 1, 0, -1, -2, -2, -1, 0, 5, 60, 127, -128, -127, -127, -126, -126, -127, 0],
+    "samples.0.source.storage": 2,
+    "samples.1.data": [0, 1, 1, 2, 3, 3, 2, 1, 0, -1, -2, -2, -1, 0, 5, 60, 127, -128, -127, -127, -126, -126, -127, 0],
+    "samples.1.source.storage": 3,
+    "samples.2.channels": 2,
+    "samples.2.data": [
+     0, 0, 200, 100, 200, 100, 400, 200, 600, 300, 600, 300, 400, 200, 200, 100, 0, 0, -200, -100, -400, -200, -400, -200, -200,
+     -100, 0, 0, 1000, 500, 12000, 6000, 25400, 12700, -25600, -12800, -25400, -12700, -25400, -12700, -25200, -12600, -25200,
+     -12600, -25400, -12700, 0, 0
+    ],
+    "samples.3.data": [0, 3, 7, 12, 10, 5, -20, -21, -23, -26, 300, 301, 299, 32767, -32768, 0],
+    "samples.3.encoding": 1,
+    "profile.instrumentMode": false
+   }
+  },
+  {
+   "name": "it-packed-cut",
+   "ids": "KS-04",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQijCJMHEC2Q0GbLUNSCoUKAQOFAKGk0BHSAJd6ekbEBzi7+eqF+4YBnaZA7dDCgMuwKgggMRbrYBguzBCaGUGVjDdyG/DaMDS1MzowdD4gaGRg52ZoZH1f1Mz678TDI2Mf5sZmxgkgMo4GPiC/rSV7ft+b4XbQgCXezUs",
+   "expect": {"samples.0.frames": 16},
+   "issues": ["AMP7044"]
+  },
+  {
+   "name": "it-packed-blocks",
+   "ids": "KF-15",
+   "bytes": "eNrt1c9qE0EcB/CZmlhzqoSAeAtIIb2EPICHBCKYlNi/6iX3XiT1BYRscsrNQ8GLp4KnvkCvvbVv0UfwBdQurTQpJFEJS1r5zMLO8GNhvzPDzKfV2e40euXWfpjWck9j+o7pU1oprRTScb/2+FN/4ovygq2+YAsXaYjnacpWZ3tvf+vNq+r7xrvrZPVC/cNh72DqvEIslyZmcVIej5vxpn8R8td9svYy1nKDYXwdku8hebL6KCT5X4Nh/ud5SOKPYRyE8Plr+6iyc5z7UlxvH13uHjdHxfXTcaVy9u220ixU51XaHzduKzuDzTmVUbE7rvz+6YzKzGCZRL0TY37UOzG6f72Gf4g6GSybqJmv4dK3O/s1XPZ236cjk03Ue3VkMon6QG/If4j6UG/ILhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhA/N9BfBbeTg0brwAtb/yN",
+   "expect": {"samples.0.frames": 32788, "samples.0.data.32767": 48, "samples.0.data.32768": 85, "samples.0.data.32787": -16}
+  },
+  {
+   "name": "it-odd-samples",
+   "ids": "KF-14",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBhBJAMjg0GgCBMnkN1gwFbbgKRCgULgQCFguAp0hCrQlaVAfBSIRZkYGDx9A4JD/P1c9cIdw8CudGB0SMtlwAEcFHiQeKsVkGSYIDQ28/JLS3CY16CQgsM8HzzmpaTmlCRiNY9VQQCHeeE4zWN2yEjMKUstxmYepwIHDvPSoeYpM7CC6UZ+G0YDlqZmRg+Gxg8MjRzszAyNrP+bmln/nWBoZPzbzNjEoGjoz/DpUhDQIh4GLmermET9JL3yxDIGQ01prm9Pr58/f/3pNy5pTXQ+ACG+XhM=",
+   "expect": {
+    "samples.0.encoding": 2,
+    "samples.0.opl.bytes": [33, 49, 79, 0, 242, 210, 82, 115, 0, 0, 12, 0],
+    "samples.1.externalPath": "C:\\a/b.wav",
+    "samples.1.missing": true,
+    "samples.2.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "samples.2.source.storage": 1,
+    "samples.3.data": [12544, 30042, 30079, 12634, -12544, -29786, -29823, -12378],
+    "samples.3.source.storage": 0
+   },
+   "issues": ["AMP7050"]
+  },
+  {
+   "name": "it-extended",
+   "ids": "KF-17 KF-18",
+   "bytes": "eNrtWVtvG1UQnm93fUkwaZsLTZPQOrSkbUi26yaElrqJnfVubJq1197N2iTc0iQkBccpcUILEsLpC0gVT0hIRarUF/rSn8AjD/BWiT+C+AOYOXZEEMpFIiAiup+1mjnnzJ4z8+3sjOTNWLaVrEQzLu0GOQKSCPzT8p3SV9RGNS34WU3asYgeEolDgh52Ef14kujXU0TJHmJXl0vfrfaFiEyT/lPoC9FP6QjD1ExN0460iz7+7ecf0zSfCR8+fPjw4cOHDx8+fPjw4eP/CzubtKIsvaX16tI+djrbdbJMrW+uVv+6ljZLCkvxj6BZ0rTvWeasUmro6/FfiFppa5f9jIWVtf38Omj9IHTvqBNEtfFvHzxoXGKily9LL+RklrHLI6liwSVKTNiF3JSYMmOa9oWgZqPq3fVG20UIu8H5pLKxso8LVbGuLpbLfzME4cv8zYWMZWcyWUfNuJk/lsJE8VqNSMuDymuV5b22uNcigwBIkKEggCBCCKMFrXgOETyPNhzDcZxAOzrQiS68gJPoxin0oBd9eBGncQZR9OMlnMU5vIwBnMcFXMQgXsEQhqHiEjTEcBkjGMWrGMNruIKreB3XEMd1jGMCCSQxCR0pGDAxhTQyeAM3MA0LWeRgI48CHLiYgYciSngTs5jDW3gb7+BdvId53MQCFrGE97GMFdzCB/gQZayigjXcxkdYRxUb2MTHuMPRisgT/+A7AnlbUQIkhY7uu3xQptwuz9+q7HVzvV5/1jLl2a36nCmOm8saajHpNSYSSGysVfZoAIge/9PoSXRHz/Y0ZYCaZG7JcVZis5ufb87G6Onj+1v3Hz8tubalqgVPokU2UVlVGrUt0BjlTIWGxN1RMXJ08DzLAijI0jK5ftWnXdeW6K6oya5rSvRlB1Ha8GzxTSqdE1KiVNG2QJHfsgXDY1lXVcNT6LRwX5wzZ3vxRk0NUgtF6Bi1Uxc3iV626KdzdJ4GaZg0GqExukpx7hmTZFCablCW8uRS8VB0q3OGx56E2rr6zg7GrkwEIh09/RcujV2XW090nxkYHr2G8P4FK88AhcJOg0s3pdA3ohm7JnP5M/deddJmLSjOsoTW3WRalzgOZtFlhlTLYqIU1SvqollfhFd0phVCUIOatB2FBD+e6zBr4puZ6k3xKT819rELorUXHMtWGk0+OeOmFZpd++GJruemw1SvNfPEqazw3onoo4RTzE61NmwF/TXSZwxnYDtJlGZZ4qdAJBKrc7td9zWTgJJWxpIJkqyaDitcc7NG0ZGpsnTnd4n87Pw=",
+   "expect": {
+    "provenance.dialect": "OpenMPT",
+    "madeWith": "OpenMPT 1.29.00.00",
+    "savedWith": "OpenMPT 1.30.06.01",
+    "artist": "Zoë",
+    "editHistory": ["2024-03-07 13:45:10 100.00"],
+    "macros.global.0": "FF",
+    "macros.global.4": "Cc z",
+    "macros.parametered.0": "F0F000z",
+    "macros.fixed.0": "F0F00100",
+    "patterns.0.name": "Verse",
+    "channels.length": 66,
+    "channels.0.name": "Drums",
+    "channels.0.plugin": 2,
+    "channels.0.color": 16744448,
+    "channels.1.color": null,
+    "channels.64.pan": 256,
+    "channels.64.volume": 32,
+    "channels.65.muted": true,
+    "channels.65.pan": 128,
+    "plugins.length": 2,
+    "plugins.0.slot": 1,
+    "plugins.0.name": "Echo",
+    "plugins.0.output": 2,
+    "plugins.0.dryWet": 0.75,
+    "plugins.0.program": 3,
+    "plugins.0.data.length": 24,
+    "plugins.1.slot": 101,
+    "plugins.1.library": "synth.dll",
+    "plugins.1.data": [97, 98, 99],
+    "plugins.1.magic": 1450406992,
+    "instruments.0.plugin": 2,
+    "instruments.0.midiProgram": 10,
+    "instruments.0.midiBank": 132,
+    "instruments.1.midiProgram": 0,
+    "instruments.1.midiBank": 0,
+    "instruments.0.volumeRamp": 100,
+    "instruments.0.resampling": 5,
+    "instruments.1.resampling": 0,
+    "instruments.0.fadeout": 300,
+    "instruments.1.fadeout": 8192,
+    "instruments.0.randomCutoff": 5,
+    "instruments.0.randomResonance": 6,
+    "instruments.0.filter": 2,
+    "instruments.1.filter": 0,
+    "instruments.0.lockTempo": 1205000,
+    "instruments.0.velocityStyle": 1,
+    "instruments.0.volumeStyle": 2,
+    "instruments.0.pitchWheelDepth": 12,
+    "instruments.1.pitchWheelDepth": -2,
+    "instruments.0.volumeEnvelope.points.length": 30,
+    "instruments.0.volumeEnvelope.points.29.tick": 87,
+    "instruments.0.volumeEnvelope.points.29.value": 8,
+    "instruments.1.volumeEnvelope.points.0.value": 64,
+    "instruments.0.volumeEnvelope.releaseNode": 12,
+    "instruments.1.volumeEnvelope.releaseNode": null,
+    "extras.0.id": "QQQQ",
+    "extras.0.place": 1,
+    "extras.0.data": [7, 8],
+    "extras.1.id": "NEWS",
+    "extras.1.place": 2,
+    "sequences.0.tempo": 1501234,
+    "profile.tempo": 2,
+    "profile.rowsPerBeat": 6,
+    "profile.rowsPerMeasure": 24,
+    "profile.mix": 4,
+    "profile.samplePreAmp": 60,
+    "profile.synthPreAmp": 70,
+    "profile.globalVolume": 200,
+    "profile.resampling": 3,
+    "profile.swing": [22369621, 11184811, 16777216, 16777216, 16777216, 16777216],
+    "profile.quirks.bits.0": 1,
+    "profile.quirks.bits.1": 0,
+    "profile.quirks.bits.2": 1,
+    "profile.quirks.bits.17": 1,
+    "samples.0.cues": [0, 4, 8, 12, 16, 20, 24, 28, 32],
+    "midiMappings": [1, 2, 3]
+   },
+   "issues": ["AMP7051", "AMP7053"]
+  },
+  {
+   "name": "it-modplug-116",
+   "ids": "KF-11",
+   "bytes": "eNrtlMlSU0EUQO95eQktEAkGieLAQxEVNRJlcEBNGMQnJkQTQOMIigxKACVxZZlkm29gy8af8A9SxR/oF7hkYdWjkwWyiG5wQ8np6q7bt+7tuotTbUfj0UjaspNSDdNniCHoFdCBV2dyXZ7PuR0V1i4J7xJxNvQUvwyRDrdIVm87GrftWCJoJ+3tKZVs9udyVm2TgUzJn3E7jiOAgQsTNx5qUBygljrq8XKQBnw0cgg/TRymmQBHOEoLxzjOCU7SikUbpzhNO2fo4CznOE8nF7jIJYJcposQV7hKNz300sc1rnODm/Rzi9vcIUyEAQYZYpi7jHAPm/uM8oAoMcaI85BHJEgyzgSTPOYJKZ7yjOe84CWvmGKa17xhhrfMMsc8C7zjPYukWWKZFT7wkVUyZPmE7AFcLq1hGZ+Sn75/9Wp1U5Q2RVTZlOm/Ne+b8h+hTUkkx2LDwcnIRCURJry6lJ6pXo21U9Gv1u94Tf9Pbo9Iq5iVe94sFVSzI3nl/1ZQZo8OAuXD/72g/D9EQqnMl0wqJKX1Yr64XtoC6QaCVw==",
+   "expect": {
+    "patterns.0.cells": [
+     [0, 0, 0, 0, 5, 64], [0, 0, 0, 0, 23, 128], [254, 0, 0, 0, 0, 0], [0, 0, 0, 0, 11, 5], [0, 0, 0, 0, 24, 48],
+     [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 20, 226]
+    ],
+    "provenance.dialect": "ModPlug Tracker",
+    "profile.name": "it-openmpt",
+    "profile.mix": 0,
+    "instruments.0.randomVolume": 50,
+    "instruments.0.randomPan": 3,
+    "instruments.0.pitchPanSeparation": -2,
+    "instruments.0.pitchWheelDepth": 13,
+    "instruments.0.pitchEnvelope.points.2.tick": 15,
+    "instruments.0.pitchEnvelope.points.2.value": -12,
+    "instruments.0.pitchEnvelope.loop.end": 2,
+    "instruments.1.pitchPanSeparation": 4,
+    "instruments.1.randomPan": 2,
+    "instruments.1.pitchWheelDepth": 0,
+    "samples.0.vibrato.sweep": 255,
+    "profile.quirks.bits.1": 1,
+    "profile.quirks.bits.3": 1,
+    "profile.quirks.bits.8": 1,
+    "profile.quirks.bits.15": 0
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "it-openmpt-118",
+   "ids": "KF-11 KF-17",
+   "bytes": "eNrtlF1TUkEch/c5vHTCTDIyrMxjRVYWQdqbUYIFdYoDh84JEs0XlOwVysSuHPGa78FNH4bpm3jpTBe0aJNdkDd009SzszM7v/3vzu7MM3/dMI1YSdNt0Q6nF6EI5PBnfEq3TKoh93r1x27aMG2tQ6IdIr7Kh3xThAi4hKjIqRumrqesoG7rP7+hiu1Itap5fApiQfweV7PZFICCAycu3BxA5SAeujhEN4fpwcsRejmKj2P0cRw//ZzgJKcY4DSDaAxxhrOcI8B5hrnARS4xwmWuEOQqIcJcY5QxrnODm9ziNuPcIcJd7jFBlBiT3OcBcRI85BE6j3lCEoMUaUwyPMXC5hlZcjxnijzTzPCCWeaYZ4ECiyxR5CXLvOI1b3jLO95ToswHPrLCJ1apsMZnxF+AwyEtbOFVxZb3T93a3hRVmiLUlimF/Q7/N+UfQppi2elUPJiLZXeCKNHVcqnYvhrtV0W/aHvrddmfXO6dmt0gnK9sVPJh0ajXNmv1hmWbRjZnJZ1SeT/BhGXI1vsd1Dx9mA==",
+   "expect": {
+    "savedWith": "OpenMPT 1.18.03.00",
+    "profile.quirks.bits.0": 1,
+    "profile.quirks.bits.6": 1,
+    "profile.quirks.bits.13": 1,
+    "profile.quirks.bits.28": 1,
+    "profile.quirks.bits.31": 1,
+    "profile.quirks.bits.32": 0,
+    "instruments.0.randomVolume": 50,
+    "instruments.0.pitchPanSeparation": -4,
+    "instruments.0.pitchEnvelope.points.length": 3,
+    "samples.0.vibrato.sweep": 0,
+    "extras.length": 0
+   },
+   "issues": ["AMP7049"]
+  },
+  {
+   "name": "it-schism-2015",
+   "ids": "KF-11",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQKkiIMHEC2Q0GbLUNSCoUKAQOFAKGk0BHSAJd6ekbEBzi7+eqF+4YBnaZA4NDSX5eKlZ/MTAqCCDxVisg2IqMcDUQyjCqtL40ypDh/LLuxu5l5wG5KyuE",
+   "expect": {
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49],
+    "profile.name": "schism",
+    "profile.quirks.bits.7": 1,
+    "profile.quirks.bits.38": 0,
+    "profile.quirks.bits.104": 0,
+    "profile.quirks.bits.116": 1
+   }
+  },
+  {
+   "name": "it-sample-taken-out",
+   "ids": "KF-13",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQsjGJMHEC2Q0GbLUNSCoUKAQOFAKGk0BHSAJd6ekbEBzi7+eqF+4YBnaZA4NDSX5eKlZ/MTAqCCDxVisg2IqMcDUQyjCqtL40ypDh/LLuxu5l5wGHkStU",
+   "expect": {"samples.0.frames": 0}
+  },
+  {
+   "name": "it-by-cheesetracker",
+   "ids": "KF-11",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQijCJMPEC2Q0GbLUNSCoUKAQOFAKGk0BHSAJd6ekbEBwBBXqRkZEMDowOJfl5qVj9xcCoIIDEW62AYCsywtVAKMOo0vrSKEOG88u6G7uXnQcAMkstDg==",
+   "expect": {
+    "provenance.dialect": "CheeseTracker",
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49]
+   }
+  },
+  {
+   "name": "it-by-unmo3",
+   "ids": "KF-11",
+   "bytes": "eNrz9A3wdcxT8AxhwA4YwZiRQYRJhImTgYmhwYCttgFJXoFC4EAhYDgNdIQ0yJUMnr4BwSH+fq564Y5hYLc5MDqU5Oel4vCYggASb7UCgq3MiOx5IDCMKq0vjTJkOL+su7F72XkAv98rVw==",
+   "expect": {"provenance.dialect": "UNMO3", "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49]}
+  },
+  {
+   "name": "it-by-spc2it",
+   "ids": "KF-11",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQvr4lwsQJZDcYsNU2IKlQoBA4UAgYTgIdIQl0padvQHCIv5+rXrhjGNhlDowOJfl5qVj9xcCoIIDEW62AYCsywtVAKMOo0vrSKEOG88u6G7uXnQcAU9ItEg==",
+   "expect": {"provenance.dialect": "spc2it", "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49]}
+  },
+  {
+   "name": "it-by-rosetracker",
+   "ids": "KF-11",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQ/n8vwsQJZDcYsNU2IKlQoBA4UAgYTgIdIQl0padvQHCIv5+rXrhjGNhlDowOJfl5qVj9xcCoIIDEW62AYCsywtVAKMOo0vrSKEOG88u6G7uXnQcAfi4tOw==",
+   "expect": {
+    "provenance.dialect": "rosetracker",
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49]
+   }
+  },
+  {
+   "name": "it-by-berotracker",
+   "ids": "KF-11",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQMiSIMHEC2Q0GbLUNSCoUKAQOFAKGk0BHSALd5+kbEBzi7+eqF+4YBnaZA6NDSX5eKlZ/MTAqCCDxVisg2IqMcDUQyjCqtL40ypDh/LLuxu5l5wHioSut",
+   "expect": {
+    "provenance.dialect": "BeRoTracker",
+    "samples.0.data": [0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49]
+   }
+  },
+  {
+   "name": "it-cut-pattern",
+   "ids": "KS-04",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBjBNCODCJMIE4jdYMBW24CkQoFC4EAhYDgKdIQIwwmwYxr5bRgNWJqaGT0YGj8wNHKwMzM0AgAlmiML",
+   "expect": {"patterns.0.rows": 200},
+   "issues": ["AMP7042"]
+  },
+  {
+   "name": "it-cut-sample",
+   "ids": "KS-04",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQijCJMHEC2Q0GbLUNSCoUKAQOFAKGk0BHSAJd6ekbEBzi7+eqF+4YBnaZkaFGamZ6RglWjzFuEAB5D4h5gFgJooMBJOYCNIu1TY5JmYEVLNbIb8NowNLUzOjB0PiBoZGDnZmhkfV/UzPrvxMMjYx/mxmbGBgMo0rrS6MMGc4DADswNJU=",
+   "expect": {"samples.0.frames": 10, "samples.0.loop.end": 10},
+   "issues": ["AMP7044", "AMP7045"]
+  },
+  {
+   "name": "mptm-everything",
+   "ids": "KF-19",
+   "bytes": "eNrtVUFMHFUY/r+3w/AWt+3QggUFO2hbS1vW3WGrqGtZ2C50WlhWdgoVq7CFFdDdYVl2FE2MC/ZgAh6amOiRA2lC2kMP7c0Dpr1XExMvHm3iTRN7o3F8M7NLG6V66NH+My9v3nv//N///u97M6VCPthjqrpBO5mkgBhBXJf5F3yXmCmH5E/LD3moj2mxxzT6QSSxxYgO1RBZoumDKV1PpoO6oW8nyYmiZZH1ZQ7K0L+YbdsEgMEHCTWQUQsOP+rwFALYhd3YAwX12It9aEAjnsZ+NKEZz+BZtKAVz+EAVLThebyAgziEw3gRR9COoziG4+hAEC8hhDA0dCKCE3gZr6ALr+I1vI4o3sBJdCOGHvQijlNIoA/9OA0dZ3AWAxhEEkNI4U0MIw0D5zCCUZzHWxjD27iAd/AuxjGBDC5iElPI4j1MYwazeB8fIIc8TMyhgHkUsYASLHyIj0D/W/svpVx8opQnSqkqJW0MJRPB0Z4RdyKGWGnOzO7sDVV5aHRVffD8eY3Xy+Kj6tiyL+pUNTxmfWaNhenOlZWllSt30kZqMBgMxhn5aGQ0PSAR5BA0rUvKF0r5A5yE4lppf6CCJhaYEXemA2imqxUIKPlZM2vbYtUfN3q1SGTY0B2nvUQK2ulYhU60JOatTE7VbNsnxC8kRb7eWxt73F0y5zyUu4k2RePnjL6ussRCl1QWXudMuyaxzuvHWeRnzkXszl8Up9PuuaPQ/YNOF24D3zmDNtqqlks5Yy2UbNtJKOajgIe49g/UBhb+RqCuSS7auod2w0P7NuKi/f4IsGb6Yxusr5gVZSGHom4PimLijtn2I6BC66fc4L9y1+G8cLggHArCYdHPmLbEboJpJyQLjPZ1nBxMGeNDw3q/nuwZGNeNaIf4izobdH6i5DaRY41gMjXpUemn3ypcVChOefON2xVa7r4POop7tIytJUQdUshRlS0+VK6QxPubxKcypcxEjA+neoNrojpCRNcVOT40sKnw9Giy//sjIIloagmyaeXvusTUCrh0dj7eKkJK9bTiyZKYIyrZW6vq7adqBVvSc+a0emvDJwZ/2k4GpwuNTmRi1ozEzJzKcqucZb5qYsVrnJVuKGzhtvL3gPX0dTVgQ2KxVMzgQYAmlrskAqxyc0aazElUSAA38ePix580OAwYljlrTk8IHqbaZRb+Ul5lWnOtUufWtL22je2u7Er3f8fqcplStugPBDbEwfgLwKYpBw==",
+   "expect": {
+    "profile.format": 4,
+    "profile.name": "openmpt",
+    "channels.length": 3,
+    "tunings.length": 3,
+    "tunings.0.name": "Equal 2",
+    "tunings.0.kind": 2,
+    "tunings.0.groupSize": 2,
+    "tunings.0.groupRatio": 2,
+    "tunings.0.fineSteps": 15,
+    "tunings.0.noteNames.1.name": "Bé",
+    "tunings.0.ratios": [1, 1.5],
+    "tunings.1.kind": 1,
+    "tunings.1.ratios": [1, 1.25, 1.5],
+    "tunings.2.kind": 0,
+    "tunings.2.firstNote": -1,
+    "tunings.2.ratios": [0.5, 1, 2, 3],
+    "instruments.0.tuning": 2,
+    "instruments.1.tuning": null,
+    "sequences.length": 2,
+    "sequences.0.name": "Song é",
+    "sequences.0.orders": [0, 65534, 0],
+    "sequences.0.restart": 2,
+    "sequences.0.tempo": 1405000,
+    "sequences.0.speed": 4,
+    "sequences.1.name": "Extra",
+    "sequences.1.speed": 6,
+    "patterns.0.rowsPerBeat": 8,
+    "patterns.0.rowsPerMeasure": 32,
+    "patterns.0.color": 16744448,
+    "patterns.0.swing": [19173961, 14380471, 16777216, 16777216, 16777216, 16777216, 16777216, 16777216],
+    "patterns.0.cells": [
+     [0, 0, 0, 0, 0, 0], [253, 1, 0, 42, 0, 500], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [252, 1, 0, 42, 0, 500],
+     [0, 0, 0, 0, 0, 0]
+    ],
+    "extras.0.id": "current sequence",
+    "extras.1.id": "later",
+    "extras.1.place": 3
+   },
+   "issues": ["AMP7053"]
+  },
+  {
+   "name": "mptm-tuning-ends",
+   "ids": "KF-19",
+   "bytes": "eNrtlEtPE1EYhs8zDGVQ0IpF8UpVUPEy9qaiohQqyCg36UARUQGpUKWlaqtsjPWyMGHFThMXLAjR+AdYsnRj0P/gUncmLjQZz7RWiWl0wVLek5Nvznc573vOfDOpZFxvSrgNUxSC6kQoAjlmtGdaufRkPI4HmWUZ7hUiuEKID1LEN0WI2mIh0nIaHd2G0RnWDdP4JVIToiEjVc9oiGHxF1iWJQCFIlSKcVCCRilrWEsZ5axjPU42UMFGXFSyic1UsYWtbGM7O9hJNW52sZs91FDLXvaxnzoOcJBDHEbnCB68+PAT4CjHOE49JzjJKRo4zRkaCdJEMyHO0kIr52jD4DwXaKeDTrro5iI9hDHppY8I/VxigMsMcoWrXGOIYUa4zihRbjDGODFucosJ4iSYJMlt7nCXFGnucR/x3+JfnTKy2imrnZLvlLDZ1dmiR5r6so4gwdRkIlo4G7dz2eqN+/fzk+Kcdcifqo3HRQ32rXoH0g/TA16xND/9aHp+KWx2d+i6HlJEkeiLhNtVgcODz1evxpOpeLUmZMeVCkv9ySYDihmy3WVUCn/e7YzHElHLktHSkNnsCwR6TMNOqhDCSZ0oIZ/XFhsbtyy5p2DKPppifwSZRiFm5VSF1mu21mdUxfPUpXifa4pvVlX8cy5NbudfcNrG91azjed9jW28X7KrwHetMHWt+Jq/J1dkfHJCauQP2kUrs4y2SvG+lLRzapbyVY5yIUe5mKP8mKP8pGWr+mXVoBSblFVTn1F8UeUdLjtiphOxxNiQjI++UF/Ll/ED1d7FPw==",
+   "expect": {
+    "tunings.length": 2,
+    "tunings.0.kind": 0,
+    "tunings.0.firstNote": 0,
+    "tunings.0.ratios": [1, 1.25, 2, 2.5],
+    "tunings.0.noteNames.length": 2,
+    "tunings.0.noteNames.1.index": 3,
+    "tunings.1.kind": 1,
+    "tunings.1.firstNote": -64,
+    "tunings.1.ratios": [1, 1.25]
+   }
+  },
+  {
+   "name": "mptm-old",
+   "ids": "KF-19",
+   "bytes": "eNrtlEtPE1EUgM83tGVEgYq8BIQBRBShthWxQJWW9ygthRlbraJQwAfaUqXFhSFW3Ziw4ie4YeOPIfweF3XKswuCC5by3dyce09OTk5uvtxMOukKpjTdlJOwORFFsNaW+lMttzI5t2MjV1ShnZHAGZFda4g/ikiHXSRrbT0U0fWw4dJN/WhIVcSfs6beUpEFOYV8Pi+AQgk27DgoReUCZVzkEuVUUImTy1RxhWpqqKWOeq7SQCNNXKOZFjRaaaOd63Rwg05ucosubtNNDy7u4MaDl7v0co8+7uOjnwEG8fOAhwwRIMgwI4wyxjgTTKLziMdMESLMNBFmmMXA5AlRYjzlGXGe84I5XvKKeRZIsMgSy7zmDW95xwrv+UCSFKuk+cgn1siQZZ3PyH/Lv0xJnJtybsqhKYY5HR5zxYLRvUSAQGY1tXxyNZqz6PZbOz7/sO9Hh/WpFvhe4i+8qiee/ZqNe2Rne/Pb5vaOYUZC0ZgxZROHUofX67Ml05lkiyoF0+TLQS9lT0LFO1//y+r6F2bwggw=",
+   "expect": {
+    "profile.name": "openmpt-legacy",
+    "savedWith": "OpenMPT 1.17.02.06",
+    "profile.quirks.bits.6": 1,
+    "profile.quirks.bits.10": 0,
+    "sequences.0.orders": [0, 65535],
+    "tunings.length": 0
+   }
+  },
+  {
+   "name": "mptm-damaged",
+   "ids": "KS-04",
+   "bytes": "eNrtlNtOU1EQhufriY2KFgQRAd0gJzls2oqKWLSVg26gpbA3LZSDAqJyaCnQgjfGAjckXPESJMaHIT4PF3WD4XBB8IJL+VYms2YymfxZ+bPSqYQWTKq6KRfhcCM2wTp7yo5SYHWyHtf37LkJ9YoEroj8tkQc2kRqnSIZK/RQRNfDhqab+qlIRcSftVTvKci0XEIulxPAhh0HTlzkoZDPDW5yiwJucwc3hRRxl2JKuEcp9ynjAeVUUMlDHqFSRTWPqaGWOupp4AmNNNFMCxqtePDi4yltPOM5L2jnJR28wk8nr3lDgCBv6aKbHnp5x3t0+uhngBBhBokwxDAGJiNEiTHKGHHGmWCSKT7wkWlmmOUTc3zmC1+ZZ4FFlkiQZJkUK6yyRpoM62wg/y3/csrMtVOunXLiFMMcDPdosWD0uBEgkF5Ozl08jeo+V/1Sz+7bzr/ZZX2qR2zZ/Uev6o1nfmTiXjnY393c3T8wzEhI07Qum9glGjMGHILLg8/X7kik0t9Eflpb/gBak3+w",
+   "expect": {"channels.length": 3},
+   "issues": ["AMP7044"]
+  }
+ ],
+ "refused": [
+  {
+   "name": "random-bytes",
+   "ids": "KF-04",
+   "bytes": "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",
+   "code": "AMP7040"
+  },
+  {
+   "name": "a-text",
+   "ids": "KF-04",
+   "bytes": "eNrty8EJgEAMRNFWpgCxhy0lQtwshA3oiO27ZXiY2z/815BO+gU76iFmMcbsMMIyNzBW9fIbNXHW2vDGSN/RBAUFBQUFBQX/DT8E+Bdu",
+   "code": "AMP7040"
+  },
+  {
+   "name": "a-jpeg",
+   "ids": "KF-04",
+   "bytes": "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",
+   "code": "AMP7040"
+  },
+  {"name": "empty", "ids": "KF-04", "bytes": "eNoDAAAAAAE=", "code": "AMP7040"},
+  {"name": "midi", "ids": "KF-04", "bytes": "eNrzDclIYWBgYGNgBMIEABJGAdY=", "code": "AMP7040", "says": "MIDI"}
+ ]
+}

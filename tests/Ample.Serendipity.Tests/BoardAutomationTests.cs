@@ -44,6 +44,51 @@ public sealed class BoardAutomationTests
     });
 
     [Fact]
+    public void A_card_with_errors_says_the_count_in_its_status_and_the_messages_in_its_help() => OnSta(() =>
+    {
+        AmpleDocument doc = Parser.Parse(
+            "composition \"t\" { ample 1 tempo 100 master-seed 1 }\n\nreverb a {\n  mix 25\n}\n\nreverb b {\n  mix 30\n}\n", Spec, new ParseOptions { RequireProjectLine = false });
+        int bodyOfB = doc.Blocks.Single(x => x.Name == "b").Line + 2;
+        Diagnostic[] said =
+        [
+            new("AMP1126", Severity.Error, bodyOfB, 1, 2, "too many osc sections", string.Empty, null, null),
+            new("AMP5501", Severity.Error, bodyOfB, 1, 2, "file not found", string.Empty, null, null),
+        ];
+        BlockGraphView board = new();
+        board.Show(BlockGraph.From(doc, Spec).WithBadges(doc.Blocks, said));
+        AutomationPeer peer = UIElementAutomationPeer.CreatePeerForElement(board);
+        AutomationPeer b = (peer.GetChildren() ?? []).Single(c => c.GetName() == "b");
+        AutomationPeer a = (peer.GetChildren() ?? []).Single(c => c.GetName() == "a");
+        Assert.Equal("2 errors", b.GetItemStatus());
+        Assert.Equal("2 errors\nAMP1126: too many osc sections\nAMP5501: file not found", b.GetHelpText());
+        Assert.DoesNotContain("error", a.GetItemStatus(), StringComparison.Ordinal);
+        ((ISelectionItemProvider)b.GetPattern(PatternInterface.SelectionItem)!).Select();
+        Assert.Equal("chosen; 2 errors", b.GetItemStatus());
+    });
+
+    [Fact]
+    public void A_closed_group_card_says_the_summed_counts_in_its_status_and_the_hint_in_its_help() => OnSta(() =>
+    {
+        string song = "composition \"t\" { ample 1 tempo 100 master-seed 1 }\n\nreverb s {\n  mix 25\n}\n\nreverb hook {\n  mix 30\n}\n\n"
+            + "master m {\n  from s.audio -> audio\n  from hook.audio -> audio\n}\n";
+        AmpleDocument doc = Parser.Parse(song, Spec, new ParseOptions { RequireProjectLine = false });
+        int Body(string block) => doc.Blocks.Single(x => x.Name == block).Line + 2;
+        Diagnostic[] said =
+        [
+            new("AMP1126", Severity.Error, Body("s"), 1, 2, "too many osc sections", string.Empty, null, null),
+            new("AMP5501", Severity.Error, Body("hook"), 1, 2, "file not found", string.Empty, null, null),
+        ];
+        BlockGraph graph = BlockGraph.From(doc, Spec).WithBadges(doc.Blocks, said);
+        BlockGraphView board = new();
+        board.Show(BlockGroups.Shown(graph, [new BoardGroup("g1", "Lead", ["s", "hook"])], null));
+        AutomationPeer peer = UIElementAutomationPeer.CreatePeerForElement(board);
+        AutomationPeer group = (peer.GetChildren() ?? []).Single(c => c.GetName() == "g1");
+        Assert.Equal("2 errors", group.GetItemStatus());
+        Assert.Equal("2 errors\ns: 1 error\nhook: 1 error\nAMP1126: too many osc sections\nAMP5501: file not found", group.GetHelpText());
+        Assert.Equal(string.Empty, (peer.GetChildren() ?? []).Single(c => c.GetName() == "m").GetItemStatus());
+    });
+
+    [Fact]
     public void Choosing_a_card_chooses_the_block_and_says_it_in_the_item_status() => OnSta(() =>
     {
         BlockGraphView board = new();

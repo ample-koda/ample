@@ -47,7 +47,7 @@ test('the hover of a helper shows types, the doc comment, the notes and the docu
   assert.match(helper, /- `Notes source` — the notes to copy\n/);
   assert.match(helper, /\*\*Returns\*\* `Notes\|Int` the copy/);
   const shift = hoverText('shift', '(1bar)', ctx);
-  assert.match(shift, /shift\(Duration by\) -> Notes/);
+  assert.match(shift, /shift\(Duration by, Choice of\) -> Notes/);
   assert.match(shift, /- `Duration by` — How far to move the notes in time/);
   assert.match(shift, /Built in\./);
   assert.match(hoverText('Round', '(2.5)', ctx), /Round\(Number number\) -> Int/);

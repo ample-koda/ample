@@ -1,12 +1,22 @@
 import { clamp, denormalize, formatValue, knobDragValue, normalize, snap } from '../../lib/studio-math.js';
 import { el } from '../ui.js';
 import { attachLearn } from '../midi-learn.js';
+import { openControlMenu } from '../control-menu.js';
+import { curveHeld, curveValue, heldValue, knobCancelled, knobHeld, knobMoved } from '../knob-tape.js';
+import { behaviour } from '../workflow.js';
 
 const ns = 'http://www.w3.org/2000/svg';
 let knobId = 0;
+// when the wheel turned somewhere else than on a knob: that is a scroll, also when a knob ends up under the mouse. The time of the turn itself counts, not the moment a busy page gets to it
+let scrolledAt = -1000;
+const scrolling = (event) => event.timeStamp - scrolledAt < 300;
+addEventListener('wheel', (event) => {
+  if (!event.target.closest?.('.studio-dialog .studio-knob') || scrolling(event)) scrolledAt = event.timeStamp;
+}, { capture: true, passive: true });
 
 export function knob(options) {
-  let value = clamp(Number(options.value), options.min, options.max);
+  // a recording holds a knob back and a turned curve keeps its value: a knob that is drawn again meanwhile stands where it was left, not where the song still has it
+  let value = clamp(Number(heldValue(options.learn) ?? curveValue(options.learn) ?? options.value), options.min, options.max);
   let startValue = value;
   let dragPosition = 0;
   let startX = 0;
@@ -59,8 +69,11 @@ export function knob(options) {
     value = snap(clamp(next, options.min, options.max), options.step || 0, options.min, options.max);
     draw();
     if (options.onPreview) options.onPreview(value);
+    knobMoved(options.learn, value);   // a take that is recorded keeps the movement
   };
-  const commit = () => { if (options.onCommit && !options.disabled) options.onCommit(value); };
+  const takeBack = () => { preview(startValue); knobCancelled(options.learn); };   // Esc: the old value is heard again and the movement does not count
+  // typed: a number somebody typed takes the place of a curve; a knob that is turned there is heard and not written
+  const commit = (typed = false) => { if (options.onCommit && !options.disabled && !knobHeld(options.learn, value) && (typed || !curveHeld(options.learn, value))) options.onCommit(value); };
   // the drag ends on the window too: a knob that is drawn again while it is dragged (a card of a block that redraws itself) loses its pointer events, and without this the hidden cursor stays hidden
   const end = () => { window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); window.removeEventListener('blur', end); if (!active) return; const gone = !svg.isConnected; clearDrag(); if (gone && value !== startValue) commit(); };
   const clearDrag = () => { if (!active) return; bubble?.remove(); bubble = null; active = false; document.body.classList.remove('studio-dragging'); };
@@ -81,11 +94,11 @@ export function knob(options) {
     preview(denormalize(dragPosition, options.min, options.max, options.scale));
   };
   svg.onpointerup = () => { if (!active) return; clearDrag(); if (value !== startValue) commit(); };   // a click that moved nothing writes nothing (it would redraw the knob under a double click)
-  svg.onpointercancel = () => { if (!active) return; preview(startValue); clearDrag(); };
+  svg.onpointercancel = () => { if (!active) return; takeBack(); clearDrag(); };
   svg.onlostpointercapture = () => clearDrag();
   svg.onkeydown = (event) => {
     if (options.disabled) return;
-    if (event.key === 'Escape' && active) { preview(startValue); clearDrag(); event.preventDefault(); return; }
+    if (event.key === 'Escape' && active) { takeBack(); clearDrag(); event.preventDefault(); return; }
     const amount = event.shiftKey ? .001 : .01;
     // a knob that moves in whole steps (bits, hold, milliseconds) must move by at least one step per key press, or a small range would swallow the key
     const move = (sign) => { const target = denormalize(normalize(value, options.min, options.max, options.scale) + sign * amount, options.min, options.max, options.scale); return options.step && Math.abs(target - value) < options.step ? value + sign * options.step : target; };
@@ -98,16 +111,29 @@ export function knob(options) {
     else return;
     event.preventDefault(); commit();
   };
-  // the wheel moves a knob only once it has the focus: passing over it with the wheel scrolls the panel and changes nothing
-  svg.onwheel = (event) => {
-    if (options.disabled || document.activeElement !== svg) return;
-    event.preventDefault();
-    const up = event.deltaY < 0;
-    const delta = (options.step || (options.max - options.min) / 100) * (up ? 1 : -1);
-    const along = normalize(value, options.min, options.max, options.scale) + (up ? 0.01 : -0.01);
-    preview(options.scale === 'log' ? denormalize(along, options.min, options.max, options.scale) : value + delta);
-    commit();
+  // the wheel moves a knob only once it has the focus: passing over it with the wheel scrolls the panel and changes nothing. In the window of an instrument or an effect the
+  // person can choose that the mouse over the knob is enough (knob.wheel); a scroll that ends up on a knob stays a scroll until the wheel has rested 300 ms. A turn is one write, after 400 ms
+  const hovers = () => Boolean(root.closest('.studio-dialog')) && behaviour('knob.wheel') === 'hover';
+  let wheelTimer = 0, wheelFrom = null;
+  const endWheel = () => { clearTimeout(wheelTimer); wheelTimer = 0; wheelBubble(false); const from = wheelFrom; wheelFrom = null; if (from !== null && value !== from) commit(); };
+  const wheelBubble = (on) => {
+    if (on && !bubble) { bubble = el('span', { className: 'studio-knob-bubble', role: 'status', textContent: readout.textContent }); root.append(bubble); }
+    else if (!on && !active) { bubble?.remove(); bubble = null; }
   };
+  svg.addEventListener('wheel', (event) => {
+    const focused = document.activeElement === svg;
+    if (options.disabled || active || (!focused && (!hovers() || scrolling(event)))) return;
+    event.preventDefault(); event.stopPropagation();
+    if (wheelFrom === null) wheelFrom = value;
+    const up = event.deltaY < 0, part = event.shiftKey ? 0.1 : 1, step = options.step || (options.max - options.min) / 100;
+    const along = normalize(value, options.min, options.max, options.scale) + (up ? 0.01 : -0.01) * part;
+    const target = options.scale === 'log' ? denormalize(along, options.min, options.max, options.scale) : value + step * part * (up ? 1 : -1);
+    preview(options.step && Math.abs(target - value) < options.step ? value + options.step * (up ? 1 : -1) : target);   // a knob in whole steps moves at least one
+    wheelBubble(true);
+    clearTimeout(wheelTimer); wheelTimer = setTimeout(endWheel, 400);
+  }, { passive: false });
+  svg.addEventListener('blur', () => { if (wheelTimer) endWheel(); });
+
   // a double click opens a small field to type the value yourself (Enter applies, Esc cancels); Alt+click gives the default value back
   svg.ondblclick = (event) => { event.stopPropagation(); if (options.disabled) return; enterValue(); };
   // typing a value: a small numeric field in place of the readout (Enter on the knob or a right-click); Enter applies, Esc or leaving cancels
@@ -127,18 +153,34 @@ export function knob(options) {
       }
 
       input.replaceWith(readout);
-      if (apply) { preview(Number(text)); commit(); }
+      if (apply) { startValue = value; preview(Number(text)); commit(true); }
       svg.focus({ preventScroll: true });
     };
     input.onkeydown = (event) => { event.stopPropagation(); if (event.key === 'Enter') { event.preventDefault(); finish(true); } else if (event.key === 'Escape') { event.preventDefault(); finish(false); } };
     input.onblur = () => finish(false);
     readout.replaceWith(input); input.focus(); input.select();
   };
-  svg.oncontextmenu = (event) => { event.preventDefault(); if (event.shiftKey && options.learn) return; enterValue(); };   // shift + right-click is the MIDI-learn gesture (midi-learn.js)
+  // the menu of the knob: automation, type a value, reset, learn, copy and paste (control-menu.js); a knob without a block has the lines that make sense for it. Shift + right-click is the
+  // MIDI-learn gesture (midi-learn.js)
+  const menuAt = (x, y) => openControlMenu(x, y, {
+    label: options.menuLabel || options.label, unit: options.unit || '', target: options.menuTarget ?? options.learn ?? null, noCurve: options.noCurve,
+      block: options.block ?? options.learn?.block, element: root, disabled: Boolean(options.disabled),
+    text: () => readout.textContent, value: () => value, type: enterValue, defaultValue: Number.isFinite(options.defaultValue) ? options.defaultValue : null,
+    set: (next) => { startValue = value; preview(Number(next)); commit(true); },
+  });
+  svg.oncontextmenu = (event) => {
+    event.preventDefault(); event.stopPropagation();
+    if (event.shiftKey && options.learn) return;
+    const box = svg.getBoundingClientRect(), byKey = event.button !== 2 && event.clientX === 0;
+    menuAt(byKey ? box.left + box.width / 2 : event.clientX, byKey ? box.bottom : event.clientY);
+  };
+  svg.addEventListener('keydown', (event) => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault();
+    const box = svg.getBoundingClientRect(); menuAt(box.left + box.width / 2, box.bottom); } });
   if (options.learn && !options.disabled) {
     attachLearn(root, svg, options.learn, {
       // a controller moves the knob like a drag: heard at once, one write when the burst of messages has ended (400 ms)
       move: (norm) => { dragPosition = norm; preview(denormalize(norm, options.min, options.max, options.scale)); },
+      at: () => normalize(value, options.min, options.max, options.scale),   // where the knob is, for a controller that takes it over
       commit: () => { if (value !== startValue) { startValue = value; commit(); } },
       isConnected: () => svg.isConnected,
     });

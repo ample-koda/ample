@@ -29,6 +29,7 @@ public sealed class LiteBuildTailTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_answer_comes_before_a_slow_copy_into_the_cache_and_the_cache_is_filled_afterwards()
     {
         string song = Song(4, 1);
@@ -64,6 +65,7 @@ public sealed class LiteBuildTailTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_builds_at_once_both_answer_and_leave_a_cache_that_holds_both()
     {
         List<string> lines = [];
@@ -87,6 +89,7 @@ public sealed class LiteBuildTailTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_build_that_starts_while_a_copy_runs_reads_the_cache_between_two_takes()
     {
         string song = Song(8, 3);
@@ -165,6 +168,7 @@ public sealed class LiteBuildTailTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_worker_that_hangs_after_its_answer_is_stopped_at_the_tail_limit_and_its_folder_is_gone()
     {
         string work = Path.Combine(home, "job-hangs");
@@ -180,6 +184,7 @@ public sealed class LiteBuildTailTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task At_most_four_workers_go_on_after_their_answer()
     {
         LiteIsolation isolation = new("unused", "unused", TimeSpan.FromSeconds(2));
@@ -209,6 +214,7 @@ public sealed class LiteBuildTailTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Builds_in_this_process_hold_at_most_the_cap_of_workspaces_after_their_answers()
     {
         // review P2-6: a slow copy (300 ms a take) and 9 builds one after another held up to 7 workspaces before the cap reached this path

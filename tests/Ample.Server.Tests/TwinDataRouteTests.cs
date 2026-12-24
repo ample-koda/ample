@@ -40,6 +40,7 @@ public sealed class TwinDataRouteTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_routes_send_the_files_and_ignore_any_path_in_the_query()
     {
         string folder = Path.Combine(Path.GetTempPath(), "ample-twin-data-" + Guid.NewGuid().ToString("N"));

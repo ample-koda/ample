@@ -1,0 +1,3080 @@
+{
+ "about": "The pattern grid (TrackerGridModel, grid-model.mjs) and its actions, clipboard and layout. Columns are 0 note to 4 parameter; \"range\" is what a command works on. Read by TrackerEditorCorpusTests.cs and tracker-ui.test.mjs.",
+ "texts": {
+  "grid": [
+   "tracker 1",
+   "title \"Grid\"",
+   "format it",
+   "speed 6  tempo 125",
+   "channel 1 \"a\"",
+   "channel 2 \"b\"",
+   "channel 3 \"c\"",
+   "channel 4 \"d\"",
+   "channel 5 \"e\"",
+   "channel 6 \"f\"",
+   "pattern 0 rows 16 {",
+   "   0  1 C-5 01 v64 G04 | 3 E-5 02",
+   "   4  1 D-5 01",
+   "   8  1 === | 2 F-4 12 p20",
+   "}",
+   "pattern 1 rows 8 {",
+   "   0  1 G-5 03",
+   "}",
+   "pattern 2 rows 4 {",
+   "}",
+   "sequence 1 \"Main\" { 0 1 + 2 }"
+  ],
+  "plain": [
+   "tracker 1",
+   "title \"Grid\"",
+   "format it",
+   "speed 6  tempo 125",
+   "channel 1 \"a\"",
+   "channel 2 \"b\"",
+   "channel 3 \"c\"",
+   "channel 4 \"d\"",
+   "channel 5 \"e\"",
+   "channel 6 \"f\"",
+   "pattern 0 rows 16 {",
+   "   0  1 C-5 01 | 3 E-5 02",
+   "   4  1 D-5 01",
+   "}",
+   "sequence 1 \"Main\" { 0 }"
+  ],
+  "full": [
+   "tracker 1",
+   "title \"Grid\"",
+   "format it",
+   "speed 6  tempo 125",
+   "channel 1 \"a\"",
+   "pattern 0 rows 4 {",
+   "   0  1 C-5 26 a09",
+   "}",
+   "sequence 1 \"Main\" { 0 }"
+  ]
+ },
+ "cases": [
+  {
+   "name": "U-02 down at the last row stays",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 15
+   },
+   "do": [
+    [
+     "move",
+     0,
+     1,
+     "row"
+    ]
+   ],
+   "expect": {
+    "row": 15,
+    "order": 0
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 down at the last row goes to the next order when the setting says so",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 15,
+    "wrapOrders": true
+   },
+   "do": [
+    [
+     "move",
+     0,
+     1,
+     "row"
+    ]
+   ],
+   "expect": {
+    "order": 1,
+    "pattern": 1,
+    "row": 0
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 over a skip mark",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "order": 1,
+    "pattern": 1,
+    "row": 7,
+    "wrapOrders": true
+   },
+   "do": [
+    [
+     "move",
+     0,
+     1,
+     "row"
+    ]
+   ],
+   "expect": {
+    "order": 3,
+    "pattern": 2,
+    "row": 0
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 up goes to the end of the order before",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "order": 1,
+    "pattern": 1,
+    "row": 0,
+    "wrapOrders": true
+   },
+   "do": [
+    [
+     "move",
+     0,
+     -1,
+     "row"
+    ]
+   ],
+   "expect": {
+    "order": 0,
+    "pattern": 0,
+    "row": 15
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 up at the start of the song stays",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "wrapOrders": true
+   },
+   "do": [
+    [
+     "move",
+     0,
+     -1,
+     "row"
+    ]
+   ],
+   "expect": {
+    "order": 0,
+    "row": 0
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 sixteen rows down stop at the end",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 3
+   },
+   "do": [
+    [
+     "move",
+     0,
+     1,
+     "page"
+    ]
+   ],
+   "expect": {
+    "row": 15
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 sixteen rows down keep their place in the next pattern",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 3,
+    "wrapOrders": true
+   },
+   "do": [
+    [
+     "move",
+     0,
+     1,
+     "page"
+    ]
+   ],
+   "expect": {
+    "order": 1,
+    "pattern": 1,
+    "row": 3
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 sixteen rows up keep their place",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "order": 1,
+    "pattern": 1,
+    "row": 3,
+    "wrapOrders": true
+   },
+   "do": [
+    [
+     "move",
+     0,
+     -1,
+     "page"
+    ]
+   ],
+   "expect": {
+    "order": 0,
+    "pattern": 0,
+    "row": 3
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 left at the first column stays",
+   "text": "grid",
+   "format": "it",
+   "start": {},
+   "do": [
+    [
+     "move",
+     -1,
+     0,
+     "column"
+    ]
+   ],
+   "expect": {
+    "channel": 1,
+    "column": 0
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 right goes to the next channel",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "column": 4
+   },
+   "do": [
+    [
+     "move",
+     1,
+     0,
+     "column"
+    ]
+   ],
+   "expect": {
+    "channel": 2,
+    "column": 0
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 right at the last column stays",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "channel": 6,
+    "column": 4
+   },
+   "do": [
+    [
+     "move",
+     1,
+     0,
+     "column"
+    ]
+   ],
+   "expect": {
+    "channel": 6,
+    "column": 4
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 the next channel keeps the column",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "channel": 2,
+    "column": 2
+   },
+   "do": [
+    [
+     "move",
+     1,
+     0,
+     "channel"
+    ]
+   ],
+   "expect": {
+    "channel": 3,
+    "column": 2
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 no channel after the last",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "channel": 6
+   },
+   "do": [
+    [
+     "move",
+     1,
+     0,
+     "channel"
+    ]
+   ],
+   "expect": {
+    "channel": 6
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 first and last row",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 5
+   },
+   "do": [
+    [
+     "move",
+     0,
+     1,
+     "edge"
+    ]
+   ],
+   "expect": {
+    "row": 15
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 the next order passes a mark, and a short pattern takes its last row",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "order": 0,
+    "row": 10
+   },
+   "do": [
+    [
+     "move",
+     1,
+     0,
+     "order"
+    ]
+   ],
+   "expect": {
+    "order": 1,
+    "pattern": 1,
+    "row": 7
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 the last order has no next",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "order": 3,
+    "pattern": 2
+   },
+   "do": [
+    [
+     "move",
+     1,
+     0,
+     "order"
+    ]
+   ],
+   "expect": {
+    "order": 3,
+    "pattern": 2
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 what is shown moves no more than needed",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 7,
+    "rowsShown": 8,
+    "channelsShown": 2
+   },
+   "do": [
+    [
+     "move",
+     0,
+     1,
+     "row"
+    ],
+    [
+     "move",
+     1,
+     0,
+     "channel"
+    ],
+    [
+     "move",
+     1,
+     0,
+     "channel"
+    ]
+   ],
+   "expect": {
+    "row": 8,
+    "firstRow": 1,
+    "channel": 3,
+    "firstChannel": 1
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 the row that plays is in the middle",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "rowsShown": 8
+   },
+   "do": [
+    [
+     "follow",
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 9,
+      "speed": 6
+     }
+    ]
+   ],
+   "expect": {
+    "row": 9,
+    "firstRow": 5
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-02 without follow the cursor stays",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2,
+    "follow": false
+   },
+   "do": [
+    [
+     "follow",
+     {
+      "order": 1,
+      "pattern": 1,
+      "row": 4,
+      "speed": 6
+     }
+    ]
+   ],
+   "expect": {
+    "order": 0,
+    "row": 2
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-03 the lowest note",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2,
+    "octave": 0,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     0
+    ]
+   ],
+   "expect": {
+    "row": 3
+   },
+   "command": {
+    "op": "type-note",
+    "pattern": 0,
+    "row": 2,
+    "channel": 1,
+    "note": "C-0",
+    "instrument": 1,
+    "jump": 1
+   },
+   "status": "",
+   "notes": [
+    1
+   ]
+  },
+  {
+   "name": "U-03 the highest note",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2,
+    "octave": 9,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     11
+    ]
+   ],
+   "expect": {
+    "row": 3
+   },
+   "command": {
+    "op": "type-note",
+    "pattern": 0,
+    "row": 2,
+    "channel": 1,
+    "note": "B-9",
+    "instrument": 1,
+    "jump": 1
+   },
+   "status": "",
+   "notes": [
+    120
+   ]
+  },
+  {
+   "name": "U-03 above the highest note",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2,
+    "octave": 9,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     12
+    ]
+   ],
+   "expect": {
+    "row": 2
+   },
+   "command": null,
+   "status": "There is no note above B-9."
+  },
+  {
+   "name": "U-03 outside the notes of the file",
+   "text": "plain",
+   "format": "xm",
+   "start": {
+    "row": 2,
+    "octave": 0,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     0
+    ]
+   ],
+   "expect": {
+    "row": 3
+   },
+   "command": {
+    "op": "type-note",
+    "pattern": 0,
+    "row": 2,
+    "channel": 1,
+    "note": "C-0",
+    "instrument": 1,
+    "jump": 1
+   },
+   "status": "It plays, but a XM file has only C-1 to B-8."
+  },
+  {
+   "name": "U-03 a MIDI key brings its velocity",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     0,
+     64
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "type-note",
+    "pattern": 0,
+    "row": 2,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": 1,
+    "volume": "v32",
+    "jump": 1
+   },
+   "status": ""
+  },
+  {
+   "name": "U-03 with record off a key only sounds",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2
+   },
+   "do": [
+    [
+     "key",
+     4
+    ]
+   ],
+   "expect": {
+    "row": 2
+   },
+   "command": null,
+   "status": "",
+   "notes": [
+    53
+   ]
+  },
+  {
+   "name": "U-04 edit step 0",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "editStep": 0,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     0
+    ]
+   ],
+   "expect": {
+    "row": 0
+   },
+   "command": {
+    "op": "type-note",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": 1,
+    "jump": 0
+   },
+   "status": ""
+  },
+  {
+   "name": "U-04 edit step 1",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "editStep": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     0
+    ]
+   ],
+   "expect": {
+    "row": 1
+   },
+   "command": {
+    "op": "type-note",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": 1,
+    "jump": 1
+   },
+   "status": ""
+  },
+  {
+   "name": "U-04 edit step 4",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "editStep": 4,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     0
+    ]
+   ],
+   "expect": {
+    "row": 4
+   },
+   "command": {
+    "op": "type-note",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": 1,
+    "jump": 4
+   },
+   "status": ""
+  },
+  {
+   "name": "U-04 edit step 64",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "editStep": 64,
+    "record": true
+   },
+   "do": [
+    [
+     "key",
+     0
+    ]
+   ],
+   "expect": {
+    "row": 15
+   },
+   "command": {
+    "op": "type-note",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": 1,
+    "jump": 64
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 the first digit of an instrument",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 4,
+    "column": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "2"
+    ]
+   ],
+   "expect": {
+    "row": 4,
+    "nibble": 1,
+    "instrument": 2
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 4,
+    "channel": 1,
+    "instrument": "02"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 the next digit moves the first",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 8,
+    "channel": 2,
+    "column": 1,
+    "nibble": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "9"
+    ]
+   ],
+   "expect": {
+    "nibble": 2,
+    "instrument": 129
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 8,
+    "channel": 2,
+    "instrument": "129"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 above 255",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 8,
+    "channel": 2,
+    "column": 1,
+    "nibble": 2,
+    "instrument": 7,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "x"
+    ]
+   ],
+   "expect": {
+    "nibble": 2,
+    "instrument": 7
+   },
+   "command": null,
+   "status": "The instrument column takes digits."
+  },
+  {
+   "name": "U-05 a volume begins with v",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 4,
+    "column": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "3"
+    ]
+   ],
+   "expect": {
+    "nibble": 1
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 4,
+    "channel": 1,
+    "volume": "v03"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 a volume letter keeps the number",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "p"
+    ]
+   ],
+   "expect": {
+    "nibble": 0
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "volume": "p64"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 a volume letter with a smaller range",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "a"
+    ]
+   ],
+   "expect": {
+    "nibble": 0
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "volume": "a09"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 an effect letter keeps the parameter",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 3,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "h"
+    ]
+   ],
+   "expect": {
+    "column": 4,
+    "nibble": 0
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "effect": "H04"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 the high digit of a parameter",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 4,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "7"
+    ]
+   ],
+   "expect": {
+    "row": 0,
+    "nibble": 1
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "effect": "G74"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 the low digit, and the step",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 4,
+    "nibble": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "f"
+    ]
+   ],
+   "expect": {
+    "row": 1,
+    "nibble": 0
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "effect": "G0F"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 a parameter without a letter is an arpeggio in a MOD",
+   "text": "plain",
+   "format": "mod",
+   "start": {
+    "row": 4,
+    "column": 4,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "3"
+    ]
+   ],
+   "expect": {
+    "nibble": 1
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 4,
+    "channel": 1,
+    "effect": "030"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 no hex digit",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 4,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "x"
+    ]
+   ],
+   "expect": {
+    "nibble": 0
+   },
+   "command": null,
+   "status": "The parameter takes the digits 0 to 9 and A to F."
+  },
+  {
+   "name": "U-05 a full stop empties the column",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "."
+    ]
+   ],
+   "expect": {
+    "row": 1
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "volume": ""
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 record off",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 2
+   },
+   "do": [
+    [
+     "type",
+     "3"
+    ]
+   ],
+   "expect": {
+    "row": 0
+   },
+   "command": null,
+   "status": "Record is off, so nothing is written."
+  },
+  {
+   "name": "U-05 a volume that is full begins again",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 2,
+    "nibble": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "5"
+    ]
+   ],
+   "expect": {
+    "nibble": 1
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "volume": "v05"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 a pan that is full begins again",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 8,
+    "channel": 2,
+    "column": 2,
+    "nibble": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "9"
+    ]
+   ],
+   "expect": {
+    "nibble": 1
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 8,
+    "channel": 2,
+    "volume": "p09"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 a slide has one digit, so the next one begins again",
+   "text": "full",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 2,
+    "nibble": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "4"
+    ]
+   ],
+   "expect": {
+    "nibble": 1
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "volume": "a04"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-05 an instrument above 255 begins again",
+   "text": "full",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 1,
+    "nibble": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "type",
+     "4"
+    ]
+   ],
+   "expect": {
+    "nibble": 1,
+    "instrument": 4
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "instrument": "04"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-06 note off in IT",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "sign",
+     "off"
+    ]
+   ],
+   "expect": {
+    "row": 3
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 2,
+    "channel": 1,
+    "note": "==="
+   },
+   "status": ""
+  },
+  {
+   "name": "U-06 note fade in IT",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "sign",
+     "fade"
+    ]
+   ],
+   "expect": {
+    "row": 3
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 2,
+    "channel": 1,
+    "note": "~~~"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-06 no note off in MOD",
+   "text": "plain",
+   "format": "mod",
+   "start": {
+    "row": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "sign",
+     "off"
+    ]
+   ],
+   "expect": {
+    "row": 2
+   },
+   "command": null,
+   "status": "MOD has no note off. Set the volume to 0 with C00."
+  },
+  {
+   "name": "U-06 no note fade in XM",
+   "text": "plain",
+   "format": "xm",
+   "start": {
+    "row": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "sign",
+     "fade"
+    ]
+   ],
+   "expect": {
+    "row": 2
+   },
+   "command": null,
+   "status": "XM has no note fade. It has only note off (===)."
+  },
+  {
+   "name": "U-06 no note fade in S3M",
+   "text": "plain",
+   "format": "s3m",
+   "start": {
+    "row": 2,
+    "record": true
+   },
+   "do": [
+    [
+     "sign",
+     "fade"
+    ]
+   ],
+   "expect": {
+    "row": 2
+   },
+   "command": null,
+   "status": "S3M has no note fade. It has only note cut (^^^)."
+  },
+  {
+   "name": "U-07 three ticks late, kept",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "keepTiming": true,
+    "record": true
+   },
+   "do": [
+    [
+     "along",
+     0,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": "01",
+    "effect": "SD3"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 three ticks late, to the nearest row",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "along",
+     0,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 6,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": "01"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 two ticks late, to the nearest row",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "along",
+     0,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     2
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": "01"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 the nearest row is in the next pattern",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "along",
+     0,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 15,
+      "speed": 6
+     },
+     4
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 1,
+    "row": 0,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": "01"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 the effect column is in use",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "keepTiming": true,
+    "record": true
+   },
+   "do": [
+    [
+     "along",
+     0,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 0,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "note": "C-4",
+    "instrument": "01"
+   },
+   "status": "The effect column is in use here, so the note is written without its delay."
+  },
+  {
+   "name": "U-07 the delay of a MOD",
+   "text": "plain",
+   "format": "mod",
+   "start": {
+    "keepTiming": true,
+    "record": true
+   },
+   "do": [
+    [
+     "along",
+     12,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "note": "C-5",
+    "instrument": "01",
+    "effect": "ED3"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 the end of a note stands on the row that is heard",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     2
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "note": "==="
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 the end of a note goes to the nearest row",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 6,
+    "channel": 1,
+    "note": "==="
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 the end of a short note stands behind it",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 4,
+      "speed": 6
+     },
+     1
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "note": "==="
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 the end of a note keeps its ticks",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true,
+    "keepTiming": true
+   },
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "note": "===",
+    "effect": "SD3"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 the next note ends the one before it",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 15,
+      "speed": 6
+     },
+     4
+    ]
+   ],
+   "expect": {},
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-07 S3M ends a note with a cut",
+   "text": "plain",
+   "format": "s3m",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     0
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "note": "^^^"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 MOD ends a note with its volume",
+   "text": "plain",
+   "format": "mod",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     0
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "effect": "C00"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 MOD cuts a note at a tick",
+   "text": "plain",
+   "format": "mod",
+   "start": {
+    "record": true,
+    "keepTiming": true
+   },
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 5,
+    "channel": 1,
+    "effect": "EC3"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-07 with record off no end is written",
+   "text": "grid",
+   "format": "it",
+   "start": {},
+   "do": [
+    [
+     "end",
+     1,
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     0
+    ]
+   ],
+   "expect": {},
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-08 five notes in four channels",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "chord",
+     [
+      0,
+      4,
+      7,
+      10,
+      12
+     ]
+    ]
+   ],
+   "expect": {
+    "row": 2
+   },
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 1,
+      "text": "C-4 01 ... ..."
+     },
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 2,
+      "text": "E-4 01 ... ..."
+     },
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 3,
+      "text": "G-4 01 ... ..."
+     },
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 4,
+      "text": "A#4 01 ... ..."
+     }
+    ]
+   },
+   "status": "1 note did not fit in the chord group of 4 channels.",
+   "notes": [
+    49,
+    53,
+    56,
+    59,
+    61
+   ]
+  },
+  {
+   "name": "U-08 fewer channels to the right",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "channel": 6,
+    "record": true
+   },
+   "do": [
+    [
+     "chord",
+     [
+      0,
+      4
+     ]
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 6,
+      "text": "C-4 01 ... ..."
+     }
+    ]
+   },
+   "status": "1 note did not fit in the chord group of 1 channels."
+  },
+  {
+   "name": "U-08 a chord while the song plays, at the row that is heard",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "chordAlong",
+     [
+      0,
+      4
+     ],
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     2
+    ]
+   ],
+   "expect": {
+    "row": 1,
+    "pattern": 0
+   },
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 5,
+      "channel": 1,
+      "text": "C-4 01 ... ..."
+     },
+     {
+      "pattern": 0,
+      "row": 5,
+      "channel": 2,
+      "text": "E-4 01 ... ..."
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-08 a chord while the song plays, to the nearest row",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "chordAlong",
+     [
+      0,
+      4
+     ],
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {
+    "row": 1,
+    "pattern": 0
+   },
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 6,
+      "channel": 1,
+      "text": "C-4 01 ... ..."
+     },
+     {
+      "pattern": 0,
+      "row": 6,
+      "channel": 2,
+      "text": "E-4 01 ... ..."
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-08 a chord while the song plays, with the ticks it came late",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true,
+    "keepTiming": true
+   },
+   "do": [
+    [
+     "chordAlong",
+     [
+      0,
+      4
+     ],
+     {
+      "order": 0,
+      "pattern": 0,
+      "row": 5,
+      "speed": 6
+     },
+     3
+    ]
+   ],
+   "expect": {
+    "row": 1,
+    "pattern": 0
+   },
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 5,
+      "channel": 1,
+      "text": "C-4 01 ... SD3"
+     },
+     {
+      "pattern": 0,
+      "row": 5,
+      "channel": 2,
+      "text": "E-4 01 ... SD3"
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-09 by mouse",
+   "text": "grid",
+   "format": "it",
+   "start": {},
+   "do": [
+    [
+     "click",
+     2,
+     1,
+     1,
+     false
+    ],
+    [
+     "click",
+     4,
+     2,
+     3,
+     true
+    ]
+   ],
+   "expect": {
+    "row": 4,
+    "channel": 2,
+    "column": 3
+   },
+   "command": null,
+   "status": "",
+   "range": {
+    "pattern": 0,
+    "row1": 2,
+    "channel1": 1,
+    "column1": 1,
+    "row2": 4,
+    "channel2": 2,
+    "column2": 3
+   }
+  },
+  {
+   "name": "U-09 by keys",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 2,
+    "channel": 1,
+    "column": 1
+   },
+   "do": [
+    [
+     "extend",
+     0,
+     1,
+     "row"
+    ],
+    [
+     "extend",
+     0,
+     1,
+     "row"
+    ],
+    [
+     "extend",
+     1,
+     0,
+     "channel"
+    ],
+    [
+     "extend",
+     1,
+     0,
+     "column"
+    ],
+    [
+     "extend",
+     1,
+     0,
+     "column"
+    ]
+   ],
+   "expect": {},
+   "command": null,
+   "status": "",
+   "range": {
+    "pattern": 0,
+    "row1": 2,
+    "channel1": 1,
+    "column1": 1,
+    "row2": 4,
+    "channel2": 2,
+    "column2": 3
+   }
+  },
+  {
+   "name": "U-09 from the other corner",
+   "text": "grid",
+   "format": "it",
+   "start": {},
+   "do": [
+    [
+     "click",
+     4,
+     2,
+     3,
+     false
+    ],
+    [
+     "click",
+     2,
+     1,
+     1,
+     true
+    ]
+   ],
+   "expect": {},
+   "command": null,
+   "status": "",
+   "range": {
+    "pattern": 0,
+    "row1": 2,
+    "channel1": 1,
+    "column1": 1,
+    "row2": 4,
+    "channel2": 2,
+    "column2": 3
+   }
+  },
+  {
+   "name": "U-09 no selection is the cell",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 3,
+    "channel": 2,
+    "column": 1
+   },
+   "do": [],
+   "expect": {},
+   "command": null,
+   "status": "",
+   "range": {
+    "pattern": 0,
+    "row1": 3,
+    "channel1": 2,
+    "column1": 0,
+    "row2": 3,
+    "channel2": 2,
+    "column2": 4
+   }
+  },
+  {
+   "name": "U-09 the channel, then the pattern",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 3,
+    "channel": 2
+   },
+   "do": [
+    [
+     "more"
+    ],
+    [
+     "more"
+    ]
+   ],
+   "expect": {},
+   "command": null,
+   "status": "",
+   "range": {
+    "pattern": 0,
+    "row1": 0,
+    "channel1": 1,
+    "column1": 0,
+    "row2": 15,
+    "channel2": 6,
+    "column2": 4
+   }
+  },
+  {
+   "name": "U-09 a selection does not leave its pattern",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 15,
+    "wrapOrders": true
+   },
+   "do": [
+    [
+     "extend",
+     0,
+     1,
+     "row"
+    ]
+   ],
+   "expect": {
+    "order": 0,
+    "row": 15,
+    "wrapOrders": true
+   },
+   "command": null,
+   "status": "",
+   "range": {
+    "pattern": 0,
+    "row1": 15,
+    "channel1": 1,
+    "column1": 0,
+    "row2": 15,
+    "channel2": 1,
+    "column2": 0
+   }
+  },
+  {
+   "name": "U-10 paste at the end of a pattern",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 15,
+    "record": true
+   },
+   "do": [
+    [
+     "paste",
+     "tracker-cells it 2 1 nivep\n0  1 C-5 07\n1  1 D-5 07\n",
+     "overwrite"
+    ]
+   ],
+   "expect": {
+    "row": 15,
+    "channel": 1
+   },
+   "command": {
+    "op": "paste",
+    "pattern": 0,
+    "row": 15,
+    "channel": 1,
+    "block": "tracker-cells it 2 1 nivep\n0  1 C-5 07\n1  1 D-5 07\n",
+    "mode": "overwrite",
+    "fields": "nivep"
+   },
+   "status": "1 row did not fit in the pattern.",
+   "range": {
+    "pattern": 0,
+    "row1": 15,
+    "channel1": 1,
+    "column1": 0,
+    "row2": 15,
+    "channel2": 1,
+    "column2": 4
+   }
+  },
+  {
+   "name": "U-10 paste goes on in the next order",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 15,
+    "record": true
+   },
+   "do": [
+    [
+     "overflow",
+     "tracker-cells it 2 1 nivep\n0  1 C-5 07\n1  1 D-5 07\n"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 15,
+      "channel": 1,
+      "text": "C-5 07"
+     },
+     {
+      "pattern": 1,
+      "row": 0,
+      "channel": 1,
+      "text": "D-5 07"
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-10 the order list ends",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "order": 3,
+    "pattern": 2,
+    "row": 3,
+    "record": true
+   },
+   "do": [
+    [
+     "overflow",
+     "tracker-cells it 2 1 nivep\n0  1 C-5 07\n1  1 D-5 07\n"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 2,
+      "row": 3,
+      "channel": 1,
+      "text": "C-5 07"
+     }
+    ]
+   },
+   "status": "1 row did not fit: the order list ends here."
+  },
+  {
+   "name": "U-10 past the last channel",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "channel": 6,
+    "record": true
+   },
+   "do": [
+    [
+     "paste",
+     "tracker-cells it 1 2 nivep\n0  1 C-5 07 | 2 D-5 07\n",
+     "mix"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "paste",
+    "pattern": 0,
+    "row": 0,
+    "channel": 6,
+    "block": "tracker-cells it 1 2 nivep\n0  1 C-5 07 | 2 D-5 07\n",
+    "mode": "mix",
+    "fields": "nivep"
+   },
+   "status": "1 channel did not fit in the pattern."
+  },
+  {
+   "name": "U-10 only the volumes over what is there",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "record": true
+   },
+   "do": [
+    [
+     "overflow",
+     "tracker-cells it 1 1 v\n0  1 ... .. v20\n"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 0,
+      "channel": 1,
+      "text": "C-5 01 v20 G04"
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-11 cells of OpenMPT,MOD",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "overflow",
+     "ModPlug Tracker MOD\r\n|C-505......\r\n"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 1,
+      "text": "C-5 05"
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-11 cells of OpenMPT,S3M",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "overflow",
+     "ModPlug Tracker S3M\r\n|C-505......\r\n"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 1,
+      "text": "C-5 05"
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-11 cells of OpenMPT, XM",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "overflow",
+     "ModPlug Tracker  XM\r\n|C-505......\r\n"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 1,
+      "text": "C-5 05"
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-11 cells of OpenMPT, IT",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "overflow",
+     "ModPlug Tracker  IT\r\n|C-505......\r\n"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 1,
+      "text": "C-5 05"
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-11 cells of OpenMPT,MPT",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "overflow",
+     "ModPlug Tracker MPT\r\n|C-505......\r\n"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "set-many",
+    "cells": [
+     {
+      "pattern": 0,
+      "row": 1,
+      "channel": 1,
+      "text": "C-5 05"
+     }
+    ]
+   },
+   "status": ""
+  },
+  {
+   "name": "U-11 no cells",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "paste",
+     "a shopping list",
+     "overwrite"
+    ]
+   ],
+   "expect": {
+    "row": 1
+   },
+   "command": null,
+   "status": "The clipboard has no tracker cells."
+  },
+  {
+   "name": "U-11 nothing",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "paste",
+     "  ",
+     "overwrite"
+    ]
+   ],
+   "expect": {
+    "row": 1
+   },
+   "command": null,
+   "status": "There is nothing on the clipboard."
+  },
+  {
+   "name": "U-11 a header and no rows",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "paste",
+     "ModPlug Tracker  IT\r\n",
+     "overwrite"
+    ]
+   ],
+   "expect": {
+    "row": 1
+   },
+   "command": null,
+   "status": "The clipboard has no tracker cells."
+  },
+  {
+   "name": "U-12 transpose",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "selection": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": 0,
+     "row2": 3,
+     "channel2": 2,
+     "column2": 4
+    },
+    "record": true
+   },
+   "do": [
+    [
+     "action",
+     "transpose-octave-up"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "transpose",
+    "sel": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": "note",
+     "row2": 3,
+     "channel2": 2,
+     "column2": "param"
+    },
+    "steps": 12
+   },
+   "status": ""
+  },
+  {
+   "name": "U-12 clear a selection",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "selection": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": 0,
+     "row2": 3,
+     "channel2": 2,
+     "column2": 4
+    },
+    "record": true
+   },
+   "do": [
+    [
+     "action",
+     "clear"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "clear",
+    "sel": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": "note",
+     "row2": 3,
+     "channel2": 2,
+     "column2": "param"
+    }
+   },
+   "status": ""
+  },
+  {
+   "name": "U-12 clear the column under the cursor",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 0,
+    "column": 1,
+    "record": true
+   },
+   "do": [
+    [
+     "action",
+     "clear"
+    ]
+   ],
+   "expect": {
+    "row": 1
+   },
+   "command": {
+    "op": "set",
+    "pattern": 0,
+    "row": 0,
+    "channel": 1,
+    "instrument": ""
+   },
+   "status": ""
+  },
+  {
+   "name": "U-12 interpolate needs three rows",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "record": true
+   },
+   "do": [
+    [
+     "action",
+     "interpolate-volume"
+    ]
+   ],
+   "expect": {},
+   "command": null,
+   "status": "Select at least three rows: the first and the last give the values."
+  },
+  {
+   "name": "U-12 interpolate",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "selection": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": 0,
+     "row2": 3,
+     "channel2": 2,
+     "column2": 4
+    },
+    "record": true
+   },
+   "do": [
+    [
+     "action",
+     "interpolate-volume"
+    ]
+   ],
+   "expect": {},
+   "command": {
+    "op": "interpolate",
+    "sel": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": "note",
+     "row2": 3,
+     "channel2": 2,
+     "column2": "param"
+    },
+    "column": "volume"
+   },
+   "status": ""
+  },
+  {
+   "name": "U-12 the rows of a selection go away",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "selection": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": 0,
+     "row2": 3,
+     "channel2": 2,
+     "column2": 4
+    },
+    "record": true
+   },
+   "do": [
+    [
+     "action",
+     "clear-close"
+    ]
+   ],
+   "expect": {
+    "row": 0
+   },
+   "command": {
+    "op": "delete-row",
+    "pattern": 0,
+    "row": 0,
+    "channels": [
+     1,
+     2
+    ],
+    "mode": "shift",
+    "count": 4
+   },
+   "status": ""
+  },
+  {
+   "name": "U-12 a row in every channel",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 3,
+    "record": true
+   },
+   "do": [
+    [
+     "action",
+     "row-insert"
+    ]
+   ],
+   "expect": {
+    "row": 3
+   },
+   "command": {
+    "op": "insert-row",
+    "pattern": 0,
+    "row": 3,
+    "channels": [],
+    "mode": "shift",
+    "count": 1
+   },
+   "status": ""
+  },
+  {
+   "name": "U-12 record off",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "selection": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": 0,
+     "row2": 3,
+     "channel2": 2,
+     "column2": 4
+    }
+   },
+   "do": [
+    [
+     "action",
+     "transpose-up"
+    ]
+   ],
+   "expect": {},
+   "command": null,
+   "status": "Record is off, so nothing is changed."
+  },
+  {
+   "name": "U-12 octave and step stay in range",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "octave": 9,
+    "editStep": 0
+   },
+   "do": [
+    [
+     "action",
+     "octave-up"
+    ],
+    [
+     "action",
+     "step-down"
+    ]
+   ],
+   "expect": {
+    "octave": 9,
+    "editStep": 0
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-12 the instrument above the cursor",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 7,
+    "channel": 3,
+    "instrument": 9
+   },
+   "do": [
+    [
+     "action",
+     "pick-instrument"
+    ]
+   ],
+   "expect": {
+    "instrument": 2
+   },
+   "command": null,
+   "status": ""
+  },
+  {
+   "name": "U-12 no instrument above",
+   "text": "grid",
+   "format": "it",
+   "start": {
+    "row": 7,
+    "channel": 5,
+    "instrument": 9
+   },
+   "do": [
+    [
+     "action",
+     "pick-instrument"
+    ]
+   ],
+   "expect": {
+    "instrument": 9
+   },
+   "command": null,
+   "status": "There is no instrument here or above it in this channel."
+  }
+ ],
+ "status": [
+  {
+   "name": "a full cell",
+   "start": {
+    "row": 0
+   },
+   "spoken": "Row 0, channel 1, C-5, instrument 1, volume 64, ",
+   "begins": "Row 00, channel 1, note C-5. Effect Gxx: "
+  },
+  {
+   "name": "an empty cell",
+   "start": {
+    "row": 3,
+    "channel": 2
+   },
+   "spoken": "Row 3, channel 2, empty",
+   "begins": "Row 03, channel 2, note empty. No effect."
+  },
+  {
+   "name": "a note off",
+   "start": {
+    "row": 8
+   },
+   "spoken": "Row 8, channel 1, note off",
+   "begins": "Row 08, channel 1, note ===. No effect."
+  }
+ ],
+ "layout": [
+  {
+   "name": "U-01 a small font",
+   "fontSize": 9,
+   "charWidth": 5,
+   "rows": 64,
+   "channels": 4,
+   "rowHeight": 13,
+   "width": 360,
+   "boxes": [
+    [
+     0,
+     1,
+     0,
+     25,
+     0,
+     15,
+     13
+    ],
+    [
+     2,
+     3,
+     4,
+     255,
+     26,
+     10,
+     13
+    ]
+   ],
+   "points": [
+    [
+     0,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     105,
+     13,
+     1,
+     2,
+     0
+    ],
+    [
+     45,
+     12.9,
+     0,
+     1,
+     1
+    ],
+    [
+     1000000.0,
+     1000000.0,
+     63,
+     4,
+     4
+    ]
+   ]
+  },
+  {
+   "name": "U-01 a large font and 128 channels",
+   "fontSize": 24,
+   "charWidth": 14,
+   "rows": 1024,
+   "channels": 128,
+   "rowHeight": 34,
+   "width": 30548,
+   "boxes": [
+    [
+     1023,
+     128,
+     1,
+     30380,
+     34782,
+     28,
+     34
+    ]
+   ],
+   "points": [
+    [
+     30310,
+     34,
+     1,
+     128,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "U-01 three digits for an instrument",
+   "fontSize": 13,
+   "charWidth": 8,
+   "rows": 200,
+   "channels": 2,
+   "wideInstruments": true,
+   "rowHeight": 19,
+   "width": 328,
+   "boxes": [
+    [
+     0,
+     2,
+     2,
+     256,
+     0,
+     24,
+     19
+    ]
+   ],
+   "points": [
+    [
+     112,
+     0,
+     0,
+     1,
+     2
+    ]
+   ]
+  }
+ ]
+}

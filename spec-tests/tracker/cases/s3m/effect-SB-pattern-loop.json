@@ -1,0 +1,14 @@
+{
+ "name": "effect-SB-pattern-loop",
+ "says": "rows play again",
+ "id": [],
+ "text": [
+  "tracker 1", "format s3m", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 file \"s/loop.wav\" rate 8363 volume 64 loop 10..74",
+  "pattern 0 rows 4 {", "  0 1 C-5 01", "  1 1 C-5 01 ... SB0", "  2 1 C-5 01 ... SB2", "  3 1 C-5 01", "}",
+  "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 12,
+ "rows": ["0:0", "0:1", "0:2", "0:1", "0:2", "0:1", "0:2", "0:3"]
+}

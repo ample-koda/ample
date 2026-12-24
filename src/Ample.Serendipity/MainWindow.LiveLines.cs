@@ -41,7 +41,7 @@ public partial class MainWindow
             return true;
         }
 
-        if (!ReferenceEquals(doc, playingSong) || doc.Text != builtText || playingWaves is not { } waves || session is not { } current || lines.Count == 0) return false;
+        if (!ReferenceEquals(doc, playingSong) || doc.Text != wavesText || playingWaves is not { } waves || session is not { } current || lines.Count == 0) return false;
         List<WaveSource> sources = [];
         foreach ((string _, string block) in lines)
         {

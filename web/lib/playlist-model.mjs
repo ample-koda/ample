@@ -12,6 +12,10 @@
 // Output: { lines, tail, terminals, links: { keys, sends, sides }, loose, groups, secondsPerBar(tempo) }.
 // Every block of the song appears exactly once: in a line (chain, source, note side, lane), in the tail, or in `loose` with the reason.
 
+import { ClipBars } from './clip-bars.mjs';
+import { barOfSpot, placedClips, readHolder } from './clip-spots.mjs';
+import { byName } from './fuzzy.mjs';
+
 /** What a block type is for the walk back. */
 export function kindOf(type, template) {
   if (type === 'module') return template?.outputs?.length && !template.inputs?.length ? 'source' : 'chain';
@@ -23,7 +27,7 @@ export function kindOf(type, template) {
   const ins = template.inputs || [], outs = template.outputs || [];
   const hasAudioOut = outs.some((p) => p.type === 'audio');
   if (cat === 'MIDI effects') return 'noteStep';
-  if (cat === 'Control') return 'control';
+  if (cat === 'Control' || type === 'scorer') return 'control';
   if (outs.length && outs.every((p) => p.type === 'midi' || p.type === 'midi-sequence') && !ins.some((p) => p.type === 'audio')) return ins.length ? 'noteStep' : 'noteSource';
   if (type === 'midi' || type === 'midi-clip') return 'noteSource';
   if (cat === 'Lyrics' || cat === 'Direction') return 'data';
@@ -43,13 +47,20 @@ const STATUS_ORDER = ['failed', 'building', 'not built', 'stale', 'built', 'cach
 /** Seconds per bar for a song: the beats of a bar follow the meter of the song, not a constant 4. */
 export const secondsPerBar = (tempo, beatsPerBar = 4) => (beatsPerBar * 60) / (tempo || 120);
 
+/** What the place of a clip is counted with: the bar, the tempo, and whether every bar is as long. */
+export const songOf = (doc, beatsPerBar) => ({
+  beatsPerBar: beatsPerBar ?? doc.project?.beatsPerBar ?? 4, tempo: Number(doc.project?.tempo) || 120, even: ClipBars.of(doc.project, 1).even,
+});
+
 /** Derives the lines. */
 export function derivePlaylist(doc, templates, view = {}, options = {}) {
+  const song = songOf(doc, options.beatsPerBar);
   const blocks = new Map();
   for (const b of doc.blocks || []) blocks.set(b.name, { ...b, tpl: templates[b.type] });
   for (const u of doc.uses || []) blocks.set(u.instance, { name: u.instance, type: 'module', froms: u.froms || [], parts: [], parameters: u.parameters || [], flags: [], tpl: { category: 'Module', inputs: u.inputs || [], outputs: u.outputs || [] }, isModule: true });
   const kind = new Map([...blocks].map(([name, b]) => [name, kindOf(b.type, b.tpl)]));
-  const disabledBlock = (b) => (b.flags || []).includes('disabled');
+  const disabledBlock = (b) => (b.flags || []).includes('disabled')
+    || (b.parameters || []).some((p) => p.name === 'enabled' && ['off', 'false'].includes(String(p.value).trim()));
 
   // the edges that count: not disabled, and the source exists
   const edges = [];
@@ -78,6 +89,7 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
       if (kind.get(cur) === 'source') { cur = null; break; }
       tail.unshift(cur);
       cur = inputs[0]?.from ?? null;
+      if (tail.includes(cur)) cur = null;   // a loop in the graph
     }
     if (cur && kind.get(cur) === 'merge' && !terminals.includes(cur)) { terminals.push(cur); tailOf.set(cur, tail); }
     else if (!cur) { /* a chain without a merge: one line of its own, handled below */ }
@@ -100,7 +112,7 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
     for (const e of inputs) {
       const line = { id: `line-${lines.length + 1}`, terminal, input: e.input, port: portNumber(e.input), blocks: [], sources: [], chain: [], noteSides: [], lanes: [] };
       const head = e.from;
-      if (lineOfBlock.has(head)) { sends.push({ from: head, toLine: line, kind: 'send' }); continue; }
+      if (claimed.has(head)) { sends.push({ from: head, to: terminal, input: e.input }); continue; }   // it is on another line, or it is a bus of its own
       collect(head, line);
       lines.push(line);
     }
@@ -111,7 +123,7 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
     const chain = [];
     const sources = [];
     const walk = (name, path) => {
-      if (lineOfBlock.has(name)) { sends.push({ from: name, toLine: line, kind: 'send' }); return; }
+      if (claimed.has(name)) { if (!lineOfBlock.has(name)) sends.push({ from: name, toLine: line }); return; }   // from another line: step 7 finds that cable
       const k = kind.get(name);
       if (k === 'source') { assign(name, line, 'source'); sources.push({ block: name, pre: path }); return; }
       assign(name, line, k === 'merge' ? 'bus' : 'chain');
@@ -151,11 +163,14 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
         const steps = [];
         let cur = e.from;
         let guard = 0;
-        while (cur && guard++ < 1000 && ['noteStep', 'noteSource', 'control'].includes(kind.get(cur))) {
+        while (cur && guard++ < 1000 && !steps.includes(cur) && ['noteStep', 'noteSource', 'control'].includes(kind.get(cur))) {
           steps.unshift(cur);
           if (kind.get(cur) === 'noteSource') break;
           cur = inputsOf(cur)[0]?.from;
         }
+        // notes that say where the clips of this line lie read the pattern: that one is what a person opens and changes, so it comes first
+        const written = steps.length && blocks.get(steps[0]).type === 'midi-clip' ? readHolder(blocks.get(steps[0]), song.beatsPerBar)?.pattern : null;
+        if (written && blocks.has(written) && !steps.includes(written)) steps.unshift(written);
         line.noteSides.push({ instrument: s.block, steps });
         for (const step of steps) { (noteUsers.get(step) || noteUsers.set(step, new Set()).get(step)).add(line.id); if (!lineOfBlock.has(step)) assign(step, line, 'note'); }
       }
@@ -175,6 +190,7 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
     const own = lineOfBlock.get(name)?.line;
     if (own) return own;
     for (const c of consumersOf(name)) { const l = lineOfBlock.get(c.to)?.line; if (l) return l; }
+    for (const b of blocks.values()) if ((b.controlRefs || []).some((r) => r.block === name)) { const l = lineOfBlock.get(b.name)?.line; if (l) return l; }   // `cutoff 200 Hz * env.level`
     for (const i of inputsOf(name)) { const l = lineOfBlock.get(i.from)?.line; if (l) return l; }
     return null;
   };
@@ -190,7 +206,10 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
   for (const name of blocks.keys()) {
     if (lineOfBlock.has(name) || claimed.has(name)) continue;
     const k = kind.get(name);
-    const reason = k === 'unknown' ? 'the template of this block type is not known' : disabledBlock(blocks.get(name)) ? 'the block is disabled' : !consumersOf(name).length && !inputsOf(name).length ? 'it is not connected to anything' : 'it does not reach the mix';
+    const alone = !consumersOf(name).length && !inputsOf(name).length;
+    const reason = k === 'unknown' ? 'the template of this block type is not known'
+      : disabledBlock(blocks.get(name)) ? 'the block is switched off'
+        : alone ? 'it is not connected to anything' : 'it does not reach the mix';
     loose.push({ block: name, reason });
   }
 
@@ -201,15 +220,25 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
     const from = lineOfBlock.get(e.from), to = lineOfBlock.get(e.to);
     if (from && to && from.line !== to.line && from.role !== 'note' && to.role !== 'lane' && !(['bus'].includes(to.role) && (blocks.get(e.to).type === 'bus' || blocks.get(e.to).type === 'mixer') && terminals.includes(e.to))) sendLinks.push({ from: e.from, fromLine: from.line.id, to: e.to, toLine: to.line.id, input: e.input });
   }
-  const sendsOut = [...sendLinks, ...sends.filter((s) => s.from).map((s) => ({ from: s.from, fromLine: lineOfBlock.get(s.from)?.line.id ?? null, to: null, toLine: s.toLine?.id ?? null, input: null }))];
+  const sendsOut = [...sendLinks, ...sends.map((s) => ({ from: s.from, fromLine: lineOfBlock.get(s.from)?.line.id ?? null, to: s.to ?? null, toLine: s.toLine?.id ?? null, input: s.input ?? null }))];
 
-  // 8. clips: the parts of a source, or the whole song when it has none
+  // 8. clips: the parts of a source (or of its note source when only that one is placed), or the whole song when it has none; `source` is the instrument that plays them
   const songBars = options.songBars || Math.max(1, ...[...blocks.values()].flatMap((b) => (b.parts || []).map((p) => (p.at || 1) + (Number(p.length) || 0) - 1)));
-  const clipsOf = (name) => {
-    const b = blocks.get(name);
-    if (b.parts && b.parts.length) return b.parts.map((p, index) => { const length = Number(p.length); return { block: name, index, at: p.at, length: Number.isFinite(length) && length > 0 ? length : null, auto: !(Number.isFinite(length) && length > 0), name: p.name || '' }; });
+  const clipsOf = (name, line) => {
+    const spots = placedClips(blocks, name, song);
+    if (spots) {
+      // `at` and `length` are bars with a part then: 9.5 is halfway bar 9
+      return spots.clips.map((c, index) => ({ block: name, source: name, index, at: barOfSpot(c, song.beatsPerBar), length: c.beats / song.beatsPerBar, from: c.from / song.beatsPerBar,
+        auto: false, name: '', fine: true }));
+    }
+    const own = blocks.get(name), steps = own.parts?.length ? [] : line.noteSides.filter((n) => n.instrument === name).flatMap((n) => n.steps);
+    const b = blocks.get(steps.find((s) => blocks.get(s).parts?.length)) || own;
+    if (b.parts?.length) return b.parts.map((p, index) => {
+      const length = Number(p.length), known = Number.isFinite(length) && length > 0;
+      return { block: b.name, source: name, index, at: p.at, length: known ? length : null, auto: !known, name: p.name || '' };
+    });
     const bars = Number((b.parameters || []).find((x) => x.name === 'bars')?.value);
-    return [{ block: name, index: 0, at: 1, length: bars > 0 ? bars : songBars, auto: false, name: '', implicit: true }];
+    return [{ block: name, source: name, index: 0, at: 1, length: bars > 0 ? bars : songBars, auto: false, name: '', implicit: true }];
   };
 
   // 9. names, order, groups, status
@@ -226,14 +255,17 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
     const custom = [...line.chain.slice().reverse(), ...line.sources.map((s) => s.block)].find((n) => n && viewNames[n] !== undefined);
     line.name = custom ? viewNames[custom] : computed;
     line.customName = !!custom;
-    line.clips = line.sources.filter((s) => s.block).flatMap((s) => clipsOf(s.block).map((c) => ({ ...c, lineId: line.id })));
+    line.clips = line.sources.filter((s) => s.block).flatMap((s) => clipsOf(s.block, line).map((c) => ({ ...c, lineId: line.id })));
     line.status = status(line);
     line.sharedNotes = line.noteSides.filter((n) => n.steps.some((s) => sharedNotes.has(s))).map((n) => n.instrument);
   }
 
   const orderList = view.order || [];
-  const orderIndex = (line) => { const idx = [...line.chain, ...line.sources.map((s) => s.block), ...line.noteSides.flatMap((n) => n.steps)].filter(Boolean).map((n) => orderList.indexOf(n)).filter((i) => i >= 0); return idx.length ? Math.min(...idx) : Infinity; };
-  lines.sort((a, b) => (orderIndex(a) - orderIndex(b)) || (a.port - b.port) || String(a.name).localeCompare(String(b.name)));
+  const orderIndex = (line) => {
+    const all = [...line.chain, ...line.sources.map((s) => s.block), ...line.noteSides.flatMap((n) => n.steps), ...line.lanes];
+    return Math.min(...all.map((n) => orderList.indexOf(n)).filter((i) => i >= 0));   // Infinity when the order names none of them
+  };
+  lines.sort((a, b) => (orderIndex(a) === orderIndex(b) ? 0 : orderIndex(a) - orderIndex(b)) || (a.port - b.port) || byName(a.name, b.name));
   lines.forEach((line, i) => { line.row = i; });
 
   const groups = groupLines(lines, blocks, kind, view.groups || {}, terminals);

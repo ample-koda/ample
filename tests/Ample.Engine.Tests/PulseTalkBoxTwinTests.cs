@@ -2,6 +2,7 @@ using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
+using Ample.Testing;
 using Xunit.Abstractions;
 using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 
@@ -96,6 +97,7 @@ public sealed class PulseTalkBoxTwinTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Shapes))]
+    [Trait("Speed", "Slow")]
     public async Task The_planner_plays_a_talkbox_bit_for_bit_for_any_range(string extra)
     {
         Built built = await BuildAsync(Song(extra));
@@ -110,6 +112,7 @@ public sealed class PulseTalkBoxTwinTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Shapes))]
+    [Trait("Speed", "Slow")]
     public async Task The_measured_twin_is_the_take_and_a_raw_twin_needs_no_measurement(string extra)
     {
         Built built = await BuildAsync(Song(extra));
@@ -169,15 +172,14 @@ public sealed class PulseTalkBoxTwinTests(ITestOutputHelper output)
             for (int i = 0; i < key.Length; i++) key[i] = built.Voice[i & 1][(Bar * 4) + (i / 2)];
             IKeyedStreamingEffect keyed = (IKeyedStreamingEffect)twin;
             keyed.Process(chunk, key, 512, 0);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int k = 1; k < 200; k++) keyed.Process(chunk, key, 512, k * 512L);
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Null(AudioThreadBytes.Steady(199, k => keyed.Process(chunk, key, 512, (k + 1) * 512L)));
         }
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("  level raw\n  limit on\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_saved_state_put_into_a_new_twin_goes_on_bit_for_bit(string extra)
     {
         // Pulse checkpoints: the twin saved in the middle of a note and restored into a fresh twin of the same values continues as the first one

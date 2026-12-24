@@ -427,7 +427,7 @@ public static partial class StreamingEffects
                     if (patch.Nectar is { } nectar)
                     {
                         if (timing is null) return Refused.NoTiming;
-                        return WithFloats(new NectarTwoStream(nectar, sampleRate, (long)(timing.FirstBar - 1) * timing.SamplesPerBar), "reverb", timing);
+                        return WithFloats(new NectarTwoStream(nectar, sampleRate, timing.FirstSample), "reverb", timing);
                     }
 
                     if (patch.KCyberCity is { } city) return WithFloats(KCyberCityStream.Make(city, sampleRate), "reverb", timing);
@@ -455,7 +455,7 @@ public static partial class StreamingEffects
                     double fixedDepth = Math.Clamp(Ample.Language.Decibels.Hundredths(depth, 500) / 100.0, 0, 30);
                     double fixedPeriod = Math.Clamp(Ample.Language.Decibels.Hundredths(T("period"), 150000) / 100.0, 100, 10000);
                     double mix = Math.Clamp(Ample.Language.Decibels.Hundredths(T("mix"), 5000), 0, 10000) / 10000.0;
-                    long songStart = (long)(timing.FirstBar - 1) * timing.SamplesPerBar;
+                    long songStart = timing.FirstSample;
                     LaneValues v = new($"chorus|{patch}|{songStart}", fixedDepth, fixedPeriod, mix);
                     ChorusTwo.Lanes lanes = new(_ => v.V[0], _ => v.V[1], _ => v.V[2], false);
                     return new ChorusTwoStream(new ChorusTwo.Core(patch, lanes, sampleRate, songStart), v) { Floats = FloatsOf("chorus", timing) };
@@ -584,7 +584,7 @@ public static partial class StreamingEffects
                     string[] names = ["time", "feedback"];
                     if (names.Any(n => Automation.Is(T(n)))) return null;
                     int length = Math.Max(1, Ample.Language.Fine.Samples(Math.Clamp(Ample.Language.Decibels.Hundredths(T("time"), 25000), 100, 200000), sampleRate));
-                    double cycles = AudioEffects.FilterLfoCycles(T("sync"));
+                    double cycles = AudioEffects.FilterLfoCycles(AudioEffects.DelaySync(T("sync")).Note);
                     if (cycles > 0)
                     {
                         // on the beat (W58): a whole number of samples of the bar at the song's rate, as the engine (exact when the device plays at that rate)
@@ -673,6 +673,7 @@ public static partial class StreamingEffects
                         0,
                         100);
                     double lfoCycles = AudioEffects.FilterLfoCycles(T("lfo_rate"));
+                    if (Automation.Is(T("lfo_depth"))) return null;   // the engine follows a curve on the wobble's depth; this twin reads one depth
                     double lfoDepth = Math.Clamp(Ample.Language.Decibels.Hundredths(T("lfo_depth"), 0), 0, 800) / 100.0;
                     bool lfoOn = lfoCycles > 0 && lfoDepth > 0;
                     bool other = cutoffAutomated || lfoOn || resonance > 0 || resonanceAutomated || typeText is "bandpass" or "notch" || passes > 1;
@@ -696,7 +697,13 @@ public static partial class StreamingEffects
 
             case "peq":
                 {
-                    // the engine reads the leading number of each value (a unit or a curve text gives the default), as here
+                    // a curve on a band's gain, frequency or q is followed per sample by the engine; these coefficients are fixed, so the block plays its take
+                    for (int n = 1; n <= PeqRenderer.Bands; n++)
+                    {
+                        if (Automation.Is(T($"band{n}_gain")) || Automation.Is(T($"band{n}_hz")) || Automation.Is(T($"band{n}_q"))) return null;
+                    }
+
+                    // a unit after a number is read as the number
                     List<(double B0, double B1, double B2, double A1, double A2)> bands = [];
                     for (int n = 1; n <= PeqRenderer.Bands && !off; n++)
                     {
@@ -1631,6 +1638,20 @@ public static partial class StreamingEffects
         private double k;
         private int lastResonance = -1;
         private int last = -1;
+        private int tanCutoff = int.MinValue;   // the cutoff tanOfCutoff belongs to (a cache, not state)
+        private double tanOfCutoff;
+
+        // the same tangent for the same cutoff (hundredths of a hertz): a moving cutoff stays on one value for many frames, and EngineMath.Tan is slow
+        private double TanOf(int cutoff)
+        {
+            if (cutoff != tanCutoff)
+            {
+                tanCutoff = cutoff;
+                tanOfCutoff = EngineMath.Tan(Math.PI * Math.Min(cutoff / 100.0, rate * 0.45) / rate);
+            }
+
+            return tanOfCutoff;
+        }
         private long a;
         private long take;
 
@@ -1718,7 +1739,7 @@ public static partial class StreamingEffects
                 }
             }
 
-            double g = EngineMath.Tan(Math.PI * Math.Min(cutoff / 100.0, rate * 0.45) / rate);
+            double g = TanOf(cutoff);
             double kHeard = k;
             if (kLeft > 0)
             {
@@ -1907,7 +1928,7 @@ public static partial class StreamingEffects
                 }
             }
 
-            double g = EngineMath.Tan(Math.PI * Math.Min(cutoff / 100.0, rate * 0.45) / rate);
+            double g = TanOf(cutoff);
             double kHeard = k;
             if (kLeft > 0)
             {
@@ -1922,8 +1943,8 @@ public static partial class StreamingEffects
                 for (int p = 0; p < passes; p++)
                 {
                     double v3 = x - ic2[ch][p], v1 = (a1 * ic1[ch][p]) + (a2 * v3), v2 = ic2[ch][p] + (a2 * ic1[ch][p]) + (a3 * v3);
-                    ic1[ch][p] = (2 * v1) - ic1[ch][p];
-                    ic2[ch][p] = (2 * v2) - ic2[ch][p];
+                    ic1[ch][p] = PeqStream.Settled((2 * v1) - ic1[ch][p]);   // a subnormal memory: see PeqStream.Settled (each pass rounds to a whole step)
+                    ic2[ch][p] = PeqStream.Settled((2 * v2) - ic2[ch][p]);
                     double o = shape switch
                     {
                         Engine.ResonantFilter.HighPass => x - (kHeard * v1) - v2,
@@ -2039,6 +2060,7 @@ public static partial class StreamingEffects
                         (double b0, double b1, double b2, double a1, double a2) = heard[n];
                         int at = n * 4;
                         double o = (b0 * v) + (b1 * s[at]) + (b2 * s[at + 1]) - (a1 * s[at + 2]) - (a2 * s[at + 3]);
+                        o = Settled(o);
                         s[at + 1] = s[at];
                         s[at] = v;
                         s[at + 3] = s[at + 2];
@@ -2050,6 +2072,14 @@ public static partial class StreamingEffects
                 }
             }
         }
+
+        // After sound and then silence the biquads ring down into subnormal numbers (below 2.2e-308) and stay there in a tiny limit cycle, never reaching 0, and
+        // every step on a subnormal is many times slower: 45 times in a probe, most of the 4.3 s the peq of Transcendence's sun_presence chain took. In the
+        // 16-bit path such a value is set to 0, and no sample changes: while the input is silent every output rounds to 0 either way, and once a sample comes
+        // in (a whole step times a coefficient: a normal number, hundreds of powers of ten larger) a subnormal is below half a unit of the last place of the
+        // sum and adds nothing to it. Not in the float
+        // path: there a value that rounds to 0 keeps its sign (-0 and +0 are other floats), and the sign of a ringing subnormal cannot be known without it.
+        internal static double Settled(double o) => double.IsSubnormal(o) ? 0 : o;
 
         public long[] SaveState() => StateIo.Save(Walk);
 
@@ -2951,7 +2981,7 @@ public static partial class StreamingEffects
         if (ExtraEffect.NumberOf(rate, 0) > 0 && ExtraEffect.NumberOf(depth, 0) > 0) return null;
         double hz = Math.Clamp(ExtraEffect.NumberOf(frequency, 440), Engine.RingmodRenderer.MinHz, Engine.RingmodRenderer.MaxHz);
         double share = Math.Clamp(ExtraEffect.NumberOf(mix, 100), 0, 100) / 100;
-        long origin = (long)(timing.FirstBar - 1) * timing.SamplesPerBar;
+        long origin = timing.FirstSample;
         return new RingmodStream(hz, S("shape", "sine") == "square", share, origin, sampleRate, c) { Floats = FloatsOf("ringmod", timing) };
     }
 
@@ -3973,7 +4003,7 @@ public static partial class StreamingEffects
         double bpm = rate * 60.0 * timing.BeatsPerBar / timing.SamplesPerBar;
         var patch = Ample.Audio.Voice.SynthPatchReader.ReadDelay("delay", s.Sections, s.Specs, bpm);
         if (Automation.Is(T("mix")) || Automation.Is(T("feedback")) || Automation.Is(patch.Freeze.Trim())) return Refused.Instance;
-        string sync = T("sync");
+        string sync = AudioEffects.DelaySync(T("sync")).Note;
         double shared;
         if (sync.Length > 0 && sync != "off")
         {
@@ -3985,7 +4015,7 @@ public static partial class StreamingEffects
             shared = Math.Round(Math.Clamp(Ample.Language.Decibels.Hundredths(T("time"), 25000), 100, 200000) * rate / 100000.0);
         }
 
-        long songStart = (long)(timing.FirstBar - 1) * timing.SamplesPerBar;
+        long songStart = timing.FirstSample;
         double mix = Math.Clamp(Ample.Language.Decibels.Hundredths(T("mix"), 3000), 0, 10000) / 10000.0;
         if (patch.Taps is { } taps)
         {

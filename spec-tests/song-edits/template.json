@@ -1,0 +1,3025 @@
+{
+  "about": "Project templates: the blocks of a song as a source, values of it as settings, the settings filled in, and the blocks put in another song. Format and runners: docs/song-edits.md.",
+  "cases": [
+    {
+      "name": "the blocks come behind the song under free names, and their links follow",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "the bars of the blocks and of a curve move, seconds stay",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 5
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 5 for 4, 11 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 5 for 8 {",
+          "  gain auto(5:-8, 0.5s:-6, 9.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a chosen value goes in the place of the default",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "values": {
+          "swing": "20",
+          "other": "x"
+        }
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 20",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a setting without a default and a value is empty",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing 10{{note}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "note"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a switch turns a block off",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end{{use}} {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          },
+          {
+            "name": "use"
+          }
+        ],
+        "at": 1,
+        "values": {
+          "use": " disabled"
+        }
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end disabled {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a name that has a number already gets the next one",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "beat-2er beat-2 {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from beat-2.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "beat-2er beat-2 {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from beat-2.audio -> audio",
+          "}",
+          "",
+          "drums beat-3 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-3.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-3",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "bar 0 is bar 1",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 0
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a song with Windows line ends keeps them, and the new blocks get them too",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": "composition \"templates\" { ample 3  tempo 120  master-seed 1 }\r\n\r\ndrums beat at 1 for 4 {\r\n  pattern kick:x...x...x...x...\r\n}\r\n\r\nmixer mix {\r\n  from beat.audio -> audio1\r\n}\r\n\r\nmaster out {\r\n  from mix.audio -> audio\r\n}\r\n",
+      "result": {
+        "text": "composition \"templates\" { ample 3  tempo 120  master-seed 1 }\r\n\r\ndrums beat at 1 for 4 {\r\n  pattern kick:x...x...x...x...\r\n}\r\n\r\nmixer mix {\r\n  from beat.audio -> audio1\r\n}\r\n\r\nmaster out {\r\n  from mix.audio -> audio\r\n}\r\n\r\ndrums beat-2 at 1 for 4, 7 for 2 as end {\r\n  pattern snare:....x...\r\n  swing 10\r\n}\r\n\r\nvolume swell at 1 for 8 {\r\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\r\n  from beat-2.audio -> audio\r\n}\r\n",
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a source with Windows line ends takes those of the song",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\r\n  pattern snare:....x...\r\n  swing {{swing}}\r\n}\r\n\r\nvolume swell at 1 for 8 {\r\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\r\n  from beat.audio -> audio\r\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a template that starts at bar 5 and goes to bar 5 starts there",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 5 for 4, 11 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 5 for 8 {\n  gain auto(5:-8, 0.5s:-6, 9.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 5
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 5 for 4, 11 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 5 for 8 {",
+          "  gain auto(5:-8, 0.5s:-6, 9.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a template that starts at bar 5 comes to bar 1",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 5 for 4, 11 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 5 for 8 {\n  gain auto(5:-8, 0.5s:-6, 9.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a curve that would come before bar 1 starts there, with the value it has there",
+      "op": {
+        "type": "template.insert",
+        "source": "volume swell {\n  gain auto(2:0, 5:-8, 0.5s:-6, 13:-2, 15:-3)\n}\n\ndrums beat at 9 for 4 {\n  pattern snare:....x...\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "volume swell {",
+          "  gain auto(1:-5, 0.5s:-6, 5:-2, 7:-3)",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4 {",
+          "  pattern snare:....x...",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "swell",
+            "beat-2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a curve with a shape or another unit keeps the value of its last point before bar 1",
+      "op": {
+        "type": "template.insert",
+        "source": "volume swell {\n  gain auto(5:-8 hold, 13:-4)\n}\n\ndrums beat at 9 for 4 {\n  pattern snare:....x...\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "volume swell {",
+          "  gain auto(1:-8 hold, 5:-4)",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4 {",
+          "  pattern snare:....x...",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "swell",
+            "beat-2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a curve that is all before bar 1 keeps its last value",
+      "op": {
+        "type": "template.insert",
+        "source": "volume swell {\n  gain auto(5:-8, 6:-4)\n}\n\ndrums beat at 9 for 4 {\n  pattern snare:....x...\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "volume swell {",
+          "  gain auto(1:-4)",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4 {",
+          "  pattern snare:....x...",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "swell",
+            "beat-2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a curve with a point at bar 1 loses the points before it",
+      "op": {
+        "type": "template.insert",
+        "source": "volume swell {\n  gain auto(5:-8, 7:-4, 9:-2)\n}\n\ndrums beat at 9 for 4 {\n  pattern snare:....x...\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "volume swell {",
+          "  gain auto(1:-2)",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4 {",
+          "  pattern snare:....x...",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "swell",
+            "beat-2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "blocks without a placement start at bar 1, so at bar 5 their curves move four bars",
+      "op": {
+        "type": "template.insert",
+        "source": "volume v {\n  gain auto(1:-8, 3:-2)\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 5
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "volume v {",
+          "  gain auto(5:-8, 7:-2)",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "v"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a template with a master in a song without one keeps it",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          "",
+          "master out {",
+          "  from swell.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell",
+            "out"
+          ]
+        }
+      }
+    },
+    {
+      "name": "with two masters the person is asked first",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The song has a master already: link the template to it, or add its own master."
+      }
+    },
+    {
+      "name": "a master is not left out without a word: that answer is not there",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "drop"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The field 'master' of the edit must be link or add, or left out."
+      }
+    },
+    {
+      "name": "the master of the template comes in too",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "add"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          "",
+          "master out-2 {",
+          "  from swell.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell",
+            "out-2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "what fed the master goes into a free input of the mixer",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "  from swell.audio -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "what fed the master goes into the mixer in a song with the old names of the ports",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> mix\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> in1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.mix -> mix",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> in1",
+          "  from swell.audio -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.mix -> mix",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a mixer without a free input gets one more",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "  from beat.audio -> audio2",
+        "  from beat.audio -> audio3",
+        "  from beat.audio -> audio4",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  inputs 5",
+          "  gains \"0 0 0 0 0\"",
+          "  pan \"c c c c c\"",
+          "  from beat.audio -> audio1",
+          "  from beat.audio -> audio2",
+          "  from beat.audio -> audio3",
+          "  from beat.audio -> audio4",
+          "  from swell.audio -> audio5",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a mixer with ten sounds gets one more",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  inputs 10",
+        "  from beat.audio -> audio1",
+        "  from beat.audio -> audio2",
+        "  from beat.audio -> audio3",
+        "  from beat.audio -> audio4",
+        "  from beat.audio -> audio5",
+        "  from beat.audio -> audio6",
+        "  from beat.audio -> audio7",
+        "  from beat.audio -> audio8",
+        "  from beat.audio -> audio9",
+        "  from beat.audio -> audio10",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  inputs 11",
+          "  gains \"0 0 0 0 0 0 0 0 0 0 0\"",
+          "  pan \"c c c c c c c c c c c\"",
+          "  from beat.audio -> audio1",
+          "  from beat.audio -> audio2",
+          "  from beat.audio -> audio3",
+          "  from beat.audio -> audio4",
+          "  from beat.audio -> audio5",
+          "  from beat.audio -> audio6",
+          "  from beat.audio -> audio7",
+          "  from beat.audio -> audio8",
+          "  from beat.audio -> audio9",
+          "  from beat.audio -> audio10",
+          "  from swell.audio -> audio11",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a mixer with sixteen sounds stays as it is: a new mixer comes behind it",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  inputs 16",
+        "  from beat.audio -> audio1",
+        "  from beat.audio -> audio2",
+        "  from beat.audio -> audio3",
+        "  from beat.audio -> audio4",
+        "  from beat.audio -> audio5",
+        "  from beat.audio -> audio6",
+        "  from beat.audio -> audio7",
+        "  from beat.audio -> audio8",
+        "  from beat.audio -> audio9",
+        "  from beat.audio -> audio10",
+        "  from beat.audio -> audio11",
+        "  from beat.audio -> audio12",
+        "  from beat.audio -> audio13",
+        "  from beat.audio -> audio14",
+        "  from beat.audio -> audio15",
+        "  from beat.audio -> audio16",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  inputs 16",
+          "  from beat.audio -> audio1",
+          "  from beat.audio -> audio2",
+          "  from beat.audio -> audio3",
+          "  from beat.audio -> audio4",
+          "  from beat.audio -> audio5",
+          "  from beat.audio -> audio6",
+          "  from beat.audio -> audio7",
+          "  from beat.audio -> audio8",
+          "  from beat.audio -> audio9",
+          "  from beat.audio -> audio10",
+          "  from beat.audio -> audio11",
+          "  from beat.audio -> audio12",
+          "  from beat.audio -> audio13",
+          "  from beat.audio -> audio14",
+          "  from beat.audio -> audio15",
+          "  from beat.audio -> audio16",
+          "}",
+          "",
+          "master out {",
+          "  from out-mix.audio -> audio",
+          "}",
+          "",
+          "mixer out-mix {",
+          "  from mix.audio -> audio1",
+          "  from swell.audio -> audio2",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a master without a mixer gets one in front of it",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "master out {",
+        "  limiter -1 dB   # soft",
+        "  from beat.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "master out {",
+          "  limiter -1 dB   # soft",
+          "  from out-mix.audio -> audio",
+          "}",
+          "",
+          "mixer out-mix {",
+          "  from beat.audio -> audio1",
+          "  from swell.audio -> audio2",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a master that hears nothing gets a mixer",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "master out {",
+          "  from out-mix.audio -> audio",
+          "}",
+          "",
+          "mixer out-mix {",
+          "  from swell.audio -> audio1",
+          "}",
+          "",
+          "drums beat at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a second new mixer gets a number",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums out-mix at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "master out {",
+        "  limiter -1 dB   # soft",
+        "  from out-mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums out-mix at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "master out {",
+          "  limiter -1 dB   # soft",
+          "  from out-mix-2.audio -> audio",
+          "}",
+          "",
+          "mixer out-mix-2 {",
+          "  from out-mix.audio -> audio1",
+          "  from swell.audio -> audio2",
+          "}",
+          "",
+          "drums beat at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a cable of the master that is switched off is not linked",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio disabled\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a master that stands between the blocks goes without a gap",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}\n\nvolume last {\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "  from swell.audio -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat-2.audio -> audio",
+          "}",
+          "",
+          "volume last {",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "swell",
+            "last"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a template that is only a master, linked, changes nothing",
+      "op": {
+        "type": "template.insert",
+        "source": "master out {\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "link"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "same": true,
+        "selection": {
+          "kind": "block",
+          "names": []
+        }
+      }
+    },
+    {
+      "name": "a master is linked or added",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}\n\nmaster out {\n  from swell.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1,
+        "master": "mix"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The field 'master' of the edit must be link or add, or left out."
+      }
+    },
+    {
+      "name": "a template starts at a bar that there is",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4, 7 for 2 as end {\n  pattern snare:....x...\n  swing {{swing}}\n}\n\nvolume swell at 1 for 8 {\n  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio\n  from beat.audio -> audio\n}",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 2000000
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "A template starts at bar 1000000 at the latest."
+      }
+    },
+    {
+      "name": "a template has blocks",
+      "op": {
+        "type": "template.insert",
+        "source": " ",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "at": 1
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "There is nothing to add."
+      }
+    },
+    {
+      "name": "blocks are added at the end of a song",
+      "op": {
+        "type": "template.append",
+        "source": "\ndrums more at 1 for 4 {\n  pattern hat:x.x.\n}\n\n"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums more at 1 for 4 {",
+          "  pattern hat:x.x.",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "more"
+          ]
+        }
+      }
+    },
+    {
+      "name": "nothing is not added",
+      "op": {
+        "type": "template.append",
+        "source": "\n"
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "There is nothing to add."
+      }
+    },
+    {
+      "name": "the blocks are taken in the order of the song, without links to others",
+      "op": {
+        "type": "template.extract",
+        "blocks": [
+          "out",
+          "mix"
+        ]
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "mixer mix {",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "spaces at the end of a line are not saved",
+      "op": {
+        "type": "template.extract",
+        "blocks": [
+          "mix",
+          "beat"
+        ]
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {  ",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "mixer mix {",
+          "  from beat.audio -> audio1",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a link that is switched off goes too when its block stays behind",
+      "op": {
+        "type": "template.extract",
+        "blocks": [
+          "mix"
+        ]
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1 disabled",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "mixer mix {",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a template needs blocks",
+      "op": {
+        "type": "template.extract",
+        "blocks": [
+          "gone"
+        ]
+      },
+      "text": [
+        "composition \"templates\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "Choose the blocks first: a template is made from the chosen blocks."
+      }
+    },
+    {
+      "name": "a value and a comment behind it become a setting",
+      "op": {
+        "type": "template.settings",
+        "values": [
+          {
+            "block": "beat",
+            "param": "swing",
+            "name": "beat-swing"
+          }
+        ],
+        "switches": []
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing 10   # light",
+        "}",
+        "",
+        "volume swell at 1 for 8 disabled {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "drums beat at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing {{beat-swing}}",
+          "}",
+          "",
+          "volume swell at 1 for 8 disabled {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat.audio -> audio",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a block gets a switch, also one that is off now",
+      "op": {
+        "type": "template.settings",
+        "values": [],
+        "switches": [
+          {
+            "block": "beat",
+            "name": "use-beat"
+          },
+          {
+            "block": "swell",
+            "name": "use-swell"
+          }
+        ]
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing 10   # light",
+        "}",
+        "",
+        "volume swell at 1 for 8 disabled {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "drums beat at 1 for 4, 7 for 2 as end{{use-beat}} {",
+          "  pattern snare:....x...",
+          "  swing 10   # light",
+          "}",
+          "",
+          "volume swell at 1 for 8{{use-swell}} {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat.audio -> audio",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a value of another block stays",
+      "op": {
+        "type": "template.settings",
+        "values": [
+          {
+            "block": "swell",
+            "param": "gain",
+            "name": "swell-gain"
+          }
+        ],
+        "switches": []
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing 10   # light",
+        "}",
+        "",
+        "volume swell at 1 for 8 disabled {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "drums beat at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10   # light",
+          "}",
+          "",
+          "volume swell at 1 for 8 disabled {",
+          "  gain {{swell-gain}}",
+          "  from beat.audio -> audio",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a value and a block that are not there are left out",
+      "op": {
+        "type": "template.settings",
+        "values": [
+          {
+            "block": "beat",
+            "param": "humanize",
+            "name": "beat-humanize"
+          },
+          {
+            "block": "gone",
+            "param": "gain",
+            "name": "gone-gain"
+          }
+        ],
+        "switches": [
+          {
+            "block": "gone",
+            "name": "use"
+          }
+        ]
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing 10   # light",
+        "}",
+        "",
+        "volume swell at 1 for 8 disabled {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "same": true
+      }
+    },
+    {
+      "name": "a setting has a plain name",
+      "op": {
+        "type": "template.settings",
+        "values": [
+          {
+            "block": "beat",
+            "param": "swing",
+            "name": "a b"
+          }
+        ],
+        "switches": []
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing 10   # light",
+        "}",
+        "",
+        "volume swell at 1 for 8 disabled {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "error": "The name of a setting has letters, digits, _ and - only."
+      }
+    },
+    {
+      "name": "the settings are filled in",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "values": {}
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing {{swing}}",
+        "}",
+        "",
+        "volume swell at 1 for 8 {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "drums beat at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing 10",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat.audio -> audio",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a setting may be filled in with nothing",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "values": {
+          "swing": ""
+        }
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing {{swing}}",
+        "}",
+        "",
+        "volume swell at 1 for 8 {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "drums beat at 1 for 4, 7 for 2 as end {",
+          "  pattern snare:....x...",
+          "  swing ",
+          "}",
+          "",
+          "volume swell at 1 for 8 {",
+          "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+          "  from beat.audio -> audio",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a source without settings stays as it is",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "values": {
+          "swing": "x"
+        }
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing 10   # light",
+        "}",
+        "",
+        "volume swell at 1 for 8 disabled {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "same": true
+      }
+    },
+    {
+      "name": "a switch that is off by default is filled in as off",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "use",
+            "kind": "switch",
+            "default": "disabled"
+          }
+        ]
+      },
+      "text": [
+        "volume swell{{use}} {",
+        "  gain -8",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "volume swell disabled {",
+          "  gain -8",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a switch that is on by default is filled in as on",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "use",
+            "kind": "switch",
+            "default": ""
+          }
+        ]
+      },
+      "text": [
+        "volume swell{{use}} {",
+        "  gain -8",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "volume swell {",
+          "  gain -8",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a switch takes on and off",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "use",
+            "kind": "switch",
+            "default": ""
+          }
+        ],
+        "values": {
+          "use": "off"
+        }
+      },
+      "text": [
+        "volume swell{{use}} {",
+        "  gain -8",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "volume swell disabled {",
+          "  gain -8",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a switch that is off can be put on",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "use",
+            "kind": "switch",
+            "default": "disabled"
+          }
+        ],
+        "values": {
+          "use": "on"
+        }
+      },
+      "text": [
+        "volume swell{{use}} {",
+        "  gain -8",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "volume swell {",
+          "  gain -8",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "a switch writes the text for off that its template gives",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "use",
+            "kind": "switch",
+            "default": "",
+            "off": " at 1 for 1 disabled"
+          }
+        ],
+        "values": {
+          "use": "off"
+        }
+      },
+      "text": [
+        "volume swell{{use}} {",
+        "  gain -8",
+        "}"
+      ],
+      "result": {
+        "text": [
+          "volume swell at 1 for 1 disabled {",
+          "  gain -8",
+          "}"
+        ]
+      }
+    },
+    {
+      "name": "the values are given by name",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "swing",
+            "label": "Swing",
+            "default": "10"
+          }
+        ],
+        "values": "10"
+      },
+      "text": [
+        "drums beat at 1 for 4, 7 for 2 as end {",
+        "  pattern snare:....x...",
+        "  swing {{swing}}",
+        "}",
+        "",
+        "volume swell at 1 for 8 {",
+        "  gain auto(1:-8, 0.5s:-6, 5.5:-3)   # from beat.audio",
+        "  from beat.audio -> audio",
+        "}"
+      ],
+      "result": {
+        "error": "The field 'values' of the edit must be an object."
+      }
+    },
+    {
+      "name": "a value that reads a block of the template follows its new name",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4 {\n  pattern kick:x...\n}\n\nfollow env {\n  from beat.audio -> audio\n}\n\nfilter tone {\n  cutoff 110 Hz + 1100 * env.level   # env.level of the beat\n  from beat.audio -> audio\n}",
+        "settings": [],
+        "at": 1
+      },
+      "text": [
+        "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...",
+        "}",
+        "",
+        "follow env {",
+        "  from beat.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...",
+          "}",
+          "",
+          "follow env {",
+          "  from beat.audio -> audio",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4 {",
+          "  pattern kick:x...",
+          "}",
+          "",
+          "follow env-2 {",
+          "  from beat-2.audio -> audio",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * env-2.level   # env.level of the beat",
+          "  from beat-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2",
+            "env-2",
+            "tone"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a new name that is also an old name of the template is not changed a second time",
+      "op": {
+        "type": "template.insert",
+        "source": "drums a at 1 for 4 {\n  pattern kick:x...\n}\n\ndrums a-2 at 1 for 4 {\n  pattern snare:x...\n}\n\nvolume v {\n  from a.audio -> audio\n}\n\nvolume w {\n  from a-2.audio -> audio\n}",
+        "settings": [],
+        "at": 1
+      },
+      "text": [
+        "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "volume a {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "volume a {",
+          "}",
+          "",
+          "drums a-2 at 1 for 4 {",
+          "  pattern kick:x...",
+          "}",
+          "",
+          "drums a-2-2 at 1 for 4 {",
+          "  pattern snare:x...",
+          "}",
+          "",
+          "volume v {",
+          "  from a-2.audio -> audio",
+          "}",
+          "",
+          "volume w {",
+          "  from a-2-2.audio -> audio",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "a-2",
+            "a-2-2",
+            "v",
+            "w"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a voice that is taken from a block of the template follows its new name, a file with that name stays",
+      "op": {
+        "type": "template.insert",
+        "source": "drum-voice snap {\n  file snap.ampledrum\n}\n\ndrums kit at 1 for 4 {\n  kit synth:snap\n  pattern snare:x...\n}",
+        "settings": [],
+        "at": 1
+      },
+      "text": [
+        "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "drum-voice snap {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drum-voice snap {",
+          "}",
+          "",
+          "drum-voice snap-2 {",
+          "  file snap.ampledrum",
+          "}",
+          "",
+          "drums kit at 1 for 4 {",
+          "  kit synth:snap-2",
+          "  pattern snare:x...",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "snap-2",
+            "kit"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a name that an instance of a component has is taken",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4 {\n  pattern kick:x...\n}",
+        "settings": [],
+        "at": 1
+      },
+      "text": [
+        "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+        "",
+        "use thing@1.0 as beat {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "use thing@1.0 as beat {",
+          "}",
+          "",
+          "drums beat-2 at 1 for 4 {",
+          "  pattern kick:x...",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat-2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a bar of a curve is rounded half up",
+      "op": {
+        "type": "template.insert",
+        "source": "volume swell at 1 for 8 {\n  gain auto(1.0000025:-8, 5:-3)\n}",
+        "settings": [],
+        "at": 5
+      },
+      "text": [
+        "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "volume swell at 5 for 8 {",
+          "  gain auto(5.000003:-8, 9:-3)",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "swell"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a switch without a text for off writes disabled",
+      "op": {
+        "type": "template.insert",
+        "source": "drums beat at 1 for 4{{use}} {\n  pattern kick:x...\n}",
+        "settings": [
+          {
+            "name": "use",
+            "kind": "switch",
+            "off": "",
+            "default": ""
+          }
+        ],
+        "at": 1,
+        "values": {
+          "use": "off"
+        }
+      },
+      "text": [
+        "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"x\" { ample 3  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 disabled {",
+          "  pattern kick:x...",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "beat"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a template to listen to starts with the line of the song",
+      "op": {
+        "type": "template.fill",
+        "settings": [
+          {
+            "name": "groove",
+            "default": "kick:x"
+          }
+        ],
+        "song": "# mine\ncomposition \"p {1}\" { ample 3  tempo 97  meter 5/4 }\ndrums d {\n}\n"
+      },
+      "text": [
+        "drums beat at 1 for 1 {",
+        "  pattern {{groove}}",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"p {1}\" { ample 3  tempo 97  meter 5/4 }",
+          "drums beat at 1 for 1 {",
+          "  pattern kick:x",
+          "}",
+          ""
+        ]
+      }
+    }
+  ]
+}

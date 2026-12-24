@@ -1,0 +1,55 @@
+{
+  "about": "Small texts that both Studios show: the size of a file, a time, and whether a row of the Blocks list has the searched text.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/TxPackageDocument.cs",
+      "js": "web/lib/display-text.mjs"
+    },
+    {
+      "csharp": "src/Ample.Serendipity/FilePreviewWindow.cs",
+      "js": "web/lib/display-text.mjs"
+    },
+    {
+      "csharp": "src/Ample.Serendipity/OutlinePanel.cs",
+      "js": "web/lib/display-text.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"size","name":"0","in":{"bytes":0},"out":"0 B"},
+    {"fn":"size","name":"1","in":{"bytes":1},"out":"1 B"},
+    {"fn":"size","name":"1023","in":{"bytes":1023},"out":"1023 B"},
+    {"fn":"size","name":"1024","in":{"bytes":1024},"out":"1 KB"},
+    {"fn":"size","name":"1100","in":{"bytes":1100},"out":"1.1 KB"},
+    {"fn":"size","name":"1536","in":{"bytes":1536},"out":"1.5 KB"},
+    {"fn":"size","name":"10240","in":{"bytes":10240},"out":"10 KB"},
+    {"fn":"size","name":"1048575","in":{"bytes":1048575},"out":"1024 KB"},
+    {"fn":"size","name":"1048576","in":{"bytes":1048576},"out":"1 MB"},
+    {"fn":"size","name":"5542880","in":{"bytes":5542880},"out":"5.3 MB"},
+    {"fn":"size","name":"1073741823","in":{"bytes":1073741823},"out":"1024 MB"},
+    {"fn":"size","name":"1073741824","in":{"bytes":1073741824},"out":"1 GB"},
+    {"fn":"size","name":"1342177280","in":{"bytes":1342177280},"out":"1.25 GB"},
+    {"fn":"size","name":"5368709120","in":{"bytes":5368709120},"out":"5 GB"},
+    {"fn":"clock","name":"0","in":{"seconds":0},"out":"0:00.0"},
+    {"fn":"clock","name":"-3","in":{"seconds":-3},"out":"0:00.0"},
+    {"fn":"clock","name":"0.04","in":{"seconds":0.04},"out":"0:00.0"},
+    {"fn":"clock","name":"0.06","in":{"seconds":0.06},"out":"0:00.1"},
+    {"fn":"clock","name":"5.25","in":{"seconds":5.25},"out":"0:05.3"},
+    {"fn":"clock","name":"9.96","in":{"seconds":9.96},"out":"0:10.0"},
+    {"fn":"clock","name":"59.94","in":{"seconds":59.94},"out":"0:59.9"},
+    {"fn":"clock","name":"59.96","in":{"seconds":59.96},"out":"1:00.0"},
+    {"fn":"clock","name":"60","in":{"seconds":60},"out":"1:00.0"},
+    {"fn":"clock","name":"61.5","in":{"seconds":61.5},"out":"1:01.5"},
+    {"fn":"clock","name":"599.99","in":{"seconds":599.99},"out":"10:00.0"},
+    {"fn":"clock","name":"3600","in":{"seconds":3600},"out":"60:00.0"},
+    {"fn":"clock","name":"3725.5","in":{"seconds":3725.5},"out":"62:05.5"},
+    {"fn":"matches","name":"(empty)","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":""},"out":true},
+    {"fn":"matches","name":"lead","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":"lead"},"out":true},
+    {"fn":"matches","name":"LEAD","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":"LEAD"},"out":true},
+    {"fn":"matches","name":"synth","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":"synth"},"out":true},
+    {"fn":"matches","name":"stable","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":"stable"},"out":true},
+    {"fn":"matches","name":"line syn","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":"line syn"},"out":true},
+    {"fn":"matches","name":"drums","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":"drums"},"out":false},
+    {"fn":"matches","name":" lead-1 ","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":" lead-1 "},"out":true},
+    {"fn":"matches","name":"1 Lead","in":{"row":{"name":"lead-1","title":"Lead line","type":"synth","class":"stable"},"query":"1 Lead"},"out":true}
+  ]
+}

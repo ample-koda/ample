@@ -21,7 +21,13 @@ public static partial class TakeCodec
             cancellationToken.ThrowIfCancellationRequested();
             Span<byte> header = stackalloc byte[HeaderLength];
             container.ReadExactly(header);
-            if (!IsContainer(header) || header[4] != Version) throw new InvalidDataException("Unknown take container.");
+            if (!IsContainer(header) || header[4] is not (Version or WideVersion)) throw new InvalidDataException("Unknown take container.");
+            int planes = header[4] == WideVersion ? container.ReadByte() : 2;
+            if (planes is not (2 or 3 or 4) || (header[4] == WideVersion && planes == 2))
+            {
+                throw new InvalidDataException("The take container names an impossible number of planes.");
+            }
+
             long length = BinaryPrimitives.ReadInt64LittleEndian(header[5..]);
             if (length < 0 || length > MaxLength) throw new InvalidDataException("The take names an impossible length.");
             scratch.SetLength(0);
@@ -41,7 +47,7 @@ public static partial class TakeCodec
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            return new PlaneStream(scratch, length);
+            return new PlaneStream(scratch, length, planes);
         }
         catch
         {
@@ -50,12 +56,12 @@ public static partial class TakeCodec
         }
     }
 
-    /// <summary>Reassembles the two byte planes lazily; only bounded buffers stay in memory.</summary>
-    private sealed class PlaneStream(Stream scratch, long length) : Stream
+    /// <summary>Reassembles the byte planes (one per byte of a sample) lazily; only bounded buffers stay in memory.</summary>
+    private sealed class PlaneStream(Stream scratch, long length, int planes) : Stream
     {
-        private readonly byte[] low = new byte[16 * 1024];
-        private readonly byte[] high = new byte[16 * 1024];
-        private readonly long pairs = length / 2;
+        private const int Groups = 16 * 1024;   // the samples read per plane at a time
+        private readonly byte[][] plane = [.. Enumerable.Range(0, planes).Select(_ => new byte[Groups])];
+        private readonly long groups = length / planes;
         private long position;
         private bool disposed;
 
@@ -83,31 +89,30 @@ public static partial class TakeCodec
             if (offset > buffer.Length - count) throw new ArgumentException("The buffer range is invalid.");
             int remaining = (int)Math.Min(count, Math.Max(0, length - position));
             int result = remaining;
-            if (remaining > 0 && (position & 1) != 0 && position < pairs * 2)
+            long whole = groups * planes;
+            while (remaining > 0 && position < whole)
             {
-                scratch.Position = pairs + (position / 2);
-                buffer[offset++] = ReadByteRequired();
-                position++;
-                remaining--;
-            }
+                // the samples that hold the bytes asked for, each plane read in one piece, then the bytes in their order
+                long first = position / planes;
+                int skip = (int)(position % planes);
+                int take = (int)Math.Min(Math.Min(Groups, groups - first), (skip + remaining + planes - 1) / planes);
+                for (int p = 0; p < planes; p++)
+                {
+                    scratch.Position = (p * groups) + first;
+                    scratch.ReadExactly(plane[p].AsSpan(0, take));
+                }
 
-            while (remaining >= 2 && position < pairs * 2)
-            {
-                int take = (int)Math.Min(Math.Min(remaining / 2, low.Length), pairs - (position / 2));
-                scratch.Position = position / 2;
-                scratch.ReadExactly(low.AsSpan(0, take));
-                scratch.Position = pairs + (position / 2);
-                scratch.ReadExactly(high.AsSpan(0, take));
-                for (int i = 0; i < take; i++) { buffer[offset++] = low[i]; buffer[offset++] = high[i]; }
-                position += 2L * take;
-                remaining -= 2 * take;
+                for (int i = skip, end = take * planes; i < end && remaining > 0; i++, remaining--, position++)
+                {
+                    buffer[offset++] = plane[i % planes][i / planes];
+                }
             }
 
             if (remaining > 0)
             {
-                scratch.Position = position >= pairs * 2 ? position : position / 2;
-                buffer[offset] = ReadByteRequired();
-                position++;
+                scratch.Position = position;   // the bytes after the last whole sample lie where they lie in the take
+                scratch.ReadExactly(buffer.AsSpan(offset, remaining));
+                position += remaining;
             }
 
             return result;

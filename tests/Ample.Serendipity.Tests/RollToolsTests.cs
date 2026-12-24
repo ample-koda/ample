@@ -67,7 +67,7 @@ public sealed class RollToolsTextTests
     {
         string text = "\"1:0:2:60:90 1:0:2:64:100 3:0:1:72:80 1:0:1:60:90:1:0:5\"";
         string next = RollTools.WithNotes(text, 4, [new ToolNote(0, 0.4, 60, 95), new ToolNote(4.5, 0.4, 64, 95)], [new ToolNote(0, 2, 60, 90), new ToolNote(0, 2, 64, 100)]);
-        Assert.Equal("1:0:0.4:60:95 2:0.5:0.4:64:95 3:0:1:72:80 1:0:1:60:90:1:0:5", next);   // the entry the roll does not read stays as written
+        Assert.Equal("1:0:1:60:90:1:0:5 1:0:0.4:60:95 2:0.5:0.4:64:95 3:0:1:72:80", next);   // the note with a channel stays, in order of time
     }
 
     [Fact]

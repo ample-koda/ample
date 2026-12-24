@@ -1,0 +1,24 @@
+1  ample.keyword:composition ample.string:"Local sequencer preview" ample.punctuation:{ ample.directive:ample ample.number:1 ample.keyword:tempo ample.number:104 ample.keyword:master-seed ample.number:5 ample.punctuation:}
+3  ample.blocktype:sequencer ample.declaration:sq ample.keyword:at ample.number:1 ample.keyword:for ample.number:8 ample.punctuation:{
+4  ample.property:lanes ample.property:lane1 ample.operator:= ample.string:bass ample.property:lane2 ample.operator:= ample.string:lead
+5  ample.property:sequence ample.punctuation:{
+6  ample.property:sequencer ample.number:1
+7  ample.property:channel ample.property:vol ample.operator:= ample.number:-6
+8  ample.property:channel ample.property:wave ample.operator:= ample.string:triangle ample.property:vol ample.operator:= ample.number:-10
+9 x2  ample.property:pattern ample.property:bars ample.operator:= ample.number:2
+10  ample.property:bass ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:45 ample.punctuation:: ample.number:100 ample.number:1 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:45 ample.punctuation:: ample.number:90 ample.number:2 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:43 ample.punctuation:: ample.number:100 ample.number:2 ample.punctuation:: +7 4a30564f
+11  ample.property:lead ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:69 ample.punctuation:: ample.number:96 ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:72 ample.punctuation:: ample.number:96 ample.number:1 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:76 ample.punctuation:: ample.number:96 ample.number:2 ample.punctuation:: +7 38fbb95c
+13  ample.property:bass ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:41 ample.punctuation:: ample.number:100 ample.number:2 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:48 ample.punctuation:: ample.number:100
+14  ample.property:lead ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:77 ample.punctuation:: ample.number:100 ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:76 ample.punctuation:: ample.number:96 ample.number:1 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:72 ample.punctuation:: ample.number:96 ample.number:2 ample.punctuation:: +7 bbd79652
+15  ample.property:playlist
+16  ample.property:clip ample.property:track ample.operator:= ample.number:1 ample.property:at ample.operator:= ample.number:1 ample.property:for ample.operator:= ample.number:4
+17  ample.property:clip ample.property:track ample.operator:= ample.number:1 ample.property:at ample.operator:= ample.number:5 ample.property:for ample.operator:= ample.number:4
+18 x5  ample.punctuation:}
+21  ample.blocktype:reverb ample.declaration:space ample.punctuation:{
+22  ample.keyword:from ample.declaration:sq ample.punctuation:. ample.property:lane2 ample.operator:-> ample.reference:audio
+23  ample.property:mix ample.number:25
+26  ample.blocktype:mixer ample.declaration:mix ample.punctuation:{
+27  ample.keyword:from ample.declaration:sq ample.punctuation:. ample.property:lane1 ample.operator:-> ample.reference:audio1
+28  ample.keyword:from ample.declaration:space ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio2
+31  ample.blocktype:master ample.declaration:master ample.keyword:bake ample.punctuation:{
+32  ample.keyword:from ample.declaration:mix ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio

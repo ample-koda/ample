@@ -45,6 +45,7 @@ public sealed class SpeechLevelsTests(ITestOutputHelper output)
         Loudness.IntegratedLufs(Signal(engine), Rate, SampleMath.Legacy) ?? throw new InvalidOperationException("The corpus of " + engine + " has no loudness.");
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_offsets_make_the_three_engines_equally_loud()
     {
         double reference = Lufs("humanico");

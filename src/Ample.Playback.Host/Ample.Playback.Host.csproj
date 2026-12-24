@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless playback host for other players (plan/vlc/PLAN.md). No WPF, no device. Experimental. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>Ample.Playback.Host</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" />
+    <ProjectReference Include="../Ample.Storage/Ample.Storage.csproj" />
+    <ProjectReference Include="../Ample.Language/Ample.Language.csproj" />
+    <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" />
+    <InternalsVisibleTo Include="Ample.Playback.Host.Tests" />
+  </ItemGroup>
+</Project>

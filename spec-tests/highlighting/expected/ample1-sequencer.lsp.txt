@@ -1,0 +1,23 @@
+1  keyword:composition string:"Local sequencer preview" keyword:ample number:1 keyword:tempo number:104 keyword:master-seed number:5
+3  type:sequencer variable+declaration:sq keyword:at number:1 keyword:for number:8
+4  property:lanes property:lane1 operator:= string:bass property:lane2 operator:= string:lead
+5  property:sequence
+6  property:sequencer number:1
+7  property:channel property:vol operator:= number:-6
+8  property:channel property:wave operator:= string:triangle property:vol operator:= number:-10
+9 x2  property:pattern property:bars operator:= number:2
+10  property:bass number:1 number:0 number:1 number:45 number:100 number:1 number:2 number:1 number:45 number:90 number:2 number:0 number:1 number:43 number:100 number:2 number:2 number:1 number:43 number:90
+11  property:lead number:1 number:0 number:1 number:69 number:96 number:1 number:1 number:1 number:72 number:96 number:1 number:2 number:2 number:76 number:96 number:2 number:0 number:2 number:74 number:96
+13  property:bass number:1 number:0 number:2 number:41 number:100 number:2 number:0 number:2 number:48 number:100
+14  property:lead number:1 number:0 number:1 number:77 number:100 number:1 number:1 number:1 number:76 number:96 number:1 number:2 number:2 number:72 number:96 number:2 number:0 number:2 number:69 number:96
+15  property:playlist
+16  property:clip property:track operator:= number:1 property:at operator:= number:1 property:for operator:= number:4
+17  property:clip property:track operator:= number:1 property:at operator:= number:5 property:for operator:= number:4
+21  type:reverb variable+declaration:space
+22  keyword:from variable:sq property:lane2 operator:-> property:audio
+23  property:mix number:25
+26  type:mixer variable+declaration:mix
+27  keyword:from variable:sq property:lane1 operator:-> property:audio1
+28  keyword:from variable:space property:audio operator:-> property:audio2
+31  type:master variable+declaration:master keyword:bake
+32  keyword:from variable:mix property:audio operator:-> property:audio

@@ -42,13 +42,21 @@ test('sample worker: the sample loop makes no garbage, under exact and platform 
     samples: [{ pitch: 60, sourceRate: 44100, data: sample.buffer }], mode, gainDb: 0, sampleRate: 44100, firstBar: 1, bars: 15, samplesPerBar: 88200, exact,
     joined: true, notes: Array.from({ length: 16 }, (_, v) => ({ bar: 1, beat: 0, beats, pitch: 40 + v * 2, velocity: 100 })),
   } });
+  // a collection inside a measurement makes the heap shrink, and the number then says nothing: measure again (garbage in the loop would keep it below zero)
+  const measure = async (work) => {
+    let result = await heapGrowth(work, 3, 3, 0);
+    for (let again = 0; again < 5 && result.grown < 0; again++) result = await heapGrowth(work, 3, 3, 0);
+    return result;
+  };
   for (const exact of [true, false]) {
     for (const mode of ['piano', 'bass']) {
-      const short = await heapGrowth(render(1, mode, exact), 3, 3, 0);
-      const long = await heapGrowth(render(56, mode, exact), 3, 3, 0);
+      const short = await measure(render(1, mode, exact));
+      const long = await measure(render(56, mode, exact));
+      assert.ok(short.grown >= 0 && long.grown >= 0, `${mode}, exact ${exact}: a collection fell in every measurement (${short.grown}, ${long.grown})`);
       assert.ok(self.message.channel.byteLength === 15 * 88200 * 4, 'the render is whole');
       // a render allocates its messages and buffers (about 8 KB here, the same for every length); a sample loop that made garbage would grow with the notes
-      assert.ok(long.grown - short.grown < 4096, `${mode}, exact ${exact}: 3 renders of long notes grew the heap ${long.grown} bytes, of short ones ${short.grown}`);
+      // (the same render takes 22 KB or 37 KB, whichever way V8 holds its messages; one number in a box for each sample would be 21 MB)
+      assert.ok(long.grown - short.grown < 32768, `${mode}, exact ${exact}: 3 renders of long notes grew the heap ${long.grown} bytes, of short ones ${short.grown}`);
       assert.ok(long.grown < 65536, `${mode}, exact ${exact}: 3 renders grew the heap ${long.grown} bytes`);
     }
   }

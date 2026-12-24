@@ -66,3 +66,39 @@ export const scaleCurveExt = (ext, scale) => (ext.includes('curve=')
     return `;${eq > 0 && isCurveKey(pair.slice(0, eq)) ? `${pair.slice(0, eq + 1)}${scaleCurve(pair.slice(eq + 1), scale)}` : pair}`;
   }).join('')
   : ext);
+const REDUCED_POINTS = 12;   // what a thinned curve keeps at most: room for a person to add points
+/** Converts a 7-bit pressure or controller value to the percent of a lane. */
+export const percentOf = (value) => Math.trunc((Math.min(127, Math.max(0, value)) * 100 + 63) / 127);
+/** Drops the points that lie no more than the tolerance away from the straight line between the points that stay; the first and the last always do. */
+export function simplifyCurve(points, tolerance) {
+  if (points.length <= 2) return [...points];
+  const keep = points.map((_, i) => i === 0 || i === points.length - 1), work = [[0, points.length - 1]];
+  while (work.length) {
+    const [from, to] = work.pop();
+    let worst = -1, at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const [a, va] = points[from], [b, vb] = points[to];
+      const off = Math.abs(points[i][1] - (va + ((vb - va) * (points[i][0] - a)) / Math.max(1, b - a)));
+      if (off > worst) { worst = off; at = i; }
+    }
+    if (at < 0 || worst <= tolerance) continue;
+    keep[at] = true;
+    work.push([from, at], [at, to]);
+  }
+  return points.filter((_, i) => keep[i]);
+}
+/** The points a curve inside a note needs: at most 12, in a text that fits; one when the value never moves. */
+export function reduceCurve(points, tolerance) {
+  const events = [];
+  for (const [micro, value] of points) {
+    const last = events.at(-1);
+    if (events.length >= 2 && last[1] === value && events.at(-2)[1] === value) events[events.length - 1] = [micro, value];
+    else if (last && last[0] === micro) events[events.length - 1] = [micro, value];
+    else events.push([micro, value]);
+  }
+  for (let eps = tolerance; ; eps = eps * 2 + 1) {
+    let kept = simplifyCurve(events, eps);
+    if (kept.length === 2 && kept[0][1] === kept[1][1]) kept = [kept[0]];
+    if (kept.length <= REDUCED_POINTS && formatCurve(kept).length <= MAX_TEXT - 8) return kept;
+  }
+}

@@ -75,7 +75,8 @@ internal static class ProjectFilesApi
         return Ok(ProjectExports.Start(s.Root, Str(body, "path"), Str(body, "format"), new ProjectExports.ExportChoice(depth, limiter, dither)));
     }
 
-    /// <summary>Streams an audio file of the project. (GET /api/project/audio)</summary>
+    /// <summary>Streams an audio file of the project, or a file that a browser twin plays from: a module, an FM instrument or a scale.
+    /// <c>as=wav</c> gives a FLAC file as WAV. (GET /api/project/audio)</summary>
     /// <param name="s">The project.</param>
     /// <param name="c">The request.</param>
     /// <returns>The answer.</returns>
@@ -92,7 +93,10 @@ internal static class ProjectFilesApi
             ".m4a" => "audio/mp4",
             ".flac" => "audio/flac",
             ".aif" or ".aiff" => "audio/aiff",
-            ".sfz" => "text/plain",
+            ".sfz" or ".ampletracker" or ".scl" => "text/plain",
+
+            // what the browser twins of the tracker and the opl block read: modules and FM instruments
+            ".mod" or ".nst" or ".m15" or ".stk" or ".wow" or ".s3m" or ".xm" or ".it" or ".mptm" or ".sbi" or ".s3i" => "application/octet-stream",
             _ => string.Empty
         };
         if (ProjectPath.IsPrivate(relative, anyDepth: true) || contentType.Length == 0 || !s.Fs.FileExists(full) ||
@@ -100,6 +104,14 @@ internal static class ProjectFilesApi
         {
             throw new AmpleException("AMP5243", "The project audio file does not exist or cannot be played.");
         }
+
+        // the browser core reads WAV only: a FLAC sample of a tracker comes decoded, the way a build reads it (as=wav)
+        if (extension == ".flac" && c.Request.Query["as"].ToString() == "wav")
+        {
+            if (new FileInfo(full).Length > Ample.Tracker.TrackerLimits.Server.MaxFileBytes) throw new AmpleException("AMP5243", "The file is too large for a sample of a tracker.");
+            return Results.File(Ample.Audio.Tracker.TrackerFiles.SoundOf(full, c.RequestAborted), "audio/wav");
+        }
+
         return Results.File(s.Fs.OpenRead(full), contentType, enableRangeProcessing: true);
     }
 
@@ -394,8 +406,9 @@ internal static class ProjectFilesApi
         string? folder = Opt(body, "folder");
         if (kindId == "song" && string.IsNullOrWhiteSpace(folder))
         {
-            IResult song = await CreateSongAsync(s, name.Replace(' ', '-'), c.RequestAborted).ConfigureAwait(false);
-            return song;
+            // the same answer as for the other kinds, so the page opens the song it made
+            (string songPath, int settings) = await CreateSongAsync(s, name.Trim().Replace(' ', '-'), Opt(body, "template"), c.RequestAborted).ConfigureAwait(false);
+            return Ok(new { path = songPath, kind = kindId, isFolder = false, open = NewFileKinds.Find(kindId)!.Open, settings });
         }
 
         NewFile item = NewFileKinds.Build(kindId, name, folder, 100, s.Manifest.MasterSeed);
@@ -439,7 +452,8 @@ internal static class ProjectFilesApi
             throw new AmpleException("AMP5243", $"There is no editable text file '{rel}' in the project.");
         }
 
-        return Ok(new { path = rel, text = File.ReadAllText(full) });
+        string text = File.ReadAllText(full);
+        return Ok(new { path = rel, text, version = TrackerApi.Sha(text) });
     }
 
     /// <summary>Writes a text file of the project. (PUT /api/file)</summary>
@@ -455,8 +469,21 @@ internal static class ProjectFilesApi
             throw new AmpleException("AMP5285", "Only text files of the project (lyrics, chords, notes, data) can be written this way; songs go through the document API.");
         }
 
-        await s.Bus.ExecuteAsync(new WriteFileCommand(rel, Str(b, "text")), c.RequestAborted);
-        return Ok(new { path = rel, saved = true });
+        string text = Str(b, "text");
+        if (Opt(b, "baseVersion") is { Length: > 0 } version)
+        {
+            // an editor of a text says which text it changed: another one is not written over (409)
+            string full = ProjectPath.Resolve(s.Fs, s.Root, rel);
+            string now = File.Exists(full) ? await File.ReadAllTextAsync(full, c.RequestAborted) : string.Empty;
+            TrackerApi.CheckFile(rel, now, version);
+            await TrackerApi.SaveTextAsync(s, rel, now, text, c.RequestAborted);
+        }
+        else
+        {
+            await s.Bus.ExecuteAsync(new WriteFileCommand(rel, text), c.RequestAborted);
+        }
+
+        return Ok(new { path = rel, saved = true, version = TrackerApi.Sha(text) });
     }
 
     /// <summary>Makes a new song. (POST /api/songs)</summary>
@@ -466,8 +493,13 @@ internal static class ProjectFilesApi
     internal static async Task<IResult> NewSong(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        return await CreateSongAsync(s, Str(b, "name"), c.RequestAborted);
+        (string path, int settings) = await CreateSongAsync(s, Str(b, "name"), Opt(b, "template"), c.RequestAborted);
+        return Ok(new { path, settings });
     }
+
+    /// <summary>The starting points of a new song. (GET /api/songs/templates)</summary>
+    /// <returns>The answer.</returns>
+    internal static IResult SongTemplateList() => Ok(new { templates = SongTemplates.All, first = SongTemplates.DefaultId });
 
     /// <summary>The route /api/project. (GET /api/project)</summary>
     /// <param name="s">The project.</param>
@@ -480,6 +512,7 @@ internal static class ProjectFilesApi
         {
             s.Manifest.Id,
             s.Manifest.Name,
+            s.Opening,
             folder = s.Root,
             masterSeed = s.Manifest.MasterSeed.ToString(System.Globalization.CultureInfo.InvariantCulture),
             format = s.Manifest.FormatVersion,
@@ -616,6 +649,11 @@ internal static class ProjectFilesApi
             throw new AmpleException("AMP5285", "The upload name or conflict mode is invalid.");
         string extension = Path.GetExtension(name).ToLowerInvariant();
         if (!UploadExtensions.Contains(extension, StringComparer.Ordinal)) throw new AmpleException("AMP5285", "This file extension is not supported by project upload.");
+        if (Ample.Tracker.TrackerFormats.Extensions.Contains(extension, StringComparer.Ordinal) && Ample.Tracker.TrackerFormats.Sniff(bytes) is null)
+        {
+            throw new AmpleException("AMP5810", $"{name} is not a tracker module: AMPLE reads MOD, S3M, XM, IT and MPTM (AMP7120).");
+        }
+
         string relative = (directory.Length == 0 ? name : directory + "/" + name);
         string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
         if (ProjectPath.IsPrivate(relative, anyDepth: true)) throw new AmpleException("AMP5285", "Files cannot be uploaded into the private project folder.");

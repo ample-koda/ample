@@ -22,12 +22,13 @@ public sealed class FfmpegRunnerTests : IDisposable
         string real = Path.Combine(folder, "my-ffmpeg");
         File.WriteAllText(real, "x");
         Assert.Equal(real, Ffmpeg.ProgramFrom(real));
-        Assert.Equal("ffmpeg", Ffmpeg.ProgramFrom(null));
-        Assert.Equal("ffmpeg", Ffmpeg.ProgramFrom(string.Empty));
-        Assert.Equal("ffmpeg", Ffmpeg.ProgramFrom("my-ffmpeg"));   // free text: a name on the PATH is not the owner's chosen file
-        Assert.Equal("ffmpeg", Ffmpeg.ProgramFrom("bin/my-ffmpeg"));
-        Assert.Equal("ffmpeg", Ffmpeg.ProgramFrom(Path.Combine(folder, "not-there")));
-        Assert.Equal("ffmpeg", Ffmpeg.ProgramFrom("-version"));
+        // without a usable setting: ffmpeg on the PATH (a full path) or the program folder's name, never the text given and never a bare name
+        string fallback = Ffmpeg.ProgramFrom(null);
+        Assert.True(Path.IsPathFullyQualified(fallback), fallback);
+        foreach (string? text in new[] { string.Empty, "my-ffmpeg", "bin/my-ffmpeg", Path.Combine(folder, "not-there"), "-version" })
+        {
+            Assert.Equal(fallback, Ffmpeg.ProgramFrom(text));   // free text: a name on the PATH is not the owner's chosen file
+        }
     }
 
     [Fact]

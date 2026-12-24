@@ -52,6 +52,7 @@ public sealed class PulseCheckpointWalkTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_seek_after_the_walk_is_Builds_take_and_advances_at_most_the_spacing_from_a_checkpoint()
     {
         using Made m = await MakeAsync();
@@ -64,28 +65,33 @@ public sealed class PulseCheckpointWalkTests(ITestOutputHelper output)
         long a = (6L * P.Bar) + 4321, b = (7L * P.Bar) + 99;
         output.WriteLine($"walk: {walk.Units} bars, {walk.Deferred} deferred, {walk.Aborted} aborted; {ledger.Checkpoints} checkpoints, {ledger.StateBytes / 1024} KiB");
 
+        // the ledger counts from its start: a lane of the walk that is more than two bars behind its input makes some of its bars again (0 to 6, as the lanes fall), and that is no part of the seek
+        long inTheWalk = ledger.RecomputedBars;
+        output.WriteLine($"in the walk: {inTheWalk} bars made again");
         // a planner of its own (no segment held) on the same ledger: the seek has to start from the checkpoints, as after an edit that moved nothing before it
         Planner seek = m.Planner(ledger);
         int advancedBefore = ledger.Advanced;
         int differ = P.Differ(seek.Range("master", a, b), m.Want, a, b);
-        output.WriteLine($"seek to bar 7: {differ} differ, {ledger.RecomputedBars} bars made again from a checkpoint, "
+        long again = ledger.RecomputedBars - inTheWalk;
+        output.WriteLine($"seek to bar 7: {differ} differ, {again} bars made again from a checkpoint, "
             + $"{ledger.Advanced - advancedBefore} transitions rendered, {seek.EffectsRestored} restored");
         Assert.Equal(0, differ);
         Assert.Equal(0, seek.EffectsApproximate);
         Assert.Equal(advancedBefore, ledger.Advanced);   // every transition was known: nothing was rendered to find a state's hash
         Assert.True(seek.EffectsRestored >= 1);
-        Assert.InRange(ledger.RecomputedBars, 1, (long)blocks * (Spacing - 1) * 2);
+        Assert.InRange(again, 1, (long)blocks * (Spacing - 1) * 2);
 
         // the same seek on a cold ledger renders every bar before it
         StateLedger cold = new() { Spacing = Spacing };
         Planner coldSeek = m.Planner(cold);
         Assert.Equal(0, P.Differ(coldSeek.Range("master", a, b), m.Want, a, b));
-        output.WriteLine($"cold seek: {coldSeek.AdvancedBars.Count} bars rendered against {ledger.RecomputedBars} made again with the walk");
+        output.WriteLine($"cold seek: {coldSeek.AdvancedBars.Count} bars rendered against {again} made again with the walk");
         Assert.True(coldSeek.AdvancedBars.Count >= blocks * 6, "a cold seek renders from bar 1");
-        Assert.True(coldSeek.AdvancedBars.Count > 3 * ledger.RecomputedBars, "and the walk makes the seek several times shorter");
+        Assert.True(coldSeek.AdvancedBars.Count > 3 * again, "and the walk makes the seek several times shorter");
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_bar_stopped_in_the_walk_keeps_the_checkpoints_that_were_finished()
     {
         using Made m = await MakeAsync();
@@ -114,6 +120,7 @@ public sealed class PulseCheckpointWalkTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_walk_that_is_stopped_leaves_its_checkpoints_and_a_later_seek_uses_them()
     {
         using Made m = await MakeAsync();
@@ -142,6 +149,7 @@ public sealed class PulseCheckpointWalkTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_saved_states_stay_under_the_bound_and_a_seek_is_still_Builds_take()
     {
         using Made m = await MakeAsync();

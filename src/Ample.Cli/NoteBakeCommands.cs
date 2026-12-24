@@ -29,24 +29,11 @@ internal static class NoteBakeCommands
                 }
 
                 SpecData spec = (parse.GetValue(root) is { } r ? SpecRoot.At(r) : SpecRoot.Find()).LoadSpecData();
-                string? Read(string relative)
-                {
-                    try
-                    {
-                        string full = Ample.Audio.Engine.EngineFiles.Resolve(folder, relative);
-                        return File.Exists(full) ? File.ReadAllText(full) : null;
-                    }
-                    catch (AmpleException)
-                    {
-                        return null;
-                    }
-                }
-
                 using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(folder, new Ample.Audio.IO.SystemClock());
                 string text = File.ReadAllText(path);
                 BakeOutcome outcome = parse.GetValue(detach)
-                    ? NoteBake.Detach(text, spec, parse.GetValue(block)!, Read, NotePipeline.HardCap, modules.ReadMidiNotes)
-                    : NoteBake.Bake(text, spec, parse.GetValue(block)!, parse.GetValue(stage), parse.GetValue(file), Read, NotePipeline.HardCap, modules.ReadMidiNotes);
+                    ? NoteBake.Detach(text, spec, parse.GetValue(block)!, modules.NoteOptions())
+                    : NoteBake.Bake(text, spec, parse.GetValue(block)!, parse.GetValue(stage), parse.GetValue(file), modules.NoteOptions());
                 if (outcome.FilePath is not null)
                 {
                     string target = Ample.Audio.Engine.EngineFiles.Resolve(folder, outcome.FilePath);
@@ -83,12 +70,15 @@ internal static class NoteBakeCommands
                     return 0;
                 }
 
-                AmpleDocument doc = Parser.Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal), spec);
+                using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(
+                    CheckCommands.ProjectFolderOf(path), new Ample.Audio.IO.SystemClock());
+                AmpleDocument doc = Parser.Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal), spec, modules.NoteOptions());
                 output.WriteLine($"master-seed {doc.Project?.MasterSeed.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(none)"}");
                 bool names = false;
                 foreach (BlockNode clip in doc.Blocks.Where(b => b.Type == "midi-clip"))
                 {
-                    (IReadOnlyList<SeedUseInfo> uses, IReadOnlyList<StreamUseInfo> streams, IReadOnlyList<(string Name, int Count)> all) = NoteBake.Provenance(text, spec, clip.Name, null, null);
+                    (IReadOnlyList<SeedUseInfo> uses, IReadOnlyList<StreamUseInfo> streams, IReadOnlyList<(string Name, int Count)> all) =
+                        NoteBake.Provenance(text, spec, clip.Name, modules.NoteOptions());
                     if (!names) { foreach ((string name, int count) in all) output.WriteLine($"stable \"{name}\": used {count}x"); names = true; }
                     foreach (SeedUseInfo u in uses) output.WriteLine($"{clip.Name}: {u.Operator} seed {u.Seed} key {u.Key} drew {u.Draws}");
                     foreach (StreamUseInfo st in streams) output.WriteLine($"{clip.Name}: stream {st.Name} seed {st.Seed} key {st.Key} consumed {st.Consumed}");

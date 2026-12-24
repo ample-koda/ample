@@ -1,0 +1,14 @@
+{
+ "name": "end-limit",
+ "says": "a song that never ends is cut at the most frames",
+ "id": ["KP-18"],
+ "text": [
+  "tracker 1", "format it", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64", "pattern 0 rows 1 {",
+  "  0 1 C-5 01 ... ...", "}", "pattern 1 rows 1 {", "  0 1 C-5 01 ... ...", "}", "pattern 2 rows 1 {", "  0 1 C-5 01 ... B00",
+  "}", "sequence 1 { 0 1 2 } speed 3"
+ ],
+ "ticks": 9,
+ "options": {"repeats": -1, "maxFrames": 100000},
+ "end": "LimitReached",
+ "length": 100000
+}

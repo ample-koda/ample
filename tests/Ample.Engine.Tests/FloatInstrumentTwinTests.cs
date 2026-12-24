@@ -26,6 +26,7 @@ public sealed class FloatInstrumentTwinTests
         { "synth", "synth inst at 1 for 2 {\n  from tune.notes -> notes\n}\n" },
         { "delay-llama", "delay-llama inst at 1 for 2 {\n  from tune.notes -> notes\n}\n" },
         { "delay-llama-echo", "delay-llama inst at 1 for 2 {\n  unison 3\n  echo 40\n  from tune.notes -> notes\n}\n" },
+        { "opl", "opl inst at 1 for 2 {\n  preset wide-organ\n  from tune.notes -> notes\n}\n" },
         { "macro", "macro inst at 1 for 2 {\n  from tune.notes -> notes\n}\n" },
         { "synth-filtered", "synth inst at 1 for 2 {\n  wave saw\n  cutoff 1800\n  gain 9\n  from tune.notes -> notes\n}\n" },
     };
@@ -89,6 +90,7 @@ public sealed class FloatInstrumentTwinTests
 
     [Theory]
     [MemberData(nameof(Families))]
+    [Trait("Speed", "Slow")]
     public async Task The_same_song_at_ample_3_is_a_16_bit_take(string family, string block)
     {
         (_, _, byte[] take) = await BuildAsync(Song(2, block));

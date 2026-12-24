@@ -31,8 +31,9 @@ public interface IPluginInstrumentHost
     /// <summary>What state the plugin of a block is in for its stored take.</summary>
     /// <param name="block">The block.</param>
     /// <param name="projectRoot">The project folder.</param>
+    /// <param name="songVersion">The version of the song the block is in.</param>
     /// <returns>The state: ok, outdated, missing or version, with a sentence.</returns>
-    PluginStatusInfo Status(BlockNode block, string projectRoot) => new("ok", string.Empty);
+    PluginStatusInfo Status(BlockNode block, string projectRoot, int songVersion) => new("ok", string.Empty);
 }
 
 /// <summary>The state of a plugin block against its stored take: ok, outdated (another binary than the take was made with), missing, or version (not as asked).</summary>
@@ -100,7 +101,8 @@ public sealed class PluginInstrumentRenderer : IBlockRenderer, IBlockRouter
         if (Host is not null) return new(Host.RendererFor(block, root), new Dictionary<string, string>(StringComparer.Ordinal));
         // no host here (web, server, command line, Android): a take that was made on a computer with the plugin is played, with the block's own plugin named
         string id = block.Parameters.LastOrDefault(p => p.Name == "plugin")?.Value.Trim().Trim('"') ?? string.Empty;
-        StoredToolprint? stored = PluginToolprints.Read(root, id);
+        // a built block is carried to the current version: an older song says the old host of a VST3 plugin in the line
+        StoredToolprint? stored = PluginToolprints.Read(root, Vst3Host.PrintName(id, Vst3Host.IsLegacy(block, AmpleVersions.Current)));
         IBlockRenderer chosen = stored is null
             ? this
             : new StoredTakeRenderer(block.Type, stored, $"AMP5001: the plugin '{id}' is not available here (plugins run in the native AMPLE Studio).");

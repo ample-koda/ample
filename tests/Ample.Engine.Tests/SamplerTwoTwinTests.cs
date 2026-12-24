@@ -89,6 +89,11 @@ public sealed class SamplerTwoTwinTests
             "  play { start 100 ms }\n  amp { velocity 100 % }\n",
             ShaperMod,
             "  tracking { formant keep  tune 30 cents }\n  loop { mode forward  start 100 ms  end 300 ms }\n",
+            // what a new note does to the one before it, and the loop of a held key (FN-06, FN-07)
+            "  mode hold\n  amp { release 200 ms }\n  voice { new-note cut }\n",
+            "  voice { new-note fade  fade-out 120 ms }\n",
+            "  voice { new-note off  duplicate sample  duplicate-action cut }\n  amp { release 300 ms }\n",
+            "  mode hold\n  amp { release 400 ms }\n  sustain-loop { mode ping-pong  start 50 ms  end 120 ms }\n  loop { mode forward  start 200 ms  end 300 ms }\n",
         ];
         TheoryData<string, bool> data = [];
         foreach (string body in bodies)

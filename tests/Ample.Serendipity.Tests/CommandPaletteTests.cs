@@ -36,12 +36,16 @@ public sealed class CommandPaletteTests
         [
             new("Save a copy…", "File", string.Empty, Item),
             new("Save", "File", "Ctrl+S", Item),
-            new("Solution Explorer", "View", "Ctrl+Alt+L", Item),
+            new("Project", "View", "Ctrl+Alt+L", Item),
             new("Settings…", "Edit", "Ctrl+,", Item),
         ];
         Assert.Equal("Save", CommandPalette.Rank(entries, "save")[0].Title);
-        Assert.Equal("Solution Explorer", CommandPalette.Rank(entries, "solex")[0].Title);
-        Assert.Equal(["Solution Explorer"], CommandPalette.Rank(entries, "view sol").Select(e => e.Title));
+        Assert.Equal("Project", CommandPalette.Rank(entries, "proj")[0].Title);
+        Assert.Equal(["Project"], CommandPalette.Rank(entries, "view proj").Select(e => e.Title));
+        // the old name still finds it
+        Assert.Equal("Project", CommandPalette.Rank(entries, "solex")[0].Title);
+        Assert.Equal(["Project"], CommandPalette.Rank(entries, "view sol").Select(e => e.Title));
+        Assert.Equal("Project", CommandPalette.Rank(entries, "solution explorer")[0].Title);
         Assert.Empty(CommandPalette.Rank(entries, "zzz"));
         Assert.Equal(4, CommandPalette.Rank(entries, " ").Count);
     }

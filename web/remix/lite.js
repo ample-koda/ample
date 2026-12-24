@@ -14,7 +14,9 @@ import { createStudio } from './studio.js';
 import { createCompact } from './remix-compact.js';
 import { createPanels } from './remix-panels.js';
 import { createRemixListen } from './lite-listen.js';
-import { songTemplate } from './lite-templates.mjs';
+import { beatTemplate, songTemplate } from './lite-templates.mjs';
+import { createViews } from './lite-views.js';
+import { behaviour } from '../app/workflow.js';
 import { createBuildGate, createSaver } from './lite-save.mjs';
 import { findClips, notesText, tempoOf } from './lite-roll-source.mjs';
 import { liteAudition } from './lite-tone.js';
@@ -27,7 +29,7 @@ import { readZip } from './lite-unzip.mjs';
 import { createTour } from './lite-tour.js';
 import { copyText, initInfo, openManage, openPublish } from './lite-share.js';
 import { postWithProgress } from './lite-upload.mjs';
-import { DEFAULT_LIMITS, checkFile, cleanPath, extensionOf, isAudio, isComponent, isSong, isText } from './lite-paths.mjs';
+import { DEFAULT_LIMITS, checkFile, cleanPath, extensionOf, isAudio, isComponent, isSong, isModule, isText, isTracker } from './lite-paths.mjs';
 import { createLiteStore, LiteStoreError } from './lite-store.mjs';
 import { LEVELS, emptyText, inSong, levelCounts, logRows, messageText, whereText } from '../lib/log-view.mjs';
 
@@ -51,6 +53,7 @@ const app = {
 const songLog = { events: [], entry: null, options: {}, builtWith: '{}', shown: new Set(LEVELS) };
 let player = null;   // the sound strip and the player controls, once the page is wired
 let compactUi = null;   // the phone layouts (remix-compact.js), once the page is wired
+let views = null;   // Channel rack, Piano roll and Code (lite-views.js), once the page is wired
 const studio = createStudio({
   audio: $('#lite-output'), building: () => app.building,
   songName: () => $('#lite-projects')?.selectedOptions[0]?.textContent ?? '',
@@ -302,7 +305,8 @@ async function openProject(id) {
   if (first) await openFile(first); else showEmptyFile();
 }
 
-const SONG_TEMPLATE = (name) => songTemplate(name);   // a starter song that plays: chords, a bass and a beat through a mixer to the master (lite-templates.mjs)
+// the workflow says what a new song starts from: the Beat, or a starter song that plays: chords, a bass and a beat through a mixer to the master (lite-templates.mjs)
+const SONG_TEMPLATE = (name) => (behaviour('song.template') === 'beat' ? beatTemplate(name) : songTemplate(name));
 const COMPONENT_TEMPLATE = (name) => `ample ${CURRENT_AMPLE}\n/** What this component does, in one sentence. */\ncomponent koda.lite.${name.replace(/[^A-Za-z0-9]/g, '') || 'thing'} version 1.0.0 current {\n  id "demo.koda.lite.${name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'thing'}"\n\n  input source: Notes\n  output notes: Notes\n\n  process {\n    emit source\n  }\n}\n`;
 
 async function newProject() {
@@ -329,6 +333,7 @@ function closeEditor() {
   $('#lite-editor').textContent = '';
   $('#lite-editor').hidden = false;
   $('#lite-binary').hidden = true;
+  views?.sync();
   if (app.binaryUrl) { URL.revokeObjectURL(app.binaryUrl); app.binaryUrl = ''; }
   app.live = []; app.serverLive = [];
   renderProblems();
@@ -355,6 +360,7 @@ async function openFile(path) {
   $('#lite-filename').textContent = path;
   for (const id of ['#lite-rename', '#lite-delete']) $(id).hidden = false;
   $('#lite-notes').hidden = !isSong(path);
+  $('#lite-tracker-open').hidden = !isTracker(path) && !(isSong(path) && /^\s*tracker\s/m.test(app.texts.get(path) ?? ''));
   const content = await app.store.readFile(projectId, path);
   if (!mine()) return;   // another file was asked for meanwhile: this answer is old
   const kept = content.kind === 'text' ? saver.get(projectId, path) : undefined;
@@ -378,7 +384,7 @@ async function openText(path, text, mine = () => true) {
   const editor = await createLiteEditor($('#lite-editor'), {
     text,
     isCurrent: mine,
-    onChange: (value) => { app.texts.set(path, value); queueSave(path, value); language.change(value); },
+    onChange: (value) => { app.texts.set(path, value); queueSave(path, value); language.change(value); views?.songChanged(); },
     complete: (position, current) => language.complete(position, current),
     files: () => app.files,
     hover: (position) => language.hover(position),
@@ -396,8 +402,11 @@ async function openText(path, text, mine = () => true) {
     if (app.language === language) app.language = null;
     return;
   }
+  const go = editor.goto.bind(editor);
+  editor.goto = (line, col) => { views?.showCode(); go(line, col); };   // a jump to a line shows the code first (gotoPosition and showProblem come here too)
   app.editor = editor;
   compactUi?.applyWrap();
+  views?.sync();
   await language.open(path, text);
 }
 
@@ -409,11 +418,51 @@ function openBinary(path, content) {
   const info = document.createElement('p');
   info.textContent = `${path} (${Math.ceil(content.size / 1024)} KB). Reference it from a song, for example: kit ${path.split('/').slice(0, -1).join('/') || path}`;
   box.append(info);
+  if (isModule(path)) {
+    info.textContent = `${path} (${Math.ceil(content.size / 1024)} KB) is a tracker module. Put it in a song with a tracker block: file ${path}`;
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.textContent = 'Open the tracker';
+    open.onclick = () => openTheTracker();
+    box.append(open);
+  }
   if (isAudio(path)) {
     app.binaryUrl = URL.createObjectURL(content.blob);
     const audio = document.createElement('audio');
     audio.controls = true; audio.src = app.binaryUrl;
     box.append(audio);
+  }
+}
+
+/** What the tracker editor and its import need of this page. */
+const trackerPage = () => ({
+  store: app.store, projectId: app.project.id, path: () => app.active, text: () => app.editor?.getText() ?? '',
+  put: (text) => { const old = app.editor.getText(); app.editor.replaceRange(0, old.length, text); },
+  changed: async () => {
+    changed();
+    for (const f of await app.store.listFiles(app.project.id)) if (isText(f.path) && !app.texts.has(f.path)) app.texts.set(f.path, (await app.store.readFile(app.project.id, f.path)).text);
+    await refreshFiles();
+  },
+  flush: flushSave, openFile, goto: (line) => app.editor?.goto(line), toast, limits: app.limits,
+  quiet: () => { if (listen.active()) listen.stop(); stop(); },
+});
+
+/** Opens the tracker editor on the open file, or on a tracker block of the open song. The editor is large, so it is loaded when it is asked for. */
+async function openTheTracker() {
+  if (!app.project || !app.active) return;
+  try {
+    const { openLiteTracker } = await import('./lite-tracker.js');
+    await openLiteTracker(trackerPage());
+  } catch (error) { toast(errorText(error), 'error'); }
+}
+
+/** A module that was added is asked about: play it in a song, make it a text, or only look. */
+async function askAboutModules(paths) {
+  for (const path of paths) {
+    try {
+      const { importLiteModule } = await import('./lite-tracker.js');
+      await importLiteModule(trackerPage(), path);
+    } catch (error) { toast(errorText(error), 'error'); }
   }
 }
 
@@ -471,14 +520,15 @@ async function deleteFile() {
   if (next) await openFile(next); else showEmptyFile();
 }
 
-/** The path for a file that comes in (picked, dropped, or from a .zip): a name that is taken gets a number; sounds go to samples/, components to components/, a dropped folder of sounds to samples/<folder>. */
+/** The path for a file that comes in (picked, dropped, or from a .zip): a name that is taken gets a number; sounds go to samples/, components to components/,
+  a dropped folder of sounds to samples/<folder>. */
 function importTarget(rawPath, taken) {
   const clean = (text) => text.replace(/[^A-Za-z0-9._ -]/g, '-').replace(/^[^A-Za-z0-9]+/, '');
   const parts = rawPath.split('/');
   const name = clean(parts.pop() ?? '') || 'file';
   let dir = parts.map(clean).filter(Boolean).join('/');
-  if (!dir) dir = isComponent(name) ? 'components' : isText(name) ? '' : 'samples';
-  else if (!isText(name) && !/^samples(\/|$)/.test(dir)) dir = `samples/${dir}`;
+  if (!dir) dir = isComponent(name) ? 'components' : isTracker(name) ? 'trackers' : isText(name) ? '' : 'samples';
+  else if (!isText(name) && !isModule(name) && !/^samples(\/|$)/.test(dir)) dir = `samples/${dir}`;
   const folder = dir ? `${dir}/` : '';
   let path = folder + name;
   for (let n = 2; taken.has(path.toLowerCase()); n++) path = `${folder}${name.replace(/(\.[^.]*)?$/, `-${n}$1`)}`;
@@ -488,7 +538,8 @@ function importTarget(rawPath, taken) {
 
 // ---- problems
 
-/** Why a kind of note is not listed: AMP2211 says a component is not sealed. A seal is for components that are shared and trusted; Remix has no library or sharing, and the demos are development versions on purpose. */
+/** Why a kind of note is not listed: AMP2211 says a component is not sealed. A seal is for components that are shared and trusted; Remix has no library or sharing,
+  and the demos are development versions on purpose. */
 const HIDDEN_CODE = 'AMP2211';
 const HIDDEN_WHY = 'sealing is for components that are shared and trusted; Remix has no library or sharing, so the demo components stay unsealed on purpose.';
 
@@ -598,7 +649,8 @@ async function readLines(response, onLine) {
 async function askMissing(files) {
   if (!files.every((f) => f.sha256)) return null;
   try {
-    const response = await fetch('/api/remix/blobs/missing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ample-Token': getToken() }, body: JSON.stringify({ hashes: [...new Set(files.map((f) => f.sha256))] }), signal: app.abort?.signal });
+    const response = await fetch('/api/remix/blobs/missing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ample-Token': getToken() },
+      body: JSON.stringify({ hashes: [...new Set(files.map((f) => f.sha256))] }), signal: app.abort?.signal });
     if (!response.ok) return null;
     return new Set((await response.json()).missing ?? []);
   } catch { return null; }
@@ -654,7 +706,8 @@ async function build(options = {}) {
     const hashed = await withHashes(files).catch(() => files);
     const missing = await askMissing(hashed);
     const plan = sendSummary(hashed, missing);
-    logLine(plan.cached > 0 ? `Sending ${plan.sending} of ${plan.total} files (${sizeText(plan.bytes)}); ${plan.cached} already cached on the server.` : `Sending ${plan.total} file${plan.total === 1 ? '' : 's'} (${sizeText(plan.bytes)}) to the server.`, started);
+    logLine(plan.cached > 0 ? `Sending ${plan.sending} of ${plan.total} files (${sizeText(plan.bytes)}); ${plan.cached} already cached on the server.`
+      : `Sending ${plan.total} file${plan.total === 1 ? '' : 's'} (${sizeText(plan.bytes)}) to the server.`, started);
     tour?.sending(plan, sizeText(plan.bytes));
     app.uploading = plan.bytes > 0;
     const send = (needed) => postWithProgress('/api/remix/build?stream=1', {
@@ -689,7 +742,8 @@ async function build(options = {}) {
         studio.progress(0.25 + 0.75 * message.fraction);
       }
       tour?.line(message.text); tour?.progress(message.fraction); }
-      else if (message.t === 'queue') { logLine(`Waiting in the queue: place ${message.place} of ${message.total}.`, started); status(`Waiting in the queue (${message.place} of ${message.total})...`); tour?.line(`Waiting in the queue: place ${message.place} of ${message.total}.`); }
+      else if (message.t === 'queue') { logLine(`Waiting in the queue: place ${message.place} of ${message.total}.`, started);
+        status(`Waiting in the queue (${message.place} of ${message.total})...`); tour?.line(`Waiting in the queue: place ${message.place} of ${message.total}.`); }
       else if (message.t === 'error') throw waitError(message.message, message.retryAfter);
       else if (message.t === 'result') result = message.result;
     });
@@ -862,7 +916,8 @@ function stop() {
   syncMain();
 }
 
-/** The main button follows the state of the page: "Build & play" until a build exists, then (while the project is still what was built) "Play from start" or "Stop", and "Build & play" again at the first change. */
+/** The main button follows the state of the page: "Build & play" until a build exists, then (while the project is still what was built) "Play from start" or "Stop",
+  and "Build & play" again at the first change. */
 /** The two parts of the console under the editor, as tabs: the problems of the song and the log of the last build. */
 // The Song log: the events of log, debug, trace and warn of the last build (web/lib/log-view.mjs), and a level and assertions for the next builds of this page.
 // The choices live in this page only (never in the song, the project or the browser storage) and are sent with a build as its options.
@@ -926,7 +981,8 @@ function syncMain() {
   const playing = !audio.paused && !audio.ended;
   const entry = app.project ? pickEntry(app.files.map((f) => f.path), app.active, app.lastBuilt) : null;
   // a new choice of log level or assertions makes the sound that was built an old one too: the next press builds
-  const fresh = !!app.outputId && app.builtRev === app.rev && app.builtProject === app.project?.id && entry === app.outputEntry && JSON.stringify(songLog.options) === songLog.builtWith;   // a different song than the one that was built is not fresh
+  const fresh = !!app.outputId && app.builtRev === app.rev && app.builtProject === app.project?.id && entry === app.outputEntry
+    && JSON.stringify(songLog.options) === songLog.builtWith;   // a different song than the one that was built is not fresh
   // the segment is about the build only: Play, Pause and Stop have their own buttons
   button.textContent = fresh ? 'Build' : 'Build & play';
   button.title = fresh ? 'Build the song again and play it (Ctrl+Enter)' : 'Build the song and play it (Ctrl+Enter)';
@@ -1006,7 +1062,8 @@ async function shareDemo() {
   if (demo) {
     // a demo copy that is still the demo: the short link that opens the demo itself
     let unchanged = false;
-    try { unchanged = await isUnchangedDemo(await app.store.listFiles(app.project.id), (path) => app.store.readFile(app.project.id, path), await demoFiles(demo)); } catch (error) { toast(errorText(error), 'error'); return; }
+    try { unchanged = await isUnchangedDemo(await app.store.listFiles(app.project.id), (path) => app.store.readFile(app.project.id, path), await demoFiles(demo));
+      } catch (error) { toast(errorText(error), 'error'); return; }
     if (unchanged) { showShare(demo, shareUrl(location, demo)); return; }
   }
 
@@ -1048,14 +1105,18 @@ function showShare(demo, url) {
 }
 
 /** A link (#demo=id) opens that demo: an unchanged copy that this browser already has, or a new copy, then builds and plays it. */
-/** A link opens a fresh copy of the original; when this browser already has a copy that was made from the same link and holds changes, the person chooses (a reload of the page would otherwise leave their own copy behind). */
+/** A link opens a fresh copy of the original; when this browser already has a copy that was made from the same link and holds changes,
+  the person chooses (a reload of the page would otherwise leave their own copy behind). */
 async function chooseCopy(mine) {
-  const answer = await dialog({ title: 'You already have a copy', text: `"${mine.name}" in this browser was made from this link and holds your own changes. Open your copy, or start again from a fresh copy of the original?`, ok: 'Open my copy', cancel: 'New fresh copy' });
+  const answer = await dialog({ title: 'You already have a copy',
+    text: `"${mine.name}" in this browser was made from this link and holds your own changes. Open your copy, or start again from a fresh copy of the original?`,
+    ok: 'Open my copy', cancel: 'New fresh copy' });
   return answer ? mine : null;
 }
 
 /**
- * The project a link opens: a copy of this browser that was made from the link and holds changes comes first (the person is asked: that copy, or a fresh one); a fresh copy that is left over from an earlier visit is reused;
+ * The project a link opens: a copy of this browser that was made from the link and holds changes comes first (the person is asked: that copy, or a fresh one);
+ a fresh copy that is left over from an earlier visit is reused;
  * null when a new copy has to be made. (A leftover fresh copy must not hide the changed one: it was found first and the question never came.)
  */
 async function copyOfLink(kind, id, files) {
@@ -1153,7 +1214,8 @@ async function openShareLink(id, tour) {
     const archive = await fetch(`/api/remix/shares/${id}/archive`, { headers });
     if (!archive.ok) throw new Error(archive.status === 410 || archive.status === 404 ? 'This share is no longer available.' : `The files of the share could not be fetched (${archive.status}).`);
     const { entries } = await readZip(await archive.blob());
-    const files = await Promise.all(entries.map(async (entry) => { const bytes = await entry.read(); return isText(entry.path) ? { path: entry.path, text: new TextDecoder().decode(bytes) } : { path: entry.path, blob: new Blob([bytes]) }; }));
+    const files = await Promise.all(entries.map(async (entry) => { const bytes = await entry.read();
+      return isText(entry.path) ? { path: entry.path, text: new TextDecoder().decode(bytes) } : { path: entry.path, blob: new Blob([bytes]) }; }));
     if (!files.some((f) => f.path === info.entry)) throw new Error(`The share is missing "${info.entry}".`);
     let found = await copyOfLink('share', id, files);
     const project = found ?? await app.store.createProject({ name: info.title, origin: { share: id }, files });
@@ -1210,7 +1272,12 @@ async function start() {
     isText,
     toast,
     snapshot: () => app.store.snapshot(app.project.id),
-    added: async (entries) => { changed(); for (const entry of entries) if (entry.text !== undefined) app.texts.set(entry.path, entry.text); await refreshFiles(); },
+    added: async (entries) => {
+      changed();
+      for (const entry of entries) if (entry.text !== undefined) app.texts.set(entry.path, entry.text);
+      await refreshFiles();
+      await askAboutModules(entries.map((entry) => entry.path).filter(isModule));
+    },
     openAsProject: async (name, files) => {
       const project = await app.store.createProject({ name, files });
       await openProject(project.id);
@@ -1229,8 +1296,12 @@ async function start() {
   });
   $('#lite-notes').onclick = () => {
     const clips = findClips(app.editor?.getText() ?? '');
-    if (!app.roll.open()) toast(clips.length ? (clips.find((c) => !c.rollable)?.why ?? 'No clip with a notes line.') : 'This song has no midi-clip with a notes line yet. Write one, for example: notes 1:0:1:60:100 1:1:1:64:100', 'error');
+    if (!app.roll.open()) toast(clips.length ? (clips.find((c) => !c.rollable)?.why ?? 'No clip with a notes line.')
+      : 'This song has no midi-clip with a notes line yet. Write one, for example: notes 1:0:1:60:100 1:1:1:64:100', 'error');
   };
+  views = createViews({ editor: () => app.editor, song: () => !!app.editor && isSong(app.active ?? ''), openRoll: (name) => app.roll.open(name), toast });
+  views.sync();
+  $('#lite-tracker-open').onclick = () => openTheTracker();
   $('#lite-files-toggle').onclick = () => setFilesOpen(!document.body.classList.contains('lite-files-open'));
   $('#lite-files-close').onclick = () => setFilesOpen(false);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('lite-files-open')) setFilesOpen(false); });
@@ -1267,7 +1338,8 @@ async function start() {
   // the Export as menu: opens under its button, closes on a choice, a click elsewhere or Escape; the sound formats appear after a build
   { const btn = $('#lite-export-btn'), menu = $('#lite-export-menu');
     const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
-    btn.onclick = (e) => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; btn.setAttribute('aria-expanded', String(open)); $('#lite-export-hint').hidden = !$('#lite-download').hidden; if (open) menu.querySelector('[role=menuitem]:not([hidden])')?.focus(); };
+    btn.onclick = (e) => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+      $('#lite-export-hint').hidden = !$('#lite-download').hidden; if (open) menu.querySelector('[role=menuitem]:not([hidden])')?.focus(); };
     menu.addEventListener('click', (e) => { if (e.target.closest('[role=menuitem]')) setTimeout(close, 0); });
     document.addEventListener('click', (e) => { if (!menu.hidden && !e.target.closest('#lite-export-wrap')) close(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { close(); btn.focus(); } });
@@ -1296,7 +1368,8 @@ async function start() {
     status(audio.currentTime === 0 ? '' : 'Paused');   // Stop puts it back at the start: nothing to say then
   });
   addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); build(); } });
-  try { const response = await fetch('/api/remix/limits', { headers: { 'X-Ample-Token': getToken() } }); if (signInEnded(response)) return; if (response.ok) app.limits = { ...DEFAULT_LIMITS, ...(await response.json()) }; } catch { /* the defaults are the same numbers */ }
+  try { const response = await fetch('/api/remix/limits', { headers: { 'X-Ample-Token': getToken() } }); if (signInEnded(response)) return;
+    if (response.ok) app.limits = { ...DEFAULT_LIMITS, ...(await response.json()) }; } catch { /* the defaults are the same numbers */ }
   let failure = null;
   try {
     app.kv = idbKv(undefined, undefined, { timeoutMs: 6000 });
@@ -1321,7 +1394,8 @@ async function start() {
     $('#lite-empty').hidden = false;
     $('#lite-empty').innerHTML = '';
     const p = document.createElement('p'); p.textContent = errorText(failure);
-    const button = document.createElement('button'); button.textContent = 'Reset workspace'; button.className = 'danger'; button.onclick = async () => { await app.kv?.destroy?.(); location.reload(); };
+    const button = document.createElement('button'); button.textContent = 'Reset workspace'; button.className = 'danger';
+    button.onclick = async () => { await app.kv?.destroy?.(); location.reload(); };
     $('#lite-empty').append(p, button);
     return;
   }

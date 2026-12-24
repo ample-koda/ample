@@ -231,7 +231,7 @@ export function attachNoteView(mirror, { text, codeActions, apply, readOnly = ()
     if (readOnly() || !action?.edit) return;
     const items = action.data?.items ?? 0;
     const near = line === null ? null : mirror.lineBox?.(line) ?? null;
-    if (items > settings.askAbove && action.data?.question && !(await askFirst(action.data.question, 'Expand', near))) return;
+    if (items > settings.askAbove && action.data?.question && !(await askFirst(action.data.question, action.data.go ?? 'Expand', near))) return;
     apply(action);
   }
   async function runLineAction(line, id) {

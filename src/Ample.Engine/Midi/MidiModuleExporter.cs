@@ -267,14 +267,12 @@ public static class MidiModuleExporter
     {
         string text = clip.Parameters.FirstOrDefault(p => p.Name == "bend")?.Value ?? string.Empty;
         if (!text.TrimStart().StartsWith("auto(", StringComparison.Ordinal)) return [];
+        if (FineBend(text)) return FineManagerBend(clip, text, barTicks, warnings, track);
         IReadOnlyList<(int Bar, int Value)> points;
         try { points = Ample.Audio.Engine.Automation.Parse(text); }
         catch (AmpleException) { warnings.Add($"track {track} has a bend curve that cannot be read; it is not written as manager bend"); return []; }
         if (Ample.Audio.Engine.Automation.HasShapes(text)) warnings.Add($"track {track} has a bend curve with segment shapes; the manager bend joins its points with straight lines");
-        int range = int.TryParse(clip.Parameters.FirstOrDefault(p => p.Name == "bend_range")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) ? Math.Clamp(parsed, 1, 48) : 2;
-        List<SmfEvent> events = [];
-        foreach ((int number, int value) in new[] { (101, 0), (100, 0), (6, range), (38, 0), (101, 127), (100, 127) })
-            events.Add(new SmfEvent(0, SmfEventKind.ControlChange, 0, number, value, null, []));
+        List<SmfEvent> events = BendRange(clip);
         long last = -1;
         for (int i = 0; i < points.Count; i++)
         {
@@ -283,11 +281,77 @@ public static class MidiModuleExporter
             {
                 long tick = ((points[i].Bar - 1L) * barTicks) + (i + 1 < points.Count ? (points[i + 1].Bar - points[i].Bar) * barTicks * s / steps : 0);
                 double percent = i + 1 < points.Count ? points[i].Value + ((points[i + 1].Value - (double)points[i].Value) * s / steps) : points[i].Value;
-                int bend = (int)Math.Clamp(8192 + Math.Round(Math.Clamp(percent, -100, 100) * 8192 / 100, MidpointRounding.AwayFromZero), 0, 16383);
+                int bend = WheelOf(percent);
                 if (tick == last) continue;
                 last = tick;
                 events.Add(new SmfEvent(tick, SmfEventKind.PitchBend, 0, bend & 127, bend >> 7, null, []));
             }
+        }
+
+        return events;
+    }
+
+    // a place of the wheel for a percent of the range. A percent has two decimals and the wheel 8192 steps to a side (0.0122 percent each), so a place that was
+    // written with two decimals comes back as it was
+    private static int WheelOf(double percent) =>
+        (int)Math.Clamp(8192 + Math.Round(Math.Clamp(percent, -100, 100) * 8192 / 100, MidpointRounding.AwayFromZero), 0, 16383);
+
+    private static List<SmfEvent> BendRange(BlockNode clip)
+    {
+        string? written = clip.Parameters.FirstOrDefault(p => p.Name == "bend_range")?.Value;
+        int range = int.TryParse(written, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) ? Math.Clamp(parsed, 1, 48) : 2;
+        return [.. new[] { (101, 0), (100, 0), (6, range), (38, 0), (101, 127), (100, 127) }
+            .Select(c => new SmfEvent(0, SmfEventKind.ControlChange, 0, c.Item1, c.Item2, null, []))];
+    }
+
+    // a curve the reader of whole bars does not take: a value or a bar with decimals, or values that are held (what a recorded wheel is written as)
+    private static bool FineBend(string text)
+    {
+        if (Ample.Audio.Engine.Automation.HasDecimalValues(text)) return true;
+        if (!AutoPoints.TrySplit(text, true, out List<(string Position, string Value)> points)) return false;
+        List<string> shapes = [];
+        foreach ((_, string written) in points)
+        {
+            AutomationShapeHelp.Split(written, out _, out string shape);
+            if (shape is not ("" or "linear")) shapes.Add(shape);
+        }
+
+        return points.Any(p => p.Position.Contains('.', StringComparison.Ordinal)) || (shapes.Count > 0 && shapes.TrueForAll(s => s == "hold"));
+    }
+
+    // the points where they stand, the segment shapes followed; a line is cut into 16 steps, and a value that stays is written once
+    private static List<SmfEvent> FineManagerBend(BlockNode clip, string text, long barTicks, List<string> warnings, int track)
+    {
+        int scale = Ample.Audio.Engine.Automation.HasDecimalValues(text) ? 100 : 1;
+        bool seconds = !AutoPoints.TrySplit(text, true, out List<(string Position, string Value)> written)
+            || written.Any(p => p.Position.TrimEnd().EndsWith('s') || p.Position.TrimEnd().EndsWith('S'));
+        IReadOnlyList<(long Tick, int Value)> points = [];
+        try { if (!seconds) points = Ample.Audio.Engine.Automation.ParseSamples(text, checked((int)barTicks), 1, scale); }
+        catch (AmpleException) { points = []; }
+        if (points.Count == 0)
+        {
+            warnings.Add($"track {track} has a bend curve that cannot be read; it is not written as manager bend");
+            return [];
+        }
+
+        List<SmfEvent> events = BendRange(clip);
+        int before = -1;
+        long last = -1;
+        void At(long tick, double percent)
+        {
+            int bend = WheelOf(percent);
+            if (tick <= last || bend == before) return;
+            (last, before) = (tick, bend);
+            events.Add(new SmfEvent(tick, SmfEventKind.PitchBend, 0, bend & 127, bend >> 7, null, []));
+        }
+
+        for (int i = 0; i < points.Count; i++)
+        {
+            (long from, double value) = (points[i].Tick, points[i].Value / (double)scale);
+            At(from, value);
+            if (i + 1 == points.Count || points[i + 1].Value == points[i].Value) continue;
+            (long to, double next) = (points[i + 1].Tick, points[i + 1].Value / (double)scale);
+            for (int s = 1; s < 16 && to - from > 1; s++) At(from + ((to - from) * s / 16), value + ((next - value) * s / 16));
         }
 
         return events;

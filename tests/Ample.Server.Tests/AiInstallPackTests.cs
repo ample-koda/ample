@@ -85,6 +85,10 @@ public sealed class AiInstallPackTests : IAsyncLifetime
         Assert.NotNull(unruly);
         Assert.Contains("crash", unruly!["tip"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.Contains("tip", project["audioPacksNote"]!.GetValue<string>(), StringComparison.Ordinal);
+        string kits = project["drumKitsNote"]!.GetValue<string>();
+        Assert.Contains("builtin or kit/tape", kits, StringComparison.Ordinal);
+        Assert.Contains("discouraged", kits, StringComparison.Ordinal);
+        Assert.Contains("never write it in new work", kits, StringComparison.Ordinal);
     }
 
     [Fact]

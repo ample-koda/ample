@@ -46,7 +46,7 @@ public sealed class PulseStartParseTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [AudioDeviceFact]
     public void Play_parses_the_song_for_play_once_and_queues_no_take_while_the_pass_runs()
     {
         Counting project = new(session!);

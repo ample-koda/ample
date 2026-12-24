@@ -1,13 +1,15 @@
 using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ample.Audio.Engine;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
 /// <summary>
 /// The levels of a game score (game/score.json, docs/game-score.md) as the States view edits them, the same rules as the web Playlist
-/// (web/app/playlist-states.js): a level is a number from 0 to 1 for a layer and a state that exist, rounded to hundredths; 0 takes the
+/// (web/lib/game-score-model.mjs): a level is a number from 0 to 1 for a layer and a state that exist, rounded to hundredths; 0 takes the
 /// level away. The new text keeps the file's key order with a two-space indent and must still pass <see cref="GameScoreDefinition.TryParse"/>.
 /// </summary>
 public static class GameScoreLevels
@@ -18,7 +20,7 @@ public static class GameScoreLevels
     /// <summary>The biggest score file that is read.</summary>
     public const int MostBytes = 1_000_000;
 
-    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Gives the level of a layer in a state (0 when the state does not name it).</summary>
     /// <param name="definition">The score.</param>
@@ -96,7 +98,7 @@ public static class GameScoreLevels
         }
 
         if (value == 0) levels.Remove(layer);
-        else levels[layer] = Math.Round(value * 100) / 100;
+        else levels[layer] = WebRounding.HalfUp(value * 100) / 100;
         string text = root.ToJsonString(Indented).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
         return GameScoreDefinition.TryParse(text, out _, out IReadOnlyList<string> after)
             ? (text, null)

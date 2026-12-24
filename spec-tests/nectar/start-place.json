@@ -1,0 +1,16 @@
+{
+ "about": "Where the song starts and what Stop leaves. Both Studios: web/lib/transport-place.mjs and src/Ample.Serendipity/StartPlace.cs.",
+ "in": [
+  { "bar": 5, "songBars": 16, "start": 5 },
+  { "bar": 5.9, "songBars": 16, "start": 5 },
+  { "bar": 40, "songBars": 16, "start": 16 },
+  { "bar": 40, "songBars": 0, "start": 40 },
+  { "bar": 0, "songBars": 16, "start": 1 },
+  { "bar": -3, "songBars": 16, "start": 1 }
+ ],
+ "stop": [
+  { "playing": true, "start": 5, "after": 5 },
+  { "playing": false, "start": 5, "after": 1 },
+  { "playing": false, "start": 1, "after": 1 }
+ ]
+}

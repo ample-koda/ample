@@ -19,6 +19,15 @@ public sealed class AiEditTests
     private static JsonArray Edits(string json) => JsonNode.Parse(json)!.AsArray();
 
     [Fact]
+    public void Remove_block_takes_the_block_out_of_its_group()
+    {
+        const string view = "view {\n  group g1 {\n    # keep me\n    member kick\n    member final\n    member chords\n  }\n}\n";
+        const string cut = """{"op":"disconnect","from_block":"chords","from_output":"notes","to_block":"final","to_input":"audio1"}""";
+        AiEdit.Result r = AiEdit.Apply(Song + view, Edits("[" + cut + """,{"op":"remove_block","block":"chords"}]"""), Spec());
+        Assert.Contains(view.Replace("    member chords\n", string.Empty, StringComparison.Ordinal), r.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Edits_change_parameters_blocks_and_connections_without_regular_expressions()
     {
         SpecData spec = Spec();

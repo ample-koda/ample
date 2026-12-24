@@ -63,7 +63,7 @@ public sealed partial class AssistantTools
 
     private string ComponentLibrary(string query)
     {
-        using ModuleService modules = ModuleService.WithUserLibrary(root, new SystemClock());
+        using ModuleService modules = ModuleService.WithUserLibrary(root, new SystemClock(), assetRoot);
         EnumerationOptions walk = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
         IEnumerable<string> own = Directory.EnumerateFiles(root, "*" + ModuleService.ComponentExtension, walk)
             .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/')).Where(f => !ProjectPath.IsPrivate(f)).Order(StringComparer.Ordinal).Take(200);
@@ -85,6 +85,7 @@ public sealed partial class AssistantTools
     private string Revision(string id, string path)
     {
         if (assetRoot is null) throw new ArgumentException("The project is not known here.");
+        if (SavedPointsOff(assetRoot) is { } off) return off;
         if (id.Length < 4) throw new ArgumentException("Give at least the first 4 characters of the id.");
         NoLinks(Path.Combine(assetRoot, ProjectLayout.AmpleFolder, "history.db"));
         (PeekedRevision Point, string? Before, string? After)? found = HistoryPeek.One(assetRoot, id, path);

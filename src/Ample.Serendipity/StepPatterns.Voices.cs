@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -143,6 +144,6 @@ public static partial class StepPatterns
     {
         string text = (typed ?? string.Empty).Trim();
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) || !double.IsFinite(value)) return fallback;
-        return (int)Math.Clamp(Math.Round(value), min, max);
+        return (int)Math.Clamp(WebRounding.HalfUp(value), min, max);
     }
 }

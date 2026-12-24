@@ -25,6 +25,9 @@ public sealed record HelperInfo(string Name, string Kind, bool Dynamic, string E
     /// <summary>Gets whether the helper has a baked value (dynamic helper f() -> Int bake as 5 { ... }).</summary>
     public bool Baked { get; init; }
 
+    /// <summary>Gets whether the word bend stands in the declaration: without it its notes have no bend of their own (<see cref="SongFacts.MayBendNotes"/>).</summary>
+    internal bool MayBend { get; init; }
+
     /// <summary>Gets what the helper depends on, with its callees: master-seed (stable seeds), tempo (times in seconds), random (anything that draws random numbers), clock, os-random. Dependencies decide what a bake must record; only the dynamic effect decides the stability of a song.</summary>
     public IReadOnlyList<string> Dependencies { get; init; } = [];
 }
@@ -1121,7 +1124,12 @@ public static partial class NotePipeline
                 ErrorDeclNode e => new HelperInfo(d.Name, "error", false, "pure", [], e.Parent ?? "Error", d.Line),
                 ConstDeclNode c => new HelperInfo(d.Name, "const", false, d.Effect, [], c.Type, d.Line),
                 _ => new HelperInfo(d.Name, "?", false, "pure", [], null, d.Line),
-            } with { Dependencies = [.. deps[d.Name].Order(StringComparer.Ordinal)], Baked = d.Node is HelperDeclNode { Baked: not null } })];
+            } with
+            {
+                Dependencies = [.. deps[d.Name].Order(StringComparer.Ordinal)],
+                Baked = d.Node is HelperDeclNode { Baked: not null },
+                MayBend = d.Text.Contains("bend", StringComparison.OrdinalIgnoreCase),
+            })];
         }
 
         private void CheckType(Decl d, string type, int start, int end, List<HelperIssue> issues)
@@ -1388,6 +1396,12 @@ public static partial class NotePipeline
             get => (Marks & ValueMarks.Dynamic) != 0;
             init => Marks = value ? Marks | ValueMarks.Dynamic : Marks & ~ValueMarks.Dynamic;
         }
+
+        /// <summary>Gets the marks of everything inside the value, worked out once when it is made: lists may share their items, so a walk could take 2^depth steps.</summary>
+        internal virtual ValueMarks Inside => ValueMarks.None;
+
+        /// <summary>Gets the marks of the value and of everything inside it.</summary>
+        internal ValueMarks Deep => Marks | Inside;
     }
 
     private sealed record IntV(BigInteger V, string? Brand = null) : Val;
@@ -1402,12 +1416,21 @@ public static partial class NotePipeline
 
     private sealed record NotesV(PipeValue V, string Recipe) : Val;
 
-    private sealed record ListV(List<Val> Items) : Val;
+    private sealed record ListV(List<Val> Items) : Val
+    {
+        internal override ValueMarks Inside { get; } = Items.Aggregate(ValueMarks.None, (marks, item) => marks | item.Deep);
+    }
 
     /// <summary>A record: fields in the order they were written; immutable; never part of a recipe (an operator cannot take one).</summary>
-    private sealed record RecordV(List<(string Key, Val Value)> Fields) : Val;
+    private sealed record RecordV(List<(string Key, Val Value)> Fields) : Val
+    {
+        internal override ValueMarks Inside { get; } = Fields.Aggregate(ValueMarks.None, (marks, field) => marks | field.Value.Deep);
+    }
 
-    private sealed record RangeV(Val From, Val To, bool Inclusive) : Val;
+    private sealed record RangeV(Val From, Val To, bool Inclusive) : Val
+    {
+        internal override ValueMarks Inside { get; } = From.Deep | To.Deep;
+    }
 
     private sealed record WordV(string V) : Val;
 

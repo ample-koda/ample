@@ -22,6 +22,9 @@ public static class LiteLanguage
     /// <summary>How many chain clips one request of <c>/api/remix/notes/origins</c> works out (the page asks for the clips that are chains, a song has few).</summary>
     internal const int MaxOriginBlocks = 12;
 
+    /// <summary>How many messages of one editor wait in the language server; the rest stays in the connection.</summary>
+    private const int MaxQueuedMessages = 16;
+
     /// <summary>A reader for the files of a Lite project: relative paths as the language writes them (<c>./</c> and <c>\</c> tolerated), nothing outside the files that were given.</summary>
     /// <param name="files">The text files by path.</param>
     /// <returns>The reader.</returns>
@@ -41,25 +44,27 @@ public static class LiteLanguage
     /// <param name="spec">The language data.</param>
     /// <param name="limits">The limits, or null for the defaults.</param>
     /// <param name="governor">The abuse protection shared with the other Lite routes (connections and checks per client), or null for none.</param>
-    public static void Map(IEndpointRouteBuilder app, SpecData spec, LiteLimits? limits = null, LiteGovernor? governor = null)
+    /// <param name="turns">The turns that the checks of a share take too, or null for turns of its own.</param>
+    public static void Map(IEndpointRouteBuilder app, SpecData spec, LiteLimits? limits = null, LiteGovernor? governor = null, LiteChecks? turns = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(spec);
         LiteLimits lim = limits ?? LiteLimits.Default;
+        LiteChecks checks = turns ?? new(lim);
         app.Map("/lsp/remix", async (HttpContext context) =>
         {
             if (!context.WebSockets.IsWebSocketRequest) return Results.Json(new { error = new { code = "AMP5285", message = "The language server is a WebSocket: connect with ws://." } }, Json, statusCode: 426);
+            IReadOnlyList<string> keys = LiteClient.Keys(context);   // before the socket is accepted: it can set a cookie
             IDisposable? slot = null;
             if (governor is not null)
             {
                 try
                 {
-                    slot = governor.EnterSocket(LiteClient.Keys(context), lim.MaxSockets);
+                    slot = governor.EnterSocket(keys, lim.MaxSockets);
                 }
                 catch (LiteRejectedException rejected)
                 {
-                    context.Response.Headers.RetryAfter = rejected.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    return Results.Json(new { error = new { code = rejected.Code, message = rejected.Message, retryAfter = rejected.RetryAfterSeconds } }, Json, statusCode: rejected.Status);
+                    return Refused(context, rejected);
                 }
             }
 
@@ -69,53 +74,96 @@ public static class LiteLanguage
             ConcurrentDictionary<string, string> files = new(StringComparer.Ordinal);
             LiteChannel lite = new(channel, files, lim);
             Func<string, string?> read = Reader(files);
-            await new LspServer(spec, "/help", null, read, null, text => ModuleService.ComponentsForEditors(text, spec, t => read(t))).RunAsync(lite, context.RequestAborted).ConfigureAwait(false);
+            LspHostLimits host = new(cancellation => checks.EnterAsync(keys, cancellation), checks.Allowance, MaxQueuedMessages, lim.MaxTextBytes, lim.MaxTextBytes * 8, "AMPL905");
+            await new LspServer(spec, "/help", parseOptions: text => ModuleService.EditorOptions(text, spec, read), hostLimits: host)
+                .RunAsync(lite, context.RequestAborted).ConfigureAwait(false);
             return Results.Empty;
         });
-        app.MapPost("/api/remix/components/check", async (HttpContext context) =>
+        Route("/api/remix/components/check", (read, body, _) => ComponentsApi.CheckText(spec, ModuleService.ComponentFileOptions(read), Text(body, lim)));
+        Route("/api/remix/components/complete", (read, body, _) =>
         {
-            if (CountedResult(governor, lim, context) is { } refusedCheck) return refusedCheck;
-            (Func<string, string?> read, JsonElement body) = await Files(context, lim).ConfigureAwait(false);
-            return Results.Json(ComponentsApi.CheckText(spec, read, body.GetProperty("text").GetString() ?? string.Empty), Json);
+            int line = body.GetProperty("line").GetInt32(), character = body.GetProperty("character").GetInt32();
+            return ComponentsApi.Complete(spec, ModuleService.ComponentFileOptions(read), Text(body, lim), line, character);
         });
-        app.MapPost("/api/remix/components/complete", async (HttpContext context) =>
+        Route("/api/remix/notes/origins", (read, body, cancellation) =>
         {
-            if (CountedResult(governor, lim, context) is { } refusedComplete) return refusedComplete;
-            (Func<string, string?> read, JsonElement body) = await Files(context, lim).ConfigureAwait(false);
-            return Results.Json(ComponentsApi.Complete(spec, read, body.GetProperty("text").GetString() ?? string.Empty, body.GetProperty("line").GetInt32(), body.GetProperty("character").GetInt32()), Json);
-        });
-        app.MapPost("/api/remix/notes/origins", async (HttpContext context) =>
-        {
-            if (CountedResult(governor, lim, context) is { } refusedOrigins) return refusedOrigins;
-            (Func<string, string?> read, JsonElement body) = await Files(context, lim).ConfigureAwait(false);
-            string song = body.TryGetProperty("text", out JsonElement songText) && songText.ValueKind == JsonValueKind.String ? songText.GetString() ?? string.Empty : string.Empty;
+            string song = body.TryGetProperty("text", out _) ? Text(body, lim) : string.Empty;
+            string[] blocks = body.TryGetProperty("blocks", out JsonElement names) && names.ValueKind == JsonValueKind.Array
+                ? [.. names.EnumerateArray().Select(n => n.GetString() ?? string.Empty).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Take(MaxOriginBlocks)]
+                : [];
             JsonObject origins = [];
-            if (body.TryGetProperty("blocks", out JsonElement names) && names.ValueKind == JsonValueKind.Array)
+            foreach ((string name, IReadOnlyList<(long At, long Len, int Pitch, NoteOrigin? Origin)> notes) in
+                NoteBake.OriginsOf(song, spec, blocks, ModuleService.NoteOptions(read), cancellation))
             {
-                foreach (string name in names.EnumerateArray().Select(n => n.GetString() ?? string.Empty).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Take(MaxOriginBlocks))
-                {
-                    JsonArray list = [.. NoteBake.Origins(song, spec, name, read, NotePipeline.HardCap, null, context.RequestAborted)
-                        .Select(n => (JsonNode?)new JsonObject { ["at"] = n.At, ["len"] = n.Len, ["pitch"] = n.Pitch, ["source"] = n.Origin?.Source, ["index"] = n.Origin?.Index, ["lap"] = n.Origin?.Lap })];
-                    if (list.Count > 0) origins[name] = list;
-                }
+                if (notes.Count > 0) origins[name] = new JsonArray([.. notes.Select(OriginJson)]);
             }
 
-            return Results.Json(new { origins }, Json);
+            return new { origins };
         });
+
+        // cast to a Delegate: as a RequestDelegate the result would be thrown away
+        void Route(string path, Func<Func<string, string?>, JsonElement, CancellationToken, object> work) =>
+            app.MapPost(path, (Delegate)((HttpContext context) => Check(context, lim, governor, checks, work)));
     }
 
-    private static IResult? CountedResult(LiteGovernor? governor, LiteLimits lim, HttpContext context)
+    private static JsonNode? OriginJson((long At, long Len, int Pitch, NoteOrigin? Origin) n) => new JsonObject
+    {
+        ["at"] = n.At,
+        ["len"] = n.Len,
+        ["pitch"] = n.Pitch,
+        ["source"] = n.Origin?.Source,
+        ["index"] = n.Origin?.Index,
+        ["lap"] = n.Origin?.Lap,
+    };
+
+    // one check of a visitor: counted, read, and worked out in its turn with a fixed allowance. The answer is written while the turn is held (it can hold a query
+    // that runs when it is read) and sent after it, so a slow connection keeps nobody waiting.
+    private static async Task<IResult> Check(
+        HttpContext context, LiteLimits lim, LiteGovernor? governor, LiteChecks checks, Func<Func<string, string?>, JsonElement, CancellationToken, object> work)
+    {
+        IReadOnlyList<string> keys = LiteClient.Keys(context);
+        if (CountedResult(governor, lim, context, keys) is { } refused) return refused;
+        (Func<string, string?> read, JsonElement body) = await Files(context, lim).ConfigureAwait(false);
+        try
+        {
+            using IDisposable turn = await checks.EnterRequestAsync(keys, context.RequestAborted).ConfigureAwait(false);
+            using IDisposable allowance = checks.Allowance().Use();
+            return Results.Text(JsonSerializer.Serialize(work(read, body, context.RequestAborted), Json), "application/json");
+        }
+        catch (LiteRejectedException rejected)
+        {
+            return Refused(context, rejected);
+        }
+    }
+
+    // the text of the request keeps to the size of a text file, like every file that comes with it
+    private static string Text(JsonElement body, LiteLimits limits)
+    {
+        JsonElement value = body.GetProperty("text");
+        string text = value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
+        return text.Length <= limits.MaxTextBytes
+            ? text
+            : throw new LiteRejectedException("AMPL905", 413, $"The text is {text.Length / 1024} KB; the most for this kind of file is {limits.MaxTextBytes / 1024} KB.");
+    }
+
+    private static IResult Refused(HttpContext context, LiteRejectedException rejected)
+    {
+        if (rejected.RetryAfterSeconds > 0) context.Response.Headers.RetryAfter = rejected.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        object error = new { code = rejected.Code, message = rejected.Message, retryAfter = rejected.RetryAfterSeconds };
+        return Results.Json(new { error }, Json, statusCode: rejected.Status);
+    }
+
+    private static IResult? CountedResult(LiteGovernor? governor, LiteLimits lim, HttpContext context, IReadOnlyList<string> keys)
     {
         if (governor is null) return null;
         try
         {
-            governor.Spend("check", LiteClient.Keys(context), lim.ChecksPerMinute, lim.ChecksPerMinute * 30);
+            governor.Spend("check", keys, lim.ChecksPerMinute, lim.ChecksPerMinute * 30);
             return null;
         }
         catch (LiteRejectedException rejected)
         {
-            context.Response.Headers.RetryAfter = rejected.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return Results.Json(new { error = new { code = rejected.Code, message = rejected.Message, retryAfter = rejected.RetryAfterSeconds } }, Json, statusCode: rejected.Status);
+            return Refused(context, rejected);
         }
     }
 
@@ -160,7 +208,13 @@ public static class LiteLanguage
             for (; ; )
             {
                 string? message = await inner.ReadAsync(cancellationToken).ConfigureAwait(false);
-                if (message is null || !message.Contains("\"ample/lite/", StringComparison.Ordinal)) return message;
+                if (message is null) return null;
+                if (!message.Contains("\"ample/lite/", StringComparison.Ordinal))
+                {
+                    // a message of an editor holds one text at most (a character can take six in JSON); a longer one ends the connection, as in the socket itself
+                    return message.Length <= (limits.MaxTextBytes * 8) + (64 * 1024) ? message : null;
+                }
+
                 try
                 {
                     JsonNode? node = JsonNode.Parse(message);

@@ -18,6 +18,7 @@ public static class SynthEditing
         ["op"] = "op {n} { wave sine  ratio 1  level 100 %  output 0 % }",
         ["link"] = "link {n} { from 2  to 1  type phase  index 1 }",
         ["algorithm"] = "algorithm { number 1  index 1 }",
+        ["voice"] = "voice { new-note continue }",
     };
 
     /// <summary>The kinds of section a sampler 2.0 block can get, with the text of a new one (the number is filled in).</summary>
@@ -25,6 +26,8 @@ public static class SynthEditing
     {
         ["play"] = "play { start 0 ms }",
         ["loop"] = "loop { mode forward  start 0 ms  end 0 ms }",
+        ["sustain-loop"] = "sustain-loop { mode forward  start 0 ms  end 0 ms }",
+        ["voice"] = "voice { new-note continue }",
         ["tracking"] = "tracking { pitch 100 % }",
         ["velocity"] = "velocity { pitch 0 cents }",
         ["choke"] = "choke { self on }",
@@ -36,7 +39,10 @@ public static class SynthEditing
     };
 
     /// <summary>The sections of which a block has at most one (no number).</summary>
-    private static readonly HashSet<string> Single = new(StringComparer.Ordinal) { "algorithm", "play", "loop", "tracking", "velocity", "choke", "amp" };
+    private static readonly HashSet<string> Single = new(StringComparer.Ordinal)
+    {
+        "algorithm", "play", "loop", "sustain-loop", "voice", "tracking", "velocity", "choke", "amp",
+    };
 
     /// <summary>The patch presets: the text of the sections (without the block lines).</summary>
     public static IReadOnlyDictionary<string, string> Presets { get; } = new Dictionary<string, string>(StringComparer.Ordinal)

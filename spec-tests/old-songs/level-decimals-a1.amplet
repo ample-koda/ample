@@ -1,0 +1,34 @@
+composition "Old song level-decimals a1" { ample 1  tempo 100  master-seed 2515 }
+
+# A clip level with decimals: up to ample 3 a gm skips it and plays 0 dB, the synth beside it follows it (ClipLevels).
+
+midi-clip phrase at 1 for 2 {
+  bars 2
+  notes 1:0:2:57:100 1:2:1:60:100 2:0:2:64:100
+  volume -7.5
+  expression auto(1:-12, 3:0)
+}
+
+gm strings at 1 for 2 {
+  file pack:musescore-general
+  program 48
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+synth lead at 1 for 2 {
+  wave saw
+  cutoff 3000 Hz
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+mixer console {
+  from strings.audio -> audio1
+  from lead.audio -> audio2
+}
+
+master master {
+  tail off
+  from console.audio -> audio
+}

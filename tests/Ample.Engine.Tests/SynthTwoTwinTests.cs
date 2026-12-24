@@ -2,6 +2,7 @@ using System.Text;
 using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Language;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -14,7 +15,7 @@ public sealed class SynthTwoTwinTests
     private const int Rate = 16000;
     private const int Bar = 2 * Rate;   // 4 beats at 120
 
-    private const string Patch =
+    internal const string Patch =
         "  osc 1 { wave saw  quality high  filter 1  unison { voices 3  detune 12  spread 60 } }\n  osc 2 { wave square  octave -1  level -8 dB  filter 2 }\n"
         + "  op 1 { output 30 %  quality high }\n  op 2 { ratio 2 }\n  link 1 { from 2  to 1 }\n  filters { routing split }\n"
         + "  filter 1 { type lowpass  model ladder  cutoff 900 Hz  env-amount 40 % }\n  filter 2 { type highpass  cutoff 200 Hz }\n"
@@ -29,7 +30,7 @@ public sealed class SynthTwoTwinTests
         "composition \"x\" { ample 2  tempo 120  master-seed 7 }\n\nmidi-clip m at 1 for 2 {\n  chords Am F\n}\n\n"
         + "synth lead {\n  from m.notes -> notes\n" + body + "}\n\nmaster out {\n  from lead.audio -> audio\n}\n";
 
-    private static BlockNode Block(string body)
+    internal static BlockNode Block(string body)
     {
         using IDisposable gate = SyntaxGate.Use(SyntaxGate.Implemented);
         AmpleDocument doc = Parser.Parse(Song(body), EngineRig.Spec);
@@ -37,7 +38,7 @@ public sealed class SynthTwoTwinTests
         return doc.Blocks.Single(b => b.Name == "lead");
     }
 
-    private static async Task<StereoBuffer> Take(BlockNode block)
+    internal static async Task<StereoBuffer> Take(BlockNode block)
     {
         RenderRequest request = new(block, EngineRig.Spec.Templates["synth"], Rate, Bar, 1, 2, new HashSet<int> { 1, 2 }, new Dictionary<string, byte[]> { ["notes"] = Notes }, 9,
             Path.GetTempPath())
@@ -48,11 +49,11 @@ public sealed class SynthTwoTwinTests
         return StereoWav.Decode((await new SynthRenderer().RenderAsync(request, CancellationToken.None)).Single().Data).Buffer;
     }
 
-    private static IStreamingInstrument Twin(BlockNode block) =>
+    internal static IStreamingInstrument Twin(BlockNode block) =>
         StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, 4, 2, false, false), 2, 9, Path.GetTempPath())
         ?? throw new InvalidOperationException("no twin");
 
-    private static (short[] Left, short[] Right) Play(IStreamingInstrument twin, long frames, Func<int> size)
+    internal static (short[] Left, short[] Right) Play(IStreamingInstrument twin, long frames, Func<int> size)
     {
         short[] l = new short[frames], r = new short[frames];
         int[] buffer = new int[2 * 4096];
@@ -73,7 +74,7 @@ public sealed class SynthTwoTwinTests
     }
 
     // takes float (ample 2): the build writes the take of a synth 2.0 as floats, and its twin gives those floats, bit for bit, in any buffer size
-    private static async Task<(float[] Left, float[] Right)> FloatTakeOf(BlockNode block)
+    internal static async Task<(float[] Left, float[] Right)> FloatTakeOf(BlockNode block)
     {
         RenderRequest request = new(block, EngineRig.Spec.Templates["synth"], Rate, Bar, 1, 2, new HashSet<int> { 1, 2 }, new Dictionary<string, byte[]> { ["notes"] = Notes }, 9,
             Path.GetTempPath())
@@ -95,7 +96,7 @@ public sealed class SynthTwoTwinTests
     private static (float[] Left, float[] Right) PlayFloat(IFloatInstrument twin, long frames, Func<int> size)
     {
         float[] l = new float[frames], r = new float[frames];
-        float[] buffer = new float[2 * 4096];
+        float[] buffer = new float[2 * 8192];
         for (long done = 0; done < frames;)
         {
             int n = (int)Math.Min(frames - done, size());
@@ -119,6 +120,7 @@ public sealed class SynthTwoTwinTests
     [InlineData(128)]
     [InlineData(4096)]
     [InlineData(0)]   // 0: sizes from a seeded generator
+    [Trait("Speed", "Slow")]
     public async Task With_takes_float_the_twin_gives_the_floats_of_the_take(int size)
     {
         BlockNode block = Block(Patch);
@@ -133,8 +135,28 @@ public sealed class SynthTwoTwinTests
         Assert.Contains(l, s => Math.Abs(s) > 0.03f);
     }
 
+    // what a new note does to the notes before it (FN-07): the voices are planned with the whole list of notes, in the take and live
+    [Theory, Trait("Tracker", "FN-07")]
+    [InlineData("  voice { new-note cut }\n")]
+    [InlineData("  voice { new-note off  duplicate note  duplicate-action cut }\n")]
+    [InlineData("  voice { new-note fade  fade-out 150 ms }\n")]
+    [Trait("Speed", "Slow")]
+    public async Task The_rules_of_a_new_note_are_the_same_live(string voice)
+    {
+        BlockNode block = Block(Patch + voice);
+        (float[] left, float[] right) = await FloatTakeOf(block);
+        Assert.NotEqual(Bits((await FloatTakeOf(Block(Patch))).Left), Bits(left));
+        (float[] l, float[] r) = PlayFloat(FloatTwin(block), left.Length, () => 700);
+        Assert.Equal(Bits(left), Bits(l));
+        Assert.Equal(Bits(right), Bits(r));
+        IFloatInstrument late = FloatTwin(block);
+        Assert.True(((ISeekableInstrument)late).SkipTo(Bar + 321));   // inside the note that the last one meets
+        Assert.Equal(Bits(left[(Bar + 321)..]), Bits(PlayFloat(late, left.Length - Bar - 321, () => 512).Left));
+    }
+
     // a 16-bit reader of the float take reads it rounded (FloatTake.Round, halves away from zero), not the 16-bit take of ample 1
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task With_takes_float_the_16_bit_samples_of_the_twin_are_the_float_take_rounded()
     {
         BlockNode block = Block(Patch);
@@ -149,6 +171,7 @@ public sealed class SynthTwoTwinTests
     [InlineData(1)]
     [InlineData(12347)]
     [InlineData(Bar + 4999)]
+    [Trait("Speed", "Slow")]
     public async Task With_takes_float_a_range_from_an_odd_frame_gives_the_full_render_from_there(int from)
     {
         BlockNode block = Block(Patch);
@@ -165,6 +188,7 @@ public sealed class SynthTwoTwinTests
     // a block with channels mono: Build folds the float take to the mean of its two sides as a float; the fold of the twin is the same, and its 16-bit samples
     // are that mean rounded (not the mean of two 16-bit steps)
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task With_takes_float_a_mono_fold_is_the_float_mean_of_the_build()
     {
         BlockNode block = Block(Patch);
@@ -179,40 +203,84 @@ public sealed class SynthTwoTwinTests
         Assert.Equal(mean.Select(FloatTake.Round), Play(foldedShort, left.Length, () => 1500).Left);
     }
 
-    // the floats of the twin are made on the audio thread with no garbage, as its 16-bit samples
+    internal static Func<AudioThreadBytes.Pass> FloatPass(BlockNode block, float[] left, bool trim, int size)
+    {
+        Ample.Audio.Voice.SynthEngine.TakeStream twin = (Ample.Audio.Voice.SynthEngine.TakeStream)FloatTwin(block);
+        float[] buffer = new float[2 * size];
+        float[] got = new float[left.Length];
+        PlayFloat(twin, left.Length, () => size);   // warms up the JIT
+        twin.Restart();
+        List<(long Frame, long Bytes)> counted = new(left.Length / size);
+        return () =>
+        {
+            long lateBefore = twin.LateVoices;
+            for (int done = 0; done < left.Length; done += size)
+            {
+                int n = Math.Min(size, left.Length - done);
+                twin.PrepareAhead();
+                Assert.True(SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000));
+                if (trim) SharedPoolTrim.EmptyAll();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                twin.RenderFloat(buffer, n, 2);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (bytes != 0) counted.Add((done, bytes));
+                for (int i = 0; i < n; i++) got[done + i] = buffer[2 * i];
+            }
+
+            Assert.Equal(Bits(left), Bits(got));
+            return new AudioThreadBytes.Pass(counted, $" late voices {twin.LateVoices - lateBefore}");
+        };
+    }
+
+    // a voice made ahead while the twin goes back to the start is the old place's: it must not take the slot of the voice made for the new place (plan D step 10,
+    // piece 3): before, the late preparer wrote its voice over the new one and then emptied the slot, so the chain was ready with no voice, and the audio thread
+    // made it late (the allocation the test above saw once in CI, 5904 bytes); the voices of other threads may be made while one is held
     [Fact]
-    public async Task With_takes_float_the_floats_allocate_nothing_on_the_audio_thread()
+    [Trait("Speed", "Slow")]
+    public async Task A_voice_made_ahead_before_a_restart_does_not_take_the_place_of_the_one_made_after_it()
     {
         BlockNode block = Block(Patch);
         (float[] left, _) = await FloatTakeOf(block);
         Ample.Audio.Voice.SynthEngine.TakeStream twin = (Ample.Audio.Voice.SynthEngine.TakeStream)FloatTwin(block);
+        using ManualResetEventSlim held = new(false), go = new(false), handed = new(false);
+        int heldChain = -1, heldThread = -1;
+        twin.MadeAhead = (c, done) =>
+        {
+            if (!done && Interlocked.CompareExchange(ref heldChain, c, -1) == -1)
+            {
+                Volatile.Write(ref heldThread, Environment.CurrentManagedThreadId);
+                held.Set();
+                go.Wait(TimeSpan.FromMinutes(1));
+            }
+            else if (done && c == Volatile.Read(ref heldChain) && Environment.CurrentManagedThreadId == Volatile.Read(ref heldThread))
+            {
+                handed.Set();
+            }
+        };
+        Thread ahead = new(twin.PrepareAhead) { IsBackground = true };
+        ahead.Start();
+        Assert.True(held.Wait(TimeSpan.FromMinutes(1)), "no voice was made ahead");
+        twin.Restart();
+        twin.PrepareAhead();
+        Assert.True(SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000));
+        go.Set();
+        Assert.True(handed.Wait(TimeSpan.FromMinutes(1)), "the held voice was not handed over");
+        Assert.True(ahead.Join(TimeSpan.FromMinutes(1)));
+        twin.MadeAhead = null;
+
+        long lateBefore = twin.LateVoices;
         float[] buffer = new float[2 * 256];
         float[] got = new float[left.Length];
-        PlayFloat(twin, left.Length, () => 256);   // warms up the JIT
-        twin.Restart();
-        long used = 0;
-        System.Text.StringBuilder where = new();   // per buffer that allocates: where, how much, and what the twin says (diagnostics for a CI failure, #704 review)
-        long lateBefore = twin.LateVoices;
-        int gcBefore = GC.CollectionCount(2);
         for (int done = 0; done < left.Length; done += 256)
         {
             int n = Math.Min(256, left.Length - done);
             twin.PrepareAhead();
-            bool settled = SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000);
-            long late = twin.LateVoices;
-            long before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.True(SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000));
             twin.RenderFloat(buffer, n, 2);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-            used += bytes;
-            if (bytes != 0 && where.Length < 600)
-            {
-                where.Append(System.Globalization.CultureInfo.InvariantCulture, $" [frame {done}: {bytes} B, late voices +{twin.LateVoices - late}, settled {settled}, gen2 {GC.CollectionCount(2) - gcBefore}]");
-            }
-
             for (int i = 0; i < n; i++) got[done + i] = buffer[2 * i];
         }
 
-        Assert.True(used == 0, $"{used} bytes on the audio thread; late voices {twin.LateVoices - lateBefore};{where}");
+        Assert.Equal(0, twin.LateVoices - lateBefore);
         Assert.Equal(Bits(left), Bits(got));
     }
 
@@ -232,6 +300,7 @@ public sealed class SynthTwoTwinTests
     [InlineData(128)]
     [InlineData(4096)]
     [InlineData(0)]   // 0: sizes from a seeded generator
+    [Trait("Speed", "Slow")]
     public async Task The_twin_gives_the_samples_of_the_take(int size)
     {
         BlockNode block = Block(Patch);
@@ -246,6 +315,7 @@ public sealed class SynthTwoTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_jump_into_a_note_and_a_restart_give_the_take_from_there()
     {
         BlockNode block = Block(Patch);
@@ -258,39 +328,6 @@ public sealed class SynthTwoTwinTests
         Assert.Equal(take.Right[(int)middle..], r);
         twin.Restart();
         Assert.Equal(take.Left, Play(twin, take.Left.Length, () => 777).Left);
-    }
-
-    // the voices of the chains are made ahead (ChainPreparer), so the audio thread makes no garbage when a chain starts, and the samples stay the take's
-    [Fact]
-    public async Task A_chain_that_starts_while_playing_allocates_nothing_on_the_audio_thread()
-    {
-        BlockNode block = Block(Patch);
-        StereoBuffer take = await Take(block);
-        Ample.Audio.Voice.SynthEngine.TakeStream twin = (Ample.Audio.Voice.SynthEngine.TakeStream)Twin(block);
-        int[] buffer = new int[2 * 256];
-        short[] left = new short[take.Left.Length];
-        long used = 0;
-        List<string> where = [];
-        Play(twin, take.Left.Length, () => 256);   // a first pass warms up the JIT and the array pool of this thread
-        twin.Restart();
-        long lateBefore = twin.LateVoices;
-        for (int done = 0; done < take.Left.Length; done += 256)
-        {
-            int n = Math.Min(256, take.Left.Length - done);
-            twin.PrepareAhead();   // what the thread of the preparer does between two buffers
-            // the twin is also registered with the real preparer thread: a voice that thread is making right now is not "late" in the sense of this test, so wait for it
-            SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            twin.Render(buffer, n, 2);
-            long one = GC.GetAllocatedBytesForCurrentThread() - before;
-            used += one;
-            if (one > 0) where.Add($"{done}:{one}");
-            for (int i = 0; i < n; i++) left[done + i] = (short)buffer[2 * i];
-        }
-
-        Assert.True(used == 0, string.Join(' ', where));
-        Assert.Equal(0, twin.LateVoices - lateBefore);
-        Assert.Equal(take.Left, left);
     }
 
     // a live note from the keyboard: it sounds beside the take, its key lets it go through the release, a later note takes a free place
@@ -352,6 +389,7 @@ public sealed class SynthTwoTwinTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Speed", "Slow")]
     public void A_key_given_to_a_synth_2_without_the_follow_source_changes_nothing(bool floats)
     {
         // the key is the neutral value of the new twin input for a patch that does not listen to it: the same samples as no key
@@ -367,6 +405,7 @@ public sealed class SynthTwoTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task With_takes_float_the_twin_is_the_take_at_48_kHz_in_3_4_from_bar_3()
     {
         // outside 44.1 kHz, 4/4 and bar 1: 48 kHz, three beats at 100, a range that starts at bar 3
@@ -433,6 +472,7 @@ public sealed class SynthTwoTwinTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Speed", "Slow")]
     public async Task In_a_built_song_the_twin_with_the_build_seed_is_the_take_with_unison(bool floats)
     {
         string song = "composition \"u\" { ample 2" + (floats ? "  takes float" : string.Empty) + "  tempo 120  master-seed 7 }\n\n"
@@ -455,7 +495,8 @@ public sealed class SynthTwoTwinTests
         ulong seed = Ample.Engine.Engine.BuildEngine.RenderSeed(doc, lead);
         Assert.Equal(0UL, seed);
         IStreamingInstrument twin = StreamingInstruments.Create(lead, EngineRig.Spec.Templates["synth"], Data("melody"),
-            new StreamTiming(1, spb, rate, rate, 4, 2, floats, false), Ample.Engine.Engine.BuildEngine.EffectiveBars(lead, doc, r.ProjectRoot, EngineRig.Spec), seed,
+            new StreamTiming(1, spb, rate, rate, 4, 2, floats, false),
+            Ample.Engine.Engine.BuildEngine.EffectiveBars(lead, doc, Ample.Audio.Engine.BuildFiles.Of(r.ProjectRoot, null), EngineRig.Spec), seed,
             r.ProjectRoot) ?? throw new InvalidOperationException("no twin");
         if (floats)
         {

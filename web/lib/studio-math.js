@@ -51,9 +51,11 @@ export function compressorOutput(inputDb, thresholdDb, ratio) {
 
 export function biquadMagnitude(type, frequency, cutoff, q = Math.SQRT1_2, gainDb = 0, sampleRate = 48000) {
   const w = 2 * Math.PI * Math.min(frequency, sampleRate / 2) / sampleRate;
-  const cw = Math.cos(w), sw = Math.sin(w), a = sw / (2 * Math.max(0.001, q));
+  // sample-math-ok: the curve of a filter as it is drawn, never a sample
+  const cw = Math.cos(w), sw = Math.sin(w);
   const w0 = 2 * Math.PI * clamp(cutoff, 1, sampleRate / 2) / sampleRate;
-  const c0 = Math.cos(w0), s0 = Math.sin(w0);
+  // sample-math-ok: the curve of a filter as it is drawn, never a sample
+  const c0 = Math.cos(w0), s0 = Math.sin(w0), a = s0 / (2 * Math.max(0.001, q));
   let b0, b1, b2, a0, a1, a2;
   if (type === 'lowpass') { b0 = (1 - c0) / 2; b1 = 1 - c0; b2 = b0; a0 = 1 + a; a1 = -2 * c0; a2 = 1 - a; }
   else if (type === 'bandpass') { b0 = a; b1 = 0; b2 = -a; a0 = 1 + a; a1 = -2 * c0; a2 = 1 - a; }
@@ -74,8 +76,11 @@ export function biquadMagnitude(type, frequency, cutoff, q = Math.SQRT1_2, gainD
   return 20 * Math.log10(Math.max(1e-12, magnitude));
 }
 
-/** A number from a parameter text such as "-12 dB" or "4760 Hz" (a plain number also works); the fallback when there is none. */
-const amount = (value, fallback) => { const parsed = Number.parseFloat(String(value ?? '').replace(/[a-z%\s]+$/i, '')); return Number.isFinite(parsed) ? parsed : fallback; };
+/** The number a parameter text such as "-12 dB" or "4760 Hz" starts with (quotes around it do not count); the fallback when there is none. */
+const amount = (value, fallback) => {
+  const parsed = Number(/^[\s"]*([+-]?(?:\d+\.?\d*|\.\d+))(?![\d.])/.exec(String(value ?? ''))?.[1] ?? NaN);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
 
 export function equalizerResponse(frequency, values, sampleRate = 48000) {
   const lowHz = amount(values.low_hz, 250) || 250, highHz = amount(values.high_hz, 3000) || 3000;
@@ -127,21 +132,26 @@ export function estimatedRt60(sizePercent, decayPercent) {
 export const PEQ_BANDS = [1, 2, 3, 4, 5, 6];
 const PEQ_BIQUAD = { peak: 'peaking', lowshelf: 'lowshelf', highshelf: 'highshelf', notch: 'notch', lowcut: 'highpass', highcut: 'lowpass' };
 const PEQ_DEFAULTS = { 1: ['lowshelf', 80], 2: ['peak', 250], 3: ['peak', 800], 4: ['peak', 2500], 5: ['peak', 6000], 6: ['highshelf', 12000] };
-const peqNumber = (params, name, fallback) => { const value = Number.parseFloat(String(params[name] ?? '').replace(/[a-z ]/gi, '')); return Number.isFinite(value) ? value : fallback; };
+const peqWord = (params, name, fallback) => String(params[name] ?? fallback).trim().replace(/^"+|"+$/g, '');
 
 /** The state of one band from the parameters (a missing one has the default of the template). */
 export function bandOf(params, index) {
   const [type, hz] = PEQ_DEFAULTS[index];
-  return { enabled: String(params[`band${index}_enabled`] ?? 'on').trim() !== 'off', type: String(params[`band${index}_type`] ?? type), hz: peqNumber(params, `band${index}_hz`, hz), gain: peqNumber(params, `band${index}_gain`, 0), q: peqNumber(params, `band${index}_q`, 1) };
+  const number = (name, fallback) => amount(params[`band${index}_${name}`], fallback);
+  return {
+    enabled: peqWord(params, `band${index}_enabled`, 'on') !== 'off', type: peqWord(params, `band${index}_type`, type),
+    hz: number('hz', hz), gain: number('gain', 0), q: number('q', 1),
+  };
 }
 
-/** The response in dB of the six bands together at a frequency. */
+/** The response in dB of the six bands together at a frequency, in the ranges the engine takes (twin of PeqResponse in Ample.Audio). */
 export function peqResponse(frequency, params) {
   let db = 0;
   for (const index of PEQ_BANDS) {
     const b = bandOf(params, index);
     if (!b.enabled) continue;
-    db += biquadMagnitude(PEQ_BIQUAD[b.type] ?? 'peaking', frequency, b.hz, Math.max(0.1, b.q), b.gain);
+    const at = clamp(frequency, 1, 48000 * 0.499);
+    db += biquadMagnitude(PEQ_BIQUAD[b.type] ?? 'peaking', at, clamp(b.hz, 20, 20000), clamp(b.q, 0.1, 18), clamp(b.gain, -24, 24));
   }
   return db;
 }
@@ -151,8 +161,8 @@ const FINE = {
   compressor: ['ratio', 'attack', 'release'], deesser: ['ratio', 'frequency'], limiter: ['lookahead', 'release'], gate: ['attack', 'hold', 'release'],
   delay: ['time', 'feedback', 'mix'], chorus: ['depth', 'period', 'mix'], flanger: ['depth', 'period', 'mix', 'feedback'], phaser: ['period', 'mix'],
   reverb: ['size', 'decay', 'mix'], width: ['width'], bitcrusher: ['mix'], distortion: ['mix', 'tone'], eq: ['low_hz', 'high_hz'], duck: ['release'],
-  scratch: ['depth', 'mix'], filter: ['lfo_depth'], synth: ['attack', 'decay', 'release', 'sustain', 'detune'], sampler: ['release'],
-  bass: ['humanize'], piano: ['humanize'], guitar: ['humanize', 'stagger'], drums: ['humanize', 'swing'], pan: ['pan'], pitch: ['range'],
+  scratch: ['depth', 'mix'], filter: ['cutoff', 'lfo_depth'], stretch: ['speed'], synth: ['attack', 'decay', 'release', 'sustain', 'detune'], sampler: ['release'],
+  bass: ['humanize'], piano: ['humanize'], guitar: ['humanize', 'stagger'], drums: ['humanize', 'swing'], sequencer: ['swing'], pan: ['pan'], pitch: ['range'],
 };
 export const keepsDecimals = (type, name) => FINE[type]?.includes(name) ?? false;
 

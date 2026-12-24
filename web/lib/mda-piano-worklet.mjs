@@ -3,10 +3,11 @@
 // the page (GET /api/mda-piano/waves, checked by twin-data.mjs) before the first note. @ample:mda-piano
 import { setWaves, knobsOf, outputGain } from './mda-piano-core.mjs';
 import { MdaPianoStream } from './mda-piano-stream.mjs';
+import { bendable } from './bend-source.mjs';
 
 const textOf = (params) => (name) => String(params?.[name] ?? '').trim().replace(/^"+|"+$/g, '');
 
-class MdaPianoProcessor extends AudioWorkletProcessor {
+class MdaPianoProcessor extends bendable(AudioWorkletProcessor) {
   constructor() {
     super();
     this.stream = null;
@@ -34,7 +35,8 @@ class MdaPianoProcessor extends AudioWorkletProcessor {
     this.events.sort((a, b) => a.frame - b.frame || a.velocity - b.velocity);
   }
 
-  process(_inputs, outputs) {
+  process(_inputs, outputs, parameters) {
+    if (this.bent || parameters?.detune?.[0]) return this.bend(outputs, parameters);
     const out = outputs[0], left = out[0], right = out[1] || out[0], n = left.length;
     if (this.ready && this.pending) { const params = this.pending; this.pending = null; this.settings(params); }
     if (!this.stream) { left.fill(0); right.fill(0); return true; }

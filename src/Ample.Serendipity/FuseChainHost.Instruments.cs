@@ -24,20 +24,23 @@ public sealed partial class FuseChainHost
         liveInstruments = made.LiveInstruments();
         instrumentPrints.Clear();
         pluginHeard.Clear();
+        TrackerPlays = false;
+        nearInstruments = made.NearInstruments();
+        foreach (string name in nearInstruments) Log("warning", $"{name}: {Ample.Audio.Tracker.TrackerLive.ApproximateNote}", name);
         foreach (string name in liveInstruments)
         {
             if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
             instrumentPrints[name] = Fingerprint(node);
             if (node.Type == "plugin-instrument") pluginHeard[name] = node;
+            TrackerPlays |= node.Type == "tracker";
         }
     }
 
     // B2: a change that is only plugin parameters goes to the plugin that runs (a parameter event in its next block); the twin is not made again
-    private bool TurnPlugin(FuseChainVoice v, string block, BlockNode after)
+    private bool TurnPlugin(FuseChainVoice v, string block, BlockNode after, int songVersion)
     {
         if (!pluginHeard.TryGetValue(block, out BlockNode? before)) return false;
-        if (Ample.Plugins.Standard.PluginCatalog.Find(
-                Ample.Plugins.Standard.StandardHost.Value(after, "plugin"), Ample.Plugins.Standard.StandardHost.Value(after, "version")) is not { } plugin) return false;
+        if (Ample.Plugins.Standard.PluginCatalog.Find(after, songVersion) is not { } plugin) return false;
         if (!FusePluginKnobs.Turn(v, plugin, before, after)) return false;
         pluginHeard[block] = after;
         return true;
@@ -49,6 +52,9 @@ public sealed partial class FuseChainHost
         liveInstruments = new HashSet<string>(StringComparer.Ordinal);
         instrumentPrints.Clear();
         instrumentWanted.Clear();
+        TrackerPlays = false;
+        nearInstruments = [];
+        EndTrackerEdits();
     }
 
     /// <summary>
@@ -115,7 +121,7 @@ public sealed partial class FuseChainHost
         if (node.Type == "plugin-instrument" && pluginHeard.TryGetValue(block, out BlockNode? playing))
         {
             // the values are plugin lines, which the template does not list: they are laid over the block the running plugin has the values of
-            if (Drafted(playing, template, values, plugin: true) is { } turned && TurnPlugin(v, block, turned))
+            if (Drafted(playing, template, values, plugin: true) is { } turned && TurnPlugin(v, block, turned, AmpleVersions.Of(song)))
             {
                 instrumentPrints[block] = Fingerprint(turned);
                 return true;
@@ -136,13 +142,14 @@ public sealed partial class FuseChainHost
             if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
             string print = Fingerprint(node);
             if (instrumentPrints.GetValueOrDefault(name) == print) continue;
-            if (node.Type == "plugin-instrument" && TurnPlugin(v, name, node))
+            if (node.Type == "plugin-instrument" && TurnPlugin(v, name, node, AmpleVersions.Of(parsed)))
             {
                 instrumentPrints[name] = print;   // only plugin parameters changed: the running plugin has them
                 continue;
             }
 
             instrumentWanted[name] = new InstrumentDraft(current, v, parsed, node, version, Written: true);
+            if (node.Type == "tracker") EndTrackerEdit(name);   // an older one that still walks has no use any more
             if (!instrumentBusy) MakeInstrument();
         }
     }
@@ -156,8 +163,10 @@ public sealed partial class FuseChainHost
         instrumentBusy = true;
         System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         string block = want.Node.Name;
+        TrackerRetune? stop = want.Node.Type == "tracker" ? NewestTrackerEdit(block) : null;
+        Ample.Audio.Tracker.TrackerLiveRacks? racks = liveRacks?.Racks;
         // fire-and-forget-ok: the ContinueWith below reads every outcome (a failure too) and hands it to the UI thread, which makes the tree again
-        _ = Task.Run(() => want.Voice.RetuneInstrument(block, (place, playing) => FuseInstruments.Create(
+        _ = Task.Run(() => want.Node.Type == "tracker" ? RetuneTracker(want, stop, racks) : want.Voice.RetuneInstrument(block, (place, playing) => FuseInstruments.Create(
                 want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place.Notes, want.Voice.Input.SampleRate,
                 playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : want.Current.Measures, place.Key, output: place.Output)))
             .ContinueWith(
@@ -172,10 +181,15 @@ public sealed partial class FuseChainHost
                         if (same && done)
                         {
                             instrumentPrints[block] = Fingerprint(want.Node);
+                            TrackerRetuned(want, stop);
                             if (want.Node.Type is "gm" or "midi" or "midi-render")
                             {
                                 Log("info", $"{block}: new values play; level auto keeps the level measured before until Listen again", block);
                             }
+                        }
+                        else if (same && stop is not null && TrackerKeeps(want, stop))
+                        {
+                            // the music cannot be read, or a newer edit is on its way: what plays goes on
                         }
                         else if (same && want.Written)
                         {

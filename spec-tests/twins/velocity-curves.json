@@ -1,0 +1,16 @@
+{
+  "about": "What a velocity becomes under the touch of a device",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/MidiLive/VelocityCurves.cs",
+      "js": "web/lib/midi-devices.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"table","name":"as played","rule":"linear leaves every velocity as it was played","in":{"curve":"linear","at":[0,1,64,127]},"out":[0,1,64,127]},
+    {"fn":"table","name":"soft","rule":"1 + 126 x the root of (64 - 1) / 126 = 1 + 126 x 0.70711 = 90.1","in":{"curve":"soft","at":[0,1,64,127]},"out":[0,1,90,127]},
+    {"fn":"table","name":"hard","rule":"1 + 126 x 0.5 x 0.5 = 32.5, rounded away from zero","in":{"curve":"hard","at":[0,1,64,127]},"out":[0,1,33,127]},
+    {"fn":"table","name":"fixed","rule":"100, and silence stays silence","in":{"curve":"fixed","at":[0,1,64,127]},"out":[0,100,100,100]},
+    {"fn":"table","name":"a word that is not known","rule":"a curve that is not known leaves the velocity as it was played","in":{"curve":"loud","at":[64]},"out":[64]}
+  ]
+}

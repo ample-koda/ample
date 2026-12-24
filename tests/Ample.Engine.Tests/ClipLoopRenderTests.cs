@@ -144,7 +144,7 @@ public sealed class ClipLoopRenderTests
         AmpleDocument doc = Parser.Parse(song, EngineRig.Spec);
         Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
         BlockNode block = doc.Blocks.Single(b => b.Name == "clip");
-        int bars = Ample.Engine.Engine.BuildEngine.EffectiveBars(block, doc, _ => null, EngineRig.Spec);
+        int bars = Ample.Engine.Engine.BuildEngine.EffectiveBars(block, doc, Ample.Audio.Engine.BuildFiles.None, EngineRig.Spec);
         Assert.True(bars > 4);
         string[] heard = await Rendered(block, bars);
         string[] seen = Seen(NoteFlow.Analyze(doc.Blocks, "120", 100000, null)["reader"].Result.Notes);
@@ -165,7 +165,7 @@ public sealed class ClipLoopRenderTests
             + $"midi-clip clip {{\n  melody \"c4:1 d4:1 e4:2\"\n  loop {loop}\n}}\n\nmidi-clip reader {{\n  notes clip.notes\n}}\n";
         AmpleDocument doc = await Task.Run(() => Parser.Parse(song, EngineRig.Spec)).WaitAsync(TimeSpan.FromSeconds(10));   // TimeoutException after 10 s
         BlockNode block = doc.Blocks.Single(b => b.Name == "clip");
-        int built = Ample.Engine.Engine.BuildEngine.EffectiveBars(block, doc, _ => null, EngineRig.Spec);
+        int built = Ample.Engine.Engine.BuildEngine.EffectiveBars(block, doc, Ample.Audio.Engine.BuildFiles.None, EngineRig.Spec);
         FlowEntry reader = NoteFlow.Analyze(doc.Blocks, "120", 100000, null)["reader"];
         Assert.Equal(bars, built);
         Assert.Equal(bars, NoteFlow.BarsOf(reader.Result.Value!.Span));

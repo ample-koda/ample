@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => { await openApp(page); });
 test('a recording stays in the browser until "Use in project" uploads the chosen take as an import-audio block', async ({ page }) => {
   const uploads: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/project/upload')) uploads.push(request.url()); });
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.locator('button[title^="Record from the microphone"]').click();
   const dialog = page.locator('dialog.recorder');
   await expect(dialog).toBeVisible();
   await dialog.locator('#rec-count').uncheck();
@@ -25,7 +25,7 @@ test('a recording stays in the browser until "Use in project" uploads the chosen
 });
 
 test('with a count-in the take starts at the downbeat: the four clicks are cut away, so a second of singing is a take of about a second', async ({ page }) => {
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.locator('button[title^="Record from the microphone"]').click();
   const dialog = page.locator('dialog.recorder');
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: /Record$/ }).click();
@@ -40,7 +40,7 @@ test('with a count-in the take starts at the downbeat: the four clicks are cut a
 });
 
 test('stopping during the count-in leaves no take', async ({ page }) => {
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.locator('button[title^="Record from the microphone"]').click();
   const dialog = page.locator('dialog.recorder');
   await expect(dialog.getByLabel('Input device').locator('option').first()).toBeAttached();
   await dialog.getByRole('button', { name: /Record$/ }).click();

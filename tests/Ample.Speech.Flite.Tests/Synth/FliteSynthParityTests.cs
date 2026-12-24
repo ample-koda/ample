@@ -53,6 +53,7 @@ public sealed class FliteSynthParityTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Stage_pcm_the_samples_equal_the_C_program_on_every_line_by_count_and_sha256()
     {
         FliteVoiceData voice = FliteVoiceData.Instance;

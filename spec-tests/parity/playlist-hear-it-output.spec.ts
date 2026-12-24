@@ -18,6 +18,7 @@ test('Hear it from idle: volume, output meter and transport Stop', async ({ page
   const result = await page.evaluate(async () => {
     const { S } = await import('/app/store.js');
     const { playMix } = await import('/app/playlist-preview.js');
+    const { songPlaces } = await import('/app/song-time.js');
     const { playerState, stop } = await import('/app/player.js');
     const { outputLevels, setPlaybackVolume } = await import('/app/playback-volume.js');
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -26,7 +27,7 @@ test('Hear it from idle: volume, output meter and transport Stop', async ({ page
     const lines = [{ id: 'a', name: 'a', chain: ['b1'], sources: [] }];
     stop(); setPlaybackVolume(1);
     const idle = playerState().playing;
-    const ok = await playMix(lines as any, { firstBar: 1, bars: 1 } as any, 2);
+    const ok = await playMix(lines as any, { firstBar: 1, bars: 1 } as any, songPlaces());
     const playing = playerState().playing;
     const full = await peak();
     setPlaybackVolume(0.25);

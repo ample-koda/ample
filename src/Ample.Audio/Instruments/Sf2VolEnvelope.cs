@@ -52,9 +52,15 @@ internal readonly struct Sf2VolEnvelope
     public int Gain(int frame, int noteOff, ref CbGains memo)
     {
         if (frame < noteOff) return Held(frame, ref memo.Held);
+        if (frame < memo.Until && frame >= memo.Since && memo.NoteOff == noteOff) return memo.Level;   // the fall moves only every few hundred frames
         int from = Held(noteOff, ref memo.Held);
         long fallCb = (long)(frame - noteOff) * FullScaleCb / release;
-        return fallCb >= FullScaleCb ? 0 : (int)((long)from * memo.Fall.Of(fallCb) >> 15);
+        memo.Level = fallCb >= FullScaleCb ? 0 : (int)((long)from * memo.Fall.Of(fallCb) >> 15);
+        memo.Since = frame;
+        memo.NoteOff = noteOff;
+        // the first frame of the next centibel: (frame - noteOff) x 960 / release is whole numbers, so this is its first multiple, rounded up
+        memo.Until = fallCb >= FullScaleCb ? int.MaxValue : (int)Math.Min(int.MaxValue, noteOff + ((((fallCb + 1) * release) + FullScaleCb - 1) / FullScaleCb));
+        return memo.Level;
     }
 
     private int Held(int frame, ref CbGain memo)
@@ -104,4 +110,16 @@ internal struct CbGains
 
     /// <summary>The gain of the release fall.</summary>
     public CbGain Fall;
+
+    /// <summary>The level of the release over the frames from <see cref="Since"/> to before <see cref="Until"/>, of the note let go at <see cref="NoteOff"/>.</summary>
+    public int Level;
+
+    /// <summary>The first frame <see cref="Level"/> is known for.</summary>
+    public int Since;
+
+    /// <summary>The frame after the last one; 0 when nothing is kept.</summary>
+    public int Until;
+
+    /// <summary>The frame the note was let go at.</summary>
+    public int NoteOff;
 }

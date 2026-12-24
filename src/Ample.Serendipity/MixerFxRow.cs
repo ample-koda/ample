@@ -15,7 +15,16 @@ namespace Ample.Serendipity;
 /// </summary>
 public sealed class MixerFxRow : Canvas
 {
+    /// <summary>The effects the + of a lane offers at once: type and label. The list of all of them is <see cref="EffectPicker"/>.</summary>
+    internal static IReadOnlyList<(string Type, string Label)> Choices => EffectList.Quick;
+
+    // the sends a lane offers: the effect type, its short and its long label
+    private static readonly IReadOnlyList<(string Kind, string Short, string Long)> SendKinds = [("reverb", "Rev", "Reverb"), ("delay", "Dly", "Delay")];
+
     private readonly MixerView mixer;
+    /// <summary>Gets or sets the song, for MIDI Learn on the sends and the switches; null: they do not learn.</summary>
+    internal SongDocument? Document { get; set; }
+
     private Func<AmpleDocument?> song = () => null;
     private SpecData? spec;
 
@@ -24,18 +33,20 @@ public sealed class MixerFxRow : Canvas
     public MixerFxRow(MixerView mixer)
     {
         this.mixer = mixer ?? throw new ArgumentNullException(nameof(mixer));
-        Height = 184;
         ClipToBounds = true;
         Background = new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E));
         AutomationProperties.SetName(this, "Mixer effects");
         mixer.ColumnsChanged += Rebuild;
     }
 
-    /// <summary>A chip action: the mixer, the lane, what to do, the effect type or block, and the step (move -1/+1, bypass 0 off / 1 on).</summary>
-    public event Action<string, int, ChainAction, string, int>? ChainEdited;
+    /// <summary>A chip was used or a send knob was turned: the edit of the song it stands for (<see cref="ChainEdits"/>, <see cref="SendEdits"/>), and what it did in words.</summary>
+    internal event Action<Func<string, SongEditContext, SongEditResult>, string>? SongEdited;
 
-    /// <summary>A send knob of a lane was turned (E4): the mixer, the lane, the kind (reverb, delay) and the level in dB (-60 is off).</summary>
-    public event Action<string, int, string, int>? SendChanged;
+    /// <summary>Gets or sets what is asked before a send knob writes: a recording or a curve holds the turn back (the send block, the parameter and the value).</summary>
+    internal Func<string, string, string, bool>? HoldsTurn { get; set; }
+
+    /// <summary>Gets or sets the song, for the menu of the knobs.</summary>
+    internal SongDocument? Song { get; set; }
 
     /// <summary>A chip's name was clicked: the block to choose.</summary>
     public event Action<string>? BlockChosen;
@@ -68,7 +79,7 @@ public sealed class MixerFxRow : Canvas
         foreach (MixerLaneColumn column in mixer.LaneColumns)
         {
             if (ActualWidth > 0 && (column.Left + column.Width < 0 || column.Left > ActualWidth + column.Width)) continue;   // off screen (once laid out)
-            if (EffectChain.LaneOf(doc, shape, column.Mixer, column.Index) is not { } lane) continue;
+            if (MixerLane.Of(doc, shape, column.Mixer, column.Index) is not { } lane) continue;
             if (doc.Blocks.FirstOrDefault(b => b.Name == lane.Source)?.Type == "send") continue;   // the input of a send bus: its chain is the send itself
             (string Mixer, int Index) place = (column.Mixer, column.Index);
             string key = ColumnKey(doc, lane, column);
@@ -84,18 +95,25 @@ public sealed class MixerFxRow : Canvas
             AutomationProperties.SetName(box, $"{column.Mixer} input {column.Index + 1} effects");
             bool sendable = doc.Blocks.FirstOrDefault(b => b.Name == column.Mixer)?.Type == "mixer" && doc.Blocks.FirstOrDefault(b => b.Name == lane.Source)?.Type != "bus";
             if (sendable) box.Children.Add(Sends(doc, lane, column));   // no sends on a bus or on a return (no loops)
-            for (int k = 0; k < lane.Effects.Count; k++) box.Children.Add(Chip(doc, shape, lane, column, k));
+            for (int k = 0; k < lane.Effects.Count; k++)
+            {
+                box.Children.Add(Chip(
+                    doc,
+                    shape,
+                    lane.Effects,
+                    k,
+                    (text, context, fx, by) => ChainEdits.Move(text, context, column.Mixer, column.Index, fx, by),
+                    (text, context, fx) => ChainEdits.Remove(text, context, column.Mixer, column.Index, fx)));
+            }
+
             Button add = Small("+", $"{column.Mixer} input {column.Index + 1} add effect", "Add an effect between the source and the mixer");
             add.HorizontalAlignment = HorizontalAlignment.Stretch;
             add.Click += (_, _) =>
             {
                 ContextMenu menu = new() { PlacementTarget = add, Placement = PlacementMode.Bottom };
-                foreach ((string type, string label) in EffectChain.Choices.Where(c => shape.Templates.ContainsKey(c.Type)))
-                {
-                    MenuItem item = new() { Header = label };
-                    item.Click += (_, _) => ChainEdited?.Invoke(column.Mixer, column.Index, ChainAction.Add, type, 0);
-                    menu.Items.Add(item);
-                }
+                foreach (Control item in EffectPicker.Lines(add, shape, type => SongEdited?.Invoke(
+                    (text, context) => ChainEdits.Add(text, context, column.Mixer, column.Index, type),
+                        $"Added {Grammar.A(type)} to input {column.Index + 1} of {column.Mixer}."))) menu.Items.Add(item);
 
                 menu.IsOpen = true;
             };
@@ -106,9 +124,43 @@ public sealed class MixerFxRow : Canvas
             shown.Add(box);
         }
 
+        if (mixer.MasterColumn is { } end && (ActualWidth <= 0 || end.Left <= ActualWidth)) shown.Add(MasterBox(doc, shape, end.Left, end.Width));
         foreach ((string, int) gone in made.Keys.Where(k => !used.Contains(k)).ToList()) made.Remove(gone);
         Children.Clear();
         foreach (StackPanel box in shown) Children.Add(box);
+    }
+
+    // the effects on the whole song, under the strip of the master (issue 34): the line of effects in front of it. A few chips, made again at every rebuild
+    private StackPanel MasterBox(AmpleDocument doc, SpecData shape, double left, double width)
+    {
+        StackPanel box = new() { Width = width };
+        AutomationProperties.SetName(box, "Master effects");
+        MasterChain? chain = MasterChain.Of(doc, shape);
+        if (chain is not null)
+        {
+            List<string> line = [.. chain.From is { } from ? new[] { from } : [], .. chain.Effects];
+            for (int k = 0; k < chain.Effects.Count; k++)
+            {
+                box.Children.Add(Chip(doc, shape, chain.Effects, k, (text, context, fx, by) => LineEdits.MoveEffect(text, context, line, fx, by),
+                    (text, context, fx) => LineEdits.RemoveEffect(text, context, fx)));
+            }
+        }
+
+        string? last = chain is null ? null : chain.Effects.Count > 0 ? chain.Effects[^1] : chain.From;
+        Button add = Small("+", "master add effect", last is null ? "Nothing plays into the master yet" : "Add an effect on the whole song, right in front of the master");
+        add.HorizontalAlignment = HorizontalAlignment.Stretch;
+        add.IsEnabled = last is not null;
+        add.Click += (_, _) =>
+        {
+            ContextMenu menu = new() { PlacementTarget = add, Placement = PlacementMode.Bottom };
+            foreach (Control item in EffectPicker.Lines(add, shape, type => SongEdited?.Invoke((text, context) => ChainEdits.Append(text, context, last!, type),
+                $"Added {Grammar.A(type)} in front of the master."))) menu.Items.Add(item);
+            menu.IsOpen = true;
+        };
+        box.Children.Add(add);
+        SetLeft(box, left);
+        SetTop(box, 2);
+        return box;
     }
 
     // what the chips of a column are made from: its width, the instrument behind the chain, the sends, and each effect with its type and whether it is switched on
@@ -119,7 +171,13 @@ public sealed class MixerFxRow : Canvas
         bool sendable = doc.Blocks.FirstOrDefault(b => b.Name == column.Mixer)?.Type == "mixer" && doc.Blocks.FirstOrDefault(b => b.Name == lane.Source)?.Type != "bus";
         if (sendable)
         {
-            foreach ((string kind, _, _) in MixerSends.Kinds) key.Append(kind).Append('=').Append(MixerSends.SendOf(doc, lane, kind)?.Level ?? MixerSends.OffDb).Append(';');
+            foreach ((string kind, _, _) in SendKinds)
+            {
+                key.Append(kind).Append('=');
+                if (SendEdits.Of(doc, lane, kind) is { } send) key.Append(send.Send).Append(SendEdits.LevelText(doc, send.Send)).Append(KnobTape.ValueOf(send.Send,
+                    "level1") ?? CurveTurns.ValueOf(send.Send, "level1"));
+                key.Append(';');
+            }
         }
 
         foreach (string fx in lane.Effects)
@@ -129,6 +187,16 @@ public sealed class MixerFxRow : Canvas
         }
 
         return key.ToString();
+    }
+
+    // as high as the highest column: the page of the mixer gives it at least that (a Canvas asks for nothing by itself)
+    /// <inheritdoc/>
+    protected override Size MeasureOverride(Size constraint)
+    {
+        base.MeasureOverride(constraint);
+        double high = 0;
+        foreach (UIElement box in InternalChildren) high = Math.Max(high, box.DesiredSize.Height);
+        return new Size(0, high + 4);
     }
 
     /// <inheritdoc/>
@@ -141,24 +209,53 @@ public sealed class MixerFxRow : Canvas
     // the send knobs of a lane (E4): how much of its sound goes to the shared reverb or delay bus; -60 dB is off
     private UniformGrid Sends(AmpleDocument doc, MixerLane lane, MixerLaneColumn column)
     {
-        UniformGrid row = new() { Rows = 1, Columns = MixerSends.Kinds.Count, Margin = new Thickness(0, 0, 0, 2) };
+        UniformGrid row = new() { Rows = 1, Columns = SendKinds.Count, Margin = new Thickness(0, 0, 0, 2) };
         AutomationProperties.SetName(row, $"{column.Mixer} input {column.Index + 1} sends");
-        foreach ((string kind, string label, string name) in MixerSends.Kinds)
+        foreach ((string kind, string label, string name) in SendKinds)
         {
-            int level = MixerSends.SendOf(doc, lane, kind)?.Level ?? MixerSends.OffDb;
-            Knob knob = new(label, level, MixerSends.OffDb, 0, "dB", 0) { Width = column.Width / MixerSends.Kinds.Count, Height = Knob.DrawnHeight };
-            knob.ToolTip = $"{name} send: how much of this input goes to the shared {name.ToLowerInvariant()} bus (-60 dB is off)";
+            (string Send, double Level)? there = SendEdits.Of(doc, lane, kind);
+            bool curve = there is { } moved && Ample.Audio.Engine.ChannelCurves.IsCurve(SendEdits.LevelText(doc, moved.Send));
+            double level = there is { } held && CurveTargets.PlainNumber(KnobTape.ValueOf(held.Send, "level1") ?? CurveTurns.ValueOf(held.Send, "level1"),
+                "dB") is { } turned ? turned : there?.Level ?? SendEdits.OffDb;
+            Knob knob = new(label, level, SendEdits.OffDb, 0, "dB", 0) { Width = column.Width / SendKinds.Count, Height = Knob.DrawnHeight };
+            knob.ToolTip = $"{name} send: how much of this input goes to the shared {name.ToLowerInvariant()} bus (-60 dB is off)" + (curve ? "; it follows a curve" : string.Empty);
             AutomationProperties.SetName(knob, $"{column.Mixer} input {column.Index + 1} {kind} send");
-            knob.Committed += v => SendChanged?.Invoke(column.Mixer, column.Index, kind, (int)Math.Round(v));
+            knob.Committed += v =>
+            {
+                int db = (int)Math.Round(v);
+                if (there is { } send && HoldsTurn?.Invoke(send.Send, "level1", SendText(db)) == true) return;
+                SongEdited?.Invoke(
+                    (text, context) => SendEdits.Level(text, context, column.Mixer, column.Index, kind, db), $"{kind} send of input {column.Index + 1} of {column.Mixer}: {db} dB");
+            };
+            SongLearn.For(Document, column.Mixer)?.Invoke(knob, MidiLive.SongValues.OfLane(kind + " send", column.Index));
+            if (there is { } now)
+            {
+                knob.Previewed += v => FuseChainHost.Preview(now.Send, "level1", SendText((int)Math.Round(v)));   // heard while it turns, and kept by a recording
+                ControlMenu.Attach(knob, () => new ControlFacts($"{name} send of input {column.Index + 1}", () => curve ? "a curve" : knob.Text, () => curve ? null : knob.Value, knob.SetAndCommit)
+                {
+                    Unit = "dB",
+                    Min = SendEdits.OffDb,
+                    Max = 0,
+                    Default = SendEdits.OffDb,
+                    Song = Song,
+                    Block = now.Send,
+                    Parameter = "level1",
+                });
+            }
+
             row.Children.Add(knob);
         }
 
         return row;
     }
 
-    private Border Chip(AmpleDocument doc, SpecData shape, MixerLane lane, MixerLaneColumn column, int k)
+    private static string SendText(int db) => db.ToString(System.Globalization.CultureInfo.InvariantCulture) + " dB";
+
+    private Border Chip(
+        AmpleDocument doc, SpecData shape, IReadOnlyList<string> effects, int k, Func<string, SongEditContext, string, int, SongEditResult> move, Func<string,
+            SongEditContext, string, SongEditResult> remove)
     {
-        string fx = lane.Effects[k];
+        string fx = effects[k];
         BlockNode? node = doc.Blocks.FirstOrDefault(b => b.Name == fx);
         bool off = node?.Parameters.LastOrDefault(p => p.Name == "enabled")?.Value.Trim().Trim('"') == "off";
         bool canBypass = node is not null && ComponentTemplates.For(doc, node, shape)?.ParameterSpecs.ContainsKey("enabled") == true;
@@ -169,7 +266,8 @@ public sealed class MixerFxRow : Canvas
         {
             Button bypass = Small(off ? "○" : "●", $"{fx} {(off ? "switch on" : "bypass")}", off ? "Bypassed: click to switch the effect on" : "On: click to bypass it (enabled off)");
             bypass.Foreground = off ? EffectPlot.Paint(0x9D, 0x9D, 0x9D) : EffectPlot.Paint(0x00, 0x7A, 0xCC);
-            bypass.Click += (_, _) => ChainEdited?.Invoke(column.Mixer, column.Index, ChainAction.Bypass, fx, off ? 1 : 0);
+            bypass.Click += (_, _) => SongEdited?.Invoke((text, context) => ChainEdits.Enable(text, context, fx, off), off ? $"{fx} on." : $"{fx} bypassed.");
+            SongLearn.For(Document, fx)?.Invoke(bypass, "enabled");
             top.Children.Add(bypass);
         }
 
@@ -179,18 +277,21 @@ public sealed class MixerFxRow : Canvas
         name.Click += (_, _) => BlockChosen?.Invoke(fx);
         Grid.SetColumn(name, 1);
         top.Children.Add(name);
+        void Move(int by) => SongEdited?.Invoke(
+            (text, context) => move(text, context, fx, by), $"Moved {fx} {(by < 0 ? "earlier" : "later")}.");
         UniformGrid tools = new() { Rows = 1, Columns = 3 };
         Button earlier = Small("‹", $"{fx} earlier", "Move earlier in the chain");
         earlier.IsEnabled = k > 0;
-        earlier.Click += (_, _) => ChainEdited?.Invoke(column.Mixer, column.Index, ChainAction.Move, fx, -1);
+        earlier.Click += (_, _) => Move(-1);
         Button later = Small("›", $"{fx} later", "Move later in the chain");
-        later.IsEnabled = k < lane.Effects.Count - 1;
-        later.Click += (_, _) => ChainEdited?.Invoke(column.Mixer, column.Index, ChainAction.Move, fx, 1);
-        Button remove = Small("×", $"{fx} remove", "Remove this effect from the chain");
-        remove.Click += (_, _) => ChainEdited?.Invoke(column.Mixer, column.Index, ChainAction.Remove, fx, 0);
+        later.IsEnabled = k < effects.Count - 1;
+        later.Click += (_, _) => Move(1);
+        Button away = Small("×", $"{fx} remove", "Remove this effect from the chain");
+        away.Click += (_, _) => SongEdited?.Invoke(
+            (text, context) => remove(text, context, fx), $"Took {fx} out of the chain.");
         tools.Children.Add(earlier);
         tools.Children.Add(later);
-        tools.Children.Add(remove);
+        tools.Children.Add(away);
         StackPanel inside = new();
         inside.Children.Add(top);
         inside.Children.Add(tools);

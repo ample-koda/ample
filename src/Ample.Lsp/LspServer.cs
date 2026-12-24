@@ -12,17 +12,30 @@ namespace Ample.Lsp;
 /// <c>Ample.Language</c> (parser, queries, formatter, edits), so the editor, the CLI and the UI never disagree.
 /// Requests are handled one after another, which also keeps results in order; a cancelled request that has not started is dropped.
 /// </summary>
-public sealed class LspServer(SpecData spec, string helpBase = "/help",
-    IReadOnlyList<Ample.Language.SettingHint>? settingHints = null, Func<string, string?>? readFile = null,
-    Func<IReadOnlyList<BlockNode>, IReadOnlyList<string>, IReadOnlyList<Ample.Language.Diagnostic>>? preflight = null,
-    Func<string, (IReadOnlyList<ComponentDefinition> Components,
-    IReadOnlyList<Ample.Language.Diagnostic> Issues)>? components = null, Func<ConfigLayerInput?>? observationSession = null,
-    Func<ConfigLayerInput?>? observationProject = null, Func<IReadOnlyDictionary<string, string>?>? projectCapabilities = null,
-    Func<IReadOnlyList<string>>? projectFiles = null, Func<IReadOnlyList<string>?>? projectExperimental = null, Func<bool>? projectStrict = null)
+/// <param name="spec">The language data.</param>
+/// <param name="helpBase">Where the codes link to.</param>
+/// <param name="settingHints">The settings the completion knows, or null.</param>
+/// <param name="parseOptions">Gives the options of a parse of a text, from the factory of the host (its project's limits, capabilities, files, components ...);
+/// asked for every parse, so a change of the project settings counts at the next one. Null: a text without a project.</param>
+/// <param name="projectFiles">Lists the files of the project for the completion of a path, or null.</param>
+/// <param name="trackers">What the server may ask about the tracker files of the project, or null without one.</param>
+/// <param name="hostLimits">What a host that serves strangers allows, or null.</param>
+public sealed partial class LspServer(SpecData spec, string helpBase = "/help",
+    IReadOnlyList<Ample.Language.SettingHint>? settingHints = null, Func<string, ParseOptions>? parseOptions = null,
+    Func<IReadOnlyList<string>>? projectFiles = null, TrackerHost? trackers = null, LspHostLimits? hostLimits = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    // with host limits: the documents of one connection, and the length of their names
+    private const int MaxHostDocuments = 256;
+    private const int MaxHostUri = 2048;
+
     private readonly Dictionary<string, Doc> docs = [];
     private readonly HashSet<string> cancelled = [];
+    // the checks: how many changes of a document are on their way, and the check that runs now
+    private readonly Lock checking = new();
+    private readonly Dictionary<string, int> changes = [];
+    private string? checkedNow;
+    private CancellationTokenSource? checkStop;
     private ILspChannel channel = null!;
     private string help = helpBase;
     private bool shutdownRequested;
@@ -32,7 +45,8 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
     public async Task<int> RunAsync(ILspChannel connection, CancellationToken cancellationToken)
     {
         channel = connection;
-        Channel<JsonObject> queue = Channel.CreateUnbounded<JsonObject>();
+        // a bounded queue leaves the rest in the connection, so an editor that sends faster than it is served fills its own side
+        Channel<JsonObject> queue = hostLimits is null ? Channel.CreateUnbounded<JsonObject>() : Channel.CreateBounded<JsonObject>(hostLimits.MaxQueued);
         Task reader = Task.Run(async () =>
         {
             try
@@ -67,12 +81,14 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                     {
                         lock (cancelled)
                         {
+                            if (hostLimits is not null && cancelled.Count >= MaxHostDocuments) cancelled.Clear();   // ids that never came
                             cancelled.Add(cid.ToJsonString());
                         }
 
                         continue;
                     }
 
+                    if (Overtaken(msg) is { } changed) Overtake(changed);
                     await queue.Writer.WriteAsync(msg, cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -106,8 +122,30 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         return shutdownRequested ? 0 : 1;
     }
 
+    // the document whose problems another message makes old: they need not be worked out any more
+    private static string? Overtaken(JsonObject msg) =>
+        (msg["method"] as JsonValue)?.TryGetValue(out string? method) == true && method is "textDocument/didChange" or "textDocument/didClose"
+        && msg["params"] is JsonObject p && p["textDocument"] is JsonObject document && document["uri"] is JsonValue uri && uri.TryGetValue(out string? name) ? name : null;
+
+    private void Overtake(string uri)
+    {
+        lock (checking)
+        {
+            changes[uri] = changes.GetValueOrDefault(uri) + 1;
+            if (checkedNow == uri) checkStop?.Cancel();
+        }
+    }
+
     private async Task HandleAsync(JsonObject msg, CancellationToken ct)
     {
+        if (Overtaken(msg) is { } arrived)
+        {
+            lock (checking)
+            {
+                if (--changes[arrived] == 0) changes.Remove(arrived);
+            }
+        }
+
         string? method = (string?)msg["method"];
         JsonNode? id = msg["id"];
         JsonNode? p = msg["params"];
@@ -142,14 +180,20 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                 return;
             }
 
-            (bool known, object? result) = Request(method, p);
-            if (!known)
+            string? answer = await ComputeAsync(
+                () =>
+                {
+                    (bool known, object? result) = Request(method, p);
+                    return known ? Response(id, result) : null;   // written here: an answer can still be a query that runs when it is read
+                },
+                ct).ConfigureAwait(false);
+            if (answer is null)
             {
                 await ErrorAsync(id, -32601, $"Method not found: {method}", ct).ConfigureAwait(false);
                 return;
             }
 
-            await channel.WriteAsync(Response(id, result), ct).ConfigureAwait(false);
+            await channel.WriteAsync(answer, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -158,6 +202,15 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                 await ErrorAsync(id, -32603, "Internal error: " + ex.Message, ct).ConfigureAwait(false);
             }
         }
+    }
+
+    // the work of one message, in the turn of the host and with what the host gives it; nothing is sent while the turn is held
+    private async Task<T> ComputeAsync<T>(Func<T> work, CancellationToken ct)
+    {
+        if (hostLimits is null) return work();
+        using IDisposable turn = await hostLimits.Turn(ct).ConfigureAwait(false);
+        using IDisposable? allowance = hostLimits.Allowance?.Invoke().Use();
+        return work();
     }
 
     private ValueTask ErrorAsync(JsonNode id, int code, string message, CancellationToken ct) => SendAsync(new { jsonrpc = "2.0", id = id.DeepClone(), error = new { code, message } }, ct);
@@ -186,17 +239,12 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                 {
                     string uri = Uri(p);
                     JsonNode item = p!["textDocument"]!;
-                    docs[uri] = new Doc((string?)item["text"] ?? string.Empty, (int?)item["version"] ?? 0)
+                    docs.Remove(uri);
+                    if (hostLimits is not null && (docs.Count >= MaxHostDocuments || uri.Length > MaxHostUri)) break;
+                    docs[uri] = Fitting(new Doc((string?)item["text"] ?? string.Empty, (int?)item["version"] ?? 0, parseOptions)
                     {
-                        ReadFile = readFile,
-                        Preflight = preflight,
-                        Components = components,
-                        ObservationSession = observationSession,
-                        ObservationProject = observationProject,
-                        ProjectCapabilities = projectCapabilities,
-                        ProjectExperimental = projectExperimental,
-                        ProjectStrict = projectStrict,
-                    };
+                        IsTracker = IsTrackerText(uri, (string?)item["languageId"]),
+                    });
                     await PublishAsync(uri, ct).ConfigureAwait(false);
                     break;
                 }
@@ -210,7 +258,9 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                     }
 
                     string text = d.Text;
-                    foreach (JsonNode? change in p!["contentChanges"]!.AsArray())
+                    JsonArray changes = p!["contentChanges"]!.AsArray();
+                    if (d.TooLong && changes.All(c => c!["range"] is not null)) break;   // a piece of a text that is not here
+                    foreach (JsonNode? change in changes)
                     {
                         JsonNode? range = change!["range"];
                         text = range is null
@@ -218,7 +268,17 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                             : Positions.Apply(text, (int?)range["start"]!["line"], (int)range["start"]!["character"]!, (int)range["end"]!["line"]!, (int)range["end"]!["character"]!, (string?)change["text"] ?? string.Empty);
                     }
 
-                    d.Set(text, (int?)p["textDocument"]!["version"] ?? d.Version + 1);
+                    int version = (int?)p["textDocument"]!["version"] ?? d.Version + 1;
+                    if (hostLimits is null)
+                    {
+                        d.Set(text, version);
+                    }
+                    else
+                    {
+                        docs.Remove(uri);
+                        docs[uri] = Fitting(new Doc(text, version, parseOptions) { IsTracker = d.IsTracker });
+                    }
+
                     await PublishAsync(uri, ct).ConfigureAwait(false);
                     break;
                 }
@@ -250,16 +310,62 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
     private async Task PublishAsync(string uri, CancellationToken ct)
     {
         Doc d = docs[uri];
-        await NotifyAsync("textDocument/publishDiagnostics", new { uri, version = d.Version, diagnostics = DiagnosticsOf(uri, d) }, ct).ConfigureAwait(false);
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        string? problems;
+        try
+        {
+            problems = await ComputeAsync(() => ProblemsMessage(uri, d, stop), stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (problems is not null) await channel.WriteAsync(problems, ct).ConfigureAwait(false);
     }
 
-    private object[] DiagnosticsOf(string uri, Doc d)
+    // in the turn of the check: a text that changed while the turn was waited for is not checked any more
+    private string? ProblemsMessage(string uri, Doc d, CancellationTokenSource stop)
     {
-        AmpleDocument parsed = d.Parse(spec);
+        lock (checking)
+        {
+            if (changes.ContainsKey(uri)) return null;   // a newer text is waiting: its problems are the ones to show
+            (checkedNow, checkStop) = (uri, stop);
+        }
+
+        try
+        {
+            object[] diagnostics = DiagnosticsOf(uri, d, stop.Token);
+            return JsonSerializer.Serialize(
+                new { jsonrpc = "2.0", method = "textDocument/publishDiagnostics", @params = new { uri, version = d.Version, diagnostics } }, Json);
+        }
+        finally
+        {
+            lock (checking) (checkedNow, checkStop) = (null, null);
+        }
+    }
+
+    // a document the host does not check: its text is not kept, and it stays that way until the editor sends the whole text again
+    private Doc Fitting(Doc d)
+    {
+        if (hostLimits is null) return d;
+        bool fits = d.Text.Length <= hostLimits.MaxTextLength && docs.Values.Sum(x => (long)x.Text.Length) + d.Text.Length <= hostLimits.MaxOpenText;
+        return fits ? d : new Doc(string.Empty, d.Version, parseOptions) { TooLong = true, IsTracker = d.IsTracker };
+    }
+
+    private object[] DiagnosticsOf(string uri, Doc d, CancellationToken token)
+    {
+        if (d.TooLong)
+        {
+            string message = $"This text is not checked: a file may have at most {hostLimits!.MaxTextLength} characters here, and all open files together {hostLimits.MaxOpenText}.";
+            return [new { range = Positions.RangeOf(0, 0, 0, 1), severity = 1, code = hostLimits.TooLongCode, source = "ample", message }];
+        }
+
+        IReadOnlyList<Ample.Language.Diagnostic> found = d.IsTracker ? TrackerProblems(uri, d) : d.Parse(spec, token).Diagnostics;
         string[] lines = Positions.Lines(d.Text);
         return
         [
-            .. parsed.Diagnostics.Select(x =>
+            .. found.Select(x =>
             {
                 string lt = LineText(lines, x.Line);
                 return (object)new
@@ -279,6 +385,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
     /* ---------- requests ---------- */
     private (bool Known, object? Result) Request(string method, JsonNode? p)
     {
+        if (DocOf(p) is { IsTracker: true } tracker && TrackerRequest(method, tracker, p) is { Known: true } answer) return answer;
         switch (method)
         {
             case "initialize":
@@ -287,6 +394,8 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                     help = hb;
                 }
 
+                createsFiles = p?["capabilities"]?["workspace"]?["workspaceEdit"] is JsonObject edits && (bool?)edits["documentChanges"] == true
+                    && edits["resourceOperations"] is JsonArray operations && operations.Any(o => (string?)o == "create");
                 return (true, Capabilities());
             case "shutdown":
                 shutdownRequested = true;
@@ -325,7 +434,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
             case "textDocument/selectionRange":
                 return (true, SelectionRanges(p));
             case "textDocument/diagnostic":
-                return (true, new { kind = "full", items = DocOf(p) is Doc d ? DiagnosticsOf(Uri(p), d) : [] });
+                return (true, new { kind = "full", items = DocOf(p) is Doc d ? DiagnosticsOf(Uri(p), d, CancellationToken.None) : [] });
             default:
                 return (false, null);
         }
@@ -361,7 +470,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
 
     private static string Uri(JsonNode? p) => (string?)p?["textDocument"]?["uri"] ?? string.Empty;
 
-    private Doc? DocOf(JsonNode? p) => docs.TryGetValue(Uri(p), out Doc? d) ? d : null;
+    private Doc? DocOf(JsonNode? p) => docs.TryGetValue(Uri(p), out Doc? d) && !d.TooLong ? d : null;
 
     private static (int Line, int Col) Pos(JsonNode? p) => ((int)p!["position"]!["line"]! + 1, (int)p["position"]!["character"]! + 1);
 
@@ -407,6 +516,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         AmpleDocument parsed = d.Parse(spec);
         Location? loc = Queries.FindDefinition(parsed, line, col);
         if (loc is not null) return new { uri = Uri(p), range = Positions.Range(loc) };
+        if (TrackerLanguage.DefinitionAt(parsed, line, col) is { File: { } trackerFile } there) return InTrackerFile(p, trackerFile, there.At);
         // the type of a component instance: the declaration in this song, or in the imported file (file is its path in the project)
         if (Queries.ComponentTypeAt(parsed, line, col) is { } component)
         {
@@ -453,7 +563,9 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
 
     private object[] WorkspaceSymbols(string query) =>
     [
-        .. docs.SelectMany(kv => Queries.DocumentSymbols(kv.Value.Parse(spec)).Where(s => query.Length == 0 || s.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).Select(s => (object)new { name = s.Name, kind = 19, containerName = s.Type, location = new { uri = kv.Key, range = Positions.Range(s.Header) } })),
+        .. docs.Where(kv => !kv.Value.IsTracker).SelectMany(kv => Queries.DocumentSymbols(kv.Value.Parse(spec))
+            .Where(s => query.Length == 0 || s.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .Select(s => (object)new { name = s.Name, kind = 19, containerName = s.Type, location = new { uri = kv.Key, range = Positions.Range(s.Header) } })),
     ];
 
     // the blocks, and the expanded pattern { } of a drums block (its body up to the line before its })
@@ -478,7 +590,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
 
         (int line, int col) = Pos(p);
         IReadOnlyList<Ample.Language.CompletionItem> items = Queries.CompletionAt(d.Parse(spec), spec, line, col, settingHints, projectFiles?.Invoke());
-        return new { isIncomplete = false, items = items.Select(Item).ToArray() };
+        return new { isIncomplete = false, items = items.Select(i => i.Replace is null ? Item(i) : Replacing(i, line)).ToArray() };
     }
 
     private object Item(Ample.Language.CompletionItem c)
@@ -579,6 +691,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
             return new { range = Positions.Range(word), placeholder = helper.Name };
         }
 
+        if (TrackerLanguage.NameAt(d.Parse(spec), line, col) is { } inTracker) return new { range = Positions.Range(inTracker.At), placeholder = inTracker.Name };
         (string Name, Location Header)? at = SymbolAt(d, line, col);
         return at is null ? null : new { range = Positions.Range(at.Value.Header), placeholder = at.Value.Name };
     }
@@ -597,6 +710,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
             return renamed.Ok ? new { changes = new Dictionary<string, object[]> { [Uri(p)] = [.. renamed.Edits.Select(Positions.Edit)] } } : throw new InvalidOperationException(renamed.Error);
         }
 
+        if (TrackerLanguage.Rename(d.Parse(spec), line, col, (string?)p!["newName"] ?? string.Empty) is { } inTracker) return Renamed(p, inTracker);
         (string Name, Location Header)? at = SymbolAt(d, line, col);
         if (at is null)
         {
@@ -684,6 +798,25 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
             }
         }
 
+        // the synth on this line can become one with sections; the editor asks first. Lite has the button of the window only here
+        if (block is not null && SynthSectionEdits.Action(d.Text, new SongEditContext(spec, t => new Doc(t, 0, parseOptions).Parse(spec)), parsed, block) is { } sections)
+        {
+            var replace = new
+            {
+                range = Positions.RangeOf(sections.FirstLine, 0, sections.LastLine, sections.LastLine < lines.Length
+                ? lines[sections.LastLine].TrimEnd('\r').Length : 0),
+                newText = string.Join('\n', sections.NewLines)
+            };
+            actions.Add(new
+            {
+                title = sections.Title,
+                kind = "refactor.rewrite",
+                data = new { id = sections.Id, items = sections.Items, question = sections.Question, go = "Make it" },
+                edit = new { changes = new Dictionary<string, object[]> { [uri] = [replace] } }
+            });
+        }
+
+        actions.AddRange(TrackerActions(uri, d, parsed, startLine, endLine));
         return [.. actions];
     }
 
@@ -694,7 +827,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
             return [];
         }
 
-        IEnumerable<(int Line, int Start, int Length, int Type, int Mods)> tokens = SemanticTokens.Compute(d.Parse(spec), spec);
+        IEnumerable<(int Line, int Start, int Length, int Type, int Mods)> tokens = SemanticTokens.Compute(d.Parse(spec));
         if (range is not null)
         {
             int a = (int)range["start"]!["line"]!, b = (int)range["end"]!["line"]!;
@@ -783,54 +916,28 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         return [.. result];
     }
 
-    private sealed class Doc(string text, int version)
+    private sealed class Doc(string text, int version, Func<string, ParseOptions>? parseOptions)
     {
         private AmpleDocument? parsed;
 
         public string Text { get; private set; } = text;
 
+        /// <summary>Gets whether the host does not check this document (<see cref="LspHostLimits"/>); its text is empty then.</summary>
+        public bool TooLong { get; init; }
+
         public int Version { get; private set; } = version;
 
-        public Func<string, string?>? ReadFile { get; init; }
+        /// <summary>Gets a value indicating whether the document is a tracker text and not a song.</summary>
+        public bool IsTracker { get; init; }
 
-        public Func<IReadOnlyList<BlockNode>, IReadOnlyList<string>, IReadOnlyList<Ample.Language.Diagnostic>>? Preflight { get; init; }
+        public AmpleDocument Parse(SpecData spec) => Parse(spec, CancellationToken.None);
 
-        /// <summary>Gets what reads the components a song imports (they are block types of the editor, and their problems are shown at the import line).</summary>
-        public Func<string, (IReadOnlyList<ComponentDefinition> Components, IReadOnlyList<Ample.Language.Diagnostic> Issues)>? Components { get; init; }
-
-        /// <summary>Gets what reads the session layer of the observation options (the toggles of the editor), so the problems of the editor are those of the server.</summary>
-        public Func<ConfigLayerInput?>? ObservationSession { get; init; }
-
-        /// <summary>Gets what reads the project layer of the observation options.</summary>
-        public Func<ConfigLayerInput?>? ObservationProject { get; init; }
-
-        /// <summary>Gets what reads the capabilities of the project of this editor (its project layer), or null for none.</summary>
-        public Func<IReadOnlyDictionary<string, string>?>? ProjectCapabilities { get; init; }
-
-        /// <summary>Gets what reads the experimental features the project switches on (project.json), or null for none.</summary>
-        public Func<IReadOnlyList<string>?>? ProjectExperimental { get; init; }
-
-        /// <summary>Gets what reads whether the project asks for strict checks (project.json), or null for no.</summary>
-        public Func<bool>? ProjectStrict { get; init; }
-
-        public AmpleDocument Parse(SpecData spec)
+        // a parse that was stopped leaves nothing behind: the next one starts again
+        public AmpleDocument Parse(SpecData spec, CancellationToken token)
         {
-            if (parsed is not null) return parsed;
-            ParseOptions options = ParseOptions.Editor;
-            options.ObservationOverride = ObservationSession?.Invoke();
-            if (ObservationProject?.Invoke() is { } projectLayer) options.ObservationDefaults = [projectLayer];
-            options.ProjectCapabilities = ProjectCapabilities?.Invoke();
-            options.Experimental = ProjectExperimental?.Invoke();
-            options.ProjectStrict = ProjectStrict?.Invoke() ?? false;
-            options.ReadFile = ReadFile;
-            options.Preflight = Preflight;
-            if (Components is not null)
-            {
-                (IReadOnlyList<ComponentDefinition> found, IReadOnlyList<Ample.Language.Diagnostic> issues) = Components(Text);
-                options.Components = found;
-                options.ExtraDiagnostics = issues;
-            }
-
+            if (parsed is { } made) return made;
+            ParseOptions options = parseOptions?.Invoke(Text) ?? ParseOptions.Editor;
+            options.Cancel = token;
             return parsed = Parser.Parse(Text, spec, options);
         }
 

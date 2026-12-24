@@ -5,7 +5,7 @@ using System.Windows.Controls;
 namespace Ample.Serendipity;
 
 /// <summary>A text box that says when a value was set through UI Automation (the Value pattern), so the owner can commit it whether or not the box has the keyboard focus.</summary>
-public sealed class AutomationValueBox : TextBox
+public class AutomationValueBox : TextBox
 {
     /// <summary>A value was set through UI Automation.</summary>
     public event Action? ValueSetByAutomation;

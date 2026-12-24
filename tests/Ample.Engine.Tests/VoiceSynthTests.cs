@@ -90,6 +90,7 @@ public sealed class VoiceSynthTests
     [InlineData(1)]
     [InlineData(37)]
     [InlineData(0)]   // 0: sizes from a seeded generator, up to the largest piece
+    [Trait("Speed", "Slow")]
     public void Every_instrument_of_the_corpus_given_in_pieces_is_the_take(int piece)
     {
         using JsonDocument doc = Read();

@@ -1,5 +1,6 @@
 using System.IO;
 using Ample.Audio.Engine;
+using Ample.Language;
 
 namespace Ample.Serendipity.Tests;
 
@@ -24,21 +25,6 @@ public sealed class PatternAloneTests
     }
 
     [Fact]
-    public void A_pattern_alone_is_its_only_clip_at_bar_one_without_a_loop_and_keeps_the_rest()
-    {
-        SequenceFile seq = SequenceFile.Parse(Seq);
-        SequenceFile alone = SequenceEdits.IsolatePattern(seq, "alone")!;
-        Assert.Equal([new SeqClip("alone", 1, 1, 2)], alone.Clips);
-        Assert.Null(alone.Loop);
-        Assert.Equal(seq.Channels, alone.Channels);
-        Assert.Equal(seq.Patterns.Select(p => p.Name), alone.Patterns.Select(p => p.Name));
-        Assert.Equal(alone.Format(), SequenceFile.Parse(alone.Format()).Format());   // the engine reads what it writes
-        Assert.Null(SequenceEdits.IsolatePattern(seq, "nope"));
-        Assert.Null(SequenceEdits.IsolatePattern(seq, null));
-        Assert.Equal(Seq, seq.Format());                                            // the sequence itself is not changed
-    }
-
-    [Fact]
     public async Task A_pattern_that_is_not_on_the_playlist_is_built_alone_with_sound_and_the_song_stays_as_it_is()
     {
         string folder = Path.Combine(Path.GetTempPath(), "ample-patternalone-" + Guid.NewGuid().ToString("N"));
@@ -60,7 +46,7 @@ public sealed class PatternAloneTests
             Assert.True(playlist is not null, playlistMessage);
             Assert.False(HasSound(session, playlist!), "the playlist plays only the silent pattern");
 
-            string isolated = SequenceEdits.IsolatePattern(SequenceFile.Parse(Seq), "alone")!.Format();
+            string isolated = SequenceEdits.IsolatePattern(Seq, "alone").Text!;
             (WaveSource? alone, string aloneMessage) = await session.BuildBlockAsync(songPath, song, "sq", draft: ("sequence", isolated));
             Assert.True(alone is not null, aloneMessage);
             Assert.NotEqual(playlist!.DataId, alone!.DataId);

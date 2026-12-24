@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { freshServer, openApp } from '../../web/tests/support';
 
-// An existing project (its project.json has no first-run field) gets the wizard once too; Finish goes back to the song that was open and plays nothing.
+// A project from before the first-run field gets no question: it opens as it was, with one line that says the other way to work exists. Nothing plays by itself.
 freshServer({
   firstRun: true,
   prepare: (_cli, folder) => {
@@ -13,21 +13,19 @@ freshServer({
     fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
   },
 });
-test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
-const openPath = (page: Page) => page.evaluate(async () => (await import('/app/store.js')).S.path);
+const state = (page: Page) => page.evaluate(async () =>
+  (await fetch('/api/project/first-run', { headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' } })).json());
 
-test('the wizard of an existing project says so, and Finish leaves the open song alone and does not play', async ({ page }) => {
-  await expect(page.locator('#fr')).toBeVisible();
-  await expect(page.locator('#fr-body')).toContainText('made before the first-time setup existed');
-  const before = await openPath(page);
-  for (let i = 0; i < 7; i++) await page.locator('#fr-next').click();
-  await expect(page.locator('#fr-body')).toContainText('takes you back to your song');
-  await page.locator('#fr-next').click();
+test('an existing project is not asked, says once that Nectar exists, and keeps AMPLE', async ({ page }) => {
+  await openApp(page, { reset: false });
   await expect(page.locator('#fr')).toHaveCount(0);
-  expect(await openPath(page)).toBe(before);
-  await expect(page.locator('#btxt')).toHaveText('idle');   // nothing builds or plays by itself
-  const state = await page.evaluate(async () => (await fetch('/api/project/first-run', { headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' } })).json());
-  expect(state.pending).toBe(false);
-  expect(state.origin).toBe('existing');
+  await expect(page.locator('#toast')).toContainText('Nectar');
+  await expect(page.locator('#btxt')).toHaveText('idle');
+  expect(await page.evaluate(async () => (await import('/app/workflow.js')).workflow())).toBe('ample');
+  await expect.poll(async () => (await state(page)).pending).toBe(false);
+  expect((await state(page)).origin).toBe('existing');
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await expect(page.locator('#toast')).not.toContainText('Nectar');
 });

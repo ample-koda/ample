@@ -1,0 +1,29 @@
+{
+  "about": "What web/lib/workflow.mjs and src/Ample.Serendipity/Workflow.cs must both say: the values of each behaviour and its first value in each workflow.",
+  "workflows": ["ample", "nectar"],
+  "behaviours": {
+    "keys.profile": { "values": ["ample", "nectar"], "ample": "ample", "nectar": "nectar" },
+    "mouse.scheme": { "values": ["ample", "nectar"], "ample": "ample", "nectar": "nectar" },
+    "block.open": { "values": ["source", "editor"], "ample": "source", "nectar": "editor" },
+    "layout": { "values": ["ample", "nectar"], "ample": "ample", "nectar": "nectar" },
+    "rack.open": { "values": ["ask", "make"], "ample": "ask", "nectar": "make" },
+    "clip.place": { "values": ["continue", "repeat"], "ample": "continue", "nectar": "repeat" },
+    "song.new": { "values": ["form", "at-once"], "ample": "form", "nectar": "at-once" },
+    "song.template": { "values": ["loop", "beat"], "ample": "loop", "nectar": "beat" },
+    "transport.modes": { "values": ["engines", "pattern-song"], "ample": "engines", "nectar": "pattern-song" },
+    "transport.start": { "values": ["last", "build", "fuse", "pulse"], "ample": "last", "nectar": "pulse" },
+    "notes.names": { "values": ["c4", "c5"], "ample": "c4", "nectar": "c5" },
+    "typing.layout": { "values": ["one-row", "two-rows"], "ample": "one-row", "nectar": "two-rows" },
+    "roll.ghosts": { "values": ["off", "on"], "ample": "off", "nectar": "on" },
+    "roll.scale": { "values": ["off", "on"], "ample": "off", "nectar": "on" },
+    "knob.wheel": { "values": ["focus", "hover"], "ample": "focus", "nectar": "hover" },
+    "remix.start": { "values": ["code", "rack"], "ample": "code", "nectar": "rack" },
+    "keys.typing": { "values": ["off", "on"], "ample": "off", "nectar": "on" },
+    "take.connect": { "values": ["auto", "ask", "off"], "ample": "auto", "nectar": "auto" },
+    "roll.letters": { "values": ["all", "selection"], "ample": "all", "nectar": "selection" },
+    "roll.gestures": { "values": ["plain", "full"], "ample": "plain", "nectar": "full" },
+    "sound.connect": { "values": ["on", "files", "off"], "ample": "files", "nectar": "on" },
+    "sound.play": { "values": ["on", "off", "window"], "ample": "window", "nectar": "on" },
+    "mixer.mute-right": { "values": ["menu", "solo"], "ample": "menu", "nectar": "solo" }
+  }
+}

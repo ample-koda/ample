@@ -36,6 +36,7 @@ public sealed class ModalTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_same_notes_give_the_same_samples_and_sound()
     {
         (float[] l1, float[] r1) = Play(Defaults, Note(0, 0.5, 60));
@@ -74,6 +75,7 @@ public sealed class ModalTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Velocity_scales_the_strike_by_the_accent_of_the_first_block()
     {
         // With space 0 the left output is the raw exciter: the filtered mallet times 1.5 * strike level * accent * 0.5, where the accent after
@@ -96,6 +98,7 @@ public sealed class ModalTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Velocity_0_percent_plays_every_note_at_the_same_strength()
     {
         ModalRenderer.Knobs knobs = Defaults with { Velocity = 0f };
@@ -160,6 +163,7 @@ public sealed class ModalTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_single_note_sounds_the_same_with_one_voice_or_eight()
     {
         // idle voices of the module stay exactly silent, so more voices change nothing for one note
@@ -170,6 +174,7 @@ public sealed class ModalTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Legato_only_matters_for_overlapping_notes()
     {
         ModalRenderer.Knobs legato = Defaults with { Legato = true };
@@ -180,6 +185,7 @@ public sealed class ModalTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Space_above_175_percent_freezes_the_reverb_so_no_new_sound_enters_it()
     {
         // freeze: time 1, input gain 0, no low pass; the reverb keeps what it holds (nothing here) and the wet mix (0.4) stays
@@ -192,6 +198,7 @@ public sealed class ModalTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Space_below_5_percent_puts_the_raw_exciter_on_the_left()
     {
         // raw_gain 1 and spread 0: left = raw exciter, right = resonator
@@ -223,6 +230,7 @@ public sealed class ModalTests
     [InlineData(44100, "70B20DF1E199B7D2")]
     [InlineData(48000, "04B5D830F2667EC7")]
     [InlineData(11025, "E5B12CA78FB39A27")]
+    [Trait("Speed", "Slow")]
     public void The_shared_resampler_gives_the_bits_of_the_old_one(int rate, string expected)
     {
         long n = rate / 2;
@@ -365,6 +373,7 @@ public sealed class ModalTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_fm_input_moves_the_pitch_only_with_an_fm_depth()
     {
         float[] cv = new float[32000];

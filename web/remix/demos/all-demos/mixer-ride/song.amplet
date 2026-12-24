@@ -1,0 +1,42 @@
+composition "riding the mixer" { ample 4  tempo 104  master-seed 11 }
+
+midi-clip chords at 1 for 8 {
+  chords Am F C G Am F C G
+  bars 8
+}
+
+midi-clip tune at 1 for 8 {
+  melody "a4:1 c5:1 e5:2 a4:1 c5:1 f5:2 g4:1 c5:1 e5:2 g4:1 b4:1 d5:2 a4:1 c5:1 e5:2 a4:1 c5:1 f5:2 g4:1 c5:1 e5:2 d5:2 b4:2"
+  bars 8
+}
+
+synth bass {
+  wave sine
+  from chords.notes -> notes
+}
+
+synth pad {
+  wave triangle
+  from chords.notes -> notes
+}
+
+synth lead {
+  wave saw
+  cutoff 2400 Hz
+  from tune.notes -> notes
+}
+
+# The lists give every channel its level and its place. gain2 and pan3 take over for channel 2 and channel 3, and they can move:
+# the pad comes up over four bars, the lead goes from left to right and back.
+mixer mix {
+  gains -8 -10 -14
+  gain2 auto(1:-30 dB, 5:-8 dB)
+  pan3 auto(1:-24, 5:24, 9:-24)
+  from bass.audio -> audio1
+  from pad.audio -> audio2
+  from lead.audio -> audio3
+}
+
+master out {
+  from mix.audio -> audio
+}

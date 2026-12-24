@@ -24,7 +24,7 @@ const paths = (page: Page) => page.locator('#lite-tree .lite-row.file').evaluate
 /** Drops files on the page the way a browser does: dragenter, then drop, with a DataTransfer that holds the files. */
 async function drop(page: Page, files: Array<{ name: string; text?: string; bytes?: number[]; zip?: Array<{ path: string; text: string }> }>) {
   await page.evaluate(async (list) => {
-    const { makeZip } = await import('/remix/lite-zip.mjs');
+    const { makeZip } = await import('/lib/zip.mjs');
     const dt = new DataTransfer();
     for (const f of list) {
       const data = f.zip ? makeZip(f.zip.map((e) => ({ path: e.path, data: new TextEncoder().encode(e.text) }))) : f.bytes ? Uint8Array.from(f.bytes) : new TextEncoder().encode(f.text ?? '');

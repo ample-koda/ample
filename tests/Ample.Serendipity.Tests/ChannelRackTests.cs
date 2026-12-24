@@ -11,6 +11,20 @@ public sealed class ChannelRackTests
     public void A_click_turns_a_step_on_or_off(string steps, int index, string expected) =>
         Assert.Equal(expected, ChannelRack.Toggle(steps, index, 4));
 
+    [Theory]
+    [InlineData(32)]
+    [InlineData(16)]   // a grid of one bar keeps the steps behind it
+    public void A_step_in_one_bar_leaves_the_other_bars_of_the_pattern(int width)
+    {
+        const string text = "kick:x...x...x...x...x.......x..x.... snare:....x.......x...";
+        Assert.Equal(32, StepPatterns.GridWidth(text, 16));
+        Assert.Equal(16, StepPatterns.GridWidth("beat-A", 16));
+        (IReadOnlyList<DrumVoice> voices, _, _) = StepPatterns.ParseDrums(text, width);
+        Assert.Equal(text, StepPatterns.FormatDrums(voices));
+        DrumVoice kick = voices[0] with { Steps = StepPatterns.CycleCell(voices[0].Steps, 1, StepPatterns.DrumCycle, width) };
+        Assert.Equal(text.Replace("kick:x...", "kick:xx..", StringComparison.Ordinal), StepPatterns.FormatDrums([kick, voices[1]]));
+    }
+
     [Fact]
     public void A_short_row_is_widened_to_the_bar_before_it_is_set() =>
         Assert.Equal("..x.", ChannelRack.Set("..", 2, 'x', 4));

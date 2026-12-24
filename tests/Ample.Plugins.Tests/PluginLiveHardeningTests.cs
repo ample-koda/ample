@@ -69,6 +69,7 @@ public sealed class PluginLiveHardeningTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Disposing_while_the_plugin_hangs_keeps_the_handles_until_the_pump_has_left()
     {
         TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -122,6 +123,7 @@ public sealed class PluginLiveHardeningTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Two_twins_of_one_session_only_the_newest_pumps_and_the_older_ends_without_failing()
     {
         FakePluginInstrumentBlocks fake = new(auxCount: 0, Latency);

@@ -1,6 +1,8 @@
 using System.IO;
 using Ample.Audio.Engine;
+using Ample.Audio.Tracker;
 using Ample.Language;
+using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity.Tests;
 
@@ -57,7 +59,7 @@ public sealed class ForeignPluginRealTests
         }
     }
 
-    private static async Task WithPluginAsync(string idPart, Func<InstalledPlugin, Task> run)
+    private static async Task WithPluginAsync(string idPart, Func<InstalledPlugin, Task> run, string? kind = null)
     {
         string? oldFolders = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_SCAN_FOLDERS");
         string? oldGlue = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_GLUE");
@@ -72,7 +74,7 @@ public sealed class ForeignPluginRealTests
             foreach ((string format, string path, string hash, int _) in ForeignPlugins.Pending()) own.Approve(format, hash, Path.GetFileName(path));
             (IReadOnlyList<InstalledPlugin> plugins, IReadOnlyList<string> problems) = PluginCatalog.Scan();
             Assert.True(plugins.Any(p => p.Id.Contains(idPart, StringComparison.Ordinal)), string.Join(" | ", problems));
-            await run(plugins.First(p => p.Kind == "instrument" && p.Id.Contains(idPart, StringComparison.Ordinal)));
+            await run(plugins.First(p => p.Kind == "instrument" && p.Id.Contains(idPart, StringComparison.Ordinal) && (kind is null || p.Foreign?.Format == kind)));
         }
         finally
         {
@@ -164,6 +166,106 @@ public sealed class ForeignPluginRealTests
 
     [RealPluginFact]
     public Task Delay_Lama_state_goes_into_the_song_and_plays_the_same_from_a_file() => StateRoundTripAsync("delay-lama", sameBytes: true);
+
+    [RealPluginFact]
+    [Trait("Tracker", "G-09")]
+    public Task A_tracker_plays_Delay_Lama_a_VST2_of_32_bits_live() => TrackerPlaysAsync("delay-lama", "legacy");
+
+    [RealPluginFact]
+    [Trait("Tracker", "G-09")]
+    public Task A_tracker_plays_Surge_XT_as_VST3_live() => TrackerPlaysAsync("surge", "vst3");
+
+    [RealPluginFact]
+    [Trait("Tracker", "G-09")]
+    public Task A_tracker_plays_Surge_XT_as_CLAP_live() => TrackerPlaysAsync("surge", "clap");
+
+    // the slot of a module is given a plugin of this computer; the channels with samples are silent, so what sounds is the plugin
+    private static Task TrackerPlaysAsync(string idPart, string format) => WithPluginAsync(
+        idPart,
+        async plugin =>
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "ample-tracker-real-" + Guid.NewGuid().ToString("N"));
+            (Func<TrackerPluginRequest, TrackerPluginFacts>? look, Func<TrackerPluginRequest, CancellationToken, TrackerPluginRack>? open) = (TrackerPluginHost.Look, TrackerPluginHost.Open);
+            using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), Ample.Testing.RepoRoot.Folder);
+            try
+            {
+                TrackerPluginHosting.Install();   // as the program does when it starts
+                TrackerSongs.CopyTo(session.ProjectRoot, "plug");
+                Assert.True(await LivePeakAsync(session, $"id \"{plugin.Id}\"", true) > 0.001f, "the plugin is not heard");
+                Assert.True(await LivePeakAsync(session, "enabled off", false) < 0.0001f, "something else is heard");
+                if (format != "legacy") return;
+                // the module names the plugin itself, as one of OpenMPT does: the block says nothing about it
+                string module = Path.Combine(session.ProjectRoot, "trackers", "plug.ampletracker");
+                string own = Convert.ToHexString(System.Text.Encoding.ASCII.GetBytes(plugin.Foreign!.UniqueId));
+                File.WriteAllText(module, File.ReadAllText(module).Replace("414D5054", own, StringComparison.Ordinal));
+                Assert.True(await LivePeakAsync(session, "mix 100%", true) > 0.001f, "the plugin that the module names is not heard");
+            }
+            finally
+            {
+                (TrackerPluginHost.Look, TrackerPluginHost.Open) = (look, open);
+                session.Dispose();
+                Directory.Delete(folder, true);
+            }
+        },
+        format);
+
+    private static async Task<float> LivePeakAsync(StudioSession session, string slot, bool on)
+    {
+        string song = "composition \"real\" { ample 4  tempo 125  master-seed 7 }\n\ntracker t {\n  file trackers/plug.ampletracker\n  mute 1+3\n  plugin 1 {\n    " + slot
+            + "\n  }\n}\n\nmaster final {\n  from t.audio -> audio\n}\n";
+        AmpleDocument parsed = session.Parse(song);
+        Assert.DoesNotContain(parsed.Diagnostics, d => d.Severity == Severity.Error);
+        int rate = FuseChainHost.ChainRate(parsed);
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0), new FuseSettings())!.Plan;
+        using TrackerLiveRacks racks = new();
+        FuseChainHost.ShareTrackers(new TrackerTileTable { Racks = racks });
+        List<Stream> opened = [];
+        FuseChainVoice voice = (await FuseChainHost.SubVoiceAsync(session, session.FirstSong, song, parsed, plan, rate, 2, opened))!;
+        bool waiting = FuseWorkers.BeginWait();
+        try
+        {
+            Assert.True(voice.GiveFloat());
+            if (on) Assert.Equal(["t"], voice.NearInstruments());
+            int[] got = new int[2 * 441];
+            float peak = 0;
+            for (int k = 0; k < 16 * TrackerSongs.Row / 441; k++)
+            {
+                Assert.True(SpinWait.SpinUntil(voice.Ready, 20_000), "the plugin did not play ahead");
+                voice.Pull(got, 441);
+                foreach (int v in got) peak = Math.Max(peak, Math.Abs(BitConverter.Int32BitsToSingle(v)));
+            }
+
+            return peak;
+        }
+        finally
+        {
+            FuseWorkers.EndWait(waiting);
+            voice.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
+    [RealPluginFact]
+    public Task Surge_XT_as_VST3_is_an_instrument_with_knobs_that_work() => WithPluginAsync(
+        "surge",
+        async plugin =>
+        {
+            Assert.Equal("Surge XT", plugin.Name);   // not its effects, which are a file next to it
+            Assert.DoesNotContain(plugin.Params, p => p.Name.StartsWith("MIDI CC", StringComparison.Ordinal));
+            PluginParam volume = plugin.Params.Single(p => p.Name == "Global Volume");
+            Assert.True(await PeakAsync(volume.Max) > 5 * await PeakAsync(0.5), "the volume does nothing");
+
+            async Task<float> PeakAsync(double value)
+            {
+                SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
+                string text = FormattableString.Invariant($"plugin-instrument p {{\n  plugin \"{plugin.Id}\"\n  settings {{\n    {volume.Id} {value}\n  }}\n}}\n");
+                byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":2,\"velocity\":100}]}");
+                RenderRequest request = new(Parser.Parse(text, spec).Blocks.Single(), spec.Templates["plugin-instrument"], 44_100, 88_200, 1, 1, new HashSet<int> { 1 },
+                    new Dictionary<string, byte[]> { ["notes"] = notes }, 5, Path.GetTempPath());
+                return Peak((await new StandardRenderer(plugin).RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data);
+            }
+        },
+        "vst3");
 
     [RealPluginFact]
     public async Task Delay_Lama_32_bit_sings()

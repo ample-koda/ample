@@ -27,7 +27,7 @@ internal sealed unsafe class LegacyBackend : IBackend
     private const int Magic = 0x56737450;
     private const int OpOpen = 0, OpClose = 1, OpSetProgram = 2, OpGetProgramName = 5, OpSetSampleRate = 10, OpSetBlockSize = 11, OpMainsChanged = 12;
     private const int OpEditGetRect = 13, OpEditOpen = 14, OpEditClose = 15, OpEditIdle = 19, OpGetChunk = 23, OpSetChunk = 24, OpProcessEvents = 25;
-    private const int OpGetProgramNameIndexed = 29, OpGetParamName = 8, OpGetEffectName = 45, OpGetVendorString = 47, OpGetVendorVersion = 49;
+    private const int OpBeginSetProgram = 67, OpEndSetProgram = 68, OpGetProgramNameIndexed = 29, OpGetParamName = 8, OpGetEffectName = 45, OpGetVendorString = 47, OpGetVendorVersion = 49;
     private const int OpGetTailSize = 52, OpStartProcess = 71, OpStopProcess = 72;
     private const int FlagEditor = 1, FlagReplacing = 16, FlagChunks = 32, FlagSynth = 256;
     private const int SubBlock = 64;
@@ -162,6 +162,18 @@ internal sealed unsafe class LegacyBackend : IBackend
             return true;
         }
 
+        if (state[0] == 3)
+        {
+            // one program (a tracker module keeps the plugins of its slots so): it goes into the program that is chosen now
+            nint program = Marshal.AllocHGlobal(state.Length);
+            Marshal.Copy(state, 1, program, state.Length - 1);
+            Dispatch(OpBeginSetProgram);
+            Dispatch(OpSetChunk, 1, state.Length - 1, program);
+            Dispatch(OpEndSetProgram);
+            Marshal.FreeHGlobal(program);
+            return true;
+        }
+
         if (state[0] != 2 || state.Length < 5) return false;
         Dispatch(OpSetProgram, 0, BitConverter.ToInt32(state, 1));
         var set = (delegate* unmanaged[Cdecl]<Effect*, int, float, void>)effect->SetParameter;
@@ -175,6 +187,7 @@ internal sealed unsafe class LegacyBackend : IBackend
         foreach ((string k, double v) in pending) ApplyParam(k, v);
         pending.Clear();
         int next = 0;
+        List<nint> messages = [];   // the bytes of system messages: the plugin may read them until its block is made
         blockStart = position;
         for (int at = 0; at < frames; at += SubBlock)
         {
@@ -191,14 +204,27 @@ internal sealed unsafe class LegacyBackend : IBackend
 
                 (byte Status, byte Data1, byte Data2)? message = e.Type switch
                 {
-                    "on" => ((byte)0x90, (byte)Math.Clamp(e.Note, 0, 127), (byte)Math.Clamp(e.Velocity, 1, 127)),
-                    "off" => ((byte)0x80, (byte)Math.Clamp(e.Note, 0, 127), (byte)0),
+                    "on" => (e.Status(0x90), (byte)Math.Clamp(e.Note, 0, 127), (byte)Math.Clamp(e.Velocity, 1, 127)),
+                    "off" => (e.Status(0x80), (byte)Math.Clamp(e.Note, 0, 127), (byte)0),
                     _ => e.Midi(),
                 };
-                if (message is not { } midi) continue;
+                byte[]? system = message is null ? e.Message() : null;
+                if (message is null && system is null) continue;
                 if (n >= SubBlock * 4) break;
                 byte* ev = (byte*)eventBlock + 4096 + (n * 48);
-                new Span<byte>(ev, 40).Clear();
+                new Span<byte>(ev, 48).Clear();
+                if (system is { Length: > 3 })
+                {
+                    nint bytes = Marshal.AllocHGlobal(system.Length);
+                    Marshal.Copy(system, 0, bytes, system.Length);
+                    messages.Add(bytes);
+                    WriteSystem(ev, Math.Max(0, e.At - at), bytes, system.Length);
+                    n++;
+                    continue;
+                }
+
+                (byte Status, byte Data1, byte Data2) midi = message
+                    ?? (system![0], system.Length > 1 ? system[1] : (byte)0, system.Length > 2 ? system[2] : (byte)0);
                 *(int*)ev = 1;
                 *(int*)(ev + 4) = 32;
                 *(int*)(ev + 8) = Math.Max(0, e.At - at);
@@ -250,7 +276,19 @@ internal sealed unsafe class LegacyBackend : IBackend
             }
         }
 
+        foreach (nint bytes in messages) Marshal.FreeHGlobal(bytes);
         position += frames;
+    }
+
+    // the event of a system message (type 6): after the four numbers every event starts with come the length, a word, the pointer to the bytes and a word
+    private static void WriteSystem(byte* ev, int frame, nint bytes, int length)
+    {
+        int pointers = nint.Size == 8 ? 24 : 20;   // the length is one int; in 64 bits the words after it start at a multiple of eight
+        *(int*)ev = 6;
+        *(int*)(ev + 4) = pointers + (3 * nint.Size);
+        *(int*)(ev + 8) = frame;
+        *(int*)(ev + 16) = length;
+        *(nint*)(ev + pointers + nint.Size) = bytes;
     }
 
     public (int Width, int Height) WindowSize { get; private set; }

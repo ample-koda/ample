@@ -1,0 +1,146 @@
+1  keyword:composition string:"transitions" punctuation:{ ample-word:ample number:3 keyword:takes number:16 keyword:tempo number:124 keyword:master-seed number:9 punctuation:}
+3  comment:# TRANSITIONS: 24 bars at 124 BP~175
+4  comment:#
+5  comment:#   bars  1-16  the groove (keys~74
+6  comment:#   bar   8     a REVERSED rever~87
+7  comment:#   bars 13-16  the lead slides ~74
+8  comment:#   bar  16.5   a DJ REWIND: the~83
+9  comment:#   bars 17-20  the break: only ~103
+10  comment:#   bars 21-24  the groove comes~54
+11  definitionKeyword:import string:"components/loop.amplec"
+13  typeName:midi-clip variableName:changes keyword:at number:1 keyword:for number:4 punctuation:{
+14  comment:# Am F C G, a chord a bar, as tw~44
+15  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:2 punctuation:: number:57 punctuation:: number:80 number:1 punctuation:: number:2 punctuation:: number:1.5 punctuation:: number:57 punctuation:: number:70 number:1 punctuation:: number:0 punctuation:: number:2 punctuation:: number:60 punctuation:: number:80 number:1 punctuation:: +187 6c6f7d90
+16 x34  punctuation:}
+18  typeName:midi-clip variableName:bassRiff keyword:at number:1 keyword:for number:4 punctuation:{
+19  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:0.75 punctuation:: number:45 punctuation:: number:100 number:1 punctuation:: number:1 punctuation:: number:0.5 punctuation:: number:45 punctuation:: number:88 number:1 punctuation:: number:1.5 punctuation:: number:0.5 punctuation:: number:57 punctuation:: number:92 number:1 punctuation:: +151 e2667f4f
+22  typeName:midi-clip variableName:tune keyword:at number:1 keyword:for number:4 punctuation:{
+23  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:1.5 punctuation:: number:76 punctuation:: number:98 number:1 punctuation:: number:1.5 punctuation:: number:0.5 punctuation:: number:74 punctuation:: number:90 number:1 punctuation:: number:2 punctuation:: number:2 punctuation:: number:72 punctuation:: number:96 number:2 punctuation:: +70 a793864d
+26  typeName:midi-clip variableName:padChords keyword:at number:1 keyword:for number:4 punctuation:{
+27  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:45 punctuation:: number:70 number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:48 punctuation:: number:70 number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:52 punctuation:: number:70 number:2 punctuation:: +79 32ba28c8
+30  typeName:koda.demo.loop variableName:keysLoopA keyword:at number:1 keyword:for number:16 punctuation:{
+31 x2  propertyName:times number:4
+32 x2  keyword:from variableName:changes punctuation:. propertyName:notes operator:-> labelName:source
+35  typeName:koda.demo.loop variableName:keysLoopB keyword:at number:21 keyword:for number:4 punctuation:{
+36 x4  propertyName:times number:1
+40  typeName:koda.demo.loop variableName:bassLoopA keyword:at number:1 keyword:for number:16 punctuation:{
+42 x2  keyword:from variableName:bassRiff punctuation:. propertyName:notes operator:-> labelName:source
+45  typeName:koda.demo.loop variableName:bassLoopB keyword:at number:21 keyword:for number:4 punctuation:{
+50  typeName:koda.demo.loop variableName:leadLoopA keyword:at number:9 keyword:for number:8 punctuation:{
+51  propertyName:times number:2
+52 x2  keyword:from variableName:tune punctuation:. propertyName:notes operator:-> labelName:source
+55  typeName:koda.demo.loop variableName:leadLoopB keyword:at number:21 keyword:for number:4 punctuation:{
+60  typeName:koda.demo.loop variableName:padLoop keyword:at number:17 keyword:for number:4 punctuation:{
+62  keyword:from variableName:padChords punctuation:. propertyName:notes operator:-> labelName:source
+65  comment:# ------------------------------~91
+66  typeName:synth variableName:keysA keyword:at number:1 keyword:for number:16 punctuation:{
+67 x12  propertyName:math punctuation:. number:2.2
+68 x7  propertyName:ties punctuation:. number:1.32
+69 x7  propertyName:wave
+70 x2  propertyName:attack number:15 unit:ms
+71 x2  propertyName:release number:400 unit:ms
+72 x2  propertyName:detune number:7
+73 x2  propertyName:cutoff number:3400 unit:Hz
+74 x2  propertyName:gain number:-11
+75  keyword:from variableName:keysLoopA punctuation:. propertyName:notes operator:-> labelName:notes
+78  typeName:synth variableName:bassA keyword:at number:1 keyword:for number:16 punctuation:{
+82 x2  propertyName:attack number:4 unit:ms
+83 x2  propertyName:release number:110 unit:ms
+84 x2  propertyName:cutoff number:700 unit:Hz
+85 x2  propertyName:gain number:-8
+86  keyword:from variableName:bassLoopA punctuation:. propertyName:notes operator:-> labelName:notes
+89  typeName:drums variableName:kitA keyword:at number:1 keyword:for number:16 punctuation:{
+91 x3  propertyName:kit operator:/
+92 x2  propertyName:pattern propertyName:kick punctuation:: string:x...x...x...x... propertyName:snare punctuation:: string:....x.......x... propertyName:hat punctuation:: string:x.xxx.xxx.xxx.xx propertyName:open punctuation:: string:......x.......x.
+93 x2  propertyName:swing number:5
+94  propertyName:humanize number:15
+97  typeName:synth variableName:leadA keyword:at number:9 keyword:for number:8 punctuation:{
+101 x2  propertyName:attack number:6 unit:ms
+102 x2  propertyName:release number:240 unit:ms
+103 x2  propertyName:cutoff number:4200 unit:Hz
+104 x2  propertyName:gain number:-16
+105  keyword:from variableName:leadLoopA punctuation:. propertyName:notes operator:-> labelName:notes
+108  comment:# the same lead, crushed: a seco~196
+109  typeName:bitcrusher variableName:leadCrush punctuation:{
+110  keyword:from variableName:leadA punctuation:. propertyName:audio operator:-> labelName:audio
+113  typeName:crossfade variableName:leadSlide keyword:at number:9 keyword:for number:8 punctuation:{
+114  propertyName:start number:13 unit:bars
+115  propertyName:length number:4 unit:bars
+116 x2  propertyName:shape
+117  keyword:from variableName:leadA punctuation:. propertyName:audio operator:-> labelName:a
+118  keyword:from variableName:leadCrush punctuation:. propertyName:audio operator:-> labelName:b
+121  typeName:mixer variableName:grooveMix punctuation:{
+122 x3  propertyName:inputs number:4
+123 x2  propertyName:gains string:"0 0 6 0"
+124  keyword:from variableName:keysA punctuation:. propertyName:audio operator:-> labelName:audio1
+125  keyword:from variableName:bassA punctuation:. propertyName:audio operator:-> labelName:audio2
+126  keyword:from variableName:kitA punctuation:. propertyName:audio operator:-> labelName:audio3
+127  keyword:from variableName:leadSlide punctuation:. propertyName:audio operator:-> labelName:audio4
+130  comment:# the DJ rewind at bar 16.5 (eve~85
+131  typeName:rewind variableName:pull keyword:at number:1 keyword:for number:16 punctuation:{
+133 x2  propertyName:crop punctuation:. number:2.2
+134  propertyName:events string:"at 15.5bars scratch 500ms back ~37
+135  propertyName:sound
+136  propertyName:brake number:200 unit:ms
+137  keyword:from variableName:grooveMix punctuation:. propertyName:audio operator:-> labelName:audio
+140  comment:# ------------------------------~158
+141  typeName:drums variableName:swellHit keyword:at number:8 keyword:for number:1 punctuation:{
+144  propertyName:pattern propertyName:open punctuation:: string:x...............
+147  typeName:reverb variableName:swellVerb keyword:at number:8 keyword:for number:1 punctuation:{
+148  propertyName:size number:95 unit:%
+149  propertyName:decay number:92 unit:%
+150  propertyName:mix number:100 unit:%
+151  keyword:from variableName:swellHit punctuation:. propertyName:audio operator:-> labelName:audio
+154  typeName:reverse variableName:swell keyword:at number:8 keyword:for number:1 punctuation:{
+155  keyword:from variableName:swellVerb punctuation:. propertyName:audio operator:-> labelName:audio
+158  comment:# ------------------------------~117
+159  typeName:synth variableName:padBreak keyword:at number:17 keyword:for number:4 punctuation:{
+163  propertyName:attack number:800 unit:ms
+164  propertyName:release number:1200 unit:ms
+165  propertyName:detune number:16
+166  propertyName:gain number:-14
+167  keyword:from variableName:padLoop punctuation:. propertyName:notes operator:-> labelName:notes
+170  comment:# the break opens up: the cutoff~134
+171  typeName:filter variableName:padSweep keyword:at number:17 keyword:for number:4 punctuation:{
+172  propertyName:type
+173  propertyName:cutoff variableName.function.standard:auto punctuation:( number:1 punctuation:: number:500 punctuation:, number:5 punctuation:: number:3000 punctuation:)
+174  keyword:from variableName:padBreak punctuation:. propertyName:audio operator:-> labelName:audio
+177  typeName:granular variableName:clouds keyword:at number:17 keyword:for number:4 punctuation:{
+179  propertyName:grain number:90
+180  propertyName:density number:70
+181  propertyName:scatter number:85
+182  propertyName:pitch number:7
+183  keyword:from variableName:padSweep punctuation:. propertyName:audio operator:-> labelName:audio
+186  typeName:tremolo variableName:drift keyword:at number:17 keyword:for number:4 punctuation:{
+187  propertyName:mode
+188  propertyName:rate number:0.4
+189  propertyName:depth number:80
+190  keyword:from variableName:clouds punctuation:. propertyName:audio operator:-> labelName:audio
+193  comment:# ------------------------------~114
+194  typeName:synth variableName:keysB keyword:at number:21 keyword:for number:4 punctuation:{
+203  keyword:from variableName:keysLoopB punctuation:. propertyName:notes operator:-> labelName:notes
+206  typeName:synth variableName:bassB keyword:at number:21 keyword:for number:4 punctuation:{
+214  keyword:from variableName:bassLoopB punctuation:. propertyName:notes operator:-> labelName:notes
+217  typeName:synth variableName:leadB keyword:at number:21 keyword:for number:4 punctuation:{
+225  keyword:from variableName:leadLoopB punctuation:. propertyName:notes operator:-> labelName:notes
+228  typeName:drums variableName:kitB keyword:at number:21 keyword:for number:4 punctuation:{
+235  typeName:mixer variableName:returnMix punctuation:{
+238  keyword:from variableName:keysB punctuation:. propertyName:audio operator:-> labelName:audio1
+239  keyword:from variableName:bassB punctuation:. propertyName:audio operator:-> labelName:audio2
+240  keyword:from variableName:kitB punctuation:. propertyName:audio operator:-> labelName:audio3
+241  keyword:from variableName:leadB punctuation:. propertyName:audio operator:-> labelName:audio4
+244  typeName:fade variableName:outro keyword:at number:21 keyword:for number:4 punctuation:{
+246  propertyName:direction
+247  propertyName:start number:23 unit:bars
+248  propertyName:length number:2 unit:bars
+250  keyword:from variableName:returnMix punctuation:. propertyName:audio operator:-> labelName:audio
+253  comment:# ------------------------------~79
+254  typeName:mixer variableName:sum punctuation:{
+256  propertyName:gains string:"0 -4 9 0"
+257  keyword:from variableName:pull punctuation:. propertyName:audio operator:-> labelName:audio1
+258  keyword:from variableName:swell punctuation:. propertyName:audio operator:-> labelName:audio2
+259  keyword:from variableName:drift punctuation:. propertyName:audio operator:-> labelName:audio3
+260  keyword:from variableName:outro punctuation:. propertyName:audio operator:-> labelName:audio4
+263  typeName:master variableName:out punctuation:{
+264  propertyName:tail keyword:off
+265  keyword:from variableName:sum punctuation:. propertyName:audio operator:-> labelName:audio

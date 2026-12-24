@@ -12,7 +12,7 @@ class FilterPairProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs) {
     const out = outputs[0], input = inputs[0], lfo = inputs[1]?.[0] || null;
-    if (!input.length) { for (const channel of out) channel.fill(0); return true; }
+    if (!input.length) { for (let c = 0; c < out.length; c++) out[c].fill(0); return true; }   // no for..of: 168 bytes a block until V8 compiles it away
     this.core.process(input, out, lfo, 0, out[0].length);
     return true;
   }

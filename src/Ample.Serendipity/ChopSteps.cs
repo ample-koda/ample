@@ -25,7 +25,7 @@ public static class ChopSteps
         string body = (text ?? string.Empty).Trim().Trim('"').Trim();
         if (body.Length == 0) return ([.. Enumerable.Range(0, count).Select(i => new ChopStep(i, 1))], null);
         List<ChopStep> steps = [];
-        foreach (string word in body.Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries))
+        foreach (string word in body.Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries))
         {
             if (word is "-" or ".")
             {
@@ -78,7 +78,7 @@ public static class ChopSteps
         string body = (text ?? "auto").Trim().Trim('"').Trim();
         if (body.Length == 0 || body.Equals("auto", StringComparison.OrdinalIgnoreCase)) return null;
         List<double> cuts = [];
-        foreach (string word in body.Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries))
+        foreach (string word in body.Split([' ', '\t', '\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries))
         {
             string number = word.EndsWith('s') ? word[..^1] : word;
             if (double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double at) && double.IsFinite(at) && at >= 0) cuts.Add(at);

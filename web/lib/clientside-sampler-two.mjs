@@ -11,14 +11,15 @@ import { splitAtBars } from './note-frames.mjs';
 import { gainCurvePlan } from './gain-curve.mjs';
 import { foldChannels } from './clientside-note-preview.mjs';
 import { mathOf } from './sample-math.mjs';
+import { voiceVersion } from './drum-grid.mjs';
 
 export { splitAtBars };
 
 export const sampler2WorkingSetBytes = (frames) => frames * 2 * 8 * 3;
 const PARAMETERS = ['enabled', 'file', 'root', 'mode', 'gain', 'release', 'ties'];
 
-/** The parameters written directly in a block (not in a section): { file, root, ... } as written, without quotes. */
-export function blockParameters(lines, header, version = songVersionOf(lines)) {
+/** The parameters written directly in a block (not in a section): { file, root, ... } as written, without quotes. `names` are the words of the block, or null for all. */
+export function blockParameters(lines, header, version = songVersionOf(lines), names = PARAMETERS) {
   const params = {};
   let depth = 0;
   for (let i = header + 1; i < lines.length; i++) {
@@ -28,7 +29,7 @@ export function blockParameters(lines, header, version = songVersionOf(lines)) {
     if (depth === 0 && opens === 0) {
       for (const statement of splitStatements(text, version)) {   // settings may share a line, split by ;
         const m = /^([a-z-]+)\s+(.*)$/.exec(statement.text);
-        if (m && PARAMETERS.includes(m[1])) params[m[1]] = m[2].trim().replace(/^"|"$/g, '');
+        if (m && m[1] !== 'from' && (names?.includes(m[1]) ?? true)) params[m[1]] = m[2].trim().replace(/^"|"$/g, '');
       }
     }
     depth += opens - closes;
@@ -36,10 +37,10 @@ export function blockParameters(lines, header, version = songVersionOf(lines)) {
   return params;
 }
 
-/** The files a sampler block names (the file, the zones, the release sample): the paths the caller has to load. */
+/** The files a sampler block names (the file, the zones, the release sample, the tuning): the paths the caller has to load. */
 export function samplerFiles(lines, header, block, specs, bpm = 120, beatsPerBar = 4) {
   const params = blockParameters(lines, header), two = readSampler(block, sectionsAsBuilt(lines, header), specs, bpm, Math.trunc(beatsPerBar));
-  return [...new Set([params.file, ...(two.zones ?? []).map((z) => z.file), two.release?.file, two.sfz].filter(Boolean))];
+  return [...new Set([params.file, ...(two.zones ?? []).map((z) => z.file), two.release?.file, two.sfz, two.tuningFile].filter(Boolean))];
 }
 
 /** Loads the bytes of the files of a project: names -> { name: Uint8Array } with a loader (name) => Promise<Uint8Array> (a fetch of the project file in the page). */
@@ -86,10 +87,11 @@ function renderSamplerBars({ lines, header, block, specs, notes, files, rate, fi
   // bars rendered here, so a pre-roll render cut by renderSampler2Channels gives the same samples in the range
   const gain = gainCurvePlan('sampler', blockParameters(lines, header), { samplesPerBar, rate, firstBar, length: frames }), params = gain.params;
   // ReadSampler and SamplerVoice.Shape get (int)r.BeatsPerBar in the engine (OneShotSampler.cs): a bar of 7/8 is 3 quarter notes there (#2018 review 3)
-  const maths = mathOf(blockParameters(lines, header), songVersionOf(lines));   // the block's maths (#2515): the voice, its filters and its gains
-  const patch = readSampler(block, sectionsAsBuilt(lines, header), specs, bpm, Math.trunc(beatsPerBar), maths);
+  const sections = sectionsAsBuilt(lines, header), version = voiceVersion('sampler', sections, songVersionOf(lines));
+  const maths = mathOf(blockParameters(lines, header), version);   // the block's maths (#2515): the voice, its filters and its gains
+  const patch = readSampler(block, sections, specs, bpm, Math.trunc(beatsPerBar), maths);
   const out = renderSampler({ params, patch, notes, chokeNotes, files, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed, block, controls, ctlPoints,
-    ampleVersion: songVersionOf(lines), maths });
+    ampleVersion: version, maths });
   if (!gain.curve) return out;
   const [left, right] = gain.apply([out.left, out.right]);
   return { ...out, left, right };

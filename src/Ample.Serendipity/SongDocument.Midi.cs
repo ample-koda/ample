@@ -119,7 +119,7 @@ public sealed partial class SongDocument
     /// <param name="detach">True: plain notes; false: bake.</param>
     public void BakeNotes(string block, bool detach)
     {
-        Func<string, string?> read = ComponentFileLanguage.Reader(ProjectRoot);
+        ParseOptions options = session.NoteOptions();
         int count = 0;
         ApplyEdit(
             (doc, text) =>
@@ -127,8 +127,8 @@ public sealed partial class SongDocument
                 try
                 {
                     BakeOutcome outcome = detach
-                        ? NoteBake.Detach(text, doc.Spec ?? session.Spec, block, read, NotePipeline.HardCap)
-                        : NoteBake.Bake(text, doc.Spec ?? session.Spec, block, null, null, read, NotePipeline.HardCap);
+                        ? NoteBake.Detach(text, doc.Spec ?? session.Spec, block, options)
+                        : NoteBake.Bake(text, doc.Spec ?? session.Spec, block, null, null, options);
                     count = outcome.Notes;
                     return (outcome.Text, null);
                 }

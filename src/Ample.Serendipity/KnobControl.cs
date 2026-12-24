@@ -34,6 +34,7 @@ public sealed class KnobControl : FrameworkElement
         Height = 64;
         Cursor = Cursors.SizeNS;
         Focusable = true;
+        WheelScroll.Watch();
         System.Windows.Automation.AutomationProperties.SetName(this, "Knob");
     }
 
@@ -189,6 +190,38 @@ public sealed class KnobControl : FrameworkElement
         ReleaseMouseCapture();
         Committed?.Invoke(position);
     }
+
+    /// <summary>
+    /// The wheel over the knob turns it where the person works that way (<c>knob.wheel</c>): 2 % a notch, a tenth of that with Shift. It is written
+    /// once, when the wheel rests. Else the page scrolls, as it always did.
+    /// </summary>
+    /// <inheritdoc />
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        base.OnMouseWheel(e);
+        if (dragging || !IsEnabled || e.Delta == 0 || StudioBehaviour.Of("knob.wheel") != "hover") return;
+        if (wheelRest is not { IsEnabled: true } && WheelScroll.Holds(WheelScroll.Now())) return;   // the page scrolls on
+        e.Handled = true;
+        double next = Math.Clamp(position + (Math.Sign(e.Delta) * ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 0.002 : 0.02)), 0, 1);
+        if (wheelRest is null)
+        {
+            wheelRest = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            wheelRest.Tick += (_, _) =>
+            {
+                wheelRest.Stop();
+                Committed?.Invoke(position);
+            };
+        }
+
+        wheelRest.Stop();
+        wheelRest.Start();
+        position = next;
+        InvalidateVisual();
+        Moving?.Invoke(position);
+    }
+
+    private System.Windows.Threading.DispatcherTimer? wheelRest;
 
     /// <inheritdoc />
     protected override void OnKeyDown(KeyEventArgs e)

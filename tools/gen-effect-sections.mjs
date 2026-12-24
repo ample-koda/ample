@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 const num = (name, unit, min, max, def, doc) => ({ name, kind: 'number', ...(unit ? { unit } : {}), min, max, default: def, doc });
 const choice = (name, options, def, doc) => ({ name, kind: 'choice', options, default: def, doc });
-const text = (name, def, doc, units) => ({ name, kind: 'text', ...(units ? { units } : {}), default: def, doc });
+// a text option whose doc says it takes a curve is marked "curve": true (the curve calls of the language read only those, spec/schema/template.schema.json)
+const takesCurve = (doc) => /takes a curve|a curve \(auto|auto, lfo, env/i.test(doc);
+const text = (name, def, doc, units) => ({ name, ...(takesCurve(doc) ? { curve: true } : {}), kind: 'text', ...(units ? { units } : {}), default: def, doc });
 const TIME_UNITS = ['ms', 's', 'bars'];
 const section = (kind, options) => ({ kind, label: 'none', options });
 const NOTE = ' 2.0 with sections.';

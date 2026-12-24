@@ -16,12 +16,13 @@ The spec version is in `spec/version.json` (status `provisional`); it is settled
 | Item | Where it is checked |
 | --- | --- |
 | Build, format, node and spec checks | `tools/check-all.ps1` and `tools/check-all.sh` (`--full` adds the slow suites; `--skip-tests` leaves the test projects to CI) |
-| Parity with the clickable sketch | `node tools/parity-report.mjs --check --require-complete`, part of `check-all` where `docs/sketch/` is present (the sketch is not in the public repository); on 2026-12-18 it gave 30 of 40 sketch features with an executable test, so it fails |
+| Parity with the clickable sketch | `node tools/parity-report.mjs --check`, part of `check-all` where `docs/sketch/` is present (the sketch is not in the public repository). From `<Version>` 1.0 on, previews included, it fails while a sketch feature is not done; before that the list of open features may only shrink. `--require-complete` asks for the strict check at any version. On 2026-12-23: 30 of 40 done with a browser test, so 1.0 would be refused |
 | Unit and server tests on Linux | the CI workflow "Build and test" runs on Ubuntu for every pull request and push to main; the release workflow runs a Linux test of the installed packages |
 | Performance gate | `Category=Performance` against `docs/perf-budgets.json`; the budgets are about ten times a measured baseline, so a slow runner passes and a real regression fails. Raise a budget only with a line saying why |
 | Chaos | `Category=Chaos`: a crash injected at every mutating step of five kinds of command leaves the old or the new file, a verifying black box and nothing unresolvable; clocks that jump; thousands of files through backup, verify and restore. Both run in the nightly workflow |
 | Packaging | `tools/package.ps1`: self-contained zips for win-x64 and linux-x64 (with `web/`, `spec/`, `docs/`, `plugins/` and `content/` next to the program), the dotnet tool, the VS Code `.vsix`, `SHA256SUMS.txt`, optional signatures (`-Sign`, see [Security](security.md)) |
 | Package smoke test | `tools/smoke-package.ps1` unpacks the zip of this operating system into a clean folder and checks `--version`, `new`, `check`, `build`, `plugins list` and that `serve` answers with the web UI and the help |
+| Bill of materials | `node tools/gen-sbom.mjs --check`: `sbom.cdx.json` (CycloneDX) equals the lock files, the package versions and the notices; a part that THIRD-PARTY-NOTICES.md does not name fails. `tools/package.ps1` puts it in every zip, with the packages behind the packages |
 
 The performance tests run alone (an xUnit collection that is not run in parallel): when other test classes use the same disk, the numbers are many times worse. Not measured: the LSP under load, the web UI with a very large graph, a 10 GB take bank.
 
@@ -39,7 +40,7 @@ The performance tests run alone (an xUnit collection that is not run in parallel
 The release workflow is `.github/workflows/release.yml` of the public repository. It is started by hand (`workflow_dispatch`); nothing publishes itself.
 
 1. `pwsh tools/check-all.ps1 -Full` (or `bash tools/check-all.sh --full`) is green on both systems. Full mode fails rather than silently omitting the VS Code grammar or browser-parity suites.
-2. Raise `<Version>` in `Directory.Build.props` and the version in `editors/vscode/package.json`; write the notes in [CHANGELOG](../CHANGELOG.md) (the `Unreleased` lines get the version and the date).
+2. Raise `<Version>` in `Directory.Build.props` and the version in `editors/vscode/package.json`; run `node tools/gen-sbom.mjs` (the bill of materials names the version); write the notes in [CHANGELOG](../CHANGELOG.md) (the `Unreleased` lines get the version and the date).
 3. Re-run the audits of [Security review](security-review.md).
 4. Start the release workflow on the commit to release. It checks the sources, reads the result of "Build and test" for that commit (a red or missing result needs a written re-test note), builds the zips, the dotnet tool and the `.vsix` on Windows, runs `tools/smoke-package.ps1`, builds and tests the MSI, builds the Debian packages and tests them on Linux, writes the manifest, and makes a **draft** release tagged `ample-v<version>`. The files in the draft are unsigned.
 5. Sign them on the machine that has the signing key (`tools/sign-release.ps1`, or `pwsh tools/package.ps1 -Sign`; `ample keys generate` once; the passphrase comes from a file or `AMPLE_VAULT_PASSPHRASE`, never an argument), upload the signatures and check with `ample verify --file <artefact> --release`.

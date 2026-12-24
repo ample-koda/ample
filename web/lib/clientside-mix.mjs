@@ -10,6 +10,7 @@ import { panGainsQ15 } from './live-pan-auto.mjs';
 import { floatMaster, floatMasterRender } from './float-take.mjs';
 import { floatAll } from './float-all.mjs';
 import { cutTail } from './master-tail.mjs';
+import { channelCurves, channelList, panMoves, sendLevel } from './mix-channels.mjs';
 
 const gain = (text, fallback) => {
   const value = Number.parseInt(String(text ?? '').replace(/dB/gi, '').trim(), 10);
@@ -37,12 +38,24 @@ const softLimit = (value) => {
  * doubles in the order of the inputs, the mono fold, times the bus gain, rounded to float; no soft knee (the master limits).
  */
 function floatMixAudio(inputs, options, sampleRate, length, stereo) {
-  const levels = String(options.gains ?? '').trim().split(/[\s,]+/).filter(Boolean);
-  const pans = String(options.pan ?? '').trim().split(/[\s,]+/).filter(Boolean);
+  const levels = channelList(options, 'gain'), pans = channelList(options, 'pan');   // gain2 and pan2 go before the items of the lists
   const audible = audibleLanes(options, 16), sum = new Float64Array(length), rightSum = stereo ? new Float64Array(length) : null;
   for (const { audio, index } of inputs) {
     const gain = audible[index] === false ? 0 : gainFromCentiDb(hundredths(levels[index] ?? '0', 0));
     const left = audio.channels[0], right = audio.channels[1] ?? left, n = Math.min(length, left.length);
+    const moving = channelCurves(options, index + 1, options.timing || { samplesPerBar: 1, firstBar: 1 }, sampleRate);
+    if (moving) {
+      // the same factor as below, worked out at every sample (ChannelCurves in the build); a silent input stays silent
+      const still = rightSum ? panGainsQ15(panValue(pans[index]), true) : null;
+      for (let i = 0; i < n; i++) {
+        const level = moving.gain && audible[index] !== false ? moving.gain(i) : gain;
+        if (rightSum) {
+          sum[i] += left[i] * ((moving.left ? moving.left(i) : still.left) * level / 1073741824);
+          rightSum[i] += right[i] * ((moving.right ? moving.right(i) : still.right) * level / 1073741824);
+        } else sum[i] += ((left[i] + right[i]) / 2) * (level / 32768);
+      }
+      continue;
+    }
     if (rightSum) {
       const scale = panGainsQ15(panValue(pans[index]), true), leftFactor = scale.left * gain / 1073741824, rightFactor = scale.right * gain / 1073741824;
       for (let i = 0; i < n; i++) { sum[i] += left[i] * leftFactor; rightSum[i] += right[i] * rightFactor; }
@@ -68,10 +81,9 @@ export async function mixAudioBuffers(inputs, options, signal) {
   if (inputs.some((item) => item.audio.sampleRate !== sampleRate)) throw new Error('Connected audio inputs use different sample rates and cannot be mixed locally yet.');
   // options.frames: the length the mix is made over at least (the song and the master's tail bars, MasterTail); the inputs are silent past their end
   const length = Math.max(options.frames || 0, ...inputs.map((item) => item.audio.channels[0].length));
-  const levels = String(options.gains ?? '').trim().split(/[\s,]+/).filter(Boolean);
-  const pans = String(options.pan ?? '').trim().split(/[\s,]+/).filter(Boolean);
+  const levels = channelList(options, 'gain'), pans = channelList(options, 'pan');   // gain2 and pan2 go before the items of the lists
   // stereo as on the server: channels stereo, a stereo input, or a lane that is not in the centre
-  const placed = pans.some((token) => panValue(token) !== 0);
+  const placed = panMoves(options) || pans.some((token) => panValue(token) !== 0);
   const stereo = options.channels === 'stereo' || options.channels !== 'mono' && (placed || inputs.some((item) => item.audio.channels.length > 1));
   if (options.floatTakes === true) {
     // a mono fold of a stereo mix: the server sums in stereo when any input is stereo or placed, then folds (channels mono)
@@ -86,13 +98,20 @@ export async function mixAudioBuffers(inputs, options, signal) {
     // the server rounds a lane gain to whole decibels (ReadRoundedDb: -10.44 is -10, 6dB is 6) and pans with its table (l, left, r, right, c or -32..32)
     const amount = linear(Math.max(-60, Math.min(48, roundedDb(levels[index]) ?? 0)));
     const { left: leftScale, right: rightScale } = balanceGains(panValue(pans[index]));
+    const moving = channelCurves(options, index + 1, options.timing || { samplesPerBar: 1, firstBar: 1 }, sampleRate);
     for (let start = 0; start < length; start += 65536) {
       signal?.throwIfAborted();
       const end = Math.min(length, start + 65536);
       for (let i = start; i < end; i++) {
         const left = audio.channels[0][i] || 0;
         const right = audio.channels[1]?.[i] ?? left;
-        if (stereo) {
+        if (moving) {
+          const level = moving.gain ? moving.gain(i) / 32768 : amount;
+          if (stereo) {
+            channels[0][i] += left * level * (moving.left ? moving.left(i) / 32768 : leftScale);
+            channels[1][i] += right * level * (moving.right ? moving.right(i) / 32768 : rightScale);
+          } else channels[0][i] += (left + right) * 0.5 * level;
+        } else if (stereo) {
           channels[0][i] += left * amount * leftScale;
           channels[1][i] += right * amount * rightScale;
         } else channels[0][i] += (left + right) * 0.5 * amount;
@@ -119,21 +138,21 @@ export async function mixAudioBuffers(inputs, options, signal) {
  * -60 dB or lower sends nothing. The sums run in 32-bit floats as the build's do.
  */
 async function floatSendBuffers(inputs, options, signal) {
-  const levels = String(options.levels ?? '').trim().split(/[\s,]+/).filter(Boolean);
   const length = Math.max(...inputs.map((item) => item.audio.channels[0].length));
   const sampleRate = inputs[0].audio.sampleRate;
   const stereo = inputs.some((item) => item.audio.channels.length > 1);
   const make = () => Array.from({ length: stereo ? 2 : 1 }, () => new Float32Array(length));
   const through = make(), send = make();
   for (const { audio, index } of inputs) {
-    const centi = Math.max(-6000, Math.min(1200, hundredths(levels[index] ?? '', -1200)));
-    const level = centi <= -6000 ? 0 : Math.fround(gainFromCentiDb(centi) / 32768);
+    const now = sendLevel(options, index + 1, options.timing || { samplesPerBar: 1, firstBar: 1 }, sampleRate), moving = typeof now === 'function';   // level2 can follow a curve
+    let level = moving ? 0 : Math.fround(now / 32768);
     for (let c = 0; c < through.length; c++) {
       const source = audio.channels[c] ?? audio.channels[0];
       for (let start = 0; start < source.length; start += 65536) {
         signal?.throwIfAborted();
         const end = Math.min(source.length, start + 65536);
         for (let i = start; i < end; i++) {
+          if (moving) level = Math.fround(now(i) / 32768);
           through[c][i] = Math.fround(through[c][i] + source[i]);
           send[c][i] = Math.fround(send[c][i] + Math.fround(source[i] * level));
         }
@@ -148,10 +167,12 @@ async function floatSendBuffers(inputs, options, signal) {
 export async function sendAudioBuffers(inputs, options, signal) {
   if (options.floatTakes === true) return floatSendBuffers(inputs, options, signal);
   const through = await mixAudioBuffers(inputs, { channels: options.channels }, signal);
-  const levels = String(options.levels ?? '-12 -12 -12 -12').trim().split(/[\s,]+/).filter(Boolean);
+  const levels = channelList(options, 'level');
+  const levelOf = (index) => { const now = sendLevel(options, index + 1, options.timing || { samplesPerBar: 1, firstBar: 1 }, inputs[0].audio.sampleRate);
+    if (typeof now === 'function') return (i) => now(i) / 32768; const still = linear(gain(levels[index], -12)); return () => still; };
   const sendInputs = inputs.map(({ audio, index }) => ({ audio: {
     sampleRate: audio.sampleRate,
-    channels: audio.channels.map((channel) => Float32Array.from(channel, (sample) => sample * linear(gain(levels[index], -12)))),
+    channels: audio.channels.map((channel) => { const level = levelOf(index); return Float32Array.from(channel, (sample, i) => sample * level(i)); }),
   }, index }));
   return { through, send: await mixAudioBuffers(sendInputs, { channels: options.channels }, signal) };
 }

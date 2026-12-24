@@ -99,6 +99,7 @@ public sealed class FadeLineTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void No_song_of_the_tree_has_a_second_setting_on_a_line()
     {
         List<string> hits = [];

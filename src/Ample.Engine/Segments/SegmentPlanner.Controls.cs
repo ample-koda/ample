@@ -40,7 +40,7 @@ internal sealed partial class SegmentPlanner
     private (BlockNode Block, IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>> Points) ResolveControls(BlockNode block)
     {
         // a quick start does not wait for a follow that listens to the whole song: its controls are estimated and stay in the run, never in what the exact side shares
-        if (estimating is { } run && block.ControlRefs.Any(NotYetMeasured)) return run.Controlled.GetOrAdd(block.Name, _ => ResolveControlsFresh(block));
+        if (estimating is { } run && block.ControlRefs.Any(c => NotYetMeasured(c) && !TakesKeptFollow(c.Block))) return run.Controlled.GetOrAdd(block.Name, _ => ResolveControlsFresh(block));
         return shared.Controlled.GetOrCompute(block.Name, () => ResolveControlsFresh(block));
     }
 
@@ -62,7 +62,8 @@ internal sealed partial class SegmentPlanner
             if (Controls?.TryGetValue(name, out content) != true && MeasureMissingFollows && IsFollow(reference.Block))
             {
                 // a follow the caller did not give: estimated by a quick start, else measured now (or waited for, when it is being measured)
-                content = estimating is { } run && !shared.FollowTakes.Has(reference.Block) ? EstimateFollow(run, reference.Block, reference.Output) : FollowControl(reference.Block, reference.Output);
+                content = estimating is { } run && !shared.FollowTakes.Has(reference.Block) && !TakesKeptFollow(reference.Block)
+                    ? EstimateFollow(run, reference.Block, reference.Output) : FollowControl(reference.Block, reference.Output);
             }
 
             if (content is null || !ControlCurve.IsControl(content))

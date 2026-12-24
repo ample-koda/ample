@@ -1,0 +1,1736 @@
+{
+ "about": "A clip that is played again (clip.repeat): what is written so that the copy sounds as the clip does. Format and runners: docs/song-edits.md.",
+ "cases": [
+  {
+   "name": "a melody is written once more behind rests, on the bars of the copy",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 15
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 15 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4 r:40 a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "notes are written once more with their marks, a tie gets a number of its own, and notes that went on there make place",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 5
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 5 for 4 {",
+     "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:4:45:96 6:0:4:41:96;pan=-20 8:0:4:43:96:0:0:0:8",
+     "}",
+     "",
+     "synth bass at 1 for 4, 5 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a longer copy plays the pattern again and again",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 5,
+    "bars": 6
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 5 for 6 {",
+     "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:4:45:96 6:0:4:41:96;pan=-20 8:0:4:43:96:0:0:0:8 9:0:4:45:96 10:0:4:41:96;pan=-20",
+     "}",
+     "",
+     "synth bass at 1 for 4, 5 for 6 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a copy in front of the first clip leaves the first clip on its notes",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 5 for 4 {",
+    "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+    "}",
+    "",
+    "synth bass at 5 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 5 for 4 {",
+     "  notes 5:0:4:45:96 6:0:4:41:96;pan=-20 8:0:4:43:96:0:0:0:7 9:0:1:50:90 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:8",
+     "}",
+     "",
+     "synth bass at 1 for 4, 5 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 0
+    }
+   }
+  },
+  {
+   "name": "chords that begin again on that bar anyway only get the clip",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 9
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  chords Am F C G",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 9 for 4 {",
+     "  chords Am F C G",
+     "}",
+     "",
+     "synth bass at 1 for 4, 9 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "other chords are written bar by bar up to the end of the copy",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 7
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  chords Am F C G",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 7 for 4 {",
+     "  chords Am F C G Am F Am F C G",
+     "}",
+     "",
+     "synth bass at 1 for 4, 7 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a clip that another block reads stays as it is: the line gets a clip that reads it twice",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 15
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "synth pad at 1 for 4 {",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4 {",
+     "  wave saw",
+     "  from bassClip-again.notes -> notes",
+     "}",
+     "",
+     "synth pad at 1 for 4 {",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     "",
+     "midi-clip bassClip-again at 1 for 4, 15 for 4 {",
+     "  notes bassClip.notes |> remove(bars(15..=18)) |> merge(bassClip.notes |> bars(1..=4) |> shift(14bars))",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a shared copy is asked for",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 15,
+    "shared": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4 {",
+     "  wave saw",
+     "  from bassClip-again.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     "",
+     "midi-clip bassClip-again at 1 for 4, 15 for 4 {",
+     "  notes bassClip.notes |> remove(bars(15..=18)) |> merge(bassClip.notes |> bars(1..=4) |> shift(14bars))",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "the next shared copy goes in the same clip",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 21,
+    "shared": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+    "}",
+    "",
+    "synth bass at 1 for 4, 15 for 4 {",
+    "  wave saw",
+    "  from bassClip-again.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    "",
+    "midi-clip bassClip-again at 1 for 4, 15 for 4 {",
+    "  notes bassClip.notes |> remove(bars(15..=18)) |> merge(bassClip.notes |> bars(1..=4) |> shift(14bars))",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4, 21 for 4 {",
+     "  wave saw",
+     "  from bassClip-again.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     "",
+     "midi-clip bassClip-again at 1 for 4, 15 for 4, 21 for 4 {",
+     "  notes bassClip.notes |> remove(bars(15..=18)) |> merge(bassClip.notes |> bars(1..=4) |> shift(14bars)) |> remove(bars(21..=24)) |> merge(bassClip.notes |> bars(1..=4) |> shift(20bars))",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 2
+    }
+   }
+  },
+  {
+   "name": "a drum pattern of one bar begins again on every bar",
+   "op": {
+    "type": "clip.repeat",
+    "block": "beat",
+    "at": 9
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4, 9 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "beat"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a sound file gets a second block that plays it from its beginning, as loud as the first",
+   "op": {
+    "type": "clip.repeat",
+    "block": "take",
+    "at": 9
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "import-audio take at 2 for 2 {",
+    "  file samples/take.wav",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from take.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "import-audio take at 2 for 2 {",
+     "  file samples/take.wav",
+     "}",
+     "import-audio take-again at 9 for 2 {",
+     "  file samples/take.wav",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 -3\"",
+     "  from take.audio -> audio1",
+     "  from take-again.audio -> audio2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "take-again"
+     ],
+     "index": 0
+    }
+   }
+  },
+  {
+   "name": "a copy on a clip that is there is refused",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 3
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "Bars 3 to 6 overlap a clip of bass."
+   }
+  },
+  {
+   "name": "a copy past the last bar is refused",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 254
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "A clip starts at bar 1 or later and ends by bar 256."
+   }
+  },
+  {
+   "name": "a part that is not there",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 9,
+    "part": 3
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "bass has no part 4."
+   }
+  },
+  {
+   "name": "a clip that two instruments play is not repeated for both unseen",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bassClip",
+    "at": 9
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  notes 1:0:4:45:96 2:0:4:41:96;pan=-20 4:0:4:43:96:0:0:0:7 5:0:1:50:90",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "synth pad at 1 for 4 {",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "bass and pad play bassClip: repeat the clip of one of them."
+   }
+  },
+  {
+   "name": "the clip of one instrument takes the instrument along",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bassClip",
+    "at": 9
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  chords Am F C G",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 9 for 4 {",
+     "  chords Am F C G",
+     "}",
+     "",
+     "synth bass at 1 for 4, 9 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a clip that is there and silent gets the notes",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "into": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4, 15 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 15 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4 r:40 a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "the first clip has the notes: it cannot get them from itself",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "into": 0
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4, 15 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "bass has no second clip there to give the notes to."
+   }
+  },
+  {
+   "name": "with the word: the notes begin again in every clip",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 15,
+    "restart": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 15 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "  placements restart",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "the next clip only gets a placement",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 20,
+    "restart": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4, 15 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "  placements restart",
+    "}",
+    "",
+    "synth bass at 1 for 4, 15 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 15 for 4, 20 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "  placements restart",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4, 20 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 2
+    }
+   }
+  },
+  {
+   "name": "a longer copy begins again inside it",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 5,
+    "restart": true,
+    "bars": 6
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 5 for 4, 9 for 2 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "  placements restart",
+     "}",
+     "",
+     "synth bass at 1 for 4, 5 for 6 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a silent clip gets the notes by the word",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "into": 1,
+    "restart": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4, 15 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 15 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "  placements restart",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "another instrument that reads the notes and does not sound there hears nothing new",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 15,
+    "restart": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "synth pad at 1 for 4 {",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "  from pad.audio -> audio2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 15 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "  placements restart",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "synth pad at 1 for 4 {",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "  from pad.audio -> audio2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "notes without a placement get one, and the bars go",
+   "op": {
+    "type": "clip.repeat",
+    "block": "bass",
+    "at": 15,
+    "restart": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "  bars 4",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4, 15 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "  placements restart",
+     "",
+     "}",
+     "",
+     "synth bass at 1 for 4, 15 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a sequencer begins its playlist again",
+   "op": {
+    "type": "clip.repeat",
+    "block": "sq",
+    "at": 9,
+    "restart": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "sequencer sq at 1 for 2 {",
+    "  file sequences/a.ampleseq",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from sq.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "sequencer sq at 1 for 2, 9 for 2 {",
+     "  file sequences/a.ampleseq",
+     "  placements restart",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from sq.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "sq"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "one clip gets notes of its own, on a line of its own",
+   "op": {
+    "type": "clip.unique",
+    "block": "bass",
+    "part": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4, 15 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "  placements restart",
+    "}",
+    "",
+    "synth bass at 1 for 4, 15 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "  placements restart",
+     "}",
+     "midi-clip bassClip-own at 15 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "synth bass-own at 15 for 4 {",
+     "  wave saw",
+     "  from bassClip-own.notes -> notes",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 -3\"",
+     "  from bass.audio -> audio1",
+     "  from bass-own.audio -> audio2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "bass-own"
+     ],
+     "index": 0
+    }
+   }
+  },
+  {
+   "name": "a clip that has its own notes already is not made unique",
+   "op": {
+    "type": "clip.unique",
+    "block": "bass",
+    "part": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4, 9 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4, 9 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The clips of this line go on in the notes of bassClip, so this one has notes of its own already."
+   }
+  },
+  {
+   "name": "the only clip of a line is not made unique",
+   "op": {
+    "type": "clip.unique",
+    "block": "bass"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "This is the only clip of the line, so nothing else changes with it."
+   }
+  }
+ ]
+}

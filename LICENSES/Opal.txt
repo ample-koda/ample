@@ -1,0 +1,4 @@
+The OPL3 emulation in AMPLE was written after Opal, the OPL3 emulator of Reality Adlib Tracker v2.0a, which Shayde/Reality released into the
+public domain. It follows the version in OpenMPT, whose envelope generator has a bug fixed and which has additional fixes by JP Cimalando.
+
+The packer of IT samples in AMPLE was written after the public-domain IT sample packer by GreaseMonkey.

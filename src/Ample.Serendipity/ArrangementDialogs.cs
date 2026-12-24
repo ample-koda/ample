@@ -41,7 +41,6 @@ public static class ArrangementDialogs
     public static string? AskName(Window? owner, string title, string value)
     {
         TextBox name = Field(value, "Name of the section");
-        name.MaxLength = SongSections.MaxName;
         StackPanel body = new();
         body.Children.Add(Label("The name shows above the ruler."));
         body.Children.Add(Label("Name"));

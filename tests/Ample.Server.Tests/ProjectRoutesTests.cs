@@ -159,9 +159,35 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.OK, sfz.StatusCode);
         Assert.Equal("text/plain", sfz.Content.Headers.ContentType?.MediaType);
         Assert.Equal("<region> sample=kick.wav key=36", await sfz.Content.ReadAsStringAsync(CancellationToken.None));
+
+        // what the browser twins of the tracker and the opl block read: a module, a tracker as text, an FM instrument, a scale
+        foreach (string name in new[] { "song.xm", "song.it", "song.mptm", "song.nst", "song.m15", "song.stk", "song.wow", "song.ampletracker", "bass.sbi", "bass.s3i", "just.scl" })
+        {
+            await File.WriteAllBytesAsync(Path.Combine(folder, "samples", name), bytes);
+            using HttpResponseMessage read = await http.GetAsync("/api/project/audio?path=samples%2F" + name, CancellationToken.None);
+            Assert.True(read.StatusCode == HttpStatusCode.OK, name);
+            Assert.Equal(bytes, await read.Content.ReadAsByteArrayAsync(CancellationToken.None));
+        }
+
+        // a FLAC sample of a tracker comes as it is when the page does not ask for WAV
+        string flac = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "tracker-block", "fixtures", "samples", "tick.flac");
+        File.Copy(flac, Path.Combine(folder, "samples", "tick.flac"));
+        byte[] whole = await http.GetByteArrayAsync("/api/project/audio?path=samples%2Ftick.flac", CancellationToken.None);
+        Assert.Equal(await File.ReadAllBytesAsync(flac), whole);
+
         await File.WriteAllTextAsync(Path.Combine(folder, "samples", "notes.txt"), "x");
         await Refusal.Is(await http.GetAsync("/api/project/audio?path=samples%2Fnotes.txt", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
         await Refusal.Is(await http.GetAsync("/api/project/audio?path=.ample%2Fsecret.wav", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
+    }
+
+    [FfmpegFact]
+    public async Task A_flac_sample_comes_as_wav_when_the_page_asks_for_it()
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "samples"));
+        string flac = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "tracker-block", "fixtures", "samples", "tick.flac");
+        File.Copy(flac, Path.Combine(folder, "samples", "tick.flac"));
+        byte[] wave = await http.GetByteArrayAsync("/api/project/audio?path=samples%2Ftick.flac&as=wav", CancellationToken.None);
+        Assert.Equal("RIFF", Encoding.ASCII.GetString(wave, 0, 4));
     }
 
     [Fact]
@@ -1115,6 +1141,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_listen_build_gives_its_take_and_leaves_the_song_clock_and_the_build_statistics_alone()
     {
         await WriteListenSong();

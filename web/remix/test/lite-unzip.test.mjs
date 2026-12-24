@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { cleanZipPath, readZip, stripCommonRoot } from '../lite-unzip.mjs';
-import { makeZip } from '../lite-zip.mjs';
+import { makeZip } from '../../lib/zip.mjs';
 
 const bytes = (text) => new TextEncoder().encode(text);
 

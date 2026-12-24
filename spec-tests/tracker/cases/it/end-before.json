@@ -1,0 +1,13 @@
+{
+ "name": "end-before",
+ "says": "the song ends before an order and a row that the person chose",
+ "id": ["KP-18"],
+ "text": [
+  "tracker 1", "format it", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64", "pattern 0 rows 2 {",
+  "  0 1 C-5 01", "  1 1 C-5 01", "}", "pattern 1 rows 2 {", "  0 1 C-5 01", "  1 1 C-5 01", "}", "sequence 1 { 0 1 } speed 3"
+ ],
+ "ticks": 9,
+ "options": {"endOrder": 1, "endRow": 1},
+ "length": 7938,
+ "rows": ["0:0", "0:1", "1:0"]
+}

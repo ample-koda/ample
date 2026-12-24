@@ -1,0 +1,39 @@
+1: 0+11 keyword, 12+26 text, 39+1 punctuation, 41+5 ampleWord, 47+1 number, 50+5 keyword, 56+3 number, 61+11 keyword, 73+4 number, 78+1 punctuation
+3: 0+113 comment
+5: 0+9 blockType, 10+6 name, 17+2 keyword, 20+1 number, 22+3 keyword, 26+1 number, 28+1 punctuation
+6: 2+4 parameter, 7+1 number
+7: 2+5 parameter, 8+1 number, 9+1 punctuation, 10+1 number, 11+1 punctuation, 12+1 number, 13+1 punctuation, 14+2 number, 16+1 punctuation, 17+3 number, 21+1 number, 22+1 punctuation, 23+1 number, 24+1 punctuation, 25+1 number, 26+1 punctuation, 27+2 number, 29+1 punctuation, 30+3 number, 34+1 number, 35+1 punctuation, 36+1 number, 37+1 punctuation, 38+1 number, 39+1 punctuation, 40+2 number, 42+1 punctuation, 43+3 number, 47+1 number, 48+1 punctuation, 49+1 number, 50+1 punctuation, 51+1 number, 52+1 punctuation, 53+2 number, 55+1 punctuation, 56+3 number, 60+1 number, 61+1 punctuation, 62+1 number, 63+1 punctuation, 64+1 number, 65+1 punctuation, 66+2 number, 68+1 punctuation, 69+3 number, 73+1 number, 74+1 punctuation, 75+1 number, 76+1 punctuation, 77+1 number, 78+1 punctuation, 79+2 number, 81+1 punctuation, 82+3 number
+8: 0+1 punctuation
+9: 0+5 blockType, 6+4 name, 11+2 keyword, 14+1 number, 16+3 keyword, 20+1 number, 22+1 punctuation
+10: 2+3 parameter, 6+1 number, 8+1 punctuation
+11: 4+4 parameter
+12: 2+1 punctuation
+13: 2+6 parameter, 9+1 number, 11+1 punctuation
+14: 4+4 parameter
+15: 4+5 parameter
+16: 4+6 parameter, 11+4 number, 16+2 unit
+17: 4+9 parameter, 14+2 number
+18: 2+1 punctuation
+19: 2+4 parameter, 7+2 number, 10+2 unit
+20: 2+4 keyword, 7+6 name, 13+1 punctuation, 14+5 property, 20+2 operator, 23+5 port
+21: 0+1 punctuation
+23: 0+5 blockType, 6+3 name, 10+2 keyword, 13+1 number, 15+3 keyword, 19+1 number, 21+1 punctuation
+24: 2+3 parameter, 6+1 number, 8+1 punctuation
+25: 4+4 parameter
+26: 2+1 punctuation
+27: 2+6 parameter, 9+1 number, 11+1 punctuation
+28: 4+4 parameter
+29: 4+5 parameter
+30: 4+6 parameter, 11+4 number, 16+2 unit
+31: 4+9 parameter, 14+2 number
+32: 2+1 punctuation
+33: 2+4 parameter, 7+2 number, 10+2 unit
+34: 2+4 keyword, 7+6 name, 13+1 punctuation, 14+5 property, 20+2 operator, 23+5 port
+35: 0+1 punctuation
+37: 0+5 blockType, 6+3 name, 10+1 punctuation
+38: 2+4 keyword, 7+4 name, 11+1 punctuation, 12+5 property, 18+2 operator, 21+6 port
+39: 2+4 keyword, 7+3 name, 10+1 punctuation, 11+5 property, 17+2 operator, 20+6 port
+40: 0+1 punctuation
+42: 0+6 blockType, 7+6 name, 14+1 punctuation
+43: 2+4 keyword, 7+3 name, 10+1 punctuation, 11+5 property, 17+2 operator, 20+5 port
+44: 0+1 punctuation

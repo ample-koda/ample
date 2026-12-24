@@ -112,6 +112,21 @@ public sealed partial class SegmentJobs
         Interlocked.Read(ref adaptiveUnits), Interlocked.Read(ref adaptiveFrames), Interlocked.Read(ref adaptiveBlocks), Interlocked.Read(ref adaptiveStarts),
         Interlocked.Read(ref adaptiveFailed), Interlocked.Read(ref handOvers), Volatile.Read(ref firstUnitTicks) < 0 ? -1 : Volatile.Read(ref firstUnitTicks) * 1000.0 / Stopwatch.Frequency);
 
+    /// <summary>
+    /// Gets or sets a task the exact path waits for before it works out its first key (completed: none). Dynamic sets it when the exact frames need whole-song measurements
+    /// first: the approximation that starts the song then has the cores to itself, and the exact path takes over as before once it has caught up.
+    /// </summary>
+    internal Task ExactStart { get; set; } = Task.CompletedTask;
+
+    private void WaitForExactStart(Func<bool>? obsolete)
+    {
+        while (!ExactStart.IsCompleted)
+        {
+            if (Volatile.Read(ref closing) != 0 || obsolete?.Invoke() == true) throw new OperationCanceledException("nobody waits for this any more");
+            Thread.Sleep(5);
+        }
+    }
+
     private void EnsureAdaptiveThread()
     {
         lock (gate)
@@ -433,7 +448,7 @@ public sealed partial class SegmentJobs
     // whether the exact segment that holds a frame is in the store: only when its chains are worked out (asking for the key then starts no state pass)
     private bool ExactReady(string block, long frame)
     {
-        if (planner is not IApproximatePlanner approximate) return false;
+        if (planner is not IApproximatePlanner approximate || !ExactStart.IsCompleted) return false;
         try
         {
             SegmentRange span = store.Aligned(frame, frame + 1);

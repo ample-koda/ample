@@ -229,6 +229,7 @@ public sealed class PulseSampleFingerprintTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_overlapping_saves_never_leave_the_older_snapshot_in_the_file()
     {
         Write(1);
@@ -271,6 +272,7 @@ public sealed class PulseSampleFingerprintTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_sound_font_read_before_is_dropped_when_its_file_changes_and_the_plain_hash_follows()
     {
         Write(1);

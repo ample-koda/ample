@@ -1,0 +1,9 @@
+1  keyword:composition string:"demo" punctuation:{ ample-word:ample number:1 keyword:tempo number:92 keyword:master-seed number:424242 punctuation:}
+2  typeName:midi-clip variableName:chords punctuation:{
+3  propertyName:chords
+4 x3  punctuation:}
+5  keyword:use typeName:groove punctuation:@ atom:1.0 keyword:as variableName:intro punctuation:{
+6  propertyName:kit operator:/ number:808
+7  keyword:from variableName:chords punctuation:. propertyName:notes operator:-> labelName:chords
+9  typeName:master variableName:master punctuation:{
+10  keyword:from variableName:intro punctuation:. propertyName:audio operator:-> labelName:mix

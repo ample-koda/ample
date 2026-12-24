@@ -136,6 +136,89 @@ public sealed class ServerPathRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(["keep.zip", "keep.zip.part"], Directory.GetFiles(folder + "-out").Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task Moving_the_takes_refuses_such_a_folder_and_starts_nothing()
+    {
+        string settings = Path.Combine(folder, ".ample", "storage.json");
+        foreach ((string text, string where) in BadFolders("takes-" + Guid.NewGuid().ToString("N")[..6]))
+        {
+            using HttpResponseMessage r = await http.PostAsJsonAsync("/api/storage/move", new { path = text });
+            await Refused(r, text);
+            Assert.False(Directory.Exists(where), where);
+            Assert.False(File.Exists(settings), text);
+        }
+
+        string status = await http.GetStringAsync("/api/storage/status");
+        Assert.Contains("\"idle\"", status, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("archivePath")]
+    [InlineData("dataPath")]
+    public async Task The_storage_settings_refuse_such_a_folder_and_keep_what_was_there(string field)
+    {
+        string good = folder + "-out";
+        using (HttpResponseMessage r = await http.PostAsJsonAsync("/api/storage/settings", new Dictionary<string, object> { [field] = good }))
+        {
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        }
+
+        string settings = Path.Combine(folder, ".ample", "storage.json"), before = await File.ReadAllTextAsync(settings);
+        foreach ((string text, _) in BadFolders("settings"))
+        {
+            using HttpResponseMessage r = await http.PostAsJsonAsync("/api/storage/settings", new Dictionary<string, object> { [field] = text });
+            await Refused(r, text);
+            Assert.Equal(before, await File.ReadAllTextAsync(settings));
+        }
+    }
+
+    [Fact]
+    public async Task An_old_archive_folder_that_is_refused_now_does_not_block_another_setting()
+    {
+        string old = Path.Combine(folder, ".ample", "archive");
+        await File.WriteAllTextAsync(Path.Combine(folder, ".ample", "storage.json"), JsonSerializer.Serialize(new { archivePath = old }));
+        using HttpResponseMessage r = await http.PostAsJsonAsync("/api/storage/settings", new { softLimitGb = 7, archivePath = old });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Pointing_a_linked_library_folder_elsewhere_refuses_such_a_folder()
+    {
+        string first = Directory.CreateDirectory(folder + "-out").FullName;
+        using HttpResponseMessage linked = await http.PostAsJsonAsync("/api/library/mounts", new { path = first });
+        string answer = await linked.Content.ReadAsStringAsync();
+        Assert.True(linked.IsSuccessStatusCode, answer);
+        using JsonDocument json = JsonDocument.Parse(answer);
+        string mount = json.RootElement.GetProperty("mount").GetProperty("id").GetString()!;
+        foreach ((string text, string where) in BadFolders("library-" + Guid.NewGuid().ToString("N")[..6]))
+        {
+            // a folder that is there: only the rule can refuse it, not "not found"
+            Directory.CreateDirectory(where);
+            using HttpResponseMessage r = await http.PostAsJsonAsync("/api/library/relocate", new { mount, path = text, force = true });
+            await Refused(r, text);
+            Directory.Delete(where);
+        }
+
+        Assert.Contains(JsonSerializer.Serialize(first).Trim('"'), await http.GetStringAsync("/api/library"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("new-project", "newFolder")]
+    [InlineData("anyway", "targetFolder")]
+    public async Task Importing_a_package_refuses_such_a_folder(string mode, string field)
+    {
+        const string package = "not-there.ampletx";   // the folder is looked at first: with the rule taken out the answer is about the package (AMP5441)
+        foreach ((string text, string where) in BadFolders("import-" + Guid.NewGuid().ToString("N")[..6]))
+        {
+            foreach (string route in new[] { "/api/tx/import/plan", "/api/tx/import/apply" })
+            {
+                using HttpResponseMessage r = await http.PostAsJsonAsync(route, new Dictionary<string, object> { ["path"] = package, ["mode"] = mode, [field] = text });
+                await Refused(r, text);
+                Assert.False(Directory.Exists(where), where);
+            }
+        }
+    }
+
     private static async Task<string> Refused(HttpResponseMessage r, string text)
     {
         string body = await r.Content.ReadAsStringAsync();

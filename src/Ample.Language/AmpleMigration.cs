@@ -25,13 +25,69 @@ public sealed record SongMigrationPlan(int From, int To, IReadOnlyList<UpgradeSt
 /// <param name="Block">The name of the block.</param>
 /// <param name="Step">The step (a sound choice).</param>
 /// <param name="NewSound">True when the author took the new sound (no old word written).</param>
-public sealed record SoundChoice(string Block, UpgradeStep Step, bool NewSound);
+public sealed record SoundChoice(string Block, UpgradeStep Step, bool NewSound)
+{
+    /// <summary>Gets what the choice means for this block, with its own values (<see cref="UpgradeStep.Question"/>); empty when the title of the step says it all.</summary>
+    public string Question { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// What one sound choice of a migration writes into one block, for both choices: the lines of the text that change when the block keeps its old sound and when it
+/// takes the new one (exact: only this step, only the lines of this block).
+/// </summary>
+/// <param name="Block">The name of the block.</param>
+/// <param name="Step">The step (a sound choice).</param>
+/// <param name="Keep">The lines that change when the block keeps its old sound (<c>curve-calls ample-legacy-v0.3.0</c> is added).</param>
+/// <param name="New">The lines that change when the block takes the new sound (empty when the new sound needs no text).</param>
+public sealed record ChoiceDiff(string Block, UpgradeStep Step, IReadOnlyList<LineChange> Keep, IReadOnlyList<LineChange> New)
+{
+    /// <summary>The changed lines of one choice as text, a line each: <c>12 - old line</c> and <c>12 + new line</c> (what the CLI and the migration dialog show).</summary>
+    /// <param name="takeNew">True for the new sound, false for keeping the old one.</param>
+    /// <returns>The lines; one saying that the text stays when the choice changes none.</returns>
+    public IReadOnlyList<string> Lines(bool takeNew)
+    {
+        List<string> lines = [];
+        foreach (LineChange change in takeNew ? New : Keep)
+        {
+            if (change.HasBefore) lines.Add($"{change.Line.ToString(System.Globalization.CultureInfo.InvariantCulture),4} - {change.Before}");
+            if (change.HasAfter) lines.Add($"{change.Line.ToString(System.Globalization.CultureInfo.InvariantCulture),4} + {change.After}");
+        }
+
+        return lines.Count == 0 ? ["the text stays as it is"] : lines;
+    }
+}
 
 /// <summary>One line of a migration: 1-based line number of the old text, the old line and the new one (empty when the line is added or removed).</summary>
 /// <param name="Line">1-based line in the old text.</param>
 /// <param name="Before">The old line, or empty for an added line.</param>
 /// <param name="After">The new line, or empty for a removed line.</param>
-public sealed record LineChange(int Line, string Before, string After);
+public sealed record LineChange(int Line, string Before, string After)
+{
+    /// <summary>Gets what kind of change the line is; <see cref="LineChangeKind.Unknown"/> (a change made by hand) is told by the text: an empty side is no line.</summary>
+    public LineChangeKind Kind { get; init; }
+
+    /// <summary>Gets a value indicating whether the old text had this line (an empty line is a line; an added line has no old one).</summary>
+    public bool HasBefore => Kind switch { LineChangeKind.Changed or LineChangeKind.Removed => true, LineChangeKind.Added => false, _ => Before.Length > 0 };
+
+    /// <summary>Gets a value indicating whether the new text has this line (an empty line is a line; a removed line has no new one).</summary>
+    public bool HasAfter => Kind switch { LineChangeKind.Changed or LineChangeKind.Added => true, LineChangeKind.Removed => false, _ => After.Length > 0 };
+}
+
+/// <summary>What a <see cref="LineChange"/> does to the text.</summary>
+public enum LineChangeKind
+{
+    /// <summary>Not said: an empty side is no line.</summary>
+    Unknown,
+
+    /// <summary>The line is in both texts, differently.</summary>
+    Changed,
+
+    /// <summary>The line is only in the new text (it can be empty).</summary>
+    Added,
+
+    /// <summary>The line is only in the old text (it can be empty).</summary>
+    Removed,
+}
 
 /// <summary>
 /// Moves a song to the current AMPLE version, on the author's initiative: the same steps as the in-memory upgrade, but the result is meant to be written.
@@ -48,8 +104,9 @@ public static partial class AmpleMigration
     /// <param name="to">The version to move to (the current one when null): a test of the steps of one version pins the version they lead to.</param>
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
     /// <param name="newSound">The blocks whose author takes the new sound of a sound choice (<see cref="SongFacts.NewSound"/>); null keeps every sound.</param>
+    /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
     public static SongMigrationPlan Plan(string text, SpecData spec, IReadOnlyList<UpgradeStep>? steps = null, IReadOnlyList<ComponentDefinition>? components = null, int? to = null,
-        Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null)
+        Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null, Func<BlockNode, SongFacts, bool?>? sequenceBends = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
@@ -59,9 +116,7 @@ public static partial class AmpleMigration
         AmpleDocument doc = Parser.Parse(normal, spec, new ParseOptions { RequireProjectLine = false });
         RefuseUnknownVersion(doc);
         int from = AmpleVersions.Of(doc.Project);
-        string converted = ConvertPreRelease(normal, spec, components);
-        // ample 4 has no variants block (it built nothing): what read its pick reads what fed it, the same sound (VariantsBlockRemoval)
-        if (from < VariantsGoneFrom && target >= VariantsGoneFrom) converted = VariantsBlockRemoval.RemoveVariantsBlocks(converted).Text;
+        string converted = Converted(normal, spec, components, from, target);
         string v1 = converted;   // the v1 form: its own conversion renames, the variants removal links past the block; the sound stays
         List<UpgradeStep> applied = [.. (steps ?? AmpleVersions.Steps).Where(s => s.From >= from && s.From < target).OrderBy(s => s.From)];
         List<SoundChoice> choices = [];
@@ -69,7 +124,7 @@ public static partial class AmpleMigration
         if (applied.Count > 0 || from < Statements.BraceEndsFrom)
         {
             AmpleDocument read = ReferenceEquals(converted, normal) || converted == normal ? doc : Parser.Parse(converted, spec, new ParseOptions { RequireProjectLine = false });
-            SongFacts facts = SongFacts.Of(read.Project, read.Blocks, read.Helpers) with { SetShift = setShift };
+            SongFacts facts = SongFacts.Of(read) with { SetShift = setShift, SequenceBends = sequenceBends, WritesText = true };
             choices = Choices(read.Blocks, from, applied, facts, newSound);
             takenNew.UnionWith(choices.Where(c => c.NewSound).Select(c => c.Block));
             converted = Write(converted, read.Blocks, from, applied, facts with { NewSound = newSound is null ? null : b => takenNew.Contains(b.Name) }, spec);
@@ -82,9 +137,95 @@ public static partial class AmpleMigration
         {
             ParseOptions options = components is null ? new() { RequireProjectLine = false } : new() { RequireProjectLine = false, Components = components };
             AmpleDocument baseline = v1 == normal && components is null ? doc : Parser.Parse(v1, spec, options);
-            Verify(Renamed(baseline, v1, spec, from), stamped, spec, components, setShift, choices.Where(c => c.NewSound).ToList());
+            Verify(Renamed(baseline, v1, spec, from), stamped, spec, components, setShift, choices.Where(c => c.NewSound).ToList(), sequenceBends);
         }
         return new SongMigrationPlan(from, Math.Max(from, target), applied, stamped, Diff(normal, stamped)) { Choices = choices };
+    }
+
+    // the song text the steps are written into: a pre-release spelling converted, the variants block removed (ample 4), a caught fail written as a require (ample 4)
+    private static string Converted(string normal, SpecData spec, IReadOnlyList<ComponentDefinition>? components, int from, int target)
+    {
+        string converted = ConvertPreRelease(normal, spec, components);
+        // ample 4 has no variants block (it built nothing): what read its pick reads what fed it, the same sound (VariantsBlockRemoval)
+        if (from < VariantsGoneFrom && target >= VariantsGoneFrom) converted = VariantsBlockRemoval.RemoveVariantsBlocks(converted).Text;
+        // from ample 4 a fail is not caught in the process of an audio component: a caught one is written as a require (the same sound)
+        if (from < AmpleVersions.FailUncaughtFrom && target >= AmpleVersions.FailUncaughtFrom) converted = FailMigration.Rewrite(converted, spec);
+        return converted;
+    }
+
+    /// <summary>
+    /// The text change of every sound choice of the migration of <paramref name="text"/>, per block and for both choices: each step is migrated alone, once keeping the
+    /// old sound and once with the new sound, and the changed lines inside the block are kept.
+    /// </summary>
+    /// <param name="text">The song.</param>
+    /// <param name="spec">The language data.</param>
+    /// <param name="components">The components the song imports (see <see cref="Plan"/>).</param>
+    /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="Plan"/>).</param>
+    /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
+    /// <returns>One entry per block and sound choice; none when no block meets a sound choice.</returns>
+    public static IReadOnlyList<ChoiceDiff> ChoiceDiffs(string text, SpecData spec, IReadOnlyList<ComponentDefinition>? components = null, Func<string, int, int>? setShift = null,
+        Func<BlockNode, SongFacts, bool?>? sequenceBends = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(spec);
+        SongMigrationPlan whole = Plan(text, spec, null, components, null, setShift, sequenceBends: sequenceBends);
+        if (whole.Choices.Count == 0) return [];
+        string normal = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        AmpleDocument doc = Parser.Parse(normal, spec, new ParseOptions { RequireProjectLine = false });
+        int from = AmpleVersions.Of(doc.Project);
+        // the steps are applied as Plan applies them, to the same blocks, in their order: a step reads the block as the steps before it left it. What a choice does to a block
+        // is the difference between the block with the whole run and the block with the run without that step (the other steps as they are), so two steps on one block, and
+        // a step that depends on an earlier one, show true. The lines are those Write writes (a value on its own line, a parameter after the header); the line numbers are
+        // those of the text the steps are written into (the song as it is, unless a pre-release spelling, a variants block or a caught fail is converted first)
+        string converted = Converted(normal, spec, components, from, whole.To);
+        AmpleDocument read = converted == normal ? doc : Parser.Parse(converted, spec, new ParseOptions { RequireProjectLine = false });
+        SongFacts facts = SongFacts.Of(read) with { SetShift = setShift, SequenceBends = sequenceBends, WritesText = true };
+        List<string> lines = [.. converted.Split('\n')];
+        IReadOnlyList<UpgradeStep> applied = whole.Steps;
+        List<ChoiceDiff> diffs = [];
+        foreach (IGrouping<UpgradeStep, SoundChoice> group in whole.Choices.GroupBy(c => c.Step))
+        {
+            // the new sound: the step does not write its word, and writes the text of its new sound when it has one
+            UpgradeStep newSound = group.Key with { Choice = false, Song = group.Key.NewSoundSong, Block = group.Key.NewSoundBlock ?? (b => b), NewSoundBlock = null };
+            List<UpgradeStep> without = [.. applied.Where(s => s != group.Key)], taken = [.. applied.Select(s => s == group.Key ? newSound : s)];
+            foreach (SoundChoice choice in group)
+            {
+                if (read.Blocks.FirstOrDefault(b => b.Name == choice.Block) is not { } block) continue;
+                BlockNode other = AmpleVersions.UpgradeBlock(block, from, without, facts);
+                spec.Templates.TryGetValue(block.Type, out TemplateSpec? template);
+                diffs.Add(new ChoiceDiff(choice.Block, group.Key, StepLines(block, lines, other, AmpleVersions.UpgradeBlock(block, from, applied, facts), template),
+                    StepLines(block, lines, other, AmpleVersions.UpgradeBlock(block, from, taken, facts), template)));
+            }
+        }
+
+        return diffs;
+    }
+
+    // the lines a step changes in a block: what the block with the step has over the block without it, as Write writes it (an added parameter on a line after the header, a
+    // changed value on its own line)
+    private static List<LineChange> StepLines(BlockNode block, List<string> lines, BlockNode without, BlockNode with, TemplateSpec? template)
+    {
+        List<LineChange> changes = [];
+        foreach (Parameter p in with.Parameters)
+        {
+            if (without.Parameters.FirstOrDefault(o => o.Name == p.Name) is { } same && string.Equals(same.Value, p.Value, StringComparison.Ordinal)) continue;
+            Parameter? old = block.Parameters.FirstOrDefault(o => o.Name == p.Name);
+            if (old is null)
+            {
+                changes.Add(new LineChange(block.Line + 2, string.Empty, IndentOf(block, lines) + p.Name + " " + p.Value) { Kind = LineChangeKind.Added });
+                continue;
+            }
+
+            if (old.Line < 0 || old.Line >= lines.Count || old.EndLine != old.Line) continue;
+            string line = lines[old.Line];
+            (int Start, int End)? name = NameAt(line, p.Name, template);
+            int at = name is null ? -1 : line.IndexOf(old.Value, name.Value.End, StringComparison.Ordinal);
+            if (name is null || at < 0) continue;
+            string written = line[..name.Value.Start] + p.Name + line[name.Value.End..at] + p.Value + line[(at + old.Value.Length)..];
+            changes.Add(new LineChange(old.Line + 1, line, written) { Kind = LineChangeKind.Changed });
+        }
+
+        return changes;
     }
 
     /// <summary>The first version without the variants block: the migration to it deletes the block (<see cref="VariantsBlockRemoval"/>).</summary>
@@ -94,13 +235,16 @@ public static partial class AmpleMigration
     private static List<SoundChoice> Choices(IReadOnlyList<BlockNode> blocks, int from, IReadOnlyList<UpgradeStep> applied, SongFacts facts, Func<BlockNode, bool>? newSound)
     {
         List<SoundChoice> list = [];
+        BlockNode newView(BlockNode b) => applied.Where(s => s.Choice && s.NewSoundBlock is not null && s.AppliesTo(b.Type)).Aggregate(b, (now, s) => s.NewSoundBlock!(now));
         foreach (UpgradeStep step in applied.Where(s => s.Choice))
         {
             foreach (BlockNode block in blocks)
             {
                 if (AmpleVersions.OfBlock(block, from) > step.From) continue;
-                if (ReferenceEquals(AmpleVersions.UpgradeBlock(block, step.From, [step], facts), block)) continue;
-                list.Add(new SoundChoice(block.Name, step, newSound?.Invoke(block) == true));
+                // the old sound writes a word where the block reads differently; the new sound of another step (a spaced curve is a curve) can make this step matter too
+                BlockNode seen = step.NewSoundBlock is null ? newView(block) : block;
+                if (ReferenceEquals(AmpleVersions.UpgradeBlock(block, step.From, [step], facts), block) && ReferenceEquals(AmpleVersions.UpgradeBlock(seen, step.From, [step], facts), seen)) continue;
+                list.Add(new SoundChoice(block.Name, step, newSound?.Invoke(block) == true) { Question = step.Question?.Invoke(block, facts) ?? string.Empty });
             }
         }
 
@@ -127,7 +271,7 @@ public static partial class AmpleMigration
     // every block in the same order with its flags, parts, parameters, links and sections; anything else is refused
     // a block whose author took the new sound of a sound choice reads without the old word that step adds (and only that differs)
     private static void Verify(AmpleDocument before, string migrated, SpecData spec, IReadOnlyList<ComponentDefinition>? components, Func<string, int, int>? setShift,
-        IReadOnlyList<SoundChoice>? takenNew = null)
+        IReadOnlyList<SoundChoice>? takenNew = null, Func<BlockNode, SongFacts, bool?>? sequenceBends = null)
     {
         ParseOptions options = components is null ? new() { RequireProjectLine = false } : new() { RequireProjectLine = false, Components = components };
         AmpleDocument after = Parser.Parse(migrated, spec, options);
@@ -138,18 +282,12 @@ public static partial class AmpleMigration
             throw new InvalidOperationException($"Not migrated: the migrated song would have the error {added.Code} on line {added.Line}: {added.Message}");
         }
 
-        List<(string Where, string Line)> want = Reading(AmpleVersions.ForBuild(before, null, setShift), spec), got = Reading(AmpleVersions.ForBuild(after, null, setShift));
-        foreach (SoundChoice choice in takenNew ?? [])
-        {
-            if (before.Blocks.FirstOrDefault(b => b.Name == choice.Block) is not { } block) continue;
-            BlockNode kept = AmpleVersions.UpgradeBlock(block, choice.Step.From, [choice.Step]);
-            foreach (Parameter word in kept.Parameters.Where(p => block.Parameters.All(o => o.Name != p.Name)))
-            {
-                (string, string) line = ($"block \"{choice.Block}\"", $"{word.Name} {Value(word)}");
-                if (!got.Contains(line)) want.Remove(line);
-            }
-        }
-
+        // the old song as the migration writes it: a block whose author took the new sound is carried by the steps in their order with the new sound (no old word,
+        // and the text a step rewrites for it), so a step reads the block as the earlier steps left it, as the writer does
+        HashSet<string> names = [.. (takenNew ?? []).Select(c => c.Block)];
+        Func<BlockNode, bool>? takesNew = names.Count == 0 ? null : b => names.Contains(b.Name);
+        List<(string Where, string Line)> want = Reading(AmpleVersions.ForBuild(before, null, setShift, takesNew, sequenceBends, asWritten: true), spec),
+            got = Reading(AmpleVersions.ForBuild(after, null, setShift, sequenceBends: sequenceBends));
         for (int i = 0; i < Math.Max(want.Count, got.Count); i++)
         {
             if (i < want.Count && i < got.Count && want[i] == got[i]) continue;
@@ -166,6 +304,7 @@ public static partial class AmpleMigration
         List<(string, string)> lines = [];
         ProjectInfo? p = d.Project;
         lines.Add(("the song", $"tempo {p?.Tempo}, seed {p?.MasterSeed}, meter {p?.MeterNumerator}/{p?.MeterDenominator}"));
+        if (p?.Timeline is { Entries.Count: > 0 } timeline) lines.Add(("the song", $"timeline {timeline}"));
         foreach (KeyValuePair<string, bool> f in d.Features.Where(k => k.Key != "plugins").OrderBy(k => k.Key, StringComparer.Ordinal)) lines.Add(("the song", $"feature {f.Key} {f.Value}"));
         // the plugins switch changes what is heard only when the song has plugin blocks (the same rule as NeedsPluginsOff)
         string plugins = HasPluginBlocks(d.Blocks) ? $"plugins {AmpleVersions.PluginsOn(d)}, " : string.Empty;
@@ -252,7 +391,7 @@ public static partial class AmpleMigration
         List<string> lines = [.. text.Split('\n')];
         List<(int After, string Line)> added = [];
         bool changed = false;
-        SongFacts facts = song ?? SongFacts.Of(null, blocks);
+        SongFacts facts = (song ?? SongFacts.Of(null, blocks)) with { WritesText = true };
         foreach (BlockNode block in blocks)
         {
             if (block.Line < 0 || block.Line >= lines.Count) continue;
@@ -351,8 +490,10 @@ public static partial class AmpleMigration
     /// <param name="read">The song as the parser read it (its blocks, settings and errors), so the check does not parse it again (null: parsed here).</param>
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
     /// <param name="quietFolders">Leaves the project folders out of the tuning step (to see whether the song has another audible change).</param>
+    /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
     public static Fix? MigrateFix(IReadOnlyList<string> lines, ProjectInfo project, IReadOnlyList<BlockNode> blocks, SpecData? spec = null, AmpleDocument? read = null,
-        Func<string, int, int>? setShift = null, bool quietFolders = false) => MigrateFix(lines, project, blocks, spec, read, setShift, quietFolders, verify: true, out _);
+        Func<string, int, int>? setShift = null, bool quietFolders = false, Func<BlockNode, SongFacts, bool?>? sequenceBends = null) =>
+        MigrateFix(lines, project, blocks, spec, read, setShift, sequenceBends, quietFolders, verify: true, out _);
 
     /// <summary>
     /// The migration fix of a song with its check (the check of <c>ample migrate</c>: one more parse, of the migrated song), for a host whose parses leave the
@@ -372,13 +513,13 @@ public static partial class AmpleMigration
         if (read.Project is not { } song) return (null, "No composition line: nothing to migrate.");
         if (AmpleVersions.Of(song) >= AmpleVersions.Current) return (null, $"Already ample {AmpleVersions.Current}: nothing to migrate.");
         ParseWork.MigrationCheck();
-        Fix? fix = MigrateFix(read.Lines, song, read.Blocks, spec, read, options.SetShift, quietFolders: false, verify: true, out string? reason);
+        Fix? fix = MigrateFix(read.Lines, song, read.Blocks, spec, read, options.SetShift, options.SequenceBends, quietFolders: false, verify: true, out string? reason);
         return fix is null ? (null, reason ?? "No migration for this text.") : (fix, null);
     }
 
     // verify: whether the migrated song is parsed and checked; without it the fix is marked Unchecked. reason: why there is no fix
     internal static Fix? MigrateFix(IReadOnlyList<string> lines, ProjectInfo project, IReadOnlyList<BlockNode> blocks, SpecData? spec, AmpleDocument? read,
-        Func<string, int, int>? setShift, bool quietFolders, bool verify, out string? reason)
+        Func<string, int, int>? setShift, Func<BlockNode, SongFacts, bool?>? sequenceBends, bool quietFolders, bool verify, out string? reason)
     {
         reason = null;
         ArgumentNullException.ThrowIfNull(lines);
@@ -390,7 +531,12 @@ public static partial class AmpleMigration
         string migrated;
         try
         {
-            SongFacts facts = SongFacts.Of(project, blocks, read?.Helpers ?? []) with { SetShift = setShift, QuietFolders = quietFolders };
+            SongFacts facts = (read is null ? SongFacts.Of(project, blocks) with { ReadsElsewhere = true } : SongFacts.Of(read) with { Blocks = blocks }) with
+            {
+                SetShift = setShift,
+                SequenceBends = sequenceBends,
+                QuietFolders = quietFolders,
+            };
             migrated = Write(text, blocks, from, [.. AmpleVersions.Steps.Where(s => s.From >= from).OrderBy(s => s.From)], facts, spec);
             migrated = Stamp(spec is null ? migrated : RenameReserved(migrated, spec, from));
             if (from < AmpleVersions.FloatAllFrom) migrated = KeepThreeReading(migrated, NeedsPluginsOff(read?.Features ?? new Dictionary<string, bool>(), blocks));
@@ -408,7 +554,7 @@ public static partial class AmpleMigration
             verifying = true;   // the parses below offer a migration of their own, which is not checked again
             try
             {
-                Verify(Renamed(read ?? Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false }), text, spec, from), migrated, spec, null, setShift);
+                Verify(Renamed(read ?? Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false }), text, spec, from), migrated, spec, null, setShift, null, sequenceBends);
             }
             catch (InvalidOperationException e)
             {
@@ -582,19 +728,34 @@ public static partial class AmpleMigration
         return text;
     }
 
+    // the lines that differ, as a line diff (LineDiff: the longest common subsequence, bounded memory, however long the song): a line that a step adds is one added
+    // line, not a change of every line after it. A run of removed lines and a run of added lines at the same place are paired as changed lines; the rest are added or
+    // removed lines, also when the line is empty (LineChange.Kind). Line is the 1-based line of the old text (for an added line, the old line it comes before)
     private static List<LineChange> Diff(string before, string after)
     {
         string[] a = before.Split('\n'), b = after.Split('\n');
         List<LineChange> changes = [];
-        int common = Math.Min(a.Length, b.Length);
-        for (int i = 0; i < common; i++)
+        int oldAt = 0, newAt = 0;
+        foreach ((int o, int n) in LineDiff.Common(a, b).Append((a.Length, b.Length)))
         {
-            if (!string.Equals(a[i], b[i], StringComparison.Ordinal)) changes.Add(new LineChange(i + 1, a[i], b[i]));
+            Pair(changes, a, oldAt, o, b, newAt, n);
+            oldAt = o + 1;
+            newAt = n + 1;
         }
 
-        for (int i = common; i < a.Length; i++) changes.Add(new LineChange(i + 1, a[i], string.Empty));
-        for (int i = common; i < b.Length; i++) changes.Add(new LineChange(i + 1, string.Empty, b[i]));
         return changes;
+    }
+
+    // a run of removed lines a[from..to) and a run of added lines b[...] at the same place: the first ones together as changed lines, the rest alone
+    private static void Pair(List<LineChange> changes, string[] a, int removedFrom, int removedTo, string[] b, int addedFrom, int addedTo)
+    {
+        int removed = removedTo - removedFrom, added = addedTo - addedFrom;
+        for (int k = 0; k < Math.Max(removed, added); k++)
+        {
+            LineChangeKind kind = k >= removed ? LineChangeKind.Added : k >= added ? LineChangeKind.Removed : LineChangeKind.Changed;
+            string was = k < removed ? a[removedFrom + k] : string.Empty, now = k < added ? b[addedFrom + k] : string.Empty;
+            changes.Add(new LineChange(removedFrom + Math.Min(k, removed) + 1, was, now) { Kind = kind });
+        }
     }
 
     [GeneratedRegex("^(?:project|composition)\\s+\"(?:[^\"\\\\]|\\\\.)*\"\\s*(?<brace>\\{)(?=[^}#]*\\btempo\\b)(?:[^}#]*?(?<=[{\\s])ample\\s+(?<ample>\\d+)\\b)?",

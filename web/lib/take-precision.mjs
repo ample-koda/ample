@@ -13,7 +13,7 @@ const SIXTEEN_BIT = [
 
 /** The block types with a float path from ample 3 on (not in the legacy four); TakePrecision.FloatFromFour. */
 /** The instruments with a float output stage in ample 3 (TakePrecision.FloatInstruments). */
-export const FLOAT_INSTRUMENTS = ['mda-dx10', 'mda-epiano', 'mda-piano', 'modal', 'physical', 'import-audio', 'import-amplet'];
+export const FLOAT_INSTRUMENTS = ['mda-dx10', 'opl', 'mda-epiano', 'mda-piano', 'modal', 'physical', 'import-audio', 'import-amplet'];
 
 /** The effects whose sections path is float on its own (TakePrecision.SectionFloat). */
 export const SECTION_FLOAT = [];
@@ -32,7 +32,7 @@ export const FLOAT_NATIVE = [
   'pitch', 'stretch',
   'reverb',
   'width', 'tremolo', 'ringmod', 'mda-loudness', 'chop', 'mda-subsynth',
-  'sampler', 'drums', 'drum-voice', 'bass', 'piano', 'guitar', 'gm', 'midi', 'midi-render', 'sequencer',
+  'sampler', 'drums', 'drum-voice', 'bass', 'piano', 'guitar', 'gm', 'midi', 'midi-render', 'sequencer', 'tracker',
   'miauw', 'speech', 'click', 'ambience', 'basskit', 'orbitkick', 'master', 'scratch', 'plugin-instrument', 'plugin-effect',
   'macro', 'region-merge',
 ];

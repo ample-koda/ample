@@ -237,6 +237,7 @@ public sealed class AceStepTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_unreachable_server_and_a_server_that_never_finishes_are_reported_not_hung()
     {
         AmpleException down = await Assert.ThrowsAsync<AmpleException>(async () => await Render(Settings("http://127.0.0.1:9", null)));
@@ -293,6 +294,7 @@ public sealed class AceStepTests : IDisposable
     [InlineData("hangresult:synth", "synthesis", false)]
     [InlineData("stall:extract", "vocal extraction", true)]
     [InlineData("hangresult:extract", "vocal extraction", false)]
+    [Trait("Speed", "Slow")]
     public async Task The_one_deadline_stops_every_server_stage_and_names_it(string mode, string stage, bool jobRuns)
     {
         using StubServer server = await StubServer.StartAsync(mode);

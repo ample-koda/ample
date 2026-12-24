@@ -97,10 +97,10 @@ public sealed class Knob : FrameworkElement
 
     private string? learnState;
 
-    /// <summary>Gets or sets the parameter a MIDI controller can turn (K3, <see cref="KnobLearn.Attach"/>), or null for a knob that does not learn.</summary>
+    /// <summary>Gets or sets the parameter a MIDI controller can turn (K3, <see cref="KnobLearn.Attach(Knob, LearnTarget)"/>), or null for a knob that does not learn.</summary>
     public LearnTarget? Learn { get; set; }
 
-    /// <summary>Gets or sets what the knob shows under its value about MIDI-learn ("learning…", "CC 21"), or null.</summary>
+    /// <summary>Gets or sets what the knob shows under its value about MIDI-learn ("MIDI Learn", "Knob 1"), or null.</summary>
     public string? LearnState
     {
         get => learnState;
@@ -112,6 +112,24 @@ public sealed class Knob : FrameworkElement
         }
     }
 
+    private bool isMapped;
+
+    /// <summary>Gets or sets a value indicating whether a control is mapped to the parameter: the knob has a dot, and its tooltip names the control.</summary>
+    public bool IsMapped
+    {
+        get => isMapped;
+        set
+        {
+            if (isMapped == value) return;
+            isMapped = value;
+            AutomationProperties.SetHelpText(this, value ? "Mapped" : string.Empty);
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Gets or sets the tooltip without the words about MIDI Learn.</summary>
+    internal string? PlainTip { get; set; }
+
     /// <summary>A MIDI controller turns the knob (K3): the value follows at once and is heard, and one change is written when the controller rests.</summary>
     /// <param name="norm">The controller as 0 to 1 over the knob's range (log knobs on their log scale).</param>
     public void Drive(double norm)
@@ -119,6 +137,14 @@ public sealed class Knob : FrameworkElement
         Move(EffectMath.Denormalize(Math.Clamp(double.IsFinite(norm) ? norm : 0, 0, 1), Min, Max, Log));
         wheelCommit.Stop();
         wheelCommit.Start();   // one change when the controller rests, as the wheel
+    }
+
+    /// <summary>Writes a turn of a controller or of the wheel that still waits.</summary>
+    internal void Land()
+    {
+        if (!wheelCommit.IsEnabled) return;
+        wheelCommit.Stop();
+        Commit();
     }
 
     /// <summary>
@@ -151,7 +177,9 @@ public sealed class Knob : FrameworkElement
     /// <summary>The text of a number with at most the given decimals (no trailing zeros, never "-0").</summary>
     public static string Format(double v, int decimals)
     {
-        string t = Math.Round(v, decimals).ToString("0." + new string('#', Math.Max(0, decimals)), CultureInfo.InvariantCulture);
+        // "F" rounds the exact value and takes a half away from zero, as toFixed of the browser does; Math.Round takes a half to the even number
+        string t = v.ToString("F" + Math.Max(0, decimals).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        if (t.Contains('.', StringComparison.Ordinal)) t = t.TrimEnd('0').TrimEnd('.');
         return t == "-0" ? "0" : t;
     }
 
@@ -194,9 +222,10 @@ public sealed class Knob : FrameworkElement
         shown.MaxLineCount = 1;
         shown.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(shown, new Point(lcd.X + Math.Max(2, (lcd.Width - shown.Width) / 2), lcd.Y + 1));
+        if (isMapped) dc.DrawEllipse(accent, null, new Point(centre.X + (Dial / 2) + 3, 21), 2.5, 2.5);
         if (learnState is { Length: > 0 } learned)
         {
-            // K3: the controller of the knob, or that it waits for one, in small letters over the top of the dial
+            // that the knob is being learned, in small letters over the dial
             FormattedText tag = new(learned, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 8.5, accent, pixels) { MaxTextWidth = Math.Max(10, ActualWidth) };
             dc.DrawText(tag, new Point(Math.Max(0, (ActualWidth - tag.Width) / 2), 12 + (Dial / 2) - (tag.Height / 2)));
         }
@@ -208,7 +237,7 @@ public sealed class Knob : FrameworkElement
         ArgumentNullException.ThrowIfNull(e);
         if (Learn is { } target && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {
-            KnobLearn.Toggle(target);   // K3: Shift + right click learns, stops waiting or clears the controller
+            KnobLearn.Ask(target);   // learns, or opens the mapping it has; a slip never clears one
             e.Handled = true;
             return;
         }
@@ -221,6 +250,13 @@ public sealed class Knob : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(e);
         if (!IsEnabled) return;
+        if (KnobLearn.Picking && Learn is { } wanted)
+        {
+            KnobLearn.Learn(wanted);
+            e.Handled = true;
+            return;
+        }
+
         Focus();
         dragging = CaptureMouse();
         dragStart = e.GetPosition(this);
@@ -284,12 +320,14 @@ public sealed class Knob : FrameworkElement
             case Key.Home: Move(Min); break;
             case Key.End: Move(Max); break;
             case Key.L when Learn is { } target && Keyboard.Modifiers == ModifierKeys.None:
-                KnobLearn.Toggle(target);
+                KnobLearn.Ask(target);
                 break;
-            case Key.Escape when Learn is { } waiting && KnobLearn.State.Waiting?.Key == waiting.Key:
-                KnobLearn.Cancel();
+            case Key.Escape when KnobLearn.Cancel():
                 break;
-            case Key.Escape: Move(committed); break;
+            case Key.Escape:
+                Move(committed);
+                if (Learn is { } moved) KnobTape.Cancel(moved.Block, moved.Name);   // a recording forgets the movement
+                break;
             default: return;
         }
 

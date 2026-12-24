@@ -13,9 +13,10 @@ import { resolveRollInstrument } from '../lib/roll-instrument.mjs';
 import { builtinDrumSongSupported, renderBuiltinDrumChannels } from '../lib/clientside-drums.mjs';
 import { blockVersion, playParams, songVersion } from '../lib/drum-grid.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { tempoOfBlock } from './song-time.js';
 import { playPreviewTone } from '../lib/preview-tone.mjs';
 
-const tempo = () => Number(S.doc?.project?.tempo) || 120;
+const tempoAt = (node) => tempoOfBlock(node);
 const ppqOf = (clip) => Number.parseInt(clip?.params?.ppq ?? '', 10) || 1_000_000;
 const auditions = new Map();
 
@@ -23,14 +24,14 @@ const auditions = new Map();
 function lanesParams(node, lanes) {
   const version = blockVersion(node, songVersion(S.doc?.project));
   const params = Object.fromEntries(Object.entries(playParams(node.params, version) ?? {}).filter(([, v]) => !(typeof v === 'string' && /^\s*=/.test(v))));
-  return { ...params, pattern: lanes, tempo: tempo() };
+  return { ...params, pattern: lanes, tempo: tempoAt(node) };
 }
 
 /** The audition of the hover for a block: { tempo(), blocked(play) → reason or null, start(play, loop) → Promise of { stop() } }. */
 export function valueAudition(blockName) {
   const node = () => flat().nodes.find((n) => n.id === blockName);
   return {
-    tempo,
+    tempo: () => tempoAt(node()),
     blocked(play) {
       if (errors().length) return 'The song has errors';
       const n = node();
@@ -47,18 +48,18 @@ export function valueAudition(blockName) {
 }
 
 function startNote(clip, play, loop) {
-  if (!resolveRollInstrument(flat(), clip.id)) return startTone(play, loop);
-  if (!auditions.has(clip.id)) auditions.set(clip.id, createNoteAudition({ clipId: clip.id, ppq: ppqOf(clip), bpm: tempo }));
+  if (!resolveRollInstrument(flat(), clip.id)) return startTone(play, loop, tempoAt(clip));
+  if (!auditions.has(clip.id)) auditions.set(clip.id, createNoteAudition({ clipId: clip.id, ppq: ppqOf(clip), bpm: () => tempoAt(flat().nodes.find((n) => n.id === clip.id)) }));
   const audition = auditions.get(clip.id), ppq = ppqOf(clip);
   const once = () => audition.trigger({ pitch: play.pitch, velocity: play.velocity, length: Math.max(1, Math.round(play.beats * ppq)) });
   once();
-  const timer = loop ? setInterval(once, play.beats * 60000 / tempo()) : 0;
+  const timer = loop ? setInterval(once, play.beats * 60000 / tempoAt(clip)) : 0;
   return { stop() { clearInterval(timer); audition.cut(); } };
 }
 
 // a note that no instrument plays: the fallback tone at its own length
-function startTone(play, loop) {
-  const ctx = liveAudioContext(), bus = ctx.createGain(), seconds = play.beats * 60 / tempo();
+function startTone(play, loop, tempo) {
+  const ctx = liveAudioContext(), bus = ctx.createGain(), seconds = play.beats * 60 / tempo;
   bus.connect(playbackOutput(ctx));
   const once = () => playPreviewTone(ctx, bus, play.pitch, play.velocity, seconds);
   once();
@@ -79,7 +80,7 @@ async function startLanes(n, play, loop) {
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.loop = loop;
-  source.loopEnd = Math.min(buffer.duration, play.beats * 60 / tempo());
+  source.loopEnd = Math.min(buffer.duration, play.beats * 60 / tempoAt(n));
   source.connect(playbackOutput(ctx));
   source.start();
   return { stop() { controller.abort(); try { source.stop(); } catch { /* ended */ } source.disconnect(); } };

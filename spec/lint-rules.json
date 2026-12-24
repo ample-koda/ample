@@ -111,6 +111,14 @@
       "description": "A wire comes from the reduction output of a compressor that has no sections; only a compressor with sections (version 2.0) has that output, so the wire carries no value. The fix adds an empty curve section.",
       "autofix": "add an empty curve section to the compressor",
       "since": "1.0"
+    },
+    {
+      "code": "L015",
+      "name": "clip-without-notes",
+      "defaultLevel": "warning",
+      "description": "A part of an instrument lies where its midi-clip has no notes any more: a second part goes on in the notes, unless the midi-clip says placements restart, so nothing is heard there.",
+      "autofix": null,
+      "since": "1.0"
     }
   ]
 }

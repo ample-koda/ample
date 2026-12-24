@@ -1,0 +1,15 @@
+1  ample.comment:# A complete small song.
+2  ample.keyword:composition ample.string:"demo" ample.punctuation:{ ample.directive:ample ample.number:1 ample.keyword:tempo ample.number:92 ample.keyword:master-seed ample.number:424242 ample.punctuation:}
+3  ample.keyword:features ample.punctuation:{ ample.property:quality ample.keyword:off ample.property:credits ample.keyword:off ample.property:signing ample.keyword:off ample.property:secrets ample.keyword:on ample.property:lyrics ample.keyword:on ample.property:git-mirror ample.keyword:off ample.property:assist ample.keyword:diff ample.punctuation:}
+4  ample.blocktype:drums ample.declaration:drums ample.keyword:at ample.number:1 ample.keyword:for ample.number:16 ample.keyword:as ample.string:"beat A" ample.punctuation:{
+5  ample.property:pattern
+6 x5  ample.punctuation:}
+7  ample.blocktype:bass ample.declaration:bass ample.punctuation:{
+8  ample.keyword:from ample.declaration:chords ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+10  ample.blocktype:midi-clip ample.declaration:chords ample.punctuation:{
+12  ample.blocktype:mixer ample.declaration:mix ample.punctuation:{
+13  ample.keyword:from ample.declaration:drums ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio1
+14  ample.keyword:from ample.declaration:bass ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio2
+16  ample.blocktype:master ample.declaration:master ample.keyword:bake ample.punctuation:{
+17  ample.keyword:from ample.declaration:mix ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+19  ample.keyword:layout ample.declaration:drums ample.number:280 ample.number:20

@@ -44,6 +44,7 @@ public sealed partial class PitchedTuningTests : IDisposable
         ["gm"] = "needs a SoundFont file of the project; its pitch is the file's",
         ["sampler"] = "needs a WAV file of the project; its pitch is the file's and the root note",
         ["midi-render"] = "plays a MIDI file through a SoundFont of the project",
+        ["tracker"] = "plays the samples of a module; its pitch is the module's (TrackerBuildTests)",
         ["macro"] = "a user-made block; its pitch is that of the blocks inside",
         ["drums"] = "unpitched",
         ["drum-voice"] = "unpitched",
@@ -144,6 +145,15 @@ public sealed partial class PitchedTuningTests : IDisposable
                 }
 
                 break;
+            case "opl":
+                foreach (string preset in Options(template, "preset"))
+                {
+                    // the sounds that die away by themselves are measured early
+                    bool dies = preset is "electric-piano" or "glass-bells" or "plucked-string" or "marimba";
+                    yield return new Case("opl", preset, $"  preset {preset}\n", Mid, FoldOctave: true, dies ? PluckFrom : SteadyFrom, dies ? PluckTo : SteadyTo);
+                }
+
+                break;
             case "miauw":
                 foreach (string voice in Options(template, "voice")) yield return new Case("miauw", voice, $"  voice {voice}\n", Mid);
                 break;
@@ -233,6 +243,7 @@ public sealed partial class PitchedTuningTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Every_pitched_block_and_model_is_in_tune_or_in_the_known_off_list()
     {
         List<Row> rows = [];
@@ -269,6 +280,7 @@ public sealed partial class PitchedTuningTests : IDisposable
     [InlineData(440.0, 30)]
     [InlineData(880.0, -45)]
     [InlineData(1318.5, 12)]
+    [Trait("Speed", "Slow")]
     public void The_meter_reads_a_known_pitch_within_two_cents_with_and_without_harmonics(double expected, double offCents)
     {
         double played = expected * Math.Pow(2, offCents / 1200);

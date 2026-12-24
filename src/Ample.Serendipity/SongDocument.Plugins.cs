@@ -53,9 +53,9 @@ public sealed partial class SongDocument
     }
 
     /// <summary>The installed plugin a block asks for, the description of the built-in cat for a miauw block, or null.</summary>
-    internal static InstalledPlugin? InstalledFor(BlockNode block) => block.Type == MiauwPlugin.BlockType
+    internal InstalledPlugin? InstalledFor(BlockNode block) => block.Type == MiauwPlugin.BlockType
         ? MiauwPlugin.Description
-        : PluginCatalog.Find(StandardHost.Value(block, "plugin"), StandardHost.Value(block, "version"));
+        : PluginCatalog.Find(block, AmpleVersions.Of(Parsed?.Project));
 
     private readonly Dictionary<string, CatWindow> catWindows = new(StringComparer.Ordinal);
 
@@ -124,10 +124,11 @@ public sealed partial class SongDocument
     // project.json is written by itself (no Undo step); the card shows the new look when it is built again
     private void WriteProjectParameterUi(string key, string? words)
     {
+        if (Refused("Write the project's settings")) return;
         string file = System.IO.Path.Combine(session.ProjectRoot, Ample.Storage.Projects.ProjectLayout.AmpleFolder, Ample.Storage.Projects.ProjectLayout.ProjectFile);
         try
         {
-            Ample.Storage.Projects.ProjectManifest manifest = Ample.Storage.Projects.ProjectFile.Parse(File.ReadAllText(file));
+            Ample.Storage.Projects.ProjectManifest manifest = Ample.Storage.Projects.ProjectFile.Load(file);
             Dictionary<string, string> map = new(manifest.Settings.ParameterUi, StringComparer.Ordinal);
             if (words is null) map.Remove(key);
             else map[key] = words;
@@ -154,7 +155,14 @@ public sealed partial class SongDocument
                     BlockGraph.Added(doc, doc.Spec ?? session.Spec, text, plugin.Kind == "effect" ? "plugin-effect" : "plugin-instrument", at.X - (BlockGraph.NodeWidth / 2), at.Y - 30);
                 if (next is null || name is null) return (null, error ?? "The block could not be added.");
                 made = name;
-                foreach ((string line, string value) in new[] { ("plugin", "\"" + plugin.Id + "\""), ("version", "\"" + plugin.Version.Split('.')[0] + "\"") })
+                List<(string Line, string Value)> lines = [("plugin", "\"" + plugin.Id + "\""), ("version", "\"" + plugin.Version.Split('.')[0] + "\"")];
+                // a new block has the host the plugin was picked with, also in a song whose version has the other one
+                if (Vst3Host.IsLegacy(plugin.Id, null, AmpleVersions.Of(doc)) != plugin.OldHost)
+                {
+                    lines.Add((Vst3Host.Parameter, plugin.OldHost ? Vst3Host.Legacy : Vst3Host.Fixed));
+                }
+
+                foreach ((string line, string value) in lines)
                 {
                     EditResult set = Edits.SetParameter(session.Parse(next), name, line, value);
                     if (!set.Ok) return (null, set.Error);

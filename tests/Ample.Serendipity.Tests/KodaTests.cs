@@ -141,6 +141,9 @@ public sealed class KodaTests : IDisposable
                 send({ method: 'turn/completed', params: { turn: { id: 'u1', status: 'completed' } } });
               }, 20);
               return undefined;
+            case 'config/read': return reply({ config: {}, origins: {}, layers: [] });
+            case 'experimentalFeature/list':
+            case 'mcpServerStatus/list': return reply({ data: [], nextCursor: null });
             default: return reply({});
           }
         }

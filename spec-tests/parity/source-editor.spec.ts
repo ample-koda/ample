@@ -236,3 +236,21 @@ test('closing a dirty source file can save it before returning to the song', asy
   await expect(page.locator('#se-title')).toHaveText('song.amplet');
   expect((await api('/api/file?path=notes.txt')).text).toBe('saved on close');
 });
+
+test('the rest of a word that is offered while typing stands behind that word, not over the line numbers', async ({ page }) => {
+  await page.locator('#se-cm .cm-content').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\nmidi-c');
+  const rest = page.locator('#se-ghost .gh');
+  await expect(rest).toHaveText('lip');
+  const line = page.locator('#se-cm .cm-line', { hasText: /^midi-c$/ });
+  const words = await line.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const { right, top } = range.getBoundingClientRect();
+    return { right, top };
+  });
+  const at = (await rest.boundingBox())!;
+  expect(Math.abs(at.x - words.right)).toBeLessThan(3);
+  expect(Math.abs(at.y - words.top)).toBeLessThan(4);
+});

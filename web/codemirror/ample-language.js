@@ -4,221 +4,35 @@ import { EditorState, Compartment, StateEffect, StateField } from '@codemirror/s
 import { defaultKeymap, history, historyKeymap, indentMore, indentWithTab, undo } from '@codemirror/commands';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap } from '@codemirror/view';
-import tokens from '../../spec/tokens.json';
-import { NOTE_SIGNATURES, NOTE_TYPES } from '../lib/note-catalog.mjs';
+import { startState, tokenizeLine } from './ample-lexer.mjs';
+import { KINDS } from './highlight-table.mjs';
 import { blobFolds, blobFoldText } from '../lib/blob-fold.mjs';
 
-const keywordSet = new Set(tokens.keywords);
-const blockHeader = /^[\t ]*([A-Za-z0-9_-]+)\s+(?:"(?:[^"\\]|\\.)*"|[A-Za-z0-9_-]+)[^{#\n]*\{/;
-const namePattern = /^[A-Za-z0-9_-]+/;
+// How a line is coloured is ample-lexer.mjs; the kinds of token, their colours and the words are spec/highlighting.json (docs/language/20-highlighting.md),
+// one table for this editor, AMPLE Studio, VS Code, Visual Studio and the language server.
+const ownTags = { 'ample-word': Tag.define() };
+/** The tag of a kind of token: variableName.definition.function is a function name where it is declared. */
+const tagOf = (name) => name.split('.').reduce((tag, part) => (tag ? tags[part](tag) : ownTags[part] || tags[part]), null);
 
-// The language layer (docs/language/14): helpers, types, constants and the expressions of note pipelines and property formulas.
-// The words of the code language come from spec/tokens.json "codeKeywords" (one list with Windows Studio; a guard test compares it with spec/grammar.ebnf).
-const DEFINITION_WORDS = new Set(tokens.codeKeywords.definition);
-/** The declaration words of a component file (.amplec): a line that starts like a declaration of a component, its ports, its properties, its process, a migration or its seal. */
-const COMPONENT_LINE = /^\s*(?:component\s+[\w.]+|embedded\s+module|module\s+[\w.]+\s+version|id\s+"|version\s+[\d"]|current\s*(?:#.*)?$|requires\s+\w|input\s+\w+\s*:|output\s+\w+\s*:|optional(?:\s+(?:true|false))?\s*(?:#.*)?$|fallback\s+\w+\s*$|(?:private\s+)?(?:dynamic\s+)?property\s+\w+\s*:|process\s*\{|ui\s*\{|deprecated\s*\{|migrate\s+(?:\d|to\b)|seal\s*\{)/;
-/** The line of a property declaration: its modifiers (private, dynamic) are component words too. */
-const PROPERTY_MODIFIERS = new Set(['private', 'dynamic', 'property']);
-const PROPERTY_LINE = /^\s*(?:private\s+)?(?:dynamic\s+)?property\s+\w+\s*:/;
-const COMPONENT_WORDS = new Set(tokens.codeKeywords.component);
-const CONTROL_WORDS = new Set(tokens.codeKeywords.control);
-/** throw, fail, require, assert and the observations (log, debug, trace, warn): statements, the call form and the word form are one statement. */
-const STATEMENT_WORDS = new Set(tokens.codeKeywords.statement);
-const OPERATOR_WORDS = new Set(tokens.codeKeywords.operator);
-const LITERAL_WORDS = new Set(tokens.codeKeywords.literal);
-/** Lines of code outside a block: a declaration of the code language, or the head of the process of a component (its body is code). */
-const CODE_LINE = /^\s*(?:\|>|(?:dynamic\s+)?helper\b|type\s+[A-Z]|(?:let|var)\s|(?:import|reexport)\s+"|error\s+[A-Z]|process\s*\{)/;
-const TYPE_NAMES = new Set([...Object.keys(NOTE_TYPES), 'Bool', 'String', 'Float', 'Gain', 'Percent', 'Seed', 'StableSeed', 'RandomStream', 'Note', 'Notes']);
-const SCALE_NAMES = new Set(NOTE_TYPES.ScaleMode?.values || []);
-const BUILTIN_FUNCTIONS = new Set([...Object.keys(NOTE_SIGNATURES), 'Int', 'Float', 'Round', 'Floor', 'Ceil', 'Truncate', 'count', 'span', 'min', 'max', 'abs', 'at', 'len', 'Note', 'currentTime', 'currentDate', 'osRandom', 'environment', 'random', 'choose', 'chance', 'stable', 'randomSeed', 'random-seed']);
-const UNIT = /^(?:st|oct|cents|beats?|bars?|ms|dB|Hz|kHz|s)(?![A-Za-z0-9_])|^%/;
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z][A-Za-z0-9_]*)*/;
-
-/** A block comment (slash-star ... star-slash) starts here: not right after a letter or digit (that is a division), like the parser of the server reads it. */
-const startsBlock = (stream) => stream.match('/*', false) && !(stream.pos > 0 && /[A-Za-z0-9]/.test(stream.string[stream.pos - 1]));
-/** The rest of a block comment on this line (it may go on over the next lines). */
-function blockComment(stream, state) {
-  if (!state.inComment) { stream.match('/*'); state.inComment = true; }
-  if (stream.skipTo('*/')) { stream.match('*/'); state.inComment = false; } else stream.skipToEnd();
-  return 'comment';
-}
-
-/** One token of an expression line (a helper, a type, a constant, a notes expression or a property formula). */
-function expressionToken(stream, state) {
-  if (startsBlock(stream)) return blockComment(stream, state);
-  if (state.pendingUnit) { state.pendingUnit = false; if (stream.match(UNIT)) return 'unit'; }
-  if (stream.peek() === '"') {
-    stream.next();
-    while (!stream.eol()) { const c = stream.next(); if (c === '"') break; if (c === '\\' && !stream.eol()) stream.next(); }
-    state.prev = 'operand';
-    return 'string';
-  }
-  if (stream.match(/^[A-G][#b]?-?\d(?![A-Za-z0-9_])/) || stream.match(/^[A-G][#b](?![A-Za-z0-9_])/)) { state.prev = 'operand'; return 'atom'; }   // C4, F#2, A#
-  if (stream.peek() === '#') { stream.skipToEnd(); return 'comment'; }
-  if (state.prev === 'op' ? stream.match(/^[+-]?\d+(?:\.\d+)?/) : stream.match(/^\d+(?:\.\d+)?/)) { state.pendingUnit = true; state.prev = 'operand'; return 'number'; }
-  if (stream.match('|>')) { state.prev = 'op'; state.afterPipe = true; return 'operator'; }
-  if (stream.match(/^(?:->|\.\.=|\.\.|==|!=|<=|>=|[+*/%<>=|-])/)) { state.prev = 'op'; return 'operator'; }
-  if (stream.match(/^[([{]/)) { state.depth++; state.prev = 'op'; return 'punctuation'; }
-  if (stream.match(/^[)\]}]/)) { state.depth = Math.max(0, state.depth - 1); state.prev = 'operand'; return 'punctuation'; }
-  if (stream.match('.')) { state.afterDot = true; return 'punctuation'; }
-  if (stream.match(/^[,:;@]/)) { state.prev = 'op'; return 'punctuation'; }
-  if (stream.match(IDENTIFIER)) {
-    const word = stream.current();
-    const call = !!stream.match(/^\s*\(/, false);
-    const piped = state.afterPipe;
-    state.afterPipe = false;
-    state.prev = 'operand';
-    if (state.afterDot) { state.afterDot = false; return call ? 'variableName.function' : 'propertyName'; }
-    if (state.declName) { const kind = state.declName; state.declName = false; return kind === 'type' ? 'typeName' : call ? 'variableName.definition.function' : 'variableName.definition'; }
-    const lineStart = /^\s*$/.test(stream.string.slice(0, stream.start));
-    if (OPERATOR_WORDS.has(word) && !call) { state.prev = 'op'; return 'operatorKeyword'; }
-    // process {  and the other declaration lines of a component, in a process body or a helper: the words of the component list are keywords on their own line only
-    if (lineStart && COMPONENT_WORDS.has(word) && state.componentLine) { state.prev = 'op'; return 'keyword'; }
-    if (PROPERTY_MODIFIERS.has(word) && PROPERTY_LINE.test(stream.string)) { state.prev = 'op'; return 'keyword'; }
-    // if (x) { ... } is written with parentheses by the formatter: a control or statement word is a keyword with them too, only max(a, b) is a function
-    if (!piped && (CONTROL_WORDS.has(word) || STATEMENT_WORDS.has(word)) && !(call && word === 'max') && !(state.depth > 0 && stream.match(/^\s*=(?!=)/, false))) { state.prev = 'op'; return STATEMENT_WORDS.has(word) ? 'keyword' : 'controlKeyword'; }
-    if (piped || (call && BUILTIN_FUNCTIONS.has(word))) return 'variableName.function.standard';
-    // import, reexport and error are words of a line start only (a name `error` elsewhere is a name)
-    if (DEFINITION_WORDS.has(word) && (lineStart || !['import', 'reexport', 'error'].includes(word))) { state.declName = ['dynamic', 'import', 'reexport'].includes(word) ? false : word === 'type' || word === 'error' ? 'type' : true; state.prev = 'op'; return 'definitionKeyword'; }
-    if (LITERAL_WORDS.has(word)) return 'bool';
-    if (SCALE_NAMES.has(word)) return 'atom';
-    if (call) return 'variableName.function';
-    if (/^[A-G]$/.test(word)) return 'atom';   // a pitch class
-    if (TYPE_NAMES.has(word) || /^[A-Z]/.test(word)) return 'typeName';
-    if (state.depth > 0 && stream.match(/^\s*=(?!=)/, false)) return 'propertyName';   // a named argument: voices=3
-    return 'variableName';
-  }
-  stream.next();
-  return null;
-}
-
-/** One token of an attribute (#[MinValue(0%), Tags("a", "b")]): the name is not the value, and a value is coloured by what it is. */
-function attributeToken(stream, state) {
-  const attr = state.inAttr;
-  if (stream.peek() === '"') {
-    stream.next();
-    while (!stream.eol()) { const c = stream.next(); if (c === '"') break; if (c === '\\' && !stream.eol()) stream.next(); }
-    return 'string';
-  }
-  if (stream.match(']')) { if (attr.depth === 0) state.inAttr = null; return 'meta'; }
-  if (stream.match('(')) { attr.depth++; return 'punctuation'; }
-  if (stream.match(')')) { attr.depth = Math.max(0, attr.depth - 1); if (attr.depth === 0) attr.name = false; return 'punctuation'; }
-  if (stream.match(',')) { if (attr.depth === 0) attr.name = true; return 'punctuation'; }
-  if (stream.match(/^[+-]?\d+(?:\.\d+)?[A-Za-z%]*/)) return 'number';
-  if (stream.match(/^[A-Za-z_][\w-]*/)) { if (attr.depth === 0) { attr.name = false; return 'annotation'; } return 'atom'; }
-  stream.next();
-  return null;
-}
-
-// the word ample in the composition line (the AMPLE version): its own tag, so it can get a colour of its own
-const ampleWordTag = Tag.define();
 const ampleMode = StreamLanguage.define({
   name: 'ample',
-  tokenTable: { 'ample-word': ampleWordTag },
-  startState: () => ({ componentLine: false, inComment: false, depth: 0, exprLine: false, prev: 'op', afterDot: false, afterPipe: false, pendingUnit: false, declName: false, inBlock: false, blockDepth: 0, header: false, expectName: false, lineStart: true, lineHasToken: false, patternLine: false, expectValue: false, connectionStage: '' }),
-  blankLine: (state) => { state.lineStart = true; state.lineHasToken = false; state.patternLine = false; state.expectValue = false; state.connectionStage = ''; },
+  tokenTable: ownTags,
+  startState: () => ({ line: startState(), pieces: [], next: 0 }),
+  copyState: (state) => ({ line: { ...state.line }, pieces: state.pieces, next: state.next }),
+  // the lexer reads a whole line at its start; the pieces of it are handed out one by one
   token(stream, state) {
-    if (state.inComment) return blockComment(stream, state);
-    if (stream.sol()) {
-      state.exprLine = state.depth > 0 || CODE_LINE.test(stream.string);
-      state.componentLine = COMPONENT_LINE.test(stream.string);
-      state.prev = 'op'; state.afterDot = false; state.afterPipe = false; state.pendingUnit = false; state.declName = false;
-    }
-    if (stream.sol()) { state.inAttr = null; state.lineStart = true; state.lineHasToken = false; state.header = false; state.expectName = false; state.patternLine = false; state.expectValue = false; state.connectionStage = ''; }
-    if (stream.eatSpace()) return null;
-    if (state.inAttr) return attributeToken(stream, state);
-    if (state.lineStart && stream.match('#[')) { state.inAttr = { depth: 0, name: true }; state.lineStart = false; state.lineHasToken = true; return 'meta'; }   // an attribute of a component: #[DisplayName("...")]
-    if (startsBlock(stream)) return blockComment(stream, state);
-    if (state.exprLine) return expressionToken(stream, state);
-    if (stream.peek() === '#') { stream.skipToEnd(); return 'comment'; }
-    if (stream.match(/(?:stable|pinned|live)@\d+(?:\.\d+)*/)) { state.lineStart = false; state.lineHasToken = true; return 'atom'; }
-    if (state.patternLine && stream.match(/[xXoO.-]+/)) return 'string';
-    if (state.patternLine && stream.match('|')) return 'operator';
-    if (state.expectValue && stream.match(/[A-Za-z_./][A-Za-z0-9_./-]*/)) { state.expectValue = false; state.lineStart = false; state.lineHasToken = true; return 'string'; }
-    if (stream.peek() === '"') {
-      stream.next();
-      while (!stream.eol()) { const c = stream.next(); if (c === '"') break; if (c === '\\' && !stream.eol()) stream.next(); }
-      state.lineStart = false; state.lineHasToken = true;
-      if (state.expectName) state.expectName = false;
-      state.expectValue = false;
-      return 'string';
-    }
-    if (stream.match(/-?\d+(?:\.\d+)?/)) { state.expectValue = false; state.lineStart = false; state.lineHasToken = true; return 'number'; }
-    if (stream.match('->')) { state.connectionStage = 'input'; state.lineStart = false; state.lineHasToken = true; return 'operator'; }
-    if (stream.match(/[{}.,@]/)) {
-      const punctuation = stream.current();
-      // a section inside a block (plan instrument-depth D1) has braces of its own: the block ends with the brace that closes it, not with the first }
-      if (punctuation === '{') { state.blockDepth = (state.blockDepth || 0) + 1; state.inBlock = true; }
-      if (punctuation === '}') { state.blockDepth = Math.max(0, (state.blockDepth || 0) - 1); state.inBlock = state.blockDepth > 0; if (!state.inBlock) state.inSettings = false; }
-      if (punctuation === '.' && state.connectionStage === 'source-dot') state.connectionStage = 'port';
-      state.lineStart = false; state.lineHasToken = true;
-      return 'punctuation';
-    }
-    if (stream.match(namePattern)) {
-      const word = stream.current();
-      let style = null;
-      // the word ample inside the composition line gets its own colour (an easter egg)
-      // a settings block: a key (pulse.mode) is a property, the word or number after it its value
-      if (state.inSettings && state.blockDepth) {
-        const dotted = stream.peek() === '.' || state.settingDot;
-        state.settingDot = stream.peek() === '.';
-        if (dotted || !state.settingKey) { state.settingKey = !state.settingDot; style = 'propertyName'; }
-        else { state.settingKey = false; style = 'string'; }
-        state.lineStart = false; state.lineHasToken = true;
-        return style;
-      }
-      if (word === 'settings' && state.lineStart && !state.blockDepth) state.inSettings = true;
-      if (word === 'ample' && !state.lineStart && /^\s*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{\s*$/.test(stream.string.slice(0, stream.start))) style = 'ample-word';
-      else if (stream.match(/^\s*=/, false)) { style = 'propertyName'; state.expectValue = true; }
-      else if (state.lineStart && (COMPONENT_WORDS.has(word) || word === 'dynamic') && COMPONENT_LINE.test(stream.string)) { style = 'keyword'; }
-      else if (!state.lineStart && ((COMPONENT_WORDS.has(word) && /^\s*(?:component|embedded|module)\s/.test(stream.string)) || (PROPERTY_MODIFIERS.has(word) && PROPERTY_LINE.test(stream.string)))) style = 'keyword';   // version, current, deprecated after the name
-      else if (state.lineStart) {
-        if (!state.blockDepth && blockHeader.exec(stream.string)?.[1] === word) { style = 'typeName'; state.header = true; state.expectName = true; }
-        else if (keywordSet.has(word)) { style = 'keyword'; if (word === 'from') state.connectionStage = 'source'; }
-        else if (state.inBlock) style = 'propertyName';
-      } else if (state.connectionStage === 'source') { style = 'variableName'; state.connectionStage = 'source-dot'; }
-      else if (state.connectionStage === 'port') { style = 'propertyName'; state.connectionStage = 'arrow'; }
-      else if (state.connectionStage === 'input') { style = 'labelName'; state.connectionStage = ''; }
-      else if (state.expectName) { style = 'variableName'; state.expectName = false; }
-      else if (state.header && keywordSet.has(word)) style = 'keyword';
-      else if (state.inBlock && !state.lineHasToken) style = 'propertyName';
-      else if (keywordSet.has(word)) style = 'keyword';
-      if (state.inBlock && style === 'propertyName' && !state.patternLine && /^\s*(?:bake\s|\(|[A-Za-z_][\w-]*\s*\(|[A-Za-z_][\w-]*\.[A-Za-z_]|\|>)/.test(stream.string.slice(stream.pos))) { state.exprLine = true; state.prev = 'op'; }
-      if (state.inBlock && ['kick', 'snare', 'hat'].includes(word)) state.patternLine = true;
-      if (state.inBlock && stream.match(/^=/, false)) state.expectValue = true;
-      state.lineStart = false; state.lineHasToken = true;
-      return style;
-    }
-    stream.next(); state.lineStart = false; state.lineHasToken = true;
-    return null;
+    if (stream.sol()) { state.pieces = tokenizeLine(stream.string, state.line); state.next = 0; }
+    const piece = state.pieces[state.next];
+    if (!piece || piece[0] > stream.pos) { stream.pos = piece ? piece[0] : stream.string.length; return null; }
+    state.next++;
+    stream.pos = piece[0] + piece[1];
+    return KINDS[piece[2]].tag;
   },
 });
 
-const ampleColors = syntaxHighlighting(HighlightStyle.define([
-  { tag: ampleWordTag, class: 'cm-ample-word' },
-  { tag: tags.keyword, color: 'var(--data)' },
-  { tag: tags.typeName, color: 'var(--audio)', fontWeight: '700' },
-  { tag: tags.variableName, color: 'var(--studio)' },
-  { tag: tags.propertyName, color: 'var(--audio)', fontWeight: '600' },
-  { tag: tags.labelName, color: 'var(--midi)', fontWeight: '700' },
-  { tag: tags.string, color: 'var(--midi)' },
-  { tag: tags.number, color: 'var(--studio)' },
-  { tag: tags.comment, color: 'var(--dim)', fontStyle: 'italic' },
-  { tag: tags.meta, color: 'var(--dim)' },
-  { tag: tags.annotation, color: 'var(--data)', fontWeight: '700' },
-  { tag: tags.operator, color: 'var(--acc)' },
-  { tag: tags.punctuation, color: 'var(--dim)' },
-  { tag: tags.atom, color: 'var(--warn)' },
-  { tag: tags.bool, color: 'var(--warn)' },
-  { tag: tags.definitionKeyword, color: 'var(--data)', fontWeight: '700' },
-  { tag: tags.controlKeyword, color: 'color-mix(in srgb,var(--data) 35%,#f0607f)', fontWeight: '700' },
-  { tag: tags.operatorKeyword, color: 'var(--acc)' },
-  { tag: tags.function(tags.variableName), color: 'color-mix(in srgb,var(--midi) 60%,var(--acc))' },
-  { tag: tags.standard(tags.function(tags.variableName)), color: 'color-mix(in srgb,var(--studio) 70%,var(--audio))' },
-  { tag: tags.definition(tags.function(tags.variableName)), color: 'color-mix(in srgb,var(--midi) 60%,var(--acc))', fontWeight: '700' },
-  { tag: tags.definition(tags.variableName), color: 'var(--studio)', fontStyle: 'italic' },
-  { tag: tags.unit, color: 'color-mix(in srgb,var(--studio) 55%,var(--dim))' },
-]));
+const ampleColors = syntaxHighlighting(HighlightStyle.define(Object.values(KINDS).map(({ tag, ...look }) => (tag === 'ample-word'
+  ? { tag: tagOf(tag), class: 'cm-ample-word' }   // it shimmers: web/styles/extra.css
+  : { tag: tagOf(tag), ...look }))));
 
 // The marks of the page (underlines of diagnostics and so on) are decorations of the editor: { from, to, cls } in offsets of the text. A layer of its own that is moved along with a script lagged behind the text while scrolling a phone.
 const setMarks = StateEffect.define();

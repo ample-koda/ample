@@ -1,4 +1,5 @@
 using Ample.Audio.Streaming;
+using Ample.Testing;
 
 namespace Ample.Audio.Tests;
 
@@ -56,9 +57,7 @@ public sealed class NormalizeLaterTests
         int[] buffer = new int[512 * 2];
         stream.Process(buffer, 512);
         stream.Retarget(3);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) stream.Process(buffer, 512);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Null(AudioThreadBytes.Steady(200, _ => stream.Process(buffer, 512)));
     }
 
     [Fact]

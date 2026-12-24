@@ -88,6 +88,44 @@ public sealed class RemixPermanentSharesTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
     }
 
+    /// <summary>Security findings 52 and 180: the reverse proxy runs on this machine too, so what it passes on looked like a request of the owner.</summary>
+    [Theory]
+    [InlineData("X-Forwarded-For", "203.0.113.7")]
+    [InlineData("X-Forwarded-For", "127.0.0.1")]
+    [InlineData("X-Forwarded-Proto", "https")]
+    [InlineData("x-real-ip", "203.0.113.7")]
+    [InlineData("Forwarded", "for=203.0.113.7")]
+    public async Task The_right_key_through_a_proxy_is_a_404_in_every_spelling_of_the_route(string header, string value)
+    {
+        Environment.SetEnvironmentVariable("AMPLE_REMIX_ADMIN_KEY", Key);
+        foreach (string path in new[] { "/api/remix/admin/shares", "/api/remix/Admin/shares", "/API/REMIX/ADMIN/SHARES", "/api/remix/admin/shares/" })
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, path) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+            request.Headers.Add("X-Ample-Admin", Key);
+            request.Headers.Add(header, value);
+            using HttpResponseMessage answer = await http.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NotFound, answer.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task After_ten_wrong_keys_in_a_minute_no_key_is_right_until_the_minute_is_over()
+    {
+        DateTime now = new(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc);
+        LiteAdmin admin = new(() => now);
+        int right = 0;
+        Task[] tries = [.. Enumerable.Range(0, 200).Select(i => Task.Run(() => { if (admin.KeyIsRight("guess-" + i, Key)) Interlocked.Increment(ref right); }))];
+        await Task.WhenAll(tries);
+        Assert.Equal(0, right);
+        Assert.False(admin.KeyIsRight(Key, Key));
+        now = now.AddSeconds(59);
+        Assert.False(admin.KeyIsRight(Key, Key));
+        now = now.AddSeconds(2);
+        Assert.True(admin.KeyIsRight(Key, Key));
+        for (int i = 0; i < LiteAdmin.WrongKeysPerMinute - 1; i++) Assert.False(admin.KeyIsRight("x", Key));
+        Assert.True(admin.KeyIsRight(Key, Key));   // nine mistakes do not lock the owner out, and a right key is never counted
+    }
+
     [Fact]
     public async Task The_right_key_from_loopback_makes_a_permanent_share_and_a_second_post_replaces_it()
     {

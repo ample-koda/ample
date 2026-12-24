@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Ample.Setup
@@ -11,7 +12,7 @@ namespace Ample.Setup
     /// <summary>A fix the wizard can run: a pack that ample fetches itself, or a package installed with winget.</summary>
     internal sealed class Fix
     {
-        internal string Kind;      // "pack" (download), "pack-remove" (take an installed sound pack away) or "winget"
+        internal string Kind;      // "pack" (download), "pack-remove" (take an installed sound pack away), "winget", "vlc-path", "vlc-system" or "vlc-system-remove"
         internal string Id;        // the pack name or the winget package id
         internal string Title;
         internal string Scope;     // winget: "user" or "machine"
@@ -56,6 +57,17 @@ namespace Ample.Setup
                 if (fix.Kind == "pack") return RunPack(fix, ample, home, report, cancel);
                 if (fix.Kind == "pack-remove") return RunPackRemove(fix, ample, home);
                 if (fix.Kind == "winget") return RunWinget(fix, report);
+                string wizardFolder = AppDomain.CurrentDomain.BaseDirectory;
+                if (fix.Kind == "vlc-path")
+                {
+                    string root = VlcPlugin.PluginRoot(wizardFolder);
+                    if (root == null) return "The VLC plugin is not part of this AMPLE installation.";
+                    VlcPlugin.Repair(root);
+                    return null;
+                }
+
+                if (fix.Kind == "vlc-system") return VlcPlugin.InstallSystem(fix.Id.Substring(4), wizardFolder, report);
+                if (fix.Kind == "vlc-system-remove") return VlcPlugin.RemoveSystem(fix.Id.Substring(4), report);
                 return "Unknown kind of fix: " + fix.Kind;
             }
             catch (Win32Exception ex) when (fix.Kind == "winget") { return "winget was not found (it comes with the App Installer of Windows 10 and 11): " + ex.Message; }
@@ -105,11 +117,26 @@ namespace Ample.Setup
             }
         }
 
+        // with administrator rights: only the winget of Windows, by its full path (security finding 179); PATH leads to a folder of the person
+        private static string ElevatedWinget()
+        {
+            string processor = Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") ?? Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "AMD64";
+            processor = processor.ToUpperInvariant() == "ARM64" ? "arm64" : processor.ToUpperInvariant() == "X86" ? "x86" : "x64";
+            string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+            string found = Directory.Exists(apps) ? FixPolicy.SystemWinget(apps, processor) : null;
+            string problem = found == null ? null : TrustedPlace.Problem(found, false);
+            if (problem != null) throw new UnauthorizedAccessException("The winget of Windows was not started: " + problem + ".");
+            return found;
+        }
+
         private static string RunWinget(Fix fix, Action<int, string> report)
         {
             string scope = string.IsNullOrEmpty(fix.Scope) ? "user" : fix.Scope;
-            ProcessStartInfo start = new ProcessStartInfo("winget", "install --id " + fix.Id + " --exact --scope " + scope + " --silent --disable-interactivity --accept-package-agreements --accept-source-agreements")
+            string winget = ProcessRunner.IsElevated() ? ElevatedWinget() : ProcessRunner.OnPath("winget.exe");
+            if (winget == null) return "The winget of Windows was not found. Install the .NET 9 Desktop Runtime from dotnet.microsoft.com, or choose the runtime bundle.";
+            ProcessStartInfo start = new ProcessStartInfo(winget, FixPolicy.WingetArguments(fix.Id, scope))
             {
+                WorkingDirectory = Environment.SystemDirectory,
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
             };
             string last = null;
@@ -138,77 +165,59 @@ namespace Ample.Setup
         }
 
         /// <summary>
-        /// Runs one fix in an elevated copy of this program (the Windows UAC prompt appears here) and follows its progress file.
+        /// Runs one fix in an elevated copy of this program (the Windows UAC prompt appears here) and shows the progress it tells through a pipe.
         /// Returns null when it worked, else the reason (also when the person did not give permission).
         /// </summary>
-        internal static string RunElevated(Fix fix, string ample, string home, Action<int, string> report)
+        internal static string RunElevated(Fix fix, Action<int, string> report)
         {
-            string file = Path.Combine(Path.GetTempPath(), "ample-setup-" + Guid.NewGuid().ToString("N") + ".progress");
-            File.WriteAllText(file, string.Empty);
-            ProcessStartInfo start = new ProcessStartInfo(Application.ExecutablePath, "--run-fix \"" + fix.Key + "\" --progress-file \"" + file + "\" --ample \"" + ample + "\" --home \"" + home + "\"")
+            string pipe = ProgressPipe.NewName(), error = null;
+            using (CancellationTokenSource stop = new CancellationTokenSource())
             {
-                // security-ok: the elevated copy of this wizard itself; FixPolicy checks every argument it accepts
-                UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
-            };
-            Process process;
-            try { process = Process.Start(start); }
-            catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelledByUser) { return "Administrator permission was not given, so this step was skipped."; }
-            using (process)
-            {
-                long position = 0;
-                string error = null;
-                while (true)
+                Task listening = ProgressPipe.Listen(pipe, line =>
                 {
-                    bool done = process.WaitForExit(400);
-                    using (FileStream stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    if (line.StartsWith("error ", StringComparison.Ordinal)) { error = line.Substring(6); return; }
+                    if (!line.StartsWith("progress ", StringComparison.Ordinal)) return;
+                    string rest = line.Substring(9);
+                    int space = rest.IndexOf(' ');
+                    int percent;
+                    if (space > 0 && int.TryParse(rest.Substring(0, space), out percent)) report(Math.Max(-1, Math.Min(100, percent)), rest.Substring(space + 1));
+                }, stop.Token);
+                try
+                {
+                    ProcessStartInfo start = new ProcessStartInfo(Application.ExecutablePath, "--run-fix \"" + fix.Key + "\" --progress-pipe " + pipe)
                     {
-                        stream.Seek(position, SeekOrigin.Begin);
-                        using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
-                        {
-                            string line;
-                            while ((line = reader.ReadLine()) != null)
-                            {
-                                if (line.StartsWith("error ", StringComparison.Ordinal)) error = line.Substring(6);
-                                else if (line.StartsWith("progress ", StringComparison.Ordinal))
-                                {
-                                    string rest = line.Substring(9);
-                                    int space = rest.IndexOf(' ');
-                                    int percent;
-                                    if (space > 0 && int.TryParse(rest.Substring(0, space), out percent)) report(percent, rest.Substring(space + 1));
-                                }
-                            }
-
-                            position = stream.Position;
-                        }
+                        // security-ok: the elevated copy of this wizard itself; FixPolicy checks every argument it accepts
+                        UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
+                    };
+                    using (Process process = Process.Start(start))
+                    {
+                        process.WaitForExit();
+                        listening.Wait(2000);   // the last lines are still in the pipe
+                        return process.ExitCode == 0 ? null : (error ?? "The step did not finish (exit code " + process.ExitCode + ").");
                     }
-
-                    if (done) break;
                 }
-
-                try { File.Delete(file); } catch (IOException) { /* a leftover temporary file is harmless */ }
-                return process.ExitCode == 0 ? null : (error ?? "The step did not finish (exit code " + process.ExitCode + ").");
+                catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelledByUser) { return "Administrator permission was not given, so this step was skipped."; }
+                finally
+                {
+                    stop.Cancel();
+                    listening.Wait(2000);
+                }
             }
         }
 
-        /// <summary>The elevated copy: runs one fix and writes its progress to the file the parent follows.</summary>
-        internal static int RunChild(string key, string progressFile, string ample, string home)
+        /// <summary>The elevated copy: runs one fix and tells its progress to the wizard that started it.</summary>
+        internal static int RunChild(string key, string pipe)
         {
-            // this copy runs with administrator rights: it takes only the shapes the wizard makes (see FixPolicy), never the program or the files named on the command line
+            // this copy runs with administrator rights: it takes only the shapes the wizard makes (see FixPolicy), never a program or a file named on the command line
             Fix fix = Fix.FromKey(key);
-            string trustedAmple = FixPolicy.TrustedAmple(AppDomain.CurrentDomain.BaseDirectory);
-            if (FixPolicy.CheckFix(fix.Kind, fix.Id, fix.Scope) != null || trustedAmple == null || !FixPolicy.IsPlainHome(home)
-                || !FixPolicy.IsOwnProgressFile(progressFile, Path.GetTempPath())) return 3;
-            ample = trustedAmple;
-            Action<int, string> write = (percent, text) =>
+            if (FixPolicy.CheckElevated(fix.Kind, fix.Id, fix.Scope) != null || !ProgressPipe.IsName(pipe)) return 3;
+            using (ProgressPipe.Writer writer = new ProgressPipe.Writer(pipe))
             {
-                try { File.AppendAllText(progressFile, "progress " + percent + " " + text.Replace('\r', ' ').Replace('\n', ' ') + "\n", Encoding.UTF8); }
-                catch (IOException) { /* the parent reads again next time */ }
-            };
-            string problem = Run(fix, ample, home, write);
-            if (problem == null) return 0;
-            try { File.AppendAllText(progressFile, "error " + problem.Replace('\r', ' ').Replace('\n', ' ') + "\n", Encoding.UTF8); } catch (IOException) { /* nothing more to do */ }
-            Thread.Sleep(100);
-            return 1;
+                string problem = Run(fix, null, null, (percent, text) => writer.Line("progress " + percent + " " + text));   // no ample.exe: nothing that CheckElevated lets through starts it
+                if (problem == null) return 0;
+                writer.Line("error " + problem);
+                return 1;
+            }
         }
     }
 }

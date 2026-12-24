@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -22,15 +23,26 @@ public sealed partial class PlaylistView
     /// <summary>Gets or sets what reads the file a sequencer names (the caller resolves it inside the project); null shows no channels.</summary>
     public Func<string, string?>? ReadSequence { get; set; }
 
+    /// <summary>Gets or sets what gives the patterns and notes of a tracker block; it answers at once, with null while they are worked out (<see cref="TrackerRead"/> follows).</summary>
+    public Func<string, Ample.Engine.Tracker.TrackerArrangement?>? ReadTracker { get; set; }
+
+    /// <summary>The patterns of a tracker block are there now: the rows are made again.</summary>
+    public void TrackerRead()
+    {
+        if (pendingDoc is null) return;
+        BuildRows();
+        InvalidateVisual();
+    }
+
     /// <summary>Raised to change the sequence a sequencer keeps in the song: the block, and the change of its sequence text (null: no change).</summary>
-    public event Action<string, Func<string, string?>>? SequenceEdited;
+    public event Action<string, Func<string, SongEditContext, SongEditResult>>? SequenceEdited;
 
     private IEnumerable<Row> DetailRowsOf(PlaylistLine line)
     {
         if (pendingDoc is not { } doc) yield break;
         foreach (string block in line.Blocks)
         {
-            foreach (PlaylistDetail detail in PlaylistDetailRows.For(doc, block, ReadSequence))
+            foreach (PlaylistDetail detail in PlaylistDetailRows.For(doc, block, ReadSequence, ReadTracker, effectSpec))
             {
                 double height = detail.Kind == PlaylistDetailKind.Curve ? CurveHeight : SubHeight;
                 yield return new Row(RowKind.Detail, height, line, block, detail.Label) { Detail = detail };
@@ -41,7 +53,7 @@ public sealed partial class PlaylistView
     private static double CurveY(double top, double height, AutoRange range, double value) =>
         top + height - 4 - (AutomationModel.PartOfValue(range, value) * (height - 8));
 
-    private static int CurveValue(double top, double height, AutoRange range, double y) =>
+    private static double CurveValue(double top, double height, AutoRange range, double y) =>
         AutomationModel.ValueOfPart(range, (top + height - 4 - y) / Math.Max(1, height - 8));
 
     // what the row shows now: the draft of a drag, else what the song says
@@ -53,6 +65,12 @@ public sealed partial class PlaylistView
     {
         if (d.Kind == PlaylistDetailKind.Channel) return detailDrag is { } g && g.Detail == d && g.Clips is { } c ? c : d.Clips;
         int shown = (int)Math.Ceiling(BarAt(ActualWidth)) + 1;
+        if (d.Again is { } clips)
+        {
+            // the song of patterns begins again in every clip
+            return [.. clips.SelectMany(c => PlaylistDetailRows.Pieces(SectionsOf(d), d.Start + c.Offset, Math.Min(shown, d.Start + c.Offset + c.Bars - 1)))];
+        }
+
         return PlaylistDetailRows.Pieces(SectionsOf(d), d.Start, Math.Min(shown, d.Start + Math.Max(1, layout.SongBars) - 1));
     }
 
@@ -63,11 +81,11 @@ public sealed partial class PlaylistView
         if (d.Kind == PlaylistDetailKind.Curve && d.Range is { } range)
         {
             IReadOnlyList<AutoPoint> points = PointsOf(d);
-            Point At(AutoPoint p) => new(BarX(p.Bar - 1), CurveY(top, row.Height, range, p.Value));
+            Point At(AutoPoint p) => new(BarX(p.Bar + d.Start - 2 + d.Late), CurveY(top, row.Height, range, p.Value));   // where it is heard
             Point previous = new(HeaderWidth, At(points[0]).Y);
             foreach ((double bar, double value) in AutomationModel.DrawnPath(points))   // a segment shape is drawn as the engine plays it
             {
-                Point next = new(BarX(bar - 1), CurveY(top, row.Height, range, value));
+                Point next = new(BarX(bar + d.Start - 2 + d.Late), CurveY(top, row.Height, range, value));
                 dc.DrawLine(SendPen, previous, next);
                 previous = next;
             }
@@ -78,15 +96,51 @@ public sealed partial class PlaylistView
             return;
         }
 
+        if (d.Kind is PlaylistDetailKind.Patterns or PlaylistDetailKind.Notes)
+        {
+            DrawTracker(dc, row, d, top, w, dpi);
+            return;
+        }
+
         foreach (PlaylistPiece piece in PiecesOf(d))
         {
-            Rect box = new(BarX(piece.At - 1) + 1, top + 3, Math.Max(2, (piece.Bars * barWidth) - 2), row.Height - 6);
+            Rect box = new(BarX(piece.At - 1) + 1, top + 3, Math.Max(2, BarX(piece.At - 1 + piece.Bars) - BarX(piece.At - 1) - 2), row.Height - 6);
             if (box.Right < HeaderWidth || box.Left > w) continue;
             (Brush fill, _) = ClipColours(types.GetValueOrDefault(d.Block) ?? string.Empty);
             bool marked = IsChosen(row) && (d.Kind == PlaylistDetailKind.Drums ? piece.Index == chosenItem : d.Clips.ElementAtOrDefault(chosenItem) == piece);
             dc.DrawRoundedRectangle(fill, marked ? SendPen : null, box, 3, 3);
             double left = Math.Max(box.Left, HeaderWidth) + 4, room = box.Right - 4 - left;
             if (room >= 16) dc.DrawText(Text(piece.Name, SmallFace, 10, TextBrush, dpi, room), new Point(left, box.Top + 1));
+        }
+    }
+
+    // the borders of the patterns stand on the frames where they begin, which need not be a bar line
+    private void DrawTracker(DrawingContext dc, Row row, PlaylistDetail d, double top, double w, double dpi)
+    {
+        (Brush fill, _) = ClipColours("tracker");
+        if (d.Kind == PlaylistDetailKind.Notes)
+        {
+            if (d.Notes.Count == 0) return;
+            int low = d.Notes.Min(n => n.Pitch), high = d.Notes.Max(n => n.Pitch);
+            foreach (Ample.Engine.Tracker.TrackerSpanNote note in d.Notes)
+            {
+                double left = BarX(note.At), right = Math.Max(left + 1.5, BarX(note.At + note.Bars));
+                if (right < HeaderWidth || left > w) continue;
+                double part = high == low ? 0.5 : (note.Pitch - low) / (double)(high - low);
+                dc.DrawRectangle(fill, null, new Rect(Math.Max(left, HeaderWidth), top + row.Height - 6 - (part * (row.Height - 10)), right - Math.Max(left, HeaderWidth), 2.5));
+            }
+
+            return;
+        }
+
+        foreach (Ample.Engine.Tracker.TrackerSpan span in d.Spans)
+        {
+            double from = BarX(span.At), to = BarX(span.At + span.Bars);
+            if (to < HeaderWidth || from > w) continue;
+            Rect box = new(from + 0.5, top + 3, Math.Max(1, to - from - 1), row.Height - 6);
+            dc.DrawRoundedRectangle(fill, null, box, 2, 2);
+            double left = Math.Max(box.Left, HeaderWidth) + 4, room = box.Right - 4 - left;
+            if (room >= 16) dc.DrawText(Text(span.Name, SmallFace, 10, TextBrush, dpi, room), new Point(left, box.Top + 1));
         }
     }
 
@@ -111,7 +165,7 @@ public sealed partial class PlaylistView
             return true;
         }
 
-        if (at.X < HeaderWidth || d.Kind == PlaylistDetailKind.Channel)
+        if (at.X < HeaderWidth || d.Kind is PlaylistDetailKind.Channel or PlaylistDetailKind.Patterns or PlaylistDetailKind.Notes)
         {
             if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2) BlockOpened?.Invoke(d.Block);
             return true;
@@ -135,7 +189,7 @@ public sealed partial class PlaylistView
         int hit = -1;
         for (int i = 0; i < d.Points.Count && hit < 0; i++)
         {
-            Point p = new(BarX(d.Points[i].Bar - 1), CurveY(top, row.Height, range, d.Points[i].Value));
+            Point p = new(BarX(d.Points[i].Bar + d.Start - 2 + d.Late), CurveY(top, row.Height, range, d.Points[i].Value));
             if ((p - at).Length <= PointReach) hit = i;
         }
 
@@ -143,7 +197,7 @@ public sealed partial class PlaylistView
         {
             detailDrag = null;
             if (hit >= 0 && d.Points.Count > 1) WritePoints(d, d.Points.Where((_, i) => i != hit));
-            else if (hit < 0) WritePoints(d, d.Points.Append(new AutoPoint(Snap(at.X), CurveValue(top, row.Height, range, at.Y))));
+            else if (hit < 0) WritePoints(d, d.Points.Append(new AutoPoint(Snap(at.X, d), CurveValue(top, row.Height, range, at.Y))));
             return;
         }
 
@@ -152,8 +206,8 @@ public sealed partial class PlaylistView
         CaptureMouse();
     }
 
-    // a point lands on a quarter of a bar
-    private double Snap(double x) => 1 + Math.Max(0, Math.Round(BarAt(x) * 4) / 4);
+    // a point lands on a quarter of a bar, counted from the start of the block
+    private double Snap(double x, PlaylistDetail d) => 1 + Math.Max(0, (Math.Round((BarAt(x) - d.Late) * 4) / 4) - (d.Start - 1));
 
     private void WritePoints(PlaylistDetail d, IEnumerable<AutoPoint> points) => DetailChanged?.Invoke(d.Block, d.Parameter, AutomationModel.Format(points));
 
@@ -223,7 +277,7 @@ public sealed partial class PlaylistView
         CaptureMouse();
     }
 
-    private void EditSequence(PlaylistDetail d, Func<string, string?> change) => SequenceEdited?.Invoke(d.Block, change);
+    private void EditSequence(PlaylistDetail d, Func<string, SongEditContext, SongEditResult> edit) => SequenceEdited?.Invoke(d.Block, edit);
 
     private void ChannelMenu(PlaylistDetail d, int local, int bar)
     {
@@ -237,10 +291,10 @@ public sealed partial class PlaylistView
             PlaylistPiece piece = d.Clips[local];
             foreach (string name in d.Patterns)
             {
-                items.Add(Item("Play " + name + " here", string.Empty, name != piece.Name, () => EditSequence(d, t => SequenceClipEdits.SetPattern(t, piece.Index, name))));
+                items.Add(Item("Play " + name + " here", string.Empty, name != piece.Name, () => EditSequence(d, (t, c) => EmbeddedSequence.SetClip(t, c.Parse, d.Block, piece.Index, pattern: name))));
             }
 
-            items.Add(Item("Delete this clip", string.Empty, true, () => EditSequence(d, t => SequenceClipEdits.Remove(t, piece.Index))));
+            items.Add(Item("Delete this clip", string.Empty, true, () => EditSequence(d, (t, c) => EmbeddedSequence.RemoveClip(t, c.Parse, d.Block, piece.Index))));
         }
         else
         {
@@ -249,7 +303,8 @@ public sealed partial class PlaylistView
             {
                 int bars = d.PatternBars.GetValueOrDefault(name, 1);
                 string where = Math.Max(d.Start, bar).ToString(CultureInfo.InvariantCulture);
-                items.Add(Item("Add a clip of " + name + " at bar " + where, string.Empty, true, () => EditSequence(d, t => SequenceClipEdits.Add(t, name, d.Track, inside, bars))));
+                items.Add(Item("Add a clip of " + name + " at bar " + where, string.Empty, true, () =>
+                    EditSequence(d, (t, c) => EmbeddedSequence.AddClip(t, c.Parse, d.Block, name, d.Track, inside, bars))));
             }
         }
 
@@ -265,8 +320,10 @@ public sealed partial class PlaylistView
         {
             if (Math.Abs(at.X - g.Press.X) < 4 && !g.Moved) return true;
             PlaylistPiece piece = d.Clips[g.Index];
-            int delta = (int)Math.Round((at.X - g.Press.X) / barWidth);
-            PlaylistPiece next = g.Edge ? piece with { Bars = Math.Max(1, piece.Bars + delta) } : piece with { At = Math.Max(d.Start, piece.At + delta) };
+            int delta = (int)Math.Round(BarAt(at.X) - BarAt(g.Press.X));
+            PlaylistPiece next = g.Edge
+                ? piece with { Bars = Math.Clamp(piece.Bars + delta, 1, SequenceEdits.MaxBar) }
+                : piece with { At = Math.Clamp(piece.At + delta, d.Start, d.Start + SequenceEdits.MaxBar - 1) };
             detailDrag = g with { Clips = [.. d.Clips.Select((c, i) => i == g.Index ? next : c)], Moved = true };
             InvalidateVisual();
             return true;
@@ -274,7 +331,7 @@ public sealed partial class PlaylistView
 
         if (d.Kind == PlaylistDetailKind.Curve && d.Range is { } range)
         {
-            AutoPoint moved = new(Snap(at.X), CurveValue(g.Top, g.Height, range, at.Y));
+            AutoPoint moved = new(Snap(at.X, d), CurveValue(g.Top, g.Height, range, at.Y));
             detailDrag = g with { Points = AutomationModel.Move(d.Points, g.Index, moved), Moved = true };
         }
         else
@@ -284,7 +341,7 @@ public sealed partial class PlaylistView
             IReadOnlyList<PatternSection> next;
             if (g.Edge)
             {
-                next = DrumPatternSet.SetBars(d.Sections, g.Index, section.Bars + (int)Math.Round((at.X - g.Press.X) / barWidth));
+                next = DrumPatternSet.SetBars(d.Sections, g.Index, section.Bars + (int)Math.Round(BarAt(at.X) - BarAt(g.Press.X)));
             }
             else
             {
@@ -311,7 +368,8 @@ public sealed partial class PlaylistView
         if (g.Clips is { } clips && clips[g.Index] != g.Detail.Clips[g.Index])
         {
             PlaylistPiece moved = clips[g.Index];
-            EditSequence(g.Detail, t => SequenceClipEdits.Move(t, moved.Index, moved.At - g.Detail.Start + 1, moved.Bars));
+            int? at = g.Edge ? null : moved.At - g.Detail.Start + 1, bars = g.Edge ? moved.Bars : null;
+            EditSequence(g.Detail, (t, c) => EmbeddedSequence.SetClip(t, c.Parse, g.Detail.Block, moved.Index, at, bars));
         }
         return true;
     }

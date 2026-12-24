@@ -42,7 +42,7 @@ public sealed class SegmentEditUiTests
 
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
 
-    [UiFact]
+    [UiFact(plays: true)]
     public void An_edit_while_a_segment_mode_plays_is_heard_from_the_place_that_plays()
     {
         using StudioApp first = StudioApp.Start();   // kept until the end: disposing it removes the scratch folder

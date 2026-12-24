@@ -78,7 +78,8 @@ public sealed partial class FuseChainHost
                 Trace?.Invoke("start: options");
                 if (mine != version || !pulse) return;
                 FusePlan.LongConvolution = LongConvolutionFor(options);
-                if (options.Mode != Ample.Language.PulseMode.Jam)
+                bool mapped = PulseSession.IsMapped(parsed);
+                if (options.Mode != Ample.Language.PulseMode.Jam || mapped)
                 {
                     // takes float: the planner plays the take of a float block and the master reads its float input, so the segment modes play a float song too
                     if (mine != version || !pulse) return;
@@ -91,7 +92,9 @@ public sealed partial class FuseChainHost
                     {
                         long asked = version;
                         if (SampleGate?.Invoke() == false || asked != version) return;
-                        await StartSegmentsAsync(studio, song, master, options);
+                        // the live tree works in bars of one length: a song whose tempo or meter changes later plays what the build makes of it, in every mode
+                        if (mapped) Log("info", PulseSession.MappedLine, null);
+                        await StartSegmentsAsync(studio, song, master, mapped && options.Mode == Ample.Language.PulseMode.Jam ? options with { Mode = Ample.Language.PulseMode.Exact } : options);
                         return;
                     }
                 }
@@ -113,11 +116,12 @@ public sealed partial class FuseChainHost
         System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         StatusChanged?.Invoke("Pulse: opening " + Path.GetFileName(song.Path) + "…");
         if (options.Mode == Ample.Language.PulseMode.Exact) BeginExactWait(song, master, jump: false, from: null);
+        string opened = song.Text;
         PulseSession made;
         try
         {
             made = await studio.OpenPulseAsync(
-                song.Text, options, line => ui.BeginInvoke(() => Log("info", line, null, "pulse", line)), opening.Token);
+                opened, options, line => ui.BeginInvoke(() => Log("info", line, null, "pulse", line)), opening.Token, LiveRacksOf(song.Path));
         }
         catch (OperationCanceledException)
         {
@@ -164,8 +168,11 @@ public sealed partial class FuseChainHost
         segmentOutput = sound;
         segmentHandOver = null;
         segmentSong = song;
+        segmentText = opened;
         FollowSegmentEdits(studio, song, options);   // fix 4 of the live knobs: an edit is heard while it plays, from the place that is heard
+        if (song.Text != opened) SegmentTextChanged();   // an edit that came while it opened
         WatchStarts(made.SampleRate);
+        if (TakePendingStart() is { } start) sound.Seek((long)(start * made.SampleRate));   // the start place of the song
         StatusChanged?.Invoke($"Pulse ({options.Mode.ToString().ToLowerInvariant()}): playing {Path.GetFileName(song.Path)}.");
     }
 

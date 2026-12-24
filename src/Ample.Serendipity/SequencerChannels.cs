@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.IO;
-using Ample.Audio.Engine;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -8,13 +8,11 @@ namespace Ample.Serendipity;
 /// <param name="Key">The key in the file (sample, program, vol…).</param>
 /// <param name="Label">The label of the field.</param>
 /// <param name="Fallback">The value shown when the channel does not set it.</param>
-/// <param name="Min">The lowest number, or null for a text.</param>
-/// <param name="Max">The highest number.</param>
 /// <param name="Options">The choices, or null.</param>
-public sealed record ChannelSetting(string Key, string Label, string Fallback, int? Min = null, int? Max = null, IReadOnlyList<string>? Options = null);
+public sealed record ChannelSetting(string Key, string Label, string Fallback, IReadOnlyList<string>? Options = null);
 
 /// <summary>
-/// The settings of a sequencer channel by its type (plan/native-studio-gaps.md I1, the details row of the web's rack in <c>web/app/sequencer.js</c>): the sample of a drum,
+/// The settings of a sequencer channel by its type (plan/native-studio-gaps.md I1, twin of <c>web/lib/seq-channel-model.mjs</c>): the sample of a drum,
 /// the file and bars of a loop, the set, voicing and stagger of a guitar, the soundfont, program and bank of a General MIDI channel, the tone, set and shift of a notes
 /// channel, and the level and pan of every channel; and what a channel plays when it is heard on its own (audition).
 /// </summary>
@@ -27,30 +25,32 @@ public static class SequencerChannels
         List<ChannelSetting> list = type switch
         {
             "drum" => [new("sample", "Sample (a WAV of the project)", string.Empty)],
-            "loop" => [new("file", "File (a WAV of the project)", string.Empty), new("bars", "Bars of the loop", "1", 1, 64)],
+            "loop" => [new("file", "File (a WAV of the project)", string.Empty), new("bars", "Bars of the loop", "1")],
             "guitar" => [
                 new("set", "Set (a folder of guitar notes)", string.Empty),
                 new("voicing", "Voicing", "open", Options: ["open", "triad", "power"]),
-                new("stagger", "Stagger in ms", "22", 0, 80),
+                new("stagger", "Stagger in ms", "22"),
                 new("tuning", "Tuning of the set", "ample-legacy-v0.2.2", Options: ["ample-legacy-v0.2.2", "exact"])],
             "gm" => [
                 new("file", "SoundFont (.sf2; empty: the General MIDI pack)", string.Empty),
-                new("program", "Program (0 to 127 or a name)", "0", 0, 127),
-                new("bank", "Bank", "0", 0, 127)],
+                new("program", "Program (0 to 127 or a name)", "0"),
+                new("bank", "Bank", "0")],
             "notes" or "bass" or "piano" => [
                 new("wave", "Tone", type == "bass" ? "saw" : type == "piano" ? "triangle" : "square", Options: ["square", "triangle", "saw"]),
                 new("set", "Set (a folder of notes; empty: the tone)", string.Empty),
-                new("shift", "Shift in semitones", type == "bass" ? "-12" : "0", -48, 48),
+                new("shift", "Shift in semitones", type == "bass" ? "-12" : "0"),
                 new("tuning", "Tuning of the set", "ample-legacy-v0.2.2", Options: ["ample-legacy-v0.2.2", "exact"])],
             _ => [],
         };
-        list.Add(new ChannelSetting("vol", "Level in dB", "0", -60, 12));
-        list.Add(new ChannelSetting("pan", "Pan (-32 left, 32 right)", "0", -32, 32));
+        if (type != "loop") list.Add(new ChannelSetting("swing", "Swing in percent (empty: that of the block)", string.Empty));   // a loop is one sound: it has no steps to swing
+        list.Add(new ChannelSetting("vol", "Level in dB", "0"));
+        list.Add(new ChannelSetting("pan", "Pan (-32 left, 32 right)", "0"));
         return list;
     }
 
     /// <summary>
-    /// The changes a filled form makes: a number is kept inside its range (a program may be an instrument's name), a choice must be one of the choices, a text loses quotes
+    /// The changes a filled form makes: a number is taken as it was typed and refused outside its range (<see cref="SequenceEdits.RangeOf"/>; a program may be an instrument's
+    /// name), a choice must be one of the choices, a text loses quotes
     /// and line breaks (they would break the file); an empty field or the fallback takes the setting away. Only what differs from the channel is in the list.
     /// </summary>
     /// <param name="channel">The channel.</param>
@@ -74,11 +74,14 @@ public static class SequencerChannels
                 value = program.ToString(CultureInfo.InvariantCulture);
                 if (value == s.Fallback) value = null;
             }
-            else if (s.Min is int min && s.Max is int max)
+            else if (SequenceEdits.SettingProblem([(s.Key, text)]) is { } problem)
             {
-                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) || !double.IsFinite(n)) return ([], $"{s.Label}: {text} is not a number.");
-                value = ((int)Math.Clamp(Math.Round(n), min, max)).ToString(CultureInfo.InvariantCulture);
-                if (value == s.Fallback) value = null;
+                return ([], problem);
+            }
+            else if (SequenceEdits.RangeOf(s.Key) is not null)
+            {
+                bool isDefault = s.Fallback.Length > 0 && double.Parse(text, CultureInfo.InvariantCulture) == double.Parse(s.Fallback, CultureInfo.InvariantCulture);
+                value = isDefault ? null : text.TrimStart('+');
             }
             else if (s.Options is { } options)
             {
@@ -123,12 +126,12 @@ public static class SequencerChannels
     {
         string t = (text ?? string.Empty).Trim();
         if (int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return n is >= 0 and <= 127 ? n : null;
-        for (int i = 0; i < GmPrograms.Names.Count; i++)
-        {
-            if (string.Equals(GmPrograms.Names[i], t, StringComparison.OrdinalIgnoreCase)) return i;
-        }
-
-        return null;
+        int digits = t.TakeWhile(char.IsAsciiDigit).Count();
+        if (digits > 0 && t[digits..].TrimStart() is ['·' or ':' or '-', ..] && int.TryParse(t[..digits], NumberStyles.None, CultureInfo.InvariantCulture, out n) && n <= 127) return n;
+        if (t.Length == 0) return null;
+        int[] hits = [.. Enumerable.Range(0, GmPrograms.Names.Count).Where(i => GmPrograms.Names[i].Contains(t, StringComparison.OrdinalIgnoreCase))];
+        int exact = Array.FindIndex(hits, i => string.Equals(GmPrograms.Names[i], t, StringComparison.OrdinalIgnoreCase));
+        return exact >= 0 ? hits[exact] : hits.Length == 1 ? hits[0] : null;
     }
 
     /// <summary>The project file a channel plays when it is heard on its own (a drum's sample, a loop's file), or null when it plays notes.</summary>

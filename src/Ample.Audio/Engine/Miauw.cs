@@ -293,6 +293,9 @@ internal sealed class Miauw
         }
     }
 
+    /// <summary>Gets the clock of a song whose tempo changes, from the start of the block, or null.</summary>
+    internal Ample.Language.SongClock? Clock { get; init; }
+
     /// <summary>Writes the next frames into <paramref name="left"/> and <paramref name="right"/> from <paramref name="from"/> up to (not including) <paramref name="to"/>.</summary>
     internal void Render(double[] left, double[] right, int from, int to) => Render(left, right, from, to, 0);
 
@@ -312,6 +315,7 @@ internal sealed class Miauw
                 p[id] = curve[i];
             }
 
+            if (Clock is not null) vibratoHz = Clock.TempoAt(i) / 60.0 * VibratoCycles[(int)Math.Round(p["speed"])];   // the vibrato is a note value: it follows the tempo
             double sum = 0;
             for (int k = voices.Count - 1; k >= 0; k--)
             {
@@ -612,8 +616,7 @@ internal sealed class MiauwRenderer : IBlockRenderer
     /// <returns>The cat.</returns>
     internal static Miauw MakeCat(RenderRequest r, int length)
     {
-        double tempo = 60.0 * r.SampleRate * r.BeatsPerBar / r.SamplesPerBar;
-        Miauw cat = new(r.SampleRate, tempo, r.Seed & long.MaxValue);
+        Miauw cat = new(r.SampleRate, r.BaseTempo, r.Seed & long.MaxValue) { Clock = r.Span?.Clock };
         foreach (string id in Miauw.Parameters) cat.Set(id, Text(r, id));
         foreach (string id in CurveParameters)
         {

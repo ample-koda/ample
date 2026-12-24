@@ -1,4 +1,5 @@
 using System.Windows;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -44,6 +45,39 @@ public sealed partial class SongDocument
     /// <param name="preset">The name of the preset.</param>
     public void ApplySynthPreset(string block, string preset) =>
         ApplyEdit((doc, text) => SynthEditing.ApplyPreset(doc, text, block, preset), $"{block}: preset {preset}");
+
+    /// <summary>Opens the editor of an opl block.</summary>
+    /// <param name="block">The block.</param>
+    public void OpenOplEditor(string block) => OpenEditor("opl\n" + block, () => new OplWindow(this, block) { Owner = Window.GetWindow(this) });
+
+    /// <summary>Applies an edit of the sound of an opl block as one step of Undo.</summary>
+    /// <param name="edit">The edit: the text and what reads a song.</param>
+    /// <param name="done">The words for the step.</param>
+    /// <returns>Whether it was written; a refusal is shown in the status line.</returns>
+    internal bool EditOpl(Func<string, Func<string, AmpleDocument>, (string? Text, string? Error)> edit, string done)
+    {
+        bool written = false;
+        ApplyEdit(
+            (_, text) =>
+            {
+                (string? Text, string? Error) made = edit(text, session.Parse);
+                written = made.Text is not null;
+                return made;
+            },
+            done);
+        return written;
+    }
+
+    /// <summary>The model of the text as it is now: the one of the last check when nothing was typed since.</summary>
+    /// <returns>The song.</returns>
+    internal AmpleDocument ParsedNow() => Parsed is not null && checkedText == editor.Text ? Parsed : session.Parse(editor.Text);
+
+    // the card menu of an opl block
+    private IEnumerable<(string Header, string Gesture, Action Run)> OplItems(GraphNode node)
+    {
+        if (Parsed?.Blocks.FirstOrDefault(b => b.Name == node.Name) is not { Type: "opl" }) yield break;
+        yield return ("OPL sound…", string.Empty, () => OpenOplEditor(node.Name));
+    }
 
     // the card menu of a synth block with sections
     private IEnumerable<(string Header, string Gesture, Action Run)> SynthItems(GraphNode node)

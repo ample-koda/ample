@@ -73,11 +73,11 @@ public sealed partial class BlockGraphView : FrameworkElement
         (SmallFace, 11, TextBrush),   // 3 overlay and tip text
         (SmallFace, 11, Muted),       // 4 tip type
         (SmallFace, 13, Muted),       // 5 empty board hint
-        (BadgeFace, 11, BadgeText),   // 6 the "!" of a block that is not heard
+        (BadgeFace, 11, BadgeText),   // 6 the mark of a warning badge
         (SmallFace, 11, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x7E, 0xD5, 0x6F)))),   // 7 the version pill
         (BadgeFace, 10.5, TextBrush),   // 8 the source button
         (new Typeface(new FontFamily("Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 11, Muted),   // 9 the pin of a pinned block
-        (BadgeFace, 11, Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)))),   // 10 the "i" of an information badge
+        (BadgeFace, 11, Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)))),   // 10 the mark of an information or error badge
         (SmallFace, 8, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)))),   // 11 the value under a dial of a card's face
         (SmallFace, 9, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x76, 0x80, 0x8B)))),   // 12 the block a port of a group card belongs to, dimmed
     ];
@@ -260,6 +260,9 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <summary>A block was double-clicked (or "Open source" was chosen).</summary>
     public event Action<GraphNode>? BlockOpened;
 
+    /// <summary>Raised when the line of a block is asked for: the button with the brackets on its card, or "Show source" in its menu.</summary>
+    public event Action<GraphNode>? SourceRequested;
+
     /// <summary>The selection changed (the primary selected block name, or null).</summary>
     public event Action<string?>? SelectionChanged;
 
@@ -274,6 +277,23 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     /// <summary>Gets the selected block (the primary one when several are selected), or null.</summary>
     public string? SelectedBlock { get; private set; }
+
+    /// <summary>Raised when a block is chosen that has no card here: one of a closed group, or of a text the board does not show yet.</summary>
+    public event Action<string>? HiddenChosen;
+
+    /// <summary>Gets or sets the group card that holds the chosen block, or null: it has a line around it.</summary>
+    public string? Holder
+    {
+        get => holder;
+        set
+        {
+            if (holder == value) return;
+            holder = value;
+            InvalidateVisual();
+        }
+    }
+
+    private string? holder;
 
     /// <summary>Gets the chosen link, or null.</summary>
     public GraphLink? SelectedLink
@@ -405,7 +425,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (SelectedLink is not null && !graph.Links.Contains(SelectedLink)) SelectedLink = null;
         if (hoverBlock is not null && !names.Contains(hoverBlock)) hoverBlock = null;
         if (hoverPort is { } hp && !names.Contains(hp.Block)) hoverPort = null;
-        if (hoverBadge is not null && !graph.UnconnectedBlocks.Contains(hoverBadge)) hoverBadge = null;
+        if (hoverBadge is not null && !graph.Badges.ContainsKey(hoverBadge)) hoverBadge = null;
         // the list of cards for UI Automation follows the blocks (only when a client asked for the peer: nothing to do without one)
         System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(this)?.ResetChildrenCache();
         InvalidateVisual();
@@ -424,6 +444,31 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <summary>Chooses these blocks as soon as the board shows them (blocks that were just pasted are not on the board until the song is checked).</summary>
     /// <param name="blocks">The blocks.</param>
     public void SelectWhenShown(IReadOnlyList<string> blocks) => pendingSelection = blocks;
+
+    /// <summary>Moves the board so that the cards of blocks are in view; it stays where it is when they are.</summary>
+    /// <param name="blocks">The blocks.</param>
+    public void BringIntoView(IReadOnlyList<string> blocks)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        Rect all = Rect.Empty;
+        foreach (string name in blocks)
+        {
+            if (!derived.ByName.TryGetValue(name, out GraphNode? node)) continue;
+            Point at = Where(node);
+            all.Union(new Rect(ToScreen(at), ToScreen(new Point(at.X + BlockGraph.NodeWidth, at.Y + node.Height))));
+        }
+
+        if (all.IsEmpty || ActualWidth <= 0 || new Rect(0, 0, ActualWidth, ActualHeight).Contains(all)) return;
+        if (all.Width > ActualWidth || all.Height > ActualHeight)
+        {
+            Fit();
+            return;
+        }
+
+        panX += (ActualWidth / 2) - (all.X + (all.Width / 2));
+        panY += (ActualHeight / 2) - (all.Y + (all.Height / 2));
+        InvalidateVisual();
+    }
 
     /// <summary>A command of the board from its menu (the same ids as the keys of the key map: board-copy, board-paste, board-duplicate, ...).</summary>
     public event Action<string>? BoardCommandRequested;
@@ -495,6 +540,12 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     public void SelectBlock(string? block)
     {
+        if (block is not null && HiddenChosen is { } hidden && graph.Nodes.All(n => n.Name != block))
+        {
+            hidden(block);   // no card: the song keeps the choice
+            return;
+        }
+
         selected.Clear();
         if (block is not null) selected.Add(block);
         Select(block);
@@ -627,7 +678,9 @@ public sealed partial class BlockGraphView : FrameworkElement
 
         if (hoverBadge is not null && byName.TryGetValue(hoverBadge, out GraphNode? badgeNode))
         {
-            DrawBadgeHint(dc, ToScreen(BadgeCentre(badgeNode)), Badge(hoverBadge), dpi);
+            Point at = Where(badgeNode);
+            Rect card = new(ToScreen(at), ToScreen(new Point(at.X + BlockGraph.NodeWidth, at.Y + badgeNode.Height)));
+            DrawBadgeHint(dc, card, Badge(hoverBadge), dpi);
         }
 
         if (graph.Nodes.Count == 0 && ActualWidth > 0)
@@ -725,8 +778,10 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (build?.Kind == CardBuildKind.Running) dc.DrawRectangle(BuildBarBrush, null, new Rect(p.X, box.Bottom - 3, w * Math.Max(0.04, build.Fraction), 3));   // how far it is
         dc.Pop();
         if (build?.Kind == CardBuildKind.Running) dc.DrawRoundedRectangle(null, BuildGlowPen, box, Corner + 1, Corner + 1);
-        Pen frame = build?.Kind is CardBuildKind.Failed or CardBuildKind.Blocked ? FailedPen : TintPen(node.Tint) ?? role.Frame;
-        dc.DrawRoundedRectangle(null, isSelected ? SelectedPen : node.Name == hoverBlock ? HoverPen : frame, box, Corner, Corner);
+        graph.Badges.TryGetValue(node.Name, out BlockBadge? problems);   // made once per check (BlockBadges.For), only looked up here
+        bool failed = build?.Kind is CardBuildKind.Failed or CardBuildKind.Blocked || problems?.Errors > 0;   // an error in the block's lines: a red frame
+        Pen frame = failed ? FailedPen : TintPen(node.Tint) ?? role.Frame;
+        dc.DrawRoundedRectangle(null, isSelected || node.Name == holder ? SelectedPen : node.Name == hoverBlock ? HoverPen : frame, box, Corner, Corner);
         if (node.HasAudio && zoom >= 0.3) DrawFooter(dc, node, p, w);
         if (off) dc.Pop();
 
@@ -737,20 +792,10 @@ public sealed partial class BlockGraphView : FrameworkElement
             DrawFace(dc, face, box, dpi);   // F5: the dials of a component's layout; a dial being turned shows where the hand has it
         }
 
-        // a block whose sound goes nowhere: an amber "!" at the right end of the header (it stays visible when zoomed far out)
-        bool unheard = graph.UnconnectedBlocks.Contains(node.Name);
-        if (unheard)
-        {
-            Point badge = BadgeCentre(node);
-            BlockBadge unheardBadge = Badge(node.Name);   // the colour and mark follow the severity of the song's message (Z17)
-            if (node.Name == hoverBadge) dc.DrawEllipse(null, BadgeHalo, badge, BadgeRadius + 2, BadgeRadius + 2);
-            dc.DrawEllipse(BadgeFillOf(unheardBadge.Severity), null, badge, BadgeRadius, BadgeRadius);
-            if (zoom >= 0.3)
-            {
-                FormattedText mark = Text(BlockBadges.Mark(unheardBadge.Severity), unheardBadge.Severity == Ample.Language.Severity.Info ? InfoBadgeStyle : BadgeStyle, 12, dpi);
-                DrawText(dc, mark, new Point(badge.X - (mark.WidthIncludingTrailingWhitespace / 2), badge.Y - (mark.Height / 2)));
-            }
-        }
+        // a block with errors or warnings in its lines, or whose sound goes nowhere: a badge at the right end of the header with the count
+        // of its errors (red) or warnings (amber), or a blue "i" (it stays visible when zoomed far out); the colour follows the Error List (Z17)
+        bool badged = problems is not null;
+        if (problems is not null) DrawBadge(dc, node, problems, dpi);
 
         if (zoom < 0.3) return;   // far out a block is a card without text
         if (!node.Enabled) dc.PushOpacity(0.55);
@@ -765,7 +810,7 @@ public sealed partial class BlockGraphView : FrameworkElement
 
         dc.DrawEllipse(null, node.Enabled ? PowerOn : PowerOff, new Point(power.X + (power.Width / 2), power.Y + (power.Height / 2)), 7, 7);
         if (!node.Enabled) dc.DrawLine(PowerOff, new Point(power.Left + 4, power.Bottom - 4), new Point(power.Right - 4, power.Top + 4));
-        double room = w - 60 - (unheard ? (BadgeRadius * 2) + 6 : 0);
+        double room = w - 60 - (badged ? (BadgeRadius * 2) + 6 : 0);
         FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, TitleStyle, Math.Max(20, room), dpi);
         DrawText(dc, title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
         // tool row: the type and the version on the left, the source button on the right
@@ -906,8 +951,19 @@ public sealed partial class BlockGraphView : FrameworkElement
     // a turn that is given up: the chain hears the written value again
     private void HearDialBack(string block)
     {
-        if (dialItem is { } item && dialHeard.Cancelled() is { } back) CardDialMoved?.Invoke(block, item.Property, back);
+        if (dialItem is { } item && dialHeard.Cancelled() is { } back)
+        {
+            CardDialMoved?.Invoke(block, item.Property, back);
+            KnobTape.Cancel(block, item.Property);   // a recording forgets the movement that was taken back
+        }
     }
+
+    /// <summary>Raised for a right click on a dial of a card (the block and the property): it has the menu of MIDI Learn.</summary>
+    public event Action<string, string>? DialMenuRequested;
+
+    /// <summary>Opens an empty menu at the pointer, to be filled at once.</summary>
+    /// <returns>The menu.</returns>
+    internal static System.Windows.Controls.ContextMenu OpenMenuAtPointer() => new() { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, IsOpen = true };
 
     /// <summary>Raised when a dial on a card is let go at a new value (the block, the property and the value as text).</summary>
     public event Action<string, string, string>? CardDialChanged;
@@ -1150,25 +1206,89 @@ public sealed partial class BlockGraphView : FrameworkElement
     }
 
     /// <summary>The hint of the "!" badge (screen coordinates of the badge centre): a small amber-marked box under the badge.</summary>
-    private void DrawBadgeHint(DrawingContext dc, Point at, BlockBadge said, double dpi)
+    private void DrawBadgeHint(DrawingContext dc, Rect card, BlockBadge said, double dpi)
     {
-        FormattedText text = Text(said.Text, TipStyle, 560, dpi);
-        double width = text.WidthIncludingTrailingWhitespace + 24, height = text.Height + 6;
-        double reach = (BadgeRadius + 4) * zoom;
-        double x = Math.Clamp(at.X - (width / 2), 2, Math.Max(2, ActualWidth - width - 2));
-        double y = at.Y + reach;
-        if (y + height > ActualHeight - 2) y = at.Y - reach - height;   // no room below: above the badge
-        y = Math.Clamp(y, 2, Math.Max(2, ActualHeight - height - 2));
+        FormattedText text = HintText(said.Text, dpi);
+        Rect place = HintPlace(card, new Size(text.WidthIncludingTrailingWhitespace + 24, text.Height + 6), new Size(ActualWidth, ActualHeight));
+        (double x, double y, double width, double height) = (place.X, place.Y, place.Width, place.Height);
         dc.DrawRoundedRectangle(ShadowNear, null, new Rect(x + 1, y + 2, width, height), 4, 4);
         dc.DrawRoundedRectangle(TipFill, OverlayPen, new Rect(x, y, width, height), 4, 4);
-        dc.DrawEllipse(BadgeFillOf(said.Severity), null, new Point(x + 9, y + (height / 2)), 3.5, 3.5);
-        DrawText(dc, text, new Point(x + 16, y + 3));
+        dc.DrawEllipse(BadgeFillOf(said.Severity), null, new Point(x + 9, y + 3 + (hintLine / 2)), 3.5, 3.5);   // beside the first line
+        dc.DrawText(text, new Point(x + 16, y + 3));
     }
 
-    /// <summary>Hovers the badge of the first block that is not heard, so its hint is drawn (picture mode only).</summary>
+    /// <summary>
+    /// Where the hint of a card's badge goes (view coordinates): beside the card, never over it. Right of the card when it fits in the view, else left of it,
+    /// else below it, else above it; beside the card it starts at the card's top and is moved up or down to stay in the view. When none fits it goes below
+    /// the card, past the bottom of the view if it must, but never over the card.
+    /// </summary>
+    /// <param name="card">The card, in view coordinates.</param>
+    /// <param name="hint">The size of the hint.</param>
+    /// <param name="view">The size of the view.</param>
+    /// <returns>The hint's box.</returns>
+    internal static Rect HintPlace(Rect card, Size hint, Size view)
+    {
+        const double Gap = 8, Edge = 2;
+        double top = Math.Clamp(card.Top, Edge, Math.Max(Edge, view.Height - hint.Height - Edge));
+        double left = Math.Clamp(card.Left, Edge, Math.Max(Edge, view.Width - hint.Width - Edge));
+        if (card.Right + Gap + hint.Width <= view.Width - Edge) return new Rect(card.Right + Gap, top, hint.Width, hint.Height);
+        if (card.Left - Gap - hint.Width >= Edge) return new Rect(card.Left - Gap - hint.Width, top, hint.Width, hint.Height);
+        if (card.Bottom + Gap + hint.Height <= view.Height - Edge) return new Rect(left, card.Bottom + Gap, hint.Width, hint.Height);
+        if (card.Top - Gap - hint.Height >= Edge) return new Rect(left, card.Top - Gap - hint.Height, hint.Width, hint.Height);
+        return new Rect(left, card.Bottom + Gap, hint.Width, hint.Height);
+    }
+
+    // the badge at the right end of a card's header: the count of errors (red) or warnings (amber), "9+" as a pill, or a blue "i"
+    private void DrawBadge(DrawingContext dc, GraphNode node, BlockBadge problems, double dpi)
+    {
+        Point badge = BadgeCentre(node);
+        if (node.Name == hoverBadge) dc.DrawEllipse(null, BadgeHalo, badge, BadgeRadius + 2, BadgeRadius + 2);
+        string markText = BlockBadges.Mark(problems);
+        if (markText.Length > 1)
+        {
+            // "9+": a pill as tall as the dot, wide enough for two characters
+            Rect pill = new(badge.X - BadgeRadius - 3, badge.Y - BadgeRadius, (BadgeRadius * 2) + 6, BadgeRadius * 2);
+            dc.DrawRoundedRectangle(BadgeFillOf(problems.Severity), null, pill, BadgeRadius, BadgeRadius);
+        }
+        else
+        {
+            dc.DrawEllipse(BadgeFillOf(problems.Severity), null, badge, BadgeRadius, BadgeRadius);
+        }
+
+        if (zoom >= 0.3)
+        {
+            int style = problems.Severity == Ample.Language.Severity.Warning ? BadgeStyle : InfoBadgeStyle;   // dark on amber, light on red and blue
+            FormattedText mark = Text(markText, style, 24, dpi);
+            DrawText(dc, mark, new Point(badge.X - (mark.WidthIncludingTrailingWhitespace / 2), badge.Y - (mark.Height / 2)));
+        }
+    }
+
+    // the hint of the hovered badge: one line per message (at most 12, then an ellipsis), made again only when the hint or the dpi changes
+    private (string Text, double Dpi, FormattedText Formatted)? hint;
+    private double hintLine;
+
+    private FormattedText HintText(string text, double dpi)
+    {
+        if (hint is { } h && h.Dpi == dpi && ReferenceEquals(h.Text, text)) return h.Formatted;
+        (Typeface face, double size, Brush brush) = Styles[TipStyle];
+        FormattedText formatted = new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush, dpi)
+        {
+            MaxTextWidth = 560,
+            Trimming = TextTrimming.CharacterEllipsis,
+            MaxLineCount = 12,
+        };
+        hintLine = new FormattedText("Ag", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush, dpi).Height;
+        hint = (text, dpi, formatted);
+        return formatted;
+    }
+
+    /// <summary>Hovers the badge of a card, so its hint is drawn (picture mode only).</summary>
     public void HoverBadgeForPicture()
     {
-        hoverBadge = graph.Nodes.Select(n => n.Name).FirstOrDefault(graph.UnconnectedBlocks.Contains);
+        // the first group card with an error, else the first card with an error, else the first with any badge
+        hoverBadge = graph.Nodes.Where(n => n.Type == BlockGraph.GroupCardType).Select(n => n.Name).FirstOrDefault(n => graph.Badges.GetValueOrDefault(n)?.Errors > 0)
+            ?? graph.Nodes.Select(n => n.Name).FirstOrDefault(n => graph.Badges.GetValueOrDefault(n)?.Errors > 0)
+            ?? graph.Nodes.Select(n => n.Name).FirstOrDefault(n => graph.Badges.ContainsKey(n));
         InvalidateVisual();
     }
 
@@ -1378,6 +1498,9 @@ public sealed partial class BlockGraphView : FrameworkElement
     private DispatcherTimer? zoomTipDelay;
     private int zoomTipButton = -1;
 
+    /// <summary>Gets how large the board is drawn (1 is 100 %).</summary>
+    internal double Zoom => zoom;
+
     /// <summary>Gets the tooltip of the zoom bar while it is open (for a test).</summary>
     internal ToolTip? OpenZoomTip => zoomTip is { IsOpen: true } open ? open : null;
 
@@ -1524,6 +1647,13 @@ public sealed partial class BlockGraphView : FrameworkElement
 
         if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1 && DialAt(at) is { } dial)
         {
+            if (KnobLearn.Picking)
+            {
+                KnobLearn.Learn(new LearnTarget(dial.Node.Name, dial.Item.Property));
+                e.Handled = true;
+                return;
+            }
+
             ChooseBlock(dial.Node.Name);
             dialTurn = (dial.Node.Name, dial.Index, at.Y, dial.Item.Part, dial.Item.Part);
             dialItem = dial.Item;
@@ -1537,7 +1667,8 @@ public sealed partial class BlockGraphView : FrameworkElement
         {
             ChooseBlock(pressed.Node.Name);
             if (pressed.Button == "power") BlockEnableRequested?.Invoke(pressed.Node.Name, !pressed.Node.Enabled);
-            else if (pressed.Button is "source" or "open") BlockOpened?.Invoke(pressed.Node);
+            else if (pressed.Button == "source") SourceRequested?.Invoke(pressed.Node);
+            else if (pressed.Button == "open") BlockOpened?.Invoke(pressed.Node);
             else if (pressed.Button == "contents") GroupExpandRequested?.Invoke(pressed.Node.Name, !pressed.Node.Expanded);
             else if (pressed.Button == "ports") GroupPortsRequested?.Invoke(pressed.Node.Name, !pressed.Node.PortsCollapsed);
             else if (pressed.Button == "avatar") BlockAvatarRequested?.Invoke(pressed.Node.Name);
@@ -1832,7 +1963,8 @@ public sealed partial class BlockGraphView : FrameworkElement
         }
         else if (right is { } down && Math.Abs(at.X - down.X) < 4 && Math.Abs(at.Y - down.Y) < 4)
         {
-            OpenContextMenu(down);
+            if (DialAt(down) is { } of && DialMenuRequested is { } ask) ask(of.Node.Name, of.Item.Property);
+            else OpenContextMenu(down);
         }
 
         UpdateHover(at);
@@ -1908,6 +2040,8 @@ public sealed partial class BlockGraphView : FrameworkElement
             e.Handled = true;
         }
         else if (e.Key == Key.F && mods == ModifierKeys.None) { Fit(); e.Handled = true; }
+        else if (e.Key == Key.Enter && mods == ModifierKeys.None && SelectedBlock is { } asked
+            && graph.Nodes.FirstOrDefault(n => n.Name == asked) is { } card) { BlockOpened?.Invoke(card); e.Handled = true; }
         else if (e.Key == Key.F2 && mods == ModifierKeys.None && SelectedBlock is { } renamed) { RequestRename(renamed); e.Handled = true; }
         else if (e.Key == Key.A && mods == ModifierKeys.Control) { SelectAll(); e.Handled = true; }
         else if (e.Key is Key.OemPlus or Key.Add) { ZoomTo(zoom * 1.25, centre); e.Handled = true; }
@@ -2021,14 +2155,15 @@ public sealed partial class BlockGraphView : FrameworkElement
             int count = selected.Count;
             (string Header, string Gesture, Action Run)[] items =
             [
-                ("Open source", "Double-click", () => BlockOpened?.Invoke(node)),
+                .. OpenItems(node),
                 ("Rename", "F2", () => RequestRename(node.Name)),
-                (count > 1 ? $"Duplicate {count} blocks" : "Duplicate", KeyMap.KeysOf(null, "board-duplicate"), () => BoardCommandRequested?.Invoke("board-duplicate")),
-                ("Copy", KeyMap.KeysOf(null, "board-copy"), () => BoardCommandRequested?.Invoke("board-copy")),
-                ("Cut", KeyMap.KeysOf(null, "board-cut"), () => BoardCommandRequested?.Invoke("board-cut")),
-                ("Delete and disconnect", KeyMap.KeysOf(null, "board-delete-disconnect"), () => BoardCommandRequested?.Invoke("board-delete-disconnect")),
+                (count > 1 ? $"Duplicate {count} blocks" : "Duplicate", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-duplicate"), () => BoardCommandRequested?.Invoke("board-duplicate")),
+                ("Copy", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-copy"), () => BoardCommandRequested?.Invoke("board-copy")),
+                ("Cut", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-cut"), () => BoardCommandRequested?.Invoke("board-cut")),
+                ("Paste special…", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-paste-special"), () => BoardCommandRequested?.Invoke("board-paste-special")),
+                ("Delete and disconnect", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-delete-disconnect"), () => BoardCommandRequested?.Invoke("board-delete-disconnect")),
                 ("Save selection as template…", string.Empty, () => BoardCommandRequested?.Invoke("board-save-template")),
-                ("Show all controls in a window", KeyMap.KeysOf(null, "board-controls-window"), () => BoardCommandRequested?.Invoke("board-controls-window")),
+                ("Show all controls in a window", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-controls-window"), () => BoardCommandRequested?.Invoke("board-controls-window")),
                 ("Ask Koda about this block", string.Empty, () => AskKodaRequested?.Invoke()),
                 (count > 1 ? $"Delete {count} blocks" : "Delete", "Del", () =>
                 {
@@ -2052,13 +2187,29 @@ public sealed partial class BlockGraphView : FrameworkElement
         {
             Point centre = new(ActualWidth / 2, ActualHeight / 2);
             ShowMenu(
-                ("Paste", KeyMap.KeysOf(null, "board-paste"), () => BoardCommandRequested?.Invoke("board-paste")),
+                ("Paste", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-paste"), () => BoardCommandRequested?.Invoke("board-paste")),
+                ("Paste special…", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-paste-special"), () => BoardCommandRequested?.Invoke("board-paste-special")),
                 ("Fit to view", "F", Fit),
                 ("Zoom to 100%", "0", () => ZoomTo(1, centre)),
                 ("Select all", "Ctrl+A", SelectAll),
                 ("Auto format…", string.Empty, () => ArrangeBoardRequested?.Invoke()));
         }
     }
+
+    // the two ways into a block: the one a double click takes stands first
+    private IEnumerable<(string Header, string Gesture, Action Run)> OpenItems(GraphNode node)
+    {
+        bool editor = OpensEditor();
+        (string, string, Action) source = ("Show source", editor ? KeyMap.KeysOf(null, "view-source") : "Double-click", () => SourceRequested?.Invoke(node));
+        (string, string, Action) window = ("Open editor", editor ? "Double-click" : string.Empty, () => EditorRequested?.Invoke(node));
+        return editor ? [window, source] : [source, window];
+    }
+
+    /// <summary>Raised when the editor of a block is asked for in its menu.</summary>
+    public event Action<GraphNode>? EditorRequested;
+
+    /// <summary>Gets or sets whether a double click opens the editor of a block (else its line in the source): the setting <c>block.open</c>.</summary>
+    public Func<bool> OpensEditor { get; set; } = () => false;
 
     private readonly HashSet<string> pins = new(StringComparer.Ordinal);
     private static readonly Brush FuseLiveFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xCC, 0x2D, 0xE2, 0xFF)));
@@ -2255,13 +2406,13 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <summary>The block whose "!" badge is under a screen point, or null.</summary>
     private string? BadgeHit(Point screen)
     {
-        if (graph.UnconnectedBlocks.Count == 0) return null;
+        if (graph.Badges.Count == 0) return null;
         Point b = ToBoard(screen);
         double reach = Math.Max(BadgeRadius + 2, 8 / zoom);
         for (int n = graph.Nodes.Count - 1; n >= 0; n--)   // the block drawn last is on top
         {
             GraphNode node = graph.Nodes[n];
-            if (!graph.UnconnectedBlocks.Contains(node.Name)) continue;
+            if (!graph.Badges.ContainsKey(node.Name)) continue;
             Point c = BadgeCentre(node);
             if (Math.Abs(c.X - b.X) <= reach && Math.Abs(c.Y - b.Y) <= reach) return node.Name;
         }
@@ -2532,6 +2683,10 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     /// <summary>Gets or sets what the meter on a block's card says for UI Automation (F5.1, <see cref="CardMeterLayer"/>), or null; null from it says nothing.</summary>
     internal Func<string, string?>? CardMeterStatus { get; set; }
+
+    /// <summary>The badge of a card (its errors and warnings, or that it is not heard; a closed group card: those of its blocks added up), or null.</summary>
+    /// <param name="block">The block.</param>
+    public BlockBadge? ProblemsOf(string block) => graph.Badges.GetValueOrDefault(block);
 
     /// <summary>Gets the transform from board coordinates to the view (zoom and pan).</summary>
     public Matrix BoardTransform => new(zoom, 0, 0, zoom, panX, panY);

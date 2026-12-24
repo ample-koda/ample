@@ -76,6 +76,7 @@ public sealed class LiteDemosTests : IDisposable
 
     [PackTheory(RowPacks = nameof(PacksOfRow))]
     [MemberData(nameof(OwnSoundDemoIds))]
+    [Trait("Speed", "Slow")]
     public Task Every_demo_builds_with_the_limits_of_Lite(string id) => BuildsWithTheLimitsOfLite(id, home);
 
     // #2523: was a silent return where the bank is not installed; each row is Skipped with the reason when a pack the demo names is missing
@@ -89,7 +90,7 @@ public sealed class LiteDemosTests : IDisposable
         JsonElement demo = Demo(id);
         List<LiteFile> files = FilesOf(demo);
         string entry = demo.TryGetProperty("entry", out JsonElement e) ? e.GetString()! : files.First(f => f.Path.EndsWith(".amplet", StringComparison.Ordinal)).Path;
-        LitePolicy.CheckFiles(entry, files, LiteLimits.Default);
+        LiteCheck.Files(entry, files, LiteLimits.Default);
         SpecData spec = Ample.Docs.SpecRoot.At(Root).LoadSpecData();
         LiteBuildResult result = await LiteBuilder.BuildAsync(spec, buildHome, entry, files, LiteLimits.Default, new LiteOutputs(), CancellationToken.None);
         Assert.True(result.Ok, string.Join("; ", result.Diagnostics.Where(d => d.Severity == "error").Select(d => $"{d.Code} line {d.Line}: {d.Message}")));

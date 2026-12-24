@@ -23,7 +23,7 @@
 | Signature help | The parameters of the block type around the cursor. |
 | Formatting | Whole document (a range request formats the whole document too, because the formatter works on whole songs). |
 | Code actions | Every quick fix of the library, "Fix all", "Bake" and "Lock" for the block under the cursor. |
-| Semantic tokens | Full and range: block types, names, parameters, flags, classes, numbers, strings, comments. |
+| Semantic tokens | Full and range: every kind of the token table all editors share ([20 Highlighting](language/20-highlighting.md)), with `declaration`, `dynamic`, `baked` and `seeded`. |
 | Inlay hints | The type of each connection after a `from` line. |
 | Cancellation, order | Requests are handled one after the other, so results are in order; a cancelled request that has not started is dropped (error -32800); after `shutdown` requests are refused; `exit` gives code 0 after a clean shutdown, 1 otherwise. |
 
@@ -37,7 +37,8 @@ The numbers come from `LspTests.Budgets_for_a_five_thousand_line_song`, which fa
 
 ## Decisions
 - **No OmniSharp, no StreamJsonRpc.** The protocol is a thin layer over `System.Text.Json` (about 700 lines): no dependency, nothing to keep in step with a library, and the in-memory channel makes every capability testable without a process.
-- **The grammar and the snippets are generated** from `spec/` by `tools/gen-editor-assets.mjs`; `--check` is part of `check-all`. Grammar tests (`editors/vscode/test/grammar.test.mjs`) use `vscode-textmate` with the same regex engine as VS Code.
+- **The grammar and the snippets are generated** from `spec/`: the grammar by `tools/gen-highlighting.mjs`, the snippets by
+  `tools/gen-editor-assets.mjs`; `--check` of both is part of `check-all`. Grammar tests (`editors/vscode/test/grammar.test.mjs`) use `vscode-textmate` with the same regex engine as VS Code.
 
 ## Not done (and where it goes)
 - Code lens, document links, on-type formatting, semantic tokens delta, declaration and type definition: not built (the language has few of the things they need).

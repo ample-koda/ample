@@ -77,7 +77,7 @@ test('the summary of a build says how many files are cached on the server, how m
   assert.equal(sizeText(3 * 1024 * 1024 + 200 * 1024), '3.2 MB');
 });
 
-import { crc32, makeZip, zipOfSnapshot } from '../lite-zip.mjs';
+import { crc32, makeZip, zipOfSnapshot } from '../../lib/zip.mjs';
 
 test('a zip made in the browser has the files in it, with the right checksums and names', async () => {
   assert.equal(crc32(new TextEncoder().encode('123456789')), 0xCBF43926);   // the check value of CRC-32

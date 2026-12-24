@@ -39,6 +39,26 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    [Trait("Tracker", "P-09")]
+    public async Task Every_save_of_a_tracker_text_comes_back()
+    {
+        const string Path = "trackers/tune.ampletracker";
+        static string Text(int note) => $"tracker 1\npattern 0 \"A\" rows 1 {{\n   0  1 C-{note} 01 v64\n}}\n";
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "song"), (Path, Text(1)));
+        List<(string Node, string Text)> saved = [(r.History.LineOf("garage").Head, Text(1))];
+        for (int i = 2; i <= 4; i++)
+        {
+            r.Write(Path, Text(i));
+            Assert.True(await r.History.IsDirtyAsync());
+            NodeInfo? node = await r.History.CheckpointAsync("save " + i);
+            Assert.NotNull(node);
+            saved.Add((node.NodeId, Text(i)));
+        }
+
+        foreach ((string node, string text) in saved) Assert.Equal(text, (await r.History.PeekAsync(node))[Path]);
+    }
+
+    [Fact]
     public async Task Checkpoints_include_project_modules_and_going_back_restores_them()
     {
         using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "song"), ("modules/verse.module", "module v1"));

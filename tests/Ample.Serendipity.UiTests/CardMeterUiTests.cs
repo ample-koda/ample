@@ -34,7 +34,7 @@ public sealed class CardMeterUiTests
 
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(200);
 
-    [UiFact]
+    [UiFact(plays: true)]
     public void A_card_shows_its_meter_while_the_song_plays_live_and_nothing_after_Stop()
     {
         using StudioApp first = StudioApp.Start();   // kept until the end: disposing it removes the scratch folder
@@ -109,7 +109,7 @@ public sealed class CardMeterUiTests
         """;
 
     /// <summary>Z118: the card of a component instance on a mixer input shows the meter of its part that is heard last; a picture with AMPLE_STUDIO_UITEST_SHOTS.</summary>
-    [UiFact]
+    [UiFact(plays: true)]
     public void The_card_of_an_instance_on_a_mixer_input_shows_its_meter_while_the_song_plays_live()
     {
         using StudioApp first = StudioApp.Start();

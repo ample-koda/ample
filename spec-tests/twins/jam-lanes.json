@@ -1,0 +1,22 @@
+{
+  "about": "The lanes under the Jam roll: the parts of a clip and the blocks its notes reach, nearest first",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/JamLanes.cs",
+      "js": "web/lib/jam-lane-model.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"after","name":"clip","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip"},{"name":"other","type":"midi-clip"},{"name":"keys","type":"synth","from":["clip.notes -> notes"]},{"name":"room","type":"reverb","from":["keys.audio -> audio"]},{"name":"loud","type":"volume","from":["keys.audio -> audio disabled"]},{"name":"pad","type":"synth","from":["clip.notes -> notes"]},{"name":"echo","type":"delay","from":["pad.audio -> audio"]},{"name":"mix","type":"mixer","from":["room.audio -> audio1","echo.audio -> audio2","keys.audio -> audio3"]}]},"block":"clip"},"out":["keys","pad","room","mix","echo"]},
+    {"fn":"after","name":"keys","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip"},{"name":"other","type":"midi-clip"},{"name":"keys","type":"synth","from":["clip.notes -> notes"]},{"name":"room","type":"reverb","from":["keys.audio -> audio"]},{"name":"loud","type":"volume","from":["keys.audio -> audio disabled"]},{"name":"pad","type":"synth","from":["clip.notes -> notes"]},{"name":"echo","type":"delay","from":["pad.audio -> audio"]},{"name":"mix","type":"mixer","from":["room.audio -> audio1","echo.audio -> audio2","keys.audio -> audio3"]}]},"block":"keys"},"out":["room","mix"]},
+    {"fn":"after","name":"mix","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip"},{"name":"other","type":"midi-clip"},{"name":"keys","type":"synth","from":["clip.notes -> notes"]},{"name":"room","type":"reverb","from":["keys.audio -> audio"]},{"name":"loud","type":"volume","from":["keys.audio -> audio disabled"]},{"name":"pad","type":"synth","from":["clip.notes -> notes"]},{"name":"echo","type":"delay","from":["pad.audio -> audio"]},{"name":"mix","type":"mixer","from":["room.audio -> audio1","echo.audio -> audio2","keys.audio -> audio3"]}]},"block":"mix"},"out":[]},
+    {"fn":"after","name":"other","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip"},{"name":"other","type":"midi-clip"},{"name":"keys","type":"synth","from":["clip.notes -> notes"]},{"name":"room","type":"reverb","from":["keys.audio -> audio"]},{"name":"loud","type":"volume","from":["keys.audio -> audio disabled"]},{"name":"pad","type":"synth","from":["clip.notes -> notes"]},{"name":"echo","type":"delay","from":["pad.audio -> audio"]},{"name":"mix","type":"mixer","from":["room.audio -> audio1","echo.audio -> audio2","keys.audio -> audio3"]}]},"block":"other"},"out":[]},
+    {"fn":"after","name":"pad","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip"},{"name":"other","type":"midi-clip"},{"name":"keys","type":"synth","from":["clip.notes -> notes"]},{"name":"room","type":"reverb","from":["keys.audio -> audio"]},{"name":"loud","type":"volume","from":["keys.audio -> audio disabled"]},{"name":"pad","type":"synth","from":["clip.notes -> notes"]},{"name":"echo","type":"delay","from":["pad.audio -> audio"]},{"name":"mix","type":"mixer","from":["room.audio -> audio1","echo.audio -> audio2","keys.audio -> audio3"]}]},"block":"pad"},"out":["echo","mix"]},
+    {"fn":"after","name":"a cable that is off","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip"},{"name":"keys","type":"synth","from":["clip.notes -> notes disabled"]}]},"block":"clip"},"out":[]},
+    {"fn":"after","name":"a value that reads a control is no cable","in":{"song":{"blocks":[{"name":"sweep","type":"curve"},{"name":"keys","type":"synth"},{"name":"loud","type":"volume","from":["keys.audio -> audio"],"params":{"gain":"-6 dB + 3 * sweep.level"}}]},"block":"sweep"},"out":[]},
+    {"fn":"parts","name":"no parts, no bars","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip"}]},"block":"clip"},"out":[{"at":1,"length":1,"name":""}]},
+    {"fn":"parts","name":"4 bars","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip","params":{"bars":"4"}}]},"block":"clip"},"out":[{"at":1,"length":4,"name":""}]},
+    {"fn":"parts","name":"two parts","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip","parts":[{"at":3,"length":4},{"at":9,"length":2}],"params":{"bars":"4"}}]},"block":"clip"},"out":[{"at":3,"length":4,"name":""},{"at":9,"length":2,"name":""}]},
+    {"fn":"parts","name":"named","in":{"song":{"blocks":[{"name":"clip","type":"midi-clip","parts":[{"at":1,"length":8,"name":"intro"}]}]},"block":"clip"},"out":[{"at":1,"length":8,"name":"intro"}]}
+  ]
+}

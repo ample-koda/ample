@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
+using Ample.Engine.Engine;
 using Ample.Language;
 using Microsoft.AspNetCore.Http;
 using static Ample.Server.Routes;
@@ -17,6 +18,14 @@ internal static class EffectsApi
     private static readonly System.Collections.Concurrent.ConcurrentQueue<string> EffectPreviewCacheOrder = new();
     private static readonly SemaphoreSlim EffectPreviewGate = new(2, 2);
     private static long EffectPreviewCacheBytes;
+    // the tempo of the song where a preview starts; null when the song has one tempo
+    private static double? TempoAtPreview(AmpleDocument document, string source, int fromMs)
+    {
+        if (!SongPlaces.Changes(document.Project) || document.Blocks.FirstOrDefault(b => !b.Skipped && b.Name == source) is not { } heard) return null;
+        double start = SongPlaces.SecondsAt(document.Project, BuildEngine.FirstBarOf(document, heard));
+        return SongPlaces.TempoAt(document.Project, SongPlaces.BarsAt(document.Project, start + (fromMs / 1000.0)));
+    }
+
     /// <summary>An impulse response for an effect. (POST /api/effects/impulse)</summary>
     /// <param name="s">The project.</param>
     /// <param name="c">The request.</param>
@@ -120,8 +129,7 @@ internal static class EffectsApi
         int sampleRate;
         try { (inputSamples, sampleRate) = Wav.Decode(inputBuffer.ToArray()); }
         catch (Exception error) when (error is InvalidDataException or ArgumentOutOfRangeException) { throw new AmpleException("AMP5530", "The source take is not a supported mono WAV file."); }
-        int firstSample = Math.Min(inputSamples.Length, checked((int)((long)fromMs * sampleRate / 1000)));
-        int lastSample = Math.Min(inputSamples.Length, checked((int)((long)toMs * sampleRate / 1000)));
+        (int firstSample, int lastSample) = EffectPreviewRange.Bounds(inputSamples.Length, sampleRate, fromMs, toMs);
         if (lastSample <= firstSample) throw new AmpleException("AMP5530", "The requested preview range contains no audio.");
         short[] rangeSamples = inputSamples[firstSample..lastSample];
         byte[] rangeBytes = Wav.Encode(rangeSamples, sampleRate);
@@ -151,7 +159,9 @@ internal static class EffectsApi
         }
 
         // the render uses the tempo and the meter of the song, so a preview made at another tempo or meter is another preview (issue 169)
-        string tempoText = (document.Project?.Tempo ?? 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // in a song with later tempos it is the tempo of the place where the preview starts
+        double tempoThere = TempoAtPreview(document, selectedInput.Block, fromMs) ?? document.Project?.Tempo ?? 100;
+        string tempoText = tempoThere.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string meterText = (document.Project?.BeatsPerBar ?? 4.0).ToString(System.Globalization.CultureInfo.InvariantCulture);
         string timing = tempoText + "/" + meterText;
         string inputHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(rangeBytes));
@@ -168,7 +178,7 @@ internal static class EffectsApi
             {
                 if (!EffectPreviewCache.TryGetValue(cacheKey, out preview))
                 {
-                    long tempoMilli = (long)Math.Round((document.Project?.Tempo ?? 100) * 1000, MidpointRounding.AwayFromZero);
+                    long tempoMilli = (long)Math.Round(tempoThere * 1000, MidpointRounding.AwayFromZero);
                     int samplesPerBar = FixedAudio.SamplesPerBar(sampleRate, tempoMilli);
                     int bars = Math.Max(1, (rangeSamples.Length + samplesPerBar - 1) / samplesPerBar);
                     Dictionary<string, byte[]> previewInputs = new() { ["in"] = rangeBytes };
@@ -179,6 +189,7 @@ internal static class EffectsApi
 
                     RenderRequest request = new(block, s.Spec.Templates[block.Type], sampleRate, samplesPerBar, 1, bars, Enumerable.Range(1, bars).ToHashSet(), previewInputs, 0, s.Root)
                     {
+                        AmpleRoot = s.AmpleRoot,
                         AmpleVersion = AmpleVersions.Of(document.Project),
                         FloatTakes = document.Project?.FloatTakes == true,
                         FloatAll = document.Project?.FloatAll == true,

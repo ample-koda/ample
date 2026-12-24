@@ -134,9 +134,9 @@ export class ReverbStream {
   /** One sample in (-1..1), one sample out. */
   process(input) { this.in = input; this.run(); return this.out; }
 
-  // ample 3 (ReverbD): the same combs and all-passes in doubles of the 16-bit scale
-  plainFloat(input) {
-    const x = input * 32768, damping = DAMPING / 32768, feedback = this.feedback / 32768;
+  // ample 3 (ReverbD): the same combs and all-passes in doubles of the 16-bit scale; from this.in to this.out, as run() (a number in and one out were 32 bytes a sample)
+  plainFloat() {
+    const x = this.in * 32768, damping = DAMPING / 32768, feedback = this.feedback / 32768;
     this.state += (this.low / 32768) * (x - this.state);
     const feed = (x - this.state) * (this.gain / 32768);
     let wet = 0;
@@ -153,12 +153,12 @@ export class ReverbStream {
       allpass.ring[allpass.at] = current + delayed * 0.5;
       allpass.at = allpass.at + 1 === allpass.length ? 0 : allpass.at + 1;
     }
-    return (x + wet * Math.round(this.mix * 100) / 10000) / 32768;
+    this.out = (x + wet * Math.round(this.mix * 100) / 10000) / 32768;
   }
 
   /** process() with the sample in this.in and the result in this.out: the worklet's per-sample call passes and returns no number, so none is boxed (#2744). */
   run() {
-    if (floatAll()) { this.out = this.plainFloat(this.in); return; }
+    if (floatAll()) { this.plainFloat(); return; }
     const pcm = inputPcm(this.in);
     const raised = pcm * this.unit;
     this.state += Math.floor(this.low * (raised - this.state) / 32768);

@@ -260,7 +260,7 @@ internal static class OpenCommands
             {
                 try
                 {
-                    manifest = ProjectFile.Parse(File.ReadAllText(projectFile));
+                    manifest = ProjectFile.Load(projectFile);
                     projectRoot = folder;
                     return true;
                 }
@@ -327,7 +327,14 @@ internal static class OpenCommands
     private static Process StartServer(string projectRoot, string ampleRoot, string home, int port, string logPath, bool visible, string? agentName, string? reason)
     {
         string processPath = Environment.ProcessPath ?? throw new InvalidOperationException("The current executable path is unavailable.");
-        ProcessStartInfo start = new() { UseShellExecute = false, CreateNoWindow = !visible, RedirectStandardOutput = !visible, RedirectStandardError = !visible, WorkingDirectory = projectRoot };
+        ProcessStartInfo start = new()
+        {
+            UseShellExecute = false,
+            CreateNoWindow = !visible,
+            RedirectStandardOutput = !visible,
+            RedirectStandardError = !visible,
+            WorkingDirectory = AppContext.BaseDirectory,   // never the project: programs and libraries are also looked for in the working folder (finding 157)
+        };
         if (string.Equals(Path.GetFileNameWithoutExtension(processPath), "dotnet", StringComparison.OrdinalIgnoreCase))
         {
             start.FileName = processPath;

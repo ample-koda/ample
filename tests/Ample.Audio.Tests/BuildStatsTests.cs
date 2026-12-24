@@ -12,21 +12,22 @@ public sealed class BuildStatsTests
         try
         {
             BuildStats first = BuildStats.Load(root);
-            BuildEstimate guess = first.Estimate(["sequencer", "reverb", "gm"], 100);
+            BuildEstimate guess = first.Estimate(["sequencer", "reverb", "gm"], 100, false);
             Assert.Equal("default", guess.Basis);
             Assert.Equal(3 * 100 * 44100 * 4L, guess.Bytes);
             Assert.True(guess.Seconds > 0);
 
             // a build whose blocks only stored a tenth of that, and ran twice as fast as guessed
             first.Record([("sequencer", 100 * 44100 * 4L / 10), ("reverb", 100 * 44100 * 4L / 10), ("gm", 100 * 44100 * 4L / 10)], 100, 5);
-            BuildEstimate learned = BuildStats.Load(root).Estimate(["sequencer", "reverb", "gm"], 100);
+            BuildEstimate learned = BuildStats.Load(root).Estimate(["sequencer", "reverb", "gm"], 100, false);
             Assert.Equal("learned", learned.Basis);
             Assert.Equal(1, learned.Builds);
             Assert.True(learned.Bytes < guess.Bytes);
             Assert.True(File.Exists(Path.Combine(root, ".ample", "analysis", "build-stats.json")));
 
             // unknown types keep the default
-            Assert.Equal(100 * 44100 * 4L, BuildStats.Load(root).Estimate(["delay"], 100).Bytes);
+            Assert.Equal(100 * 44100 * 4L, BuildStats.Load(root).Estimate(["delay"], 100, false).Bytes);
+            Assert.Equal(100 * 44100 * 8L, BuildStats.Load(root).Estimate(["delay"], 100, true).Bytes);   // a float take stores 8 bytes a frame, not 4
         }
         finally
         {
@@ -138,7 +139,7 @@ public sealed class BuildStatsTests
             BuildStats serialStats = BuildStats.Load(a), parallelStats = BuildStats.Load(b);
             serialStats.Record(four, 100, 8, serialStats.Concurrency(chain, 4));          // four blocks one after the other: 8 s of work
             parallelStats.Record(four, 100, 8, parallelStats.Concurrency(independent, 4));   // four blocks side by side: 32 s of work in the same 8 s
-            double serial = BuildStats.Load(a).Estimate(["reverb"], 100).Seconds, parallel = BuildStats.Load(b).Estimate(["reverb"], 100).Seconds;
+            double serial = BuildStats.Load(a).Estimate(["reverb"], 100, false).Seconds, parallel = BuildStats.Load(b).Estimate(["reverb"], 100, false).Seconds;
             Assert.True(serial < parallel);
             // the pace moves 0.3 of the way from the default 0.03 to what the build showed per second of song: 8 s of work / (4 blocks x 100 s) = 0.02 for the chain, 32 s / 400 s = 0.08 side by side
             Assert.Equal(0.03 + (0.3 * (0.02 - 0.03)), serial / 100, 9);
@@ -160,12 +161,12 @@ public sealed class BuildStatsTests
             BuildStats stats = BuildStats.Load(root);
             RenderStep[] independent = [Step("reverb"), Step("reverb"), Step("reverb"), Step("reverb")];
             RenderStep[] chain = [Step("reverb"), Step("reverb", 0), Step("reverb", 1), Step("reverb", 2)];
-            double sum = stats.Estimate(["reverb", "reverb", "reverb", "reverb"], 100).Seconds;
-            Assert.Equal(sum, stats.Estimate(chain, 100, 4).Seconds, 6);                 // a chain takes the sum
-            Assert.Equal(sum / 4, stats.Estimate(independent, 100, 4).Seconds, 6);       // four workers
-            Assert.Equal(sum, stats.Estimate(independent, 100, 1).Seconds, 6);           // one worker
-            Assert.Equal(4, stats.Estimate(independent, 100, 4).Blocks);                 // the space and the count do not change
-            Assert.Equal(stats.Estimate(["reverb"], 100).Bytes * 4, stats.Estimate(independent, 100, 4).Bytes);
+            double sum = stats.Estimate(["reverb", "reverb", "reverb", "reverb"], 100, false).Seconds;
+            Assert.Equal(sum, stats.Estimate(chain, 100, 4, false).Seconds, 6);                 // a chain takes the sum
+            Assert.Equal(sum / 4, stats.Estimate(independent, 100, 4, false).Seconds, 6);       // four workers
+            Assert.Equal(sum, stats.Estimate(independent, 100, 1, false).Seconds, 6);           // one worker
+            Assert.Equal(4, stats.Estimate(independent, 100, 4, false).Blocks);                 // the space and the count do not change
+            Assert.Equal(stats.Estimate(["reverb"], 100, false).Bytes * 4, stats.Estimate(independent, 100, 4, false).Bytes);
         }
         finally
         {
@@ -195,25 +196,25 @@ public sealed class BuildStatsTests
         WithRoot(root =>
         {
             BuildStats stats = BuildStats.Load(root);
-            double lightGuess = stats.Estimate(["delay"], Song).Seconds / Song, heavyGuess = stats.Estimate(["gm"], Song).Seconds / Song;
+            double lightGuess = stats.Estimate(["delay"], Song, false).Seconds / Song, heavyGuess = stats.Estimate(["gm"], Song, false).Seconds / Song;
             stats.Record([Block("reverb", 100), Block("reverb", 100), Block("eq", 10)], Song);   // reverb 1 s per s of song, eq 0.1 (both light)
             BuildStats learned = BuildStats.Load(root);
-            double reverb = learned.Estimate(["reverb"], Song).Seconds / Song, eq = learned.Estimate(["eq"], Song).Seconds / Song;
+            double reverb = learned.Estimate(["reverb"], Song, false).Seconds / Song, eq = learned.Estimate(["eq"], Song, false).Seconds / Song;
             Assert.Equal(1.0, reverb, 6);
             Assert.Equal(0.1, eq, 6);
             Assert.NotEqual(reverb, eq);
-            Assert.Equal("learned", learned.Estimate(["reverb"], Song).Basis);
+            Assert.Equal("learned", learned.Estimate(["reverb"], Song, false).Basis);
 
             // a second build moves the pace by the sliding average (Alpha 0.3), per type
             learned.Record([Block("reverb", 200)], Song);
-            Assert.Equal(1.0 + (0.3 * (2.0 - 1.0)), learned.Estimate(["reverb"], Song).Seconds / Song, 6);
-            Assert.Equal(0.1, learned.Estimate(["eq"], Song).Seconds / Song, 6);   // eq did not render: unchanged
+            Assert.Equal(1.0 + (0.3 * (2.0 - 1.0)), learned.Estimate(["reverb"], Song, false).Seconds / Song, 6);
+            Assert.Equal(0.1, learned.Estimate(["eq"], Song, false).Seconds / Song, 6);   // eq did not render: unchanged
 
             // never seen: light types follow the (learned) light pace, heavy ones the heavy pace; neither is the first guess any more for the kind that was in the build
-            double light = learned.Estimate(["delay"], Song).Seconds / Song, heavy = learned.Estimate(["gm"], Song).Seconds / Song;
+            double light = learned.Estimate(["delay"], Song, false).Seconds / Song, heavy = learned.Estimate(["gm"], Song, false).Seconds / Song;
             Assert.NotEqual(lightGuess, light);
             Assert.Equal(heavyGuess, heavy, 6);
-            Assert.Equal(learned.Estimate(["chorus"], Song).Seconds, learned.Estimate(["delay"], Song).Seconds, 9);
+            Assert.Equal(learned.Estimate(["chorus"], Song, false).Seconds, learned.Estimate(["delay"], Song, false).Seconds, 9);
             return 0;
         });
     }
@@ -227,13 +228,13 @@ public sealed class BuildStatsTests
             string file = Path.Combine(root, ".ample", "analysis", "build-stats.json");
             Assert.Contains("\"paces\"", File.ReadAllText(file), StringComparison.Ordinal);
             BuildStats again = BuildStats.Load(root);
-            Assert.Equal(0.5, again.Estimate(["reverb"], Song).Seconds / Song, 6);
-            Assert.Equal(4.0, again.Estimate(["gm"], Song).Seconds / Song, 6);
-            Assert.Equal(1, again.Estimate(["reverb"], Song).Builds);
+            Assert.Equal(0.5, again.Estimate(["reverb"], Song, false).Seconds / Song, 6);
+            Assert.Equal(4.0, again.Estimate(["gm"], Song, false).Seconds / Song, 6);
+            Assert.Equal(1, again.Estimate(["reverb"], Song, false).Builds);
 
             File.WriteAllText(file, "{\"builds\":3,\"lightPace\":0.2,\"heavyPace\":2.0,\"bytesPerSecond\":{\"reverb\":1000}}");
             BuildStats old = BuildStats.Load(root);
-            BuildEstimate estimate = old.Estimate(["reverb", "gm"], Song);
+            BuildEstimate estimate = old.Estimate(["reverb", "gm"], Song, false);
             Assert.Equal("learned", estimate.Basis);
             Assert.Equal(3, estimate.Builds);
             Assert.Equal(Song * (0.2 + 2.0), estimate.Seconds, 6);
@@ -241,7 +242,7 @@ public sealed class BuildStatsTests
 
             // a damaged paces entry is ignored instead of poisoning the estimate
             File.WriteAllText(file, "{\"builds\":1,\"paces\":{\"reverb\":-1,\"eq\":0}}");
-            Assert.Equal(Song * 0.03, BuildStats.Load(root).Estimate(["reverb"], Song).Seconds, 6);
+            Assert.Equal(Song * 0.03, BuildStats.Load(root).Estimate(["reverb"], Song, false).Seconds, 6);
             return 0;
         });
     }
@@ -263,8 +264,8 @@ public sealed class BuildStatsTests
 
             Assert.Equal(1.2, learned.Wall(beside, 1), 6);
             Assert.Equal(1.0, learned.Wall(beside, 4), 6);                                      // the slow one decides
-            Assert.Equal(120, learned.Estimate(beside, Song, 1).Seconds, 4);
-            Assert.Equal(100, learned.Estimate(beside, Song, 4).Seconds, 4);
+            Assert.Equal(120, learned.Estimate(beside, Song, 1, false).Seconds, 4);
+            Assert.Equal(100, learned.Estimate(beside, Song, 4, false).Seconds, 4);
             Assert.Equal(1.2 / 1.0, learned.Concurrency(beside, 4), 6);                         // all the work over the wall time
             Assert.Equal(1.0, learned.Concurrency(chain, 4), 6);
             return 0;
@@ -280,8 +281,8 @@ public sealed class BuildStatsTests
             stats.Record([("reverb", 1000L), ("reverb", 1000L)], Song, 6, 2);   // 6 s on average two at once: 12 s of work for two light blocks
             BuildStats back = BuildStats.Load(root);
             double expectedLight = 0.03 + (0.3 * ((12.0 / (2 * Song)) - 0.03));
-            Assert.Equal(expectedLight, back.Estimate(["reverb"], Song).Seconds / Song, 3);
-            Assert.Equal(expectedLight, back.Estimate(["delay"], Song).Seconds / Song, 3);   // no per type pace: light and heavy are the only paces
+            Assert.Equal(expectedLight, back.Estimate(["reverb"], Song, false).Seconds / Song, 3);
+            Assert.Equal(expectedLight, back.Estimate(["delay"], Song, false).Seconds / Song, 3);   // no per type pace: light and heavy are the only paces
             Assert.DoesNotContain("\"reverb\": 0", File.ReadAllText(Path.Combine(root, ".ample", "analysis", "build-stats.json")), StringComparison.Ordinal);
 
             // nothing to learn from an empty build, a song without length or a block time that is not a number
@@ -289,7 +290,7 @@ public sealed class BuildStatsTests
             other.Record(new List<(string Type, long Bytes, double Seconds)>(), Song);
             other.Record([Block("reverb", 5)], 0);
             other.Record([Block("reverb", double.NaN)], Song);
-            Assert.Equal(1, BuildStats.Load(root).Estimate(["reverb"], Song).Builds);
+            Assert.Equal(1, BuildStats.Load(root).Estimate(["reverb"], Song, false).Builds);
             return 0;
         });
     }

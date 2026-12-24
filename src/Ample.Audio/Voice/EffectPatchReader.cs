@@ -24,7 +24,17 @@ namespace Ample.Audio.Voice;
 public sealed record DelayPatch(
     string Mode = "stereo", double LeftMs = 0, double RightMs = 0, double Pan = 0, int Count = 0, double Dry = 1, double Input = 1, double LowCutHz = 0,
     double HighCutHz = 0, double Saturation = 0, double WobbleHz = 0, double WobbleMs = 0, double Duck = 0, double DuckReleaseMs = 200, string Freeze = "off",
-    DelayTaps? Taps = null);
+    DelayTaps? Taps = null)
+{
+    /// <summary>Gets the left time in quarter notes when it is written as a note value, else 0: an echo that follows the tempo (<see cref="Ample.Audio.Engine.SyncedDelay"/>).</summary>
+    public double LeftQuarters { get; init; }
+
+    /// <summary>Gets the right time in quarter notes, as <see cref="LeftQuarters"/>.</summary>
+    public double RightQuarters { get; init; }
+
+    /// <summary>Gets the time of the taps in quarter notes, as <see cref="LeftQuarters"/>.</summary>
+    public double TapQuarters { get; init; }
+}
 
 /// <summary>The taps section of a delay 2.0: a fixed number of echoes, each a copy of the sound (laws L1-L3 of plan/flp-import/knowledge.md).</summary>
 /// <param name="Count">The number of echoes, 1 to 32.</param>
@@ -56,13 +66,20 @@ public static partial class SynthPatchReader
         return For(block, specs, kind, One(sections, kind));
     }
 
+    // whether a time is a note value or a number of bars
+    private static bool IsNoteValue(string text) =>
+        text.Contains('/', StringComparison.Ordinal) || text.EndsWith("bar", StringComparison.Ordinal) || text.EndsWith("bars", StringComparison.Ordinal);
+
+    // the quarter notes of a time that is a note value (EchoTime has read it already, so it is one), or 0
+    private static double Quarters(Reader r, string name) => r.Text(name) is { Length: > 0 } text && IsNoteValue(text) ? Modulators.SyncedSeconds(text, 60) : 0;
+
     // a time as milliseconds (375 ms) or a note value at the song's tempo (1/8d); 0 when empty
     private static double EchoTime(Reader r, string name, double bpm, double max = MaxEchoMs, int beatsPerBar = 4)
     {
         string text = r.Text(name);
         if (text.Length == 0) return 0;
         double ms;
-        if (text.Contains('/', StringComparison.Ordinal) || text.EndsWith("bar", StringComparison.Ordinal) || text.EndsWith("bars", StringComparison.Ordinal))
+        if (IsNoteValue(text))
         {
             try
             {
@@ -115,7 +132,12 @@ public static partial class SynthPatchReader
         return new DelayPatch(
             e.Choice("mode"), EchoTime(e, "left", bpm), EchoTime(e, "right", bpm), ReadPercent(e, "pan"), (int)count, ReadPercent(e, "dry"), ReadPercent(l, "input"),
             l.Num("low-cut"), l.Num("high-cut"), ReadPercent(l, "saturation"), w.Num("rate"), w.Num("depth"), ReadPercent(d, "amount"), d.Num("release"), l.Text("freeze"),
-            tapped);
+            tapped)
+        {
+            LeftQuarters = Quarters(e, "left"),
+            RightQuarters = Quarters(e, "right"),
+            TapQuarters = tapped is null ? 0 : Quarters(t, "time"),
+        };
     }
 }
 
@@ -393,6 +415,9 @@ public sealed record ChorusPatch(
 {
     /// <summary>Gets whether the chorus is the Airwindows StereoEnsemble.</summary>
     public bool IsEnsemble => Model == "stereo-ensemble";
+
+    /// <summary>Gets the quarter notes of one cycle when the rate is written as a note value or in bars, else 0.</summary>
+    public double CycleQuarters { get; init; }
 }
 
 public static partial class SynthPatchReader
@@ -420,7 +445,7 @@ public static partial class SynthPatchReader
         double hz = 0;
         if (text.Length > 0)
         {
-            if (text.Contains('/', StringComparison.Ordinal) || text.EndsWith("bar", StringComparison.Ordinal) || text.EndsWith("bars", StringComparison.Ordinal))
+            if (IsNoteValue(text))
             {
                 try
                 {
@@ -443,7 +468,10 @@ public static partial class SynthPatchReader
 
         return new ChorusPatch(
             (int)count, voices.Num("delay"), voices.Written("dry") ? ReadPercent(voices, "dry") : null, hz, lfo.Choice("shape"), ReadPercent(stereo, "spread"), stereo.Num("phase"),
-            ReadPercent(feedback, "amount"), tone.Num("low-cut"), tone.Num("high-cut"), voices.Choice("model"), ReadPercent(ensemble, "depth"), ReadPercent(ensemble, "level"));
+            ReadPercent(feedback, "amount"), tone.Num("low-cut"), tone.Num("high-cut"), voices.Choice("model"), ReadPercent(ensemble, "depth"), ReadPercent(ensemble, "level"))
+        {
+            CycleQuarters = IsNoteValue(text) ? Modulators.SyncedSeconds(text, 60, beatsPerBar) : 0,
+        };
     }
 }
 

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ample.Audio.IO;
 using Ample.Engine.Modules;
 using Ample.Language;
 
@@ -52,7 +53,7 @@ internal static partial class ComponentLibrary
     }
 
     /// <summary>Gets the stamp of a file and of everything it imports (one level at a time, with a limit), so that a change in an imported file makes this entry stale too.</summary>
-    private static string DependencyStamp(string root, string relative)
+    internal static string DependencyStamp(string root, string relative)
     {
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         Stack<string> todo = new([relative]);
@@ -61,12 +62,11 @@ internal static partial class ComponentLibrary
         {
             string current = todo.Pop();
             if (!seen.Add(current)) continue;
-            string full = Path.GetFullPath(Path.Combine(root, current));
-            parts.Add(current + "=" + StampOf(full));
-            if (!File.Exists(full)) continue;
-            string text;
-            try { text = File.ReadAllText(full); }
-            catch (IOException) { continue; }
+            // the text of an import is never a path: outside the project (absolute, "..", a network path, a link that leads out) it counts as missing and
+            // nothing is opened, not even to ask for its time (security finding 170)
+            string? full = ComponentsApi.SafeFull(root, current);
+            parts.Add(current + "=" + (full is null ? "missing" : StampOf(full)));
+            if (full is null || ProjectPath.ReadImportText(full) is not { } text) continue;
             foreach (Match m in ImportLine().Matches(text)) todo.Push(m.Groups[1].Value);
         }
 

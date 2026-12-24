@@ -17,16 +17,21 @@ const REST = /^[rR](?::(\d+(?:\.\d+)?|\.\d+))?$/;
 /** The number as short text: at most six decimals, no trailing zeros. */
 export const fmt = (n) => String(Math.round(n * 1e6) / 1e6);
 
-/** MIDI number of a note name like c4, f#3, bb2 (c4 is 60), or null. */
+/** MIDI number of a note name like c4, f#3, bb2 (c4 is 60), or null when it is no name or lies outside MIDI (0 to 127): the engine would play another pitch than written. */
 export function midiOf(name) {
   const m = /^([a-gA-G])([#b]?)(-?\d+)$/.exec(String(name).trim());
   if (!m) return null;
   const pc = LETTER[m[1].toLowerCase()] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
-  return 12 * (Number(m[3]) + 1) + pc;
+  const midi = 12 * (Number(m[3]) + 1) + pc;
+  return midi >= 0 && midi <= 127 ? midi : null;
 }
 
 /** Note name of a MIDI number, with sharps: 61 is c#4. */
 export const nameOf = (midi) => `${SHARP_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
+
+// a length of 0, a very long one and a velocity over 127 are not played as they are written, so the editor does not claim to understand them
+const lengthOf = (text) => { const n = text === undefined ? 1 : Number(text); return n > 0 && n <= 4096 ? n : null; };
+const velocityOf = (text) => (text === undefined ? null : Number(text));
 
 /** Parses melody text (with or without its quotes). ok is false (with reasons) when a word is not understood: the editor then leaves the text alone. */
 export function parseMelody(text) {
@@ -35,13 +40,11 @@ export function parseMelody(text) {
   let at = 0, trailingRest = 0;
   for (const word of body.split(/\s+/).filter(Boolean)) {
     const note = NOTE.exec(word), rest = REST.exec(word);
-    if (note) {
-      const len = note[4] === undefined ? 1 : Number(note[4]);
-      const midi = midiOf(note[1] + note[2] + note[3]);
-      notes.push({ midi, at, len, vel: note[5] === undefined ? null : Number(note[5]) });
+    const midi = note && midiOf(note[1] + note[2] + note[3]), len = lengthOf(note ? note[4] : rest?.[1]), vel = velocityOf(note?.[5]);
+    if (note && midi !== null && len !== null && !(vel > 127)) {
+      notes.push({ midi, at, len, vel });
       at += len; trailingRest = 0;
-    } else if (rest) {
-      const len = rest[1] === undefined ? 1 : Number(rest[1]);
+    } else if (rest && len !== null) {
       at += len; trailingRest += len;
     } else if (MARK.test(word)) marks.push({ at, text: word.toLowerCase() });
     else reasons.push(`"${word}" is not a note, a rest or a dynamics marker`);

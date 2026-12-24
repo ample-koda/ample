@@ -40,7 +40,7 @@ public partial class MainWindow
     private void ShowTip(GestureTip tip)
     {
         CloseTip();
-        TextBlock text = new() { Text = tip.Text, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, Margin = new Thickness(0, 0, 0, 8) };
+        TextBlock text = new() { Text = GestureTips.TextOf(tip), TextWrapping = TextWrapping.Wrap, MaxWidth = 420, Margin = new Thickness(0, 0, 0, 8) };
         text.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         Button gotIt = new() { Content = "Got it", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
         Button off = new() { Content = "No more tips", Padding = new Thickness(10, 2, 10, 2) };

@@ -1,10 +1,23 @@
 using Ample.Plugins;
+using Ample.Storage.Takes;
 
 namespace Ample.Serendipity;
 
 /// <summary>Security finding 81: what a project asks of this machine for its AI plugins is approved once by the person, when the project opens.</summary>
 public partial class MainWindow
 {
+    /// <summary>SA-05: asks about the folders outside the project that it names for its takes; until then they are not used.</summary>
+    private void AskStorageFolders(StudioSession opened)
+    {
+        if (PictureRun || !StorageFolders.HasPending(opened.ProjectRoot)) return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (!ReferenceEquals(opened, session)) return;
+            bool kept = StorageFoldersWindow.Ask(this, opened.ProjectRoot, pendingOnly: true);
+            Status.Text = kept ? "Your folders are saved for this computer." : "Folders not decided: the takes stay in the project.";
+        });
+    }
+
     // not in a picture run: no one would answer
     private void AskPluginApprovals(StudioSession opened)
     {

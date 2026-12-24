@@ -59,6 +59,25 @@ public sealed class PulseStartCriteriaTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task A_key_that_waits_for_the_exact_start_ends_with_a_seek_and_with_a_close()
+    {
+        SegmentStore store = new(1 << 24, Bar, maxSegmentBars: 1);
+        using SegmentScheduler scheduler = new(1);
+        SegmentJobs jobs = new(scheduler, store, new Planner(400 * Bar), (_, _, _, _) => "key", workers: 1) { ExactStart = new TaskCompletionSource().Task };
+        bool moved = false;
+        Task<string> old = Task.Run(() => jobs.KeyOf(Block, 0, Bar, () => Volatile.Read(ref moved)));
+        Task<string> open = Task.Run(() => jobs.KeyOf(Block, 0, Bar, null));
+        using IDisposable attached = jobs.Attach(Block, new SegmentInput(store, (a, b, obsolete) => jobs.KeyOf(Block, a, b, obsolete), 400 * Bar, windowBars: 4), [Block], SegmentClass.Interactive, 0);
+        Assert.False(old.IsCompleted || open.IsCompleted);
+
+        Volatile.Write(ref moved, true);   // a seek
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => old.WaitAsync(Patience));
+        Assert.False(open.IsCompleted);    // the other place still waits
+        await Task.Run(jobs.Dispose).WaitAsync(Patience);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open.WaitAsync(Patience));
+    }
+
+    [Fact]
     public void Quick_says_when_its_lead_is_reached_so_a_larger_reserve_is_not_waited_for()
     {
         SegmentStore store = new(1 << 24, Bar, maxSegmentBars: 1);

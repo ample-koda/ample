@@ -103,10 +103,13 @@ public sealed partial class MainWindow
         + "Playback stops. The next build or play makes the takes again, which can take a while for a big song.\n"
         + "Chosen, final and baked takes stay. A block with the same name in another song of this project loses its takes too.";
 
-    /// <summary>N2: Save all also makes a checkpoint of the project's history, named after the time and the saved files; a failure only says so.</summary>
+    /// <summary>
+    /// N2: with source control on, Save all also makes a checkpoint of the project's history (a choice of the wizard), named after the time and the saved files;
+    /// a failure only says so.
+    /// </summary>
     private async Task CheckpointAfterSaveAllAsync(IReadOnlyList<string> savedFulls)
     {
-        if (session is not { } current) return;
+        if (session is not { } current || !current.SourceControl.CheckpointOnSaveAll) return;   // off, or on without this
         List<string> files = [.. savedFulls.Select(f => ProjectPathRules.RelativeOf(current.ProjectRoot, f) ?? System.IO.Path.GetFileName(f))];
         string name = SaveCheckpoint.Name(DateTimeOffset.Now, files);
         try
@@ -123,9 +126,15 @@ public sealed partial class MainWindow
     private void ProjectSettingsClick(object sender, RoutedEventArgs e)
     {
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
-        if (new ProjectSettingsWindow(current) { Owner = this }.ShowDialog() != true) return;
+        ProjectSettingsWindow window = new(current)
+        {
+            Owner = this,
+            ChangeSourceControl = over => current.SourceControl.IsOn ? TurnOffSourceControlAsync(over) : TurnOnSourceControlAsync(over),
+        };
+        if (window.ShowDialog() != true) return;
         Say("Saved the project settings.");
         EditorButtons.ApplyApp(Ample.Engine.Modules.ModuleService.ProjectLookAt(current.ProjectRoot));
+        UseProjectWorkflow(current.ProjectRoot);
         ShowPulseModeSoon();
         SampleSettingsChanged(current);
     }
@@ -145,8 +154,12 @@ public sealed partial class MainWindow
         new TranscribeWindow(current) { Owner = this }.Show();
     }
 
-    // M8: Tools > Sound packs: the folders and the SoundFont
-    private void PacksClick(object sender, RoutedEventArgs e) => new PacksWindow(session?.ProjectRoot ?? Directory.GetCurrentDirectory()) { Owner = this }.Show();
+    // M8: Tools > Sound packs: the folders, the SoundFont and the packs of the list
+    private void PacksClick(object sender, RoutedEventArgs e) => ShowPacks([]);
+
+    // needed: the packs the open song misses, which come first in the window
+    private void ShowPacks(IReadOnlyList<Ample.Engine.Library.PackNeed> needed) =>
+        new PacksWindow(session?.ProjectRoot ?? Directory.GetCurrentDirectory(), needed) { Owner = this }.Show();
 
     // M9: Help > Doctor looks at what this machine has for the Studio, and at the health of the open project
     private void DoctorClick(object sender, RoutedEventArgs e) => ShowDoctor(this);
@@ -167,9 +180,9 @@ public sealed partial class MainWindow
             IReadOnlyList<DoctorCheck> packs = await Task.Run(() => PackReport.Here(current.ProjectRoot, deep: true));   // opens files: off the window's thread
             DoctorCheck storage = DoctorPacks.Storage((await current.StorageOverviewAsync(CancellationToken.None)).Overview);
             IReadOnlyList<DoctorCheck> songChecks = song?.Parsed is { } parsed
-                ? await Task.Run(() => SongHealth.Checks(Path.GetFileName(song.Path), parsed, p => SongHealth.InProject(current.ProjectRoot, p)))
+                ? await Task.Run(() => SongHealth.Checks(Path.GetFileName(song.Path), parsed, p => DoctorPaths.Exists(current.ProjectRoot, p)))
                 : [];
-            return [.. machine, .. packs, .. DoctorChecks.Project(findings), .. songChecks, storage, BackupRules.Age(current.LastBackup())];
+            return [.. machine, .. packs, .. DoctorReport.Project(findings), .. songChecks, storage, BackupRules.Age(current.LastBackup())];
         })
         { Owner = owner };
         window.Show();
@@ -179,6 +192,7 @@ public sealed partial class MainWindow
     // M10: Build > Analyse the master: tempo, key, loudness, spectrum, pitch or melody of the master take of the last build
     private void AnalyseMasterClick(object sender, RoutedEventArgs e)
     {
+        if (RefusedInLook("Analyse the master")) return;
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
         if (current.LastMasterTakeId is null) { Say("Build the song first: there is no master to analyse yet.", ToastKind.Error); return; }
         new AnalysisWindow(kind => current.AnalyseMasterAsync(kind)) { Owner = this }.Show();

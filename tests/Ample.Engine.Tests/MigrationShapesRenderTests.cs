@@ -79,6 +79,7 @@ public sealed class MigrationShapesRenderTests
         foreach (string old in new[] { Head + body + Master, (Head + body + Master).Replace("\n", "\r\n", StringComparison.Ordinal) })
         {
             using EngineRig rig = await EngineRig.CreateAsync();
+            rig.UseMiniGmPack();
             await File.WriteAllBytesAsync(Path.Combine(rig.ProjectRoot, "tie.mid"), Midi(960));
             await File.WriteAllBytesAsync(Path.Combine(rig.ProjectRoot, "tie-off.mid"), Midi(966));
             AmpleDocument read = EngineRig.Parse(old.Replace("\r\n", "\n", StringComparison.Ordinal));

@@ -1,0 +1,24 @@
+1  keyword.control.word:composition string.quoted.double:"Old song synth-nectar a1" punctuation.separator:{ keyword.control.ample:ample constant.numeric:1 keyword.control.word:tempo constant.numeric:100 keyword.control.word:master-seed constant.numeric:2515 punctuation.separator:}
+3  comment.line.number-sign:# synth 2.0 with the nectar Fast~113
+5  entity.name.type.block:midi-clip variable.other.readwrite:phrase keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:2 punctuation.separator:{
+6  variable.other.property.parameter:bars constant.numeric:2
+7  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:57 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:60 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:64 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: +25 25a87fb3
+8 x9  punctuation.separator:}
+9  entity.name.type.block:synth variable.other.readwrite:fast keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:2 punctuation.separator:{
+10 x2  variable.other.property.parameter:osc constant.numeric:1 punctuation.separator:{
+11 x2  variable.other.property.parameter:wave
+13 x2  variable.other.property.parameter:filter constant.numeric:1 punctuation.separator:{
+14 x2  variable.other.property.parameter:type
+15 x2  variable.other.property.parameter:model
+16  variable.other.property.parameter:cutoff constant.numeric:2400 constant.numeric.unit:Hz
+17  variable.other.property.parameter:resonance constant.numeric:40
+19 x2  variable.other.property.parameter:gain constant.numeric:-9 constant.numeric.unit:dB
+20 x2  keyword.control.word:from variable.other.readwrite:phrase punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+23  entity.name.type.block:synth variable.other.readwrite:svf keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:2 punctuation.separator:{
+30  variable.other.property.parameter:cutoff constant.numeric:1800 constant.numeric.unit:Hz
+31  variable.other.property.parameter:resonance constant.numeric:30
+37  entity.name.type.block:mixer variable.other.readwrite:mix punctuation.separator:{
+38  keyword.control.word:from variable.other.readwrite:fast punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio1
+39  keyword.control.word:from variable.other.readwrite:svf punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio2
+42  entity.name.type.block:master variable.other.readwrite:master punctuation.separator:{
+43  keyword.control.word:from variable.other.readwrite:mix punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio

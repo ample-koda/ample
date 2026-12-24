@@ -26,7 +26,7 @@ test('Backspace in a text field does not delete canvas blocks', async ({ page })
 });
 
 test('clickable rows are keyboard operable', async ({ page }) => {
-  const label = page.locator('.tlabel').first();
+  const label = page.locator('.tlabel:not(.tempo-lane-label)').first();   // the tempo lane has a button of its own
   if (await label.count()) { await expect(label).toHaveAttribute('role', 'button'); await expect(label).toHaveAttribute('tabindex', '0'); }
   const row = page.locator('.pf.click').first();
   await expect(row).toHaveAttribute('role', 'button');

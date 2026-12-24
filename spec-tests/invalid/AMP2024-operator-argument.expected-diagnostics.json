@@ -37,6 +37,6 @@
     "line": 8,
     "col": 26,
     "endCol": 35,
-    "message": "shift has no argument \"by2\" (it has: by)."
+    "message": "shift has no argument \"by2\" (it has: by, of)."
   }
 ]

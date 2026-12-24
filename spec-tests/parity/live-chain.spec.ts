@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addTemplateBlock, api, freshServerPerTest, openApp } from '../../web/tests/support';
+import { addTemplateBlock, api, freshServerPerTest, openApp, addServerDrums } from '../../web/tests/support';
 
 freshServerPerTest();
 
@@ -35,7 +35,7 @@ test('@audio the live chain loops a built source through several effects, with a
     AudioParam.prototype.setTargetAtTime = function (...args) { (window as any).__params++; return original.apply(this, args); };
   });
   await openApp(page, { reset: false });
-  await addTemplateBlock(page, 'drums', 'src');
+  await addServerDrums(page, 'src');
   await addTemplateBlock(page, 'eq', 'tone');
   await addTemplateBlock(page, 'reverb', 'room');
   await connect(page, 'src', 'tone'); await connect(page, 'tone', 'room');
@@ -85,7 +85,7 @@ test('@audio the live chain loops a built source through several effects, with a
 
 test('@audio a chain that starts from an unbuilt source says what to build', async ({ page }) => {
   await openApp(page, { reset: false });
-  await addTemplateBlock(page, 'drums', 'src');
+  await addServerDrums(page, 'src');
   await addTemplateBlock(page, 'delay', 'echo');
   await connect(page, 'src', 'echo');
   await expect.poll(() => page.evaluate(() => import('/app/store.js').then((s) => s.flat().links.some((l) => l.to === 'echo')))).toBe(true);

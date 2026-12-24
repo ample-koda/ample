@@ -7,11 +7,11 @@ public static class PluginToolprints
     private static string FileOf(string projectRoot, string plugin) => Path.Combine(projectRoot, ".ample", "plugin-toolprints", plugin + ".json");
 
     private static bool Fits(string projectRoot, string plugin) =>
-        projectRoot.Length > 0 && plugin.Length is > 0 and <= 81 && plugin.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '-');
+        projectRoot.Length > 0 && plugin.Length is > 0 and <= 84 && plugin.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '-');
 
     /// <summary>Reads what is stored for a plugin.</summary>
     /// <param name="projectRoot">The project folder.</param>
-    /// <param name="plugin">The plugin id.</param>
+    /// <param name="plugin">The plugin id (for a VST3 plugin <see cref="Ample.Language.Vst3Host.PrintName"/>).</param>
     /// <returns>The stored toolprint, or null.</returns>
     public static StoredToolprint? Read(string projectRoot, string plugin)
     {

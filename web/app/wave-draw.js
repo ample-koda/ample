@@ -1,7 +1,8 @@
 // Every waveform of the app in one look (owner, 2026-12-14: "deftig, als FL"): a filled shape mirrored round the middle line,
 // darker at the middle and lighter at the edge, with a thin bright outline. The canvas is sized to the device pixels, so the
 // shape is sharp on a high-density screen, and a clip's waveform is fetched once per take and drawn only when it is in view.
-import { waveColumns, blockColors, pairsOf } from '../lib/wave-shape.mjs';
+import { waveColumns, blockColors, blockColorsOnLight, pairsOf } from '../lib/wave-shape.mjs';
+import { peaksOnAxis } from '../lib/bar-axis.mjs';
 import { api } from './api.js';
 
 /**
@@ -100,25 +101,30 @@ export function whenNear(element, draw) {
 /**
  * Puts the waveform of a block's take into a clip box: the bars `at`..`at + length - 1` of the song, in the block's own colour.
  * @param {HTMLElement} box the clip (position: absolute or relative)
- * @param {{ take: string, block: string, at: number, length: number, secondsPerBar: number, barWidth: number }} clip
+ * @param {{ take: string, block: string, at: number, length: number, axis: import('../lib/bar-axis.mjs').BarAxis }} clip  axis: the bars of the view
  */
 export function addClipWave(box, clip) {
-  if (!clip.take || !(clip.secondsPerBar > 0)) return;
+  if (!clip.take) return;
   const canvas = document.createElement('canvas');
   canvas.className = 'clip-wave';
   canvas.setAttribute('aria-hidden', 'true');
   box.prepend(canvas);
-  const colors = blockColors(clip.block);
-  box.style.setProperty('--clip-hue-ground', colors.ground);
+  // the ground follows the theme by itself; the wave is drawn for the theme of now
+  const dark = blockColors(clip.block), light = blockColorsOnLight(clip.block);
+  const colors = getComputedStyle(document.documentElement).colorScheme === 'light' ? light : dark;
+  box.style.setProperty('--clip-hue-ground', `light-dark(${light.ground}, ${dark.ground})`);
   whenNear(box, () => clipWaveData(clip.take).then((data) => {
     if (!canvas.isConnected) return;
     const total = pairsOf(data.peaks).length / 2;
     const seconds = Number(data.peaks?.seconds) || 0;
     if (!total || !(seconds > 0)) return;
-    const startSec = (clip.at - data.firstBar) * clip.secondsPerBar, endSec = startSec + clip.length * clip.secondsPerBar;
+    const { axis } = clip, takeStart = axis.places.secondsAt(data.firstBar);
+    const startSec = axis.places.secondsAt(clip.at) - takeStart, endSec = axis.places.secondsAt(clip.at + clip.length) - takeStart;
     if (endSec <= 0 || startSec >= seconds) return;
     const box2 = canvas.getBoundingClientRect();
-    fitCanvas(canvas, box2.width || clip.length * clip.barWidth, box2.height || 30);
-    drawWave(canvas, data.peaks, { from: startSec / seconds, to: endSec / seconds, color: colors.body, edge: colors.edge });
+    fitCanvas(canvas, box2.width || axis.width(clip.at, clip.length), box2.height || 30);
+    const look = { color: colors.body, edge: colors.edge };
+    if (axis.straight) { drawWave(canvas, data.peaks, { from: startSec / seconds, to: endSec / seconds, ...look }); return; }
+    drawWave(canvas, peaksOnAxis(pairsOf(data.peaks), seconds, axis, axis.x(clip.at), axis.width(clip.at, clip.length), takeStart), look);
   }).catch(() => { canvas.remove(); }));
 }

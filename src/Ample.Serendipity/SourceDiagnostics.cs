@@ -6,7 +6,7 @@ using Ample.Language;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// What the source editor does with a problem besides fixing it, as the web source editor does (web/app/source.js): write "# ample-ignore CODE" so the song says it knows
+/// What the source editor does with a problem besides fixing it, twin of web/lib/source-ignore.mjs: write "# ample-ignore CODE" so the song says it knows
 /// (Suppress here), hide a warning or a note for this session only (Ignore this session, the song is not changed), and print the problems the way <c>ample check</c> does.
 /// An error is never suppressed or hidden. Pure: no WPF.
 /// </summary>

@@ -374,6 +374,7 @@
       "options": [
         {
           "name": "mix",
+          "curve": true,
           "kind": "text",
           "default": "100",
           "doc": "The level of the compressed sound in percent, the rest is the sound itself (parallel compression). Takes a curve (auto, lfo, env)."

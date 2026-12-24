@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
   <ItemGroup>
+    <!-- the classifications of the Visual Studio extension, which only builds on Windows; the file is plain C#, so it is tested here on every system -->
+    <Compile Include="../../editors/visualstudio/src/Ample.ProjectSystem/AmpleLexer.cs" Link="Linked/AmpleLexer.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />

@@ -17,7 +17,30 @@ public sealed class PanelLayout
         new("assistant", "Assistant", "errors"),   // 2026-11-26, plan/native-studio-gaps.md R1
         new("templates", "Templates", "explorer"),   // 2026-11-27, the web's Templates tab (agent OS)
         new("outline", "Outline", "explorer"),   // 2026-11-27, the web's Structure tab: branches, tags, blocks (agent OS)
+        new("source-control", "Source Control", "explorer", Directly: true),   // 2026-12-22, on the left as in Visual Studio (SideTabs.cs)
     ];
+
+    /// <summary>
+    /// The panels that are not shown until the person opens them from the View menu (M25): they are in no default layout, and a saved layout holds the ones that were
+    /// opened. They come as a tab beside the Error List.
+    /// </summary>
+    public static readonly IReadOnlyList<LaterPanel> OnDemand =
+    [
+        new("keyboard", "Keyboard", "errors"),
+        new("midi-devices", "MIDI Devices", "errors"),
+        new("pad-mapping", "Pad Mapping", "errors"),
+        new("midi-mappings", "MIDI Mappings", "errors"),
+        new("midi-monitor", "MIDI Monitor", "errors"),
+    ];
+
+    /// <summary>
+    /// The title a panel shows, by its id: a saved layout holds the title of the time it was saved, so a panel that was renamed gets its current title on load.
+    /// The ids ("explorer") and every other saved value stay as they were.
+    /// </summary>
+    /// <param name="id">The panel id (content id) of the layout.</param>
+    /// <param name="saved">The title the saved layout holds.</param>
+    /// <returns>The title to show.</returns>
+    public static string TitleOf(string? id, string? saved) => id == "explorer" ? "Project" : saved ?? string.Empty;
 
     /// <summary>The later panels a layout does not have at all (a panel that is there but hidden was closed by the person and is not added again).</summary>
     /// <param name="present">The ids of the panels of the layout, hidden ones too.</param>
@@ -37,6 +60,29 @@ public sealed class PanelLayout
     /// <summary>Gets or sets the layout of the panels as the docking library writes it, or null for the default layout.</summary>
     public string? DockXml { get; set; }
 
+    /// <summary>Gets or sets the layout of the panels in the Nectar layout, or null for its default one. Each layout keeps its own, so trying the other changes nothing here.</summary>
+    public string? NectarDockXml { get; set; }
+
+    /// <summary>Gets or sets the parts of the lanes view of a song.</summary>
+    public LanesLayout Lanes { get; set; } = new();
+
+    /// <summary>The panels that are closed in the default Nectar layout, until the person asks for them.</summary>
+    public static readonly IReadOnlyList<string> ClosedInNectar = ["errors", "buildlog", "songlog", "assistant", "templates", "outline", "source-control", "properties"];
+
+    /// <summary>Gives the panel layout that is kept for a layout.</summary>
+    /// <param name="layout">The value of the behaviour <c>layout</c>.</param>
+    /// <returns>The XML, or null for the default.</returns>
+    public string? DockOf(string layout) => layout == Workflow.Nectar ? NectarDockXml : DockXml;
+
+    /// <summary>Keeps the panel layout of a layout.</summary>
+    /// <param name="layout">The value of the behaviour <c>layout</c>.</param>
+    /// <param name="xml">The XML, or null for the default.</param>
+    public void KeepDock(string layout, string? xml)
+    {
+        if (layout == Workflow.Nectar) NectarDockXml = xml;
+        else DockXml = xml;
+    }
+
     /// <summary>Gets or sets the height of the lower lane of the piano rolls (the user drags its top edge), or null for the default.</summary>
     public double? RollLaneHeight { get; set; }
 
@@ -55,8 +101,13 @@ public sealed class PanelLayout
     /// <summary>Gets or sets whether the window was maximized.</summary>
     public bool Maximized { get; set; }
 
-    /// <summary>Forgets the saved panel layout, so the default one is used (the window keeps its place and size).</summary>
-    public void ResetPanels() => DockXml = null;
+    /// <summary>Forgets the saved panel layout of a layout, so its default one is used (the window keeps its place and size).</summary>
+    /// <param name="layout">The value of the behaviour <c>layout</c>.</param>
+    public void ResetPanels(string layout = Workflow.Ample)
+    {
+        KeepDock(layout, null);
+        if (layout == Workflow.Nectar) Lanes = new LanesLayout();
+    }
 
     /// <summary>
     /// Tells whether a window at this place can still be grabbed: at least a piece of its title bar is on a screen that exists now (a monitor
@@ -92,6 +143,9 @@ public sealed class PanelLayout
         if (RollLaneHeight is { } lane && (double.IsNaN(lane) || lane < 80 || lane > 2000)) RollLaneHeight = null;
         if (DockXml is { Length: > MaxDockXml }) DockXml = null;
         if (string.IsNullOrWhiteSpace(DockXml)) DockXml = null;
+        if (NectarDockXml is { Length: > MaxDockXml } || string.IsNullOrWhiteSpace(NectarDockXml)) NectarDockXml = null;
+        Lanes ??= new LanesLayout();
+        Lanes.Normalize();
         if (WindowLeft is not { } left || WindowTop is not { } top || WindowWidth is not { } width || WindowHeight is not { } height
             || width < MinWindowWidth || height < MinWindowHeight
             || !IsReachable(left, top, width, height, screenLeft, screenTop, screenWidth, screenHeight))
@@ -105,4 +159,5 @@ public sealed class PanelLayout
 /// <param name="Id">The id of the panel (its ContentId).</param>
 /// <param name="Title">The title of its tab.</param>
 /// <param name="NextTo">The panel it goes next to as a tab.</param>
-public sealed record LaterPanel(string Id, string Title, string NextTo);
+/// <param name="Directly">Whether its tab comes right after that panel's; false: after the last tab.</param>
+public sealed record LaterPanel(string Id, string Title, string NextTo, bool Directly = false);

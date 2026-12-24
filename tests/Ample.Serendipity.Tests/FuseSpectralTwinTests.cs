@@ -3,6 +3,7 @@ using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Language;
 using Ample.Serendipity.Playback;
+using Ample.Testing;
 using NAudio.Wave;
 using Xunit.Abstractions;
 
@@ -423,22 +424,19 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
             top.Render(buffer, 480);
         }
 
-        long[] windows = new long[5];
+        string?[] windows = new string?[5];
         for (int w = 0; w < windows.Length; w++)
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++)
+            windows[w] = AudioThreadBytes.Steady(100, _ =>
             {
                 Array.Clear(buffer);
                 top.Render(buffer, 480);
-            }
-
-            windows[w] = GC.GetAllocatedBytesForCurrentThread() - before;
+            });
             foreach (TakeStream t in new[] { a, b, c }) t.Pump();
         }
 
-        Assert.True(windows[^1] == 0, "allocated per window: " + string.Join(", ", windows));
-        Assert.True(windows.Count(x => x > 0) <= 1, "allocated per window: " + string.Join(", ", windows));
+        Assert.True(windows[^1] is null, "allocated per window: " + string.Join(", ", windows));
+        Assert.True(windows.Count(x => x is not null) <= 1, "allocated per window: " + string.Join(", ", windows));
     }
 
     private static TakeStream Loop(byte[] wave, int rate)

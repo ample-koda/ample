@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using Ample.Core.Abstractions;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -63,6 +64,12 @@ public sealed partial class SequencerView
     {
         if (lanesLooked || Sequence is null) return;
         lanesLooked = true;
+        if (keptBy is { } own)
+        {
+            if (own() is { } block) UseBlock(block);
+            return;
+        }
+
         string root = session.ProjectRoot, file = path;
         Func<string, Ample.Language.AmpleDocument> parse = session.Parse;
         _ = Task.Run(() => SequencerSongs.Find(SequencerSongs.OnDisk(root), parse, root, file, new Ample.Audio.IO.PhysicalFileSystem())).ContinueWith(
@@ -105,7 +112,7 @@ public sealed partial class SequencerView
     private void ToggleLane(int lane, string name, string[] channels)
     {
         if (user is null) return;
-        string value = SequenceLanes.Format(SequenceLanes.Toggle(lanesValue, channels, lane, name));
+        if (SequenceLanes.Toggle(lanesValue, channels, lane, name) is not { Ok: true, Text: { } value }) return;
         lanesValue = value;
         LanesEdited?.Invoke(user.SongPath, user.Block, value);
         ShowLanes();

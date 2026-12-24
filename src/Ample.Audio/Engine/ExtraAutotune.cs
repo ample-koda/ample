@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Ample.Core.Abstractions;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -23,8 +24,9 @@ public static partial class AutotuneFixes
     /// <param name="text">The text of the parameter (empty: no fixes).</param>
     /// <param name="rate">Samples per second.</param>
     /// <param name="samplesPerBar">Samples in one bar.</param>
+    /// <param name="clock">The clock of a song with later tempos or meters, from the bar where the block starts, or null.</param>
     /// <returns>The fixes in the order of their start.</returns>
-    public static IReadOnlyList<AutotuneFix> Parse(string text, int rate, int samplesPerBar)
+    public static IReadOnlyList<AutotuneFix> Parse(string text, int rate, int samplesPerBar, SongClock? clock = null)
     {
         List<AutotuneFix> fixes = [];
         foreach (string chunk in text.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(c => c.Trim()).Where(c => c.Length > 0))
@@ -36,7 +38,7 @@ public static partial class AutotuneFixes
                 throw Bad($"'{chunk}' is not a fix: write a time span and a note, such as 4.2s-4.7s E4 (or off to leave it alone).");
             }
 
-            long from = Time(span[0], rate, samplesPerBar, chunk), to = Time(span[1], rate, samplesPerBar, chunk);
+            long from = Time(span[0], rate, samplesPerBar, clock, chunk), to = Time(span[1], rate, samplesPerBar, clock, chunk);
             if (to <= from)
             {
                 throw Bad($"The span of '{chunk}' ends before it starts.");
@@ -79,7 +81,7 @@ public static partial class AutotuneFixes
     /// <summary>The name of a MIDI number (60 is C4).</summary>
     public static string Name(int note) => Names[((note % 12) + 12) % 12] + ((note / 12) - 1).ToString(CultureInfo.InvariantCulture);
 
-    private static long Time(string word, int rate, int samplesPerBar, string chunk)
+    private static long Time(string word, int rate, int samplesPerBar, SongClock? clock, string chunk)
     {
         Match m = TimeWord().Match(word);
         if (!m.Success || !double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) || number < 0)
@@ -91,7 +93,7 @@ public static partial class AutotuneFixes
         {
             "s" => number * rate,
             "ms" => number * rate / 1000,
-            _ => number * samplesPerBar,
+            _ => clock is null ? number * samplesPerBar : clock.FrameAt(Math.Min(number, SongTimeline.LastBar) + 1),
         });
     }
 
@@ -840,102 +842,32 @@ public static class Autotune
     internal static double[][] SpectralD(double[][] channels, int rate, Func<double, double> semitonesAt, bool keepFormants, SampleMath math,
         CancellationToken cancellationToken)
     {
-        int n = Dsp.NextPow2(Math.Max(512, rate / 22)), hop = n / 4, half = n / 2;
-        int lifter = Math.Max(8, rate * 12 / 10000);   // 1.2 ms: below the period of any voice, so the envelope does not hold the harmonics
-        double[] window = new double[n];
-        for (int j = 0; j < n; j++)
-        {
-            window[j] = 0.5 - (0.5 * math.Cos(2 * Math.PI * j / n));
-        }
-
         int length = channels[0].Length;
         double[][] result = new double[channels.Length][];
         for (int c = 0; c < channels.Length; c++)
         {
             double[] x = channels[c];
             double[] y = new double[length], norm = new double[length];
-            double[] lastPhase = new double[half + 1], sumPhase = new double[half + 1];
-            double[] magnitude = new double[half + 1], trueBin = new double[half + 1], envelope = new double[half + 1];
-            double[] outMagnitude = new double[half + 1], outBin = new double[half + 1];
+            SpectralMover mover = new(rate, keepFormants, math);
+            int n = mover.Size, hop = mover.Hop, half = n / 2;
+            double[] input = new double[n];
             for (int start = -n + hop; start < length; start += hop)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                System.Numerics.Complex[] frame = new System.Numerics.Complex[n];
                 for (int j = 0; j < n; j++)
                 {
                     int i = start + j;
-                    frame[j] = i >= 0 && i < length ? x[i] * window[j] : 0;
+                    input[j] = i >= 0 && i < length ? x[i] : 0;
                 }
 
-                Dsp.Fft(frame, false, math);
-                System.Numerics.Complex[] cepstrum = new System.Numerics.Complex[n];
-                for (int k = 0; k <= half; k++)
-                {
-                    magnitude[k] = frame[k].Magnitude;
-                    double phase = Dsp.Phase(frame[k], math);
-                    double delta = phase - lastPhase[k] - (2 * Math.PI * hop * k / n);
-                    delta -= 2 * Math.PI * Math.Round(delta / (2 * Math.PI));
-                    trueBin[k] = k + (delta * n / (2 * Math.PI * hop));
-                    lastPhase[k] = phase;
-                    double log = math.Log(magnitude[k] + 1e-3);
-                    cepstrum[k] = log;
-                    if (k > 0 && k < half)
-                    {
-                        cepstrum[n - k] = log;
-                    }
-                }
-
-                // the envelope: the cepstrum with only its first quefrencies kept
-                if (keepFormants)
-                {
-                    Dsp.Fft(cepstrum, true, math);
-                    for (int q = lifter + 1; q < n - lifter; q++)
-                    {
-                        cepstrum[q] = 0;
-                    }
-
-                    Dsp.Fft(cepstrum, false, math);
-                }
-
-                for (int k = 0; k <= half; k++)
-                {
-                    envelope[k] = keepFormants ? math.Exp(cepstrum[k].Real) : 1;
-                }
-
-                double ratio = math.Pow(2, semitonesAt(start + half) / 12);
-                Array.Clear(outMagnitude);
-                Array.Clear(outBin);
-                for (int k = 0; k <= half; k++)
-                {
-                    int to = (int)Math.Round(k * ratio);
-                    if (to > half)
-                    {
-                        break;
-                    }
-
-                    outMagnitude[to] += magnitude[k] / envelope[k];
-                    outBin[to] = trueBin[k] * ratio;
-                }
-
-                System.Numerics.Complex[] spectrum = new System.Numerics.Complex[n];
-                for (int k = 0; k <= half; k++)
-                {
-                    sumPhase[k] += 2 * Math.PI * hop * outBin[k] / n;
-                    spectrum[k] = Dsp.Polar(outMagnitude[k] * envelope[k], sumPhase[k], math);
-                    if (k > 0 && k < half)
-                    {
-                        spectrum[n - k] = System.Numerics.Complex.Conjugate(spectrum[k]);
-                    }
-                }
-
-                Dsp.Fft(spectrum, true, math);
+                mover.Move(input, semitonesAt(start + half));
                 for (int j = 0; j < n; j++)
                 {
                     int i = start + j;
                     if (i >= 0 && i < length)
                     {
-                        y[i] += spectrum[j].Real * window[j];
-                        norm[i] += window[j] * window[j];
+                        y[i] += mover.Output[j];
+                        norm[i] += mover.Weight[j];
                     }
                 }
             }
@@ -952,6 +884,151 @@ public static class Autotune
     }
 }
 
+/// <summary>
+/// One channel of the spectral method, frame by frame: <see cref="Autotune.SpectralD"/> runs it over a whole take, a live instrument with a bent note over what it plays
+/// (<see cref="Streaming.BentInstrument"/>), so both give the same samples. It keeps the phases from one frame to the next; <see cref="Move"/> allocates nothing.
+/// </summary>
+internal sealed class SpectralMover
+{
+    private readonly bool keepFormants;
+    private readonly SampleMath math;
+    private readonly int half, lifter;
+    private readonly double[] window, lastPhase, sumPhase, magnitude, trueBin, envelope, outMagnitude, outBin;
+    private readonly System.Numerics.Complex[] frame, cepstrum, spectrum;
+
+    /// <summary>Initializes a new instance of the <see cref="SpectralMover"/> class.</summary>
+    /// <param name="rate">Samples per second.</param>
+    /// <param name="keepFormants">Whether the colour stays where it is.</param>
+    /// <param name="math">The maths of the block.</param>
+    public SpectralMover(int rate, bool keepFormants, SampleMath math)
+    {
+        this.keepFormants = keepFormants;
+        this.math = math;
+        Size = Dsp.NextPow2(Math.Max(512, rate / 22));
+        half = Size / 2;
+        lifter = Math.Max(8, rate * 12 / 10000);   // 1.2 ms: below the period of any voice, so the envelope does not hold the harmonics
+        window = new double[Size];
+        Weight = new double[Size];
+        Output = new double[Size];
+        for (int j = 0; j < Size; j++)
+        {
+            window[j] = 0.5 - (0.5 * math.Cos(2 * Math.PI * j / Size));
+            Weight[j] = window[j] * window[j];
+        }
+
+        lastPhase = new double[half + 1];
+        sumPhase = new double[half + 1];
+        magnitude = new double[half + 1];
+        trueBin = new double[half + 1];
+        envelope = new double[half + 1];
+        outMagnitude = new double[half + 1];
+        outBin = new double[half + 1];
+        frame = new System.Numerics.Complex[Size];
+        cepstrum = new System.Numerics.Complex[Size];
+        spectrum = new System.Numerics.Complex[Size];
+    }
+
+    /// <summary>Gets the samples of a frame.</summary>
+    public int Size { get; }
+
+    /// <summary>Gets the samples between two frames.</summary>
+    public int Hop => Size / 4;
+
+    /// <summary>Gets what the last frame adds to the sound, one value a sample.</summary>
+    public double[] Output { get; }
+
+    /// <summary>Gets how much of the window a frame lays on each of its samples: the sum of the outputs is divided by the sum of these.</summary>
+    public double[] Weight { get; }
+
+    /// <summary>Gets the numbers <see cref="Save"/> writes.</summary>
+    public int StateLength => 2 * (half + 1);
+
+    /// <summary>Moves the next frame; it starts <see cref="Hop"/> samples after the one before.</summary>
+    /// <param name="input">The samples of the frame, 0 outside the take.</param>
+    /// <param name="semitones">How far it moves.</param>
+    public void Move(ReadOnlySpan<double> input, double semitones)
+    {
+        int n = Size, hop = Hop;
+        for (int j = 0; j < n; j++) frame[j] = input[j] * window[j];
+        Dsp.Fft(frame, false, math);
+        for (int k = 0; k <= half; k++)
+        {
+            magnitude[k] = frame[k].Magnitude;
+            double phase = Dsp.Phase(frame[k], math);
+            double delta = phase - lastPhase[k] - (2 * Math.PI * hop * k / n);
+            delta -= 2 * Math.PI * Math.Round(delta / (2 * Math.PI));
+            trueBin[k] = k + (delta * n / (2 * Math.PI * hop));
+            lastPhase[k] = phase;
+        }
+
+        // the envelope: the cepstrum with only its first quefrencies kept
+        if (keepFormants)
+        {
+            for (int k = 0; k <= half; k++)
+            {
+                double log = math.Log(magnitude[k] + 1e-3);
+                cepstrum[k] = log;
+                if (k > 0 && k < half) cepstrum[n - k] = log;
+            }
+
+            Dsp.Fft(cepstrum, true, math);
+            for (int q = lifter + 1; q < n - lifter; q++) cepstrum[q] = 0;
+            Dsp.Fft(cepstrum, false, math);
+        }
+
+        for (int k = 0; k <= half; k++) envelope[k] = keepFormants ? math.Exp(cepstrum[k].Real) : 1;
+        double ratio = math.Pow(2, semitones / 12);
+        Array.Clear(outMagnitude);
+        Array.Clear(outBin);
+        for (int k = 0; k <= half; k++)
+        {
+            int to = (int)Math.Round(k * ratio);
+            if (to > half) break;
+            outMagnitude[to] += magnitude[k] / envelope[k];
+            outBin[to] = trueBin[k] * ratio;
+        }
+
+        for (int k = 0; k <= half; k++)
+        {
+            sumPhase[k] += 2 * Math.PI * hop * outBin[k] / n;
+            spectrum[k] = Dsp.Polar(outMagnitude[k] * envelope[k], sumPhase[k], math);
+            if (k > 0 && k < half) spectrum[n - k] = System.Numerics.Complex.Conjugate(spectrum[k]);
+        }
+
+        Dsp.Fft(spectrum, true, math);
+        for (int j = 0; j < n; j++) Output[j] = spectrum[j].Real * window[j];
+    }
+
+    /// <summary>Starts again as before the first frame.</summary>
+    public void Clear()
+    {
+        Array.Clear(lastPhase);
+        Array.Clear(sumPhase);
+    }
+
+    /// <summary>Writes the phases it keeps.</summary>
+    /// <param name="into">Room for <see cref="StateLength"/> values.</param>
+    public void Save(Span<long> into)
+    {
+        for (int k = 0; k <= half; k++)
+        {
+            into[k] = BitConverter.DoubleToInt64Bits(lastPhase[k]);
+            into[half + 1 + k] = BitConverter.DoubleToInt64Bits(sumPhase[k]);
+        }
+    }
+
+    /// <summary>Puts back what <see cref="Save"/> wrote.</summary>
+    /// <param name="from">The values.</param>
+    public void Restore(ReadOnlySpan<long> from)
+    {
+        for (int k = 0; k <= half; k++)
+        {
+            lastPhase[k] = BitConverter.Int64BitsToDouble(from[k]);
+            sumPhase[k] = BitConverter.Int64BitsToDouble(from[half + 1 + k]);
+        }
+    }
+}
+
 /// <summary>The autotune block: see <see cref="Autotune"/>. The melody input (target) says which note to sing at which time; the fixes of the window come first.</summary>
 internal sealed class AutotuneRenderer : ExtraEffect
 {
@@ -964,13 +1041,11 @@ internal sealed class AutotuneRenderer : ExtraEffect
     /// <inheritdoc />
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
-        (float[] fl, float[] fr, int rate, bool stereo) = FloatInput(r);
-        double[] left = [.. fl.Select(v => v * 32768.0)], right = [.. fr.Select(v => v * 32768.0)];
+        (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
         double[] mono = [.. left.Select((v, i) => (v + right[i]) / 2)];
         (Autotune.Track track, double[] corrections) = Plan(r, mono, rate, SampleMath.Of(r), cancellationToken);
         double[][] tuned = Autotune.ApplyD(stereo ? [left, right] : [left], rate, track, corrections, Text(r, "method") != "psola", SampleMath.Of(r), cancellationToken);
-        float[] ol = [.. tuned[0].Select(v => (float)(v / 32768.0))], or = stereo ? [.. tuned[1].Select(v => (float)(v / 32768.0))] : ol;
-        return Out(EncodeFloat(ol, or, rate, stereo));
+        return Out(EncodeScaled(tuned[0], stereo ? tuned[1] : tuned[0], rate, stereo));
     }
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
@@ -1000,7 +1075,7 @@ internal sealed class AutotuneRenderer : ExtraEffect
             Math.Clamp(Num(r, "humanize", 30), 0, 100) / 100,
             Text(r, "vibrato") switch { "flatten" => 0, "keep" or "" => 1, _ => Math.Clamp(Num(r, "vibrato", 100), 0, 100) / 100 });
         IReadOnlyList<(long, long, int)> melody = Autotune.Melody(r.Inputs.GetValueOrDefault("target"), r.FirstBar, r.SamplesPerBar, r.BeatsPerBarDecimal);
-        IReadOnlyList<AutotuneFix> fixes = AutotuneFixes.Parse(Text(r, "fixes"), rate, r.SamplesPerBar);
+        IReadOnlyList<AutotuneFix> fixes = AutotuneFixes.Parse(Text(r, "fixes"), rate, r.SamplesPerBar, r.Span?.Clock);
         // the amount may follow a curve (auto, lfo, env), read at every step of the pitch track
         double[]? amountCurve = CurveReader.PerSample(Text(r, "amount"), r.SamplesPerBar, rate, r.FirstBar, mono.Length, 0, 100);
         if (amountCurve is not null)

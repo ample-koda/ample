@@ -1,0 +1,9 @@
+1  keyword.control.word:composition string.quoted.double:"demo" punctuation.separator:{ keyword.control.ample:ample constant.numeric:1 keyword.control.word:tempo constant.numeric:92 keyword.control.word:master-seed constant.numeric:424242 punctuation.separator:}
+2  entity.name.type.block:midi-clip variable.other.readwrite:chords punctuation.separator:{
+3  variable.other.property.parameter:chords
+4 x3  punctuation.separator:}
+5  keyword.control.word:use entity.name.type.block:groove punctuation.separator:@ variable.other.enummember.version:1.0 keyword.control.word:as variable.other.readwrite:intro punctuation.separator:{
+6  variable.other.property.parameter:kit keyword.operator:/ constant.numeric:808
+7  keyword.control.word:from variable.other.readwrite:chords punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:chords
+9  entity.name.type.block:master variable.other.readwrite:master punctuation.separator:{
+10  keyword.control.word:from variable.other.readwrite:intro punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:mix

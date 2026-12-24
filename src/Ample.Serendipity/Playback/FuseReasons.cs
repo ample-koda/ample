@@ -27,15 +27,16 @@ public static class FuseReasons
     /// <summary>The reason a block plays from its take, or empty when it has no particular one.</summary>
     /// <param name="spec">The templates.</param>
     /// <param name="block">The block.</param>
+    /// <param name="songVersion">The version of the song.</param>
     /// <returns>The sentence.</returns>
-    public static string Of(SpecData spec, BlockNode block)
+    public static string Of(SpecData spec, BlockNode block, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(block);
         if (block.Type == "plugin-effect" && Ample.Plugins.Standard.StandardHost.Value(block, "plugin").Trim().Trim('"') is { Length: > 0 } effectId)
         {
             // the same words as the status line of the desktop chain (PluginEffectLiveRules): a plugin that is not here plays its take
-            bool here = Ample.Plugins.Standard.PluginCatalog.Find(effectId, Ample.Plugins.Standard.StandardHost.Value(block, "version").Trim().Trim('"'))
+            bool here = Ample.Plugins.Standard.PluginCatalog.Find(block, songVersion)
                 is { Kind: "effect" };
             return $"{block.Name} " + (Ample.Plugins.Standard.PluginEffectLiveRules.Refusal(here, effectId, 0, 0, 1)
                 ?? "plays through the plugin a little behind the input; an audition, the take of the block is the truth.");
@@ -43,7 +44,7 @@ public static class FuseReasons
 
         if (block.Type == "plugin-instrument" && Ample.Plugins.Standard.StandardHost.Value(block, "plugin").Trim().Trim('"') is { Length: > 0 } instrumentId)
         {
-            bool here = Ample.Plugins.Standard.PluginCatalog.Find(instrumentId, Ample.Plugins.Standard.StandardHost.Value(block, "version").Trim().Trim('"'))
+            bool here = Ample.Plugins.Standard.PluginCatalog.Find(block, songVersion)
                 is { Kind: "instrument" };
             return PluginInstrument(block.Name, instrumentId, here);
         }

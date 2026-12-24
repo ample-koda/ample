@@ -4,7 +4,9 @@
 // @ample:virtual-keyboard
 import { api } from './api.js';
 import { liveAudioContext } from './live-play.js';
+import { liveExpression } from './live-expression.js';
 import { playbackOutput } from './playback-volume.js';
+import { measuredGain } from './heard-level.js';
 import { gmProgramName } from '../lib/gm-programs.mjs';
 
 const STORE = 'ample.keys.sound', PACK = 'pack:musescore-general', NOTE_TICKS = 1920, PPQ = 480;
@@ -40,15 +42,15 @@ function createOwnSound() {
     return cache.get(key);
   };
   // a compressor keeps chords from clipping (every note is a full recording on its own)
-  const output = (ctx) => {
-    if (!master) {
-      const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.value = -14; compressor.knee.value = 12; compressor.ratio.value = 6; compressor.attack.value = 0.004; compressor.release.value = 0.2;
-      const level = ctx.createGain(); level.gain.value = 0.6;
-      master = compressor; compressor.connect(level).connect(playbackOutput(ctx));
-    }
-    return master;
+  const chain = (ctx, to) => {
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -14; compressor.knee.value = 12; compressor.ratio.value = 6; compressor.attack.value = 0.004; compressor.release.value = 0.2;
+    const level = ctx.createGain(); level.gain.value = 0.6;
+    compressor.connect(level).connect(to);
+    return compressor;
   };
+  const output = (ctx) => { master ??= chain(ctx, playbackOutput(ctx)); return master; };
+  const peakOf = (velocity) => 0.25 + 0.75 * Math.min(1, Math.max(0, velocity / 127));
   const persist = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage can be blocked */ } };
 
   return {
@@ -72,12 +74,15 @@ function createOwnSound() {
       try { buffer = await bufferFor(pitch); } catch { return null; }
       const ctx = liveAudioContext(), source = ctx.createBufferSource(), gain = ctx.createGain();
       source.buffer = buffer;
-      const peak = 0.25 + 0.75 * Math.min(1, Math.max(0, velocity / 127)), now = ctx.currentTime;
+      const peak = peakOf(velocity), now = ctx.currentTime;
       gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(peak, now + 0.004);   // no click at the start
       source.connect(gain).connect(output(ctx));
+      liveExpression(ctx).follow(source.detune, source);   // the wheel and the vibrato
       source.start();
       return () => { const t = ctx.currentTime; try { gain.gain.cancelScheduledValues(t); gain.gain.setValueAtTime(gain.gain.value, t); gain.gain.setTargetAtTime(0, t, 0.06); source.stop(t + 0.4); } catch { /* already stopped */ } };
     },
+    /** The gain at which a gm block plays notes ({ at, length, pitch, velocity }, in seconds) as loud as these keys did, or null when it cannot be known. */
+    levelOf: (notes) => measuredGain(notes, { file: state.file, bank: state.bank, program: state.program, channel: 0 }, (n) => bufferFor(n.pitch), (n) => peakOf(n.velocity), chain),
     /** A short phrase on another program (the list of instruments lets you hear them); resolves to the way to stop it. */
     async hear(program) {
       const low = (program >= 32 && program <= 39), base = low ? 36 : 60;

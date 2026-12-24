@@ -81,6 +81,54 @@
       "doc": "How much of each input goes to the shared effect, in decibels (-60 is nothing)."
     },
     {
+      "name": "level1",
+      "automatable": true,
+      "type": "text",
+      "default": "",
+      "kind": "number",
+      "unit": "dB",
+      "min": -60,
+      "max": 12,
+      "follows": "sample",
+      "doc": "How much of input 1 (audio1) goes to the shared effect, in decibels (-60 is nothing). When it is written it goes before item 1 of levels. Can be a curve (auto, lfo, env), read at every sample. No fades."
+    },
+    {
+      "name": "level2",
+      "automatable": true,
+      "type": "text",
+      "default": "",
+      "kind": "number",
+      "unit": "dB",
+      "min": -60,
+      "max": 12,
+      "follows": "sample",
+      "doc": "How much of input 2 (audio2) goes to the shared effect, in decibels (-60 is nothing). When it is written it goes before item 2 of levels. Can be a curve (auto, lfo, env), read at every sample. No fades."
+    },
+    {
+      "name": "level3",
+      "automatable": true,
+      "type": "text",
+      "default": "",
+      "kind": "number",
+      "unit": "dB",
+      "min": -60,
+      "max": 12,
+      "follows": "sample",
+      "doc": "How much of input 3 (audio3) goes to the shared effect, in decibels (-60 is nothing). When it is written it goes before item 3 of levels. Can be a curve (auto, lfo, env), read at every sample. No fades."
+    },
+    {
+      "name": "level4",
+      "automatable": true,
+      "type": "text",
+      "default": "",
+      "kind": "number",
+      "unit": "dB",
+      "min": -60,
+      "max": 12,
+      "follows": "sample",
+      "doc": "How much of input 4 (audio4) goes to the shared effect, in decibels (-60 is nothing). When it is written it goes before item 4 of levels. Can be a curve (auto, lfo, env), read at every sample. No fades."
+    },
+    {
       "name": "channels",
       "type": "text",
       "default": "auto",

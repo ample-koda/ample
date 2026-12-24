@@ -2,6 +2,7 @@
 // the patch presets and the curves that the editor draws. Text stays the source: every function takes the lines of the song and gives new lines.
 import { readSection, sectionStart, allSections, findSection, setOption } from './sections.mjs';
 import { splitStatements, songVersionOf, readAsAmple2, BRACE_ENDS_FROM } from './statements.mjs';
+import { canonicalSections, curveCallsValue, curveCallsWord, CURVE_CALL_SPACE_FROM, CURVE_CALLS_LEGACY } from './curve-calls.mjs';
 
 export const NEW_SECTIONS = {
   osc: 'osc {n} { wave saw  level -6 dB }',
@@ -10,7 +11,30 @@ export const NEW_SECTIONS = {
   lfo: 'lfo {n} { shape sine  rate 4 Hz }',
   macro: 'macro {n} { name "Macro {n}"  value 50 % }',
   mod: 'mod {n} { from lfo1  to filter1.cutoff  amount 20 % }',
+  voice: 'voice { new-note continue }',
 };
+
+/** The kinds of section a sampler 2.0 block can get, with the text of a new one (twin of SynthEditing.NewSamplerSections). */
+export const NEW_SAMPLER_SECTIONS = {
+  play: 'play { start 0 ms }',
+  loop: 'loop { mode forward  start 0 ms  end 0 ms }',
+  'sustain-loop': 'sustain-loop { mode forward  start 0 ms  end 0 ms }',
+  voice: 'voice { new-note continue }',
+  tracking: 'tracking { pitch 100 % }',
+  velocity: 'velocity { pitch 0 cents }',
+  choke: 'choke { self on }',
+  amp: 'amp { attack 3 ms  release 250 ms }',
+  filter: 'filter {n} { type lowpass  cutoff 3000 Hz }',
+  env: 'env {n} { attack 5 ms  decay 300 ms  sustain 0 %  release 200 ms }',
+  lfo: 'lfo {n} { shape sine  rate 4 Hz }',
+  mod: 'mod {n} { from lfo1  to filter1.cutoff  amount 20 % }',
+};
+
+// the sections of which a block has at most one (no number)
+const SINGLE = new Set(['play', 'loop', 'sustain-loop', 'voice', 'tracking', 'velocity', 'choke', 'amp']);
+
+/** The kinds of section the block on line `header` can get. */
+export const newSectionsOf = (lines, header) => (/^\s*sampler\b/.test(lines[header]) ? NEW_SAMPLER_SECTIONS : NEW_SECTIONS);
 
 export const PRESETS = {
   'Init saw': 'osc 1 { wave saw }\nfilter 1 { type lowpass  model clean  cutoff 4000 Hz }\namp { attack 5 ms  decay 300 ms  sustain 80 %  release 200 ms }',
@@ -27,8 +51,13 @@ const indentOf = (line) => line.length - line.trimStart().length;
 /** The sections of a block as the build reads their values (for a twin; an editor uses blockSections): from ample 2 on without quotes and without options written as default. */
 export function blockSectionsAsRead(lines, header, version = songVersionOf(lines)) {
   const sections = blockSections(lines, header, version);
-  return version >= BRACE_ENDS_FROM ? sections.map(readAsAmple2) : sections;
+  const read = version >= BRACE_ENDS_FROM ? sections.map(readAsAmple2) : sections;
+  // from ample 4 a curve call with a space before its bracket is the call (CurveCalls.Canonical), unless the block says curve-calls ample-legacy-v0.3.0
+  return version >= CURVE_CALL_SPACE_FROM ? canonicalSections(String(lines[header] ?? '').trim().split(/\s+/)[0], read, keepsCurveCalls(lines, header)) : read;
 }
+
+// whether the block that starts on line `header` keeps the reading of ample 3: its own last curve-calls line is exactly the legacy word (curveCallsValue)
+const keepsCurveCalls = (lines, header) => curveCallsWord(curveCallsValue(lines, header)) === CURVE_CALLS_LEGACY;
 
 /**
  * The top-level sections of the block whose header is on line `header` (0-based): [{ section }] in order, as the parser reads them.
@@ -63,10 +92,11 @@ export function blockSections(lines, header, version = songVersionOf(lines)) {
 
 /** Adds a section of a kind after the last section: { lines } or { error }. */
 export function addSection(lines, header, kind) {
-  const body = NEW_SECTIONS[kind];
+  const body = newSectionsOf(lines, header)[kind];
   if (!body) return { error: `${kind} cannot be added.` };
   const sections = blockSections(lines, header);
   if (!sections.length) return { error: 'The block has no sections.' };
+  if (SINGLE.has(kind) && sections.some((s) => s.kind === kind)) return { error: `The block has a ${kind} already.` };
   const number = 1 + Math.max(0, ...sections.filter((s) => s.kind === kind).map((s) => Number(s.label) || 0));
   const last = sections.reduce((a, s) => (s.closeLine > a.closeLine ? s : a));
   const text = ' '.repeat(indentOf(lines[last.line])) + body.replaceAll('{n}', String(number));
@@ -164,7 +194,7 @@ export function optionNames(section, spec) {
 const DEFAULT_SETS = {
   op: ['wave', 'ratio', 'coarse', 'level', 'output', 'attack', 'decay', 'sustain', 'release'], osc: ['wave', 'level', 'pitch', 'pan'], filter: ['type', 'cutoff', 'resonance'],
   env: ['attack', 'decay', 'sustain', 'release'], lfo: ['shape', 'rate', 'depth'], amp: ['attack', 'decay', 'sustain', 'release'], link: ['from', 'to', 'index'],
-  zone: ['file', 'keys', 'velocity', 'root', 'pan'],
+  zone: ['file', 'keys', 'velocity', 'root', 'pan'], 'sustain-loop': ['mode', 'start', 'end'],
 };
 
 /**

@@ -39,8 +39,11 @@ export interface ServerOptions {
 function userPacks(): Record<string, string> {
   if (process.env.AMPLE_PACKS) return {};
   const local = process.env.LOCALAPPDATA || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : path.join(os.homedir(), '.local', 'share'));
-  const packs = path.join(local, 'AMPLE', 'audio-packs');
-  return fs.existsSync(packs) ? { AMPLE_PACKS: packs } : {};
+  const packs = path.join(local, process.platform === 'win32' ? 'AMPLE' : 'ample', 'audio-packs');   // AmpleHome.DefaultPath: "ample" under LocalApplicationData; Windows does not tell the cases apart, Linux does
+  if (fs.existsSync(packs)) return { AMPLE_PACKS: packs };
+  // the CI fetches the packs into the repository (tools/fetch-gm-soundfont.mjs --download --into)
+  const own = path.join(ample, 'audio-packs');
+  return fs.existsSync(path.join(own, 'licensed', 'musescore-general', 'MuseScore_General.sf2')) ? { AMPLE_PACKS: own } : {};
 }
 
 export async function startServer(options: ServerOptions = {}): Promise<{ launch: string; folder: string; home: string; stop: () => Promise<void> }> {

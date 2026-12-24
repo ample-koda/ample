@@ -6,14 +6,15 @@ using System.Windows.Media;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The native piano roll: draws the notes of one notes text with WPF's drawing context (no element per note). A click on an empty spot adds a note of one
-/// grid step, a drag moves the notes (time snapped to the grid, pitch by row), a drag on the right edge resizes, a right click or Delete removes, a drag on an
-/// empty spot selects with a rubber band. Ctrl+A selects all, the arrows move the selection, the wheel scrolls (Shift: time, Ctrl: zoom time).
+/// The native piano roll: draws the notes of one notes text with WPF's drawing context (no element per note). A click on an empty spot adds a note as long as the
+/// last one that was touched (first: one grid step), a drag moves the notes (time snapped to the grid, pitch by row), Shift and a drag copies them, a drag on the
+/// right edge resizes, the right button wipes every note it passes, Delete removes, a drag on an empty spot selects with a rubber band. Ctrl+A selects all, the
+/// arrows move the selection, the wheel scrolls (Shift: time, Ctrl: zoom time). The length of the last note, the copy and the wipe need <see cref="FullGestures"/>.
 /// A lane under the grid shows the velocity of every note as a bar; dragging a bar changes it (of all selected notes together when the bar's note is selected).
 /// The text stays the truth: after each finished gesture <see cref="NotesChanged"/> carries the new text and the host writes it (and undoes it).
-/// A note never crosses a bar line (the engine refuses such an entry), so a move or resize keeps every note inside one bar.
+/// A note may go over a bar line: it is one note here and tied pieces in the text (<see cref="RollTies"/>).
 /// </summary>
-public sealed class PianoRollView : FrameworkElement
+public sealed partial class PianoRollView : FrameworkElement
 {
     private static readonly Brush Back = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
     private static readonly Brush BlackRow = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x19, 0x19, 0x19)));
@@ -53,7 +54,7 @@ public sealed class PianoRollView : FrameworkElement
 
     private readonly List<EditNote> notes = [];
     private List<string> unread = [];
-    private double beatsPerBar = 4;
+    private RollBars grid = RollBars.Of(4);
     private int bars = 1;
     private double pixelsPerBeat = 40;
     private double scrollX, scrollY;
@@ -80,13 +81,19 @@ public sealed class PianoRollView : FrameworkElement
     private HashSet<EditNote> bandBase = [];
     private int lastPreviewPitch = -1;
 
-    private enum Mode { None, Pending, Band, Move, Resize, Key, Velocity, Pan, Ruler, Ramp, Curve, LaneSize }
+    private enum Mode { None, Pending, Band, Move, Resize, Key, Velocity, Pan, Ruler, Ramp, Curve, LaneSize, Erase }
 
     /// <summary>
     /// Gets or sets whether the web mouse scheme is on (the setting "Mouse in the editors"): a drag on an empty spot moves the view and Shift and a drag selects.
     /// In the Studio scheme a drag on an empty spot selects. The middle button moves the view in both.
     /// </summary>
-    public bool WebControls { get; set; }
+    public bool WebControls { get; set; } = WebControlsDefault;
+
+    /// <summary>Gets or sets the mouse scheme a new roll begins with (the Studio sets the one of the settings).</summary>
+    public static bool WebControlsDefault { get; set; }
+
+    /// <summary>Gets or sets the strength of Quantize a new roll begins with (the Studio sets the one of the settings).</summary>
+    public static double QuantizeStrengthDefault { get; set; } = 1;
 
     private bool pressShift;          // Shift was held when the empty spot was pressed
     private double panX0, panY0;      // the scroll when a pan started
@@ -101,7 +108,7 @@ public sealed class PianoRollView : FrameworkElement
     private double rulerFrom;
     private (double Beat, int Velocity) rampFrom;
     private System.Windows.Threading.DispatcherTimer? wheelCommit;
-    private double quantizeStrength = 1;
+    private double quantizeStrength = Math.Clamp(QuantizeStrengthDefault, 0.1, 1);
 
     /// <summary>Gets or sets the person's own keys (the window sets it): the roll runs its keys (copy, paste, duplicate, quantize, split) from the key map with them.</summary>
     /// <summary>Gets or sets the height a new roll gives its lower lane (the Studio sets the saved one).</summary>
@@ -165,12 +172,13 @@ public sealed class PianoRollView : FrameworkElement
     /// <summary>Creates the view.</summary>
     public PianoRollView()
     {
+        AddVisualChild(head);
         Focusable = true;
         FocusVisualStyle = null;
         ClipToBounds = true;
     }
 
-    /// <summary>Gets or sets the grid step in beats (1, 0.5, 0.25, 0.125 ...): the time snap and the length of a new note.</summary>
+    /// <summary>Gets or sets the grid step in beats (1, 0.5, 0.25, 1/3 ...): the time snap and the length of the first note. <see cref="UseSnap"/> sets it by name.</summary>
     public double GridBeats
     {
         get => gridBeats;
@@ -183,14 +191,14 @@ public sealed class PianoRollView : FrameworkElement
         }
     }
 
-    /// <summary>Shows a notes text in a meter of <paramref name="beatsPerBar"/> beats per bar over at least <paramref name="bars"/> bars.
+    /// <summary>Shows a notes text in bars of a length (a number of beats) or in the bars of a clip (<paramref name="meter"/>), over at least <paramref name="bars"/> bars.
     /// The scroll position stays; the selection stays when the text is the one this view raised last.</summary>
-    public void Show(string notesText, double beatsPerBar, int bars)
+    public void Show(string notesText, RollBars meter, int bars)
     {
-        double meter = double.IsFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : 4;
+        ArgumentNullException.ThrowIfNull(meter);
         int shownBars = Math.Max(1, bars);
         if (mode != Mode.None) CancelGesture();
-        if (lastText is not null && string.Equals(notesText, lastText, StringComparison.Ordinal) && meter == this.beatsPerBar)
+        if (lastText is not null && string.Equals(notesText, lastText, StringComparison.Ordinal) && meter.Identity == grid.Identity)
         {
             this.bars = shownBars;
             ClampScroll();
@@ -198,14 +206,16 @@ public sealed class PianoRollView : FrameworkElement
             return;
         }
 
-        this.beatsPerBar = meter;
+        grid = meter;
         this.bars = shownBars;
         (List<RollNote> parsed, List<string> rest) = NotesText.Parse(notesText ?? string.Empty);
         notes.Clear();
-        foreach (RollNote n in parsed) notes.Add(new EditNote(n, meter));
+        notes.AddRange(RollTies.Read(parsed, meter));   // the pieces of a note over a bar line are one note here
         unread = rest;
         lastText = notesText;
-        shownFormatted = NotesText.Format(notes.Select(n => n.ToRoll(meter)), unread);
+        shownFormatted = NotesText.Format(RollTies.Write(notes, meter), unread);
+        RefreshSnap();
+        hoverSpot = null;
         if (!scrolledOnce && ActualHeight > 0)
         {
             ScrollToNotes();
@@ -241,7 +251,7 @@ public sealed class PianoRollView : FrameworkElement
         using DrawingContext dc = head.RenderOpen();
         double w = ActualWidth, h = ActualHeight;
         if (playBar is not { } now || w <= KeysWidth || h <= RulerHeight + laneHeight) return;
-        double x = XOf((now - 1) * beatsPerBar);
+        double x = XOf(grid.At(now));
         if (x < GridLeft || x > w) return;
         dc.DrawLine(PlayPen, new Point(x, 0), new Point(x, RulerHeight));
         dc.DrawLine(PlayPen, new Point(x, GridTop), new Point(x, GridBottom));
@@ -283,6 +293,7 @@ public sealed class PianoRollView : FrameworkElement
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         whyTip.IsOpen = false;
+        ShowSpot(null);
         base.OnMouseLeave(e);
     }
 
@@ -290,10 +301,12 @@ public sealed class PianoRollView : FrameworkElement
     public IReadOnlyList<ToolNote> AllNotes => [.. notes.Select(n => new ToolNote(n.Start, n.Length, n.Pitch, n.Velocity))];
 
     /// <summary>Gets the length the roll shows, in beats (its bars).</summary>
-    public double LengthBeats => bars * beatsPerBar;
+    public double LengthBeats => grid.Start(bars + 1);
 
-    /// <summary>Gets the places of the selected notes in the order of the shown text (NT18: the steps of a pipeline are in that order).</summary>
-    public IReadOnlyList<int> SelectedIndexes => [.. notes.Select((n, i) => (n, i)).Where(x => x.n.Selected).Select(x => x.i)];
+    /// <summary>Gets the places of the selected notes in the order of the shown text (NT18: the steps of a pipeline are in that order); a tied note is its first piece.</summary>
+    public IReadOnlyList<int> SelectedIndexes => Steps is null ? SelectedPlaces : [.. notes.Where(n => n.Selected && n.TextIndex >= 0).Select(n => n.TextIndex)];
+
+    private int[] SelectedPlaces => [.. notes.Select((n, i) => (n, i)).Where(x => x.n.Selected).Select(x => x.i)];
 
     /// <summary>Gets the notes that are selected, in beats from the start of the clip (for the tools of the roll: arpeggiate, the riff machine).</summary>
     public IReadOnlyList<ToolNote> SelectedNotes => [.. notes.Where(n => n.Selected).Select(n => new ToolNote(n.Start, n.Length, n.Pitch, n.Velocity))];
@@ -308,7 +321,10 @@ public sealed class PianoRollView : FrameworkElement
     public string CurrentText => lastText ?? string.Empty;
 
     /// <summary>Gets the beats of a bar the roll shows.</summary>
-    public double BeatsPerBar => beatsPerBar;
+    public double BeatsPerBar => grid.First;
+
+    /// <summary>Gets the bars the roll shows.</summary>
+    public RollBars Grid => grid;
 
     /// <summary>Gets where the grid starts on the left (the width of the keys), in pixels.</summary>
     public double GridLeftEdge => GridLeft;
@@ -342,15 +358,15 @@ public sealed class PianoRollView : FrameworkElement
         get
         {
             double end = notes.Count == 0 ? 0 : notes.Max(n => n.Start + n.Length);
-            int lastBar = Math.Max(bars, (int)Math.Ceiling((end - 1e-9) / beatsPerBar));
-            return (lastBar + 1) * beatsPerBar;   // one spare bar to write into
+            int lastBar = Math.Max(bars, grid.Count(end));
+            return grid.Start(lastBar + 2);   // one spare bar to write into
         }
     }
 
     private double XOf(double beat) => GridLeft + (beat * pixelsPerBeat) - scrollX;
 
     /// <summary>Where a bar (1-based) starts on the roll, in its own pixels.</summary>
-    internal double XOfBar(double bar) => XOf((bar - 1) * beatsPerBar);
+    internal double XOfBar(double bar) => XOf(grid.At(bar));
 
     private double BeatAt(double x) => (x - GridLeft + scrollX) / pixelsPerBeat;
 
@@ -410,21 +426,23 @@ public sealed class PianoRollView : FrameworkElement
         if (w <= KeysWidth || h <= RulerHeight + laneHeight) return;
         double gb = GridBottom;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        Rect grid = new(GridLeft, GridTop, GridWidth, GridHeight);
+        Rect gridArea = new(GridLeft, GridTop, GridWidth, GridHeight);
         int top = PitchAt(GridTop), bottom = PitchAt(gb - 0.01);
 
-        dc.PushClip(new RectangleGeometry(grid));
+        dc.PushClip(new RectangleGeometry(gridArea));
         for (int p = bottom; p <= top; p++)
         {
             double y = YOf(p);
             if (IsBlack(p)) dc.DrawRectangle(BlackRow, null, new Rect(GridLeft, y, GridWidth, RowHeight));
+            DrawScaleRow(dc, p, y, w);
             if (p % 12 == 0) dc.DrawLine(OctavePen, new Point(GridLeft, y + RowHeight - 0.5), new Point(w, y + RowHeight - 0.5));
         }
 
         double firstBeat = Math.Max(0, BeatAt(GridLeft)), lastBeat = BeatAt(w);
-        double barsEnd = bars * beatsPerBar;
+        double barsEnd = grid.Start(bars + 1);
         if (XOf(barsEnd) < w) dc.DrawRectangle(OutsideBars, null, new Rect(Math.Max(GridLeft, XOf(barsEnd)), GridTop, w, GridHeight));
         DrawTimeLines(dc, firstBeat, lastBeat, GridTop, gb);
+        DrawGhosts(dc, w, gb);
 
         foreach (EditNote n in notes)
         {
@@ -439,9 +457,11 @@ public sealed class PianoRollView : FrameworkElement
             dc.DrawRectangle(BandFill, BandPen, new Rect(downAt, mouseAt));
         }
 
+        DrawGesture(dc, dpi);
+
         if ((rulerDraft ?? loop) is { } shownLoop)
         {
-            double lx = XOf((shownLoop.Start - 1) * beatsPerBar), rx = XOf(shownLoop.End * beatsPerBar);
+            double lx = XOf(grid.Start(shownLoop.Start)), rx = XOf(grid.Start(shownLoop.End + 1));
             dc.DrawRectangle(LoopShade, null, new Rect(lx, GridTop, Math.Max(0, rx - lx), GridHeight));
         }
 
@@ -460,10 +480,11 @@ public sealed class PianoRollView : FrameworkElement
             if (!black) dc.DrawLine(KeySplit, new Point(0, y + RowHeight - 0.5), new Point(KeysWidth, y + RowHeight - 0.5));
             if (p % 12 == 0)
             {
-                string name = string.Create(CultureInfo.InvariantCulture, $"C{(p / 12) - 1}");
-                FormattedText label = Text(name, 9, LabelBrush, dpi);
+                FormattedText label = Text(PitchNames.Shown(p), 9, LabelBrush, dpi);
                 dc.DrawText(label, new Point(KeysWidth - label.Width - 4, y + ((RowHeight - label.Height) / 2)));
             }
+
+            DrawScaleRoot(dc, p, y);
         }
 
         dc.Pop();
@@ -471,14 +492,14 @@ public sealed class PianoRollView : FrameworkElement
         // the bar ruler
         dc.DrawRectangle(KeysBack, null, new Rect(0, 0, w, RulerHeight));
         dc.PushClip(new RectangleGeometry(new Rect(GridLeft, 0, GridWidth, RulerHeight)));
-        int firstBar = Math.Max(0, (int)Math.Floor(firstBeat / beatsPerBar));
-        int lastBarShown = (int)Math.Ceiling(lastBeat / beatsPerBar);
-        double barPixels = beatsPerBar * pixelsPerBeat;
+        int firstBar = Math.Max(0, grid.BarOf(firstBeat) - 1);
+        int lastBarShown = grid.BarOf(lastBeat);
+        double barPixels = grid.Beats(firstBar + 1) * pixelsPerBeat;
         int every = 1;
         while (barPixels * every < 28) every *= 2;
         for (int b = firstBar; b <= lastBarShown; b++)
         {
-            double x = XOf(b * beatsPerBar);
+            double x = XOf(grid.Start(b + 1));
             dc.DrawLine(BarPen, new Point(x + 0.5, RulerHeight * 0.45), new Point(x + 0.5, RulerHeight));
             if (b % every == 0)
             {
@@ -490,7 +511,7 @@ public sealed class PianoRollView : FrameworkElement
         if ((rulerDraft ?? loop) is { } bracket)
         {
             // the loop bracket: a band over the bars with a line along its top (drag on the ruler to set it, right-click to clear it)
-            double lx = XOf((bracket.Start - 1) * beatsPerBar), rx = XOf(bracket.End * beatsPerBar);
+            double lx = XOf(grid.Start(bracket.Start)), rx = XOf(grid.Start(bracket.End + 1));
             dc.DrawRectangle(LoopFill, null, new Rect(lx, 0, Math.Max(0, rx - lx), RulerHeight));
             dc.DrawLine(LoopPen, new Point(lx, 1), new Point(rx, 1));
             dc.DrawLine(LoopPen, new Point(lx + 1, 1), new Point(lx + 1, RulerHeight * 0.6));
@@ -506,8 +527,8 @@ public sealed class PianoRollView : FrameworkElement
     private void DrawVelocityLane(DrawingContext dc, double firstBeat, double lastBeat, double w, double h, double dpi)
     {
         double laneTop = GridBottom;
-        dc.DrawRectangle(LaneBack, null, new Rect(0, laneTop, w, h - laneTop));
-        dc.DrawRectangle(KeysBack, null, new Rect(0, laneTop, KeysWidth, h - laneTop));
+        dc.DrawRectangle(LaneBack, null, new Rect(0, laneTop, w, Math.Max(0, h - laneTop)));
+        dc.DrawRectangle(KeysBack, null, new Rect(0, laneTop, KeysWidth, Math.Max(0, h - laneTop)));
         double textY = laneTop + 4;
         dc.DrawText(Text(NoteExpressionLane.Info(laneField).Short, 9, LabelBrush, dpi), new Point(4, textY));
         foreach (string line in LaneUnit().Split('\n'))
@@ -516,7 +537,7 @@ public sealed class PianoRollView : FrameworkElement
             dc.DrawText(Text(line, 9, LabelBrush, dpi), new Point(4, textY));
         }
 
-        dc.PushClip(new RectangleGeometry(new Rect(GridLeft, laneTop + LaneTabHeight, Math.Max(0, w - GridLeft), h - laneTop - LaneTabHeight)));
+        dc.PushClip(new RectangleGeometry(new Rect(GridLeft, laneTop + LaneTabHeight, Math.Max(0, w - GridLeft), Math.Max(0, h - laneTop - LaneTabHeight))));
         DrawTimeLines(dc, firstBeat, lastBeat, laneTop + LaneTabHeight, h);
         (int laneMin, int laneMax) = LaneRange();
         int laneDefault = NoteExpressionLane.Info(laneField).Default;
@@ -1037,7 +1058,7 @@ public sealed class PianoRollView : FrameworkElement
     internal void LaneUp(Point at)
     {
         if (mode == Mode.None) return;
-        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp or Mode.Curve or Mode.LaneSize) Drag(at);
+        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp or Mode.Curve or Mode.LaneSize or Mode.Erase) Drag(at);
         Finish(at);
     }
 
@@ -1064,13 +1085,19 @@ public sealed class PianoRollView : FrameworkElement
     private void DrawTimeLines(DrawingContext dc, double firstBeat, double lastBeat, double top, double bottom)
     {
         double step = gridBeats;
-        while (step * pixelsPerBeat < 6) step *= 2;   // fine steps are left out when zoomed far out (and the loop ends)
+        while (step * pixelsPerBeat < 6) step = RollSnap.Coarser(step);   // fine steps are left out when zoomed far out (and the loop ends)
+        if (grid.Changes)
+        {
+            DrawBarsOfTheirOwn(dc, firstBeat, lastBeat, step, top, bottom);
+            return;
+        }
+
         long first = (long)Math.Floor(firstBeat / step), last = (long)Math.Ceiling(lastBeat / step);
         for (long i = first; i <= last; i++)
         {
             double beat = i * step;
             double x = Math.Round(XOf(beat)) + 0.5;
-            Pen pen = IsMultiple(beat, beatsPerBar) ? BarPen : IsMultiple(beat, 1) ? BeatPen : StepPen;
+            Pen pen = grid.IsLine(beat) ? BarPen : IsMultiple(beat, 1) ? BeatPen : StepPen;
             if (pen == StepPen && step >= 1) continue;
             dc.DrawLine(pen, new Point(x, top), new Point(x, bottom));
         }
@@ -1078,10 +1105,26 @@ public sealed class PianoRollView : FrameworkElement
         if (step > 1)
         {
             // zoomed far out: still draw every bar line
-            for (long b = (long)Math.Floor(firstBeat / beatsPerBar); b * beatsPerBar <= lastBeat; b++)
+            for (int b = grid.BarOf(firstBeat); grid.Start(b) <= lastBeat; b++)
             {
-                double x = Math.Round(XOf(b * beatsPerBar)) + 0.5;
+                double x = Math.Round(XOf(grid.Start(b))) + 0.5;
                 dc.DrawLine(BarPen, new Point(x, top), new Point(x, bottom));
+            }
+        }
+    }
+
+    // bars of different lengths: the steps and the beats are counted from each bar line
+    private void DrawBarsOfTheirOwn(DrawingContext dc, double firstBeat, double lastBeat, double step, double top, double bottom)
+    {
+        for (int bar = grid.BarOf(firstBeat); grid.Start(bar) <= lastBeat; bar++)
+        {
+            double from = grid.Start(bar), length = grid.Beats(bar);
+            for (int i = 0; i * step < length - 1e-9; i++)
+            {
+                double beat = i * step, x = Math.Round(XOf(from + beat)) + 0.5;
+                Pen pen = i == 0 ? BarPen : IsMultiple(beat, 1) ? BeatPen : StepPen;
+                if (pen == StepPen && step >= 1) continue;
+                dc.DrawLine(pen, new Point(x, top), new Point(x, bottom));
             }
         }
     }
@@ -1128,6 +1171,7 @@ public sealed class PianoRollView : FrameworkElement
             double beat = BeatAt(Math.Max(at.X, GridLeft));
             pixelsPerBeat = Math.Clamp(pixelsPerBeat * Math.Pow(1.2, notches), 4, 600);
             scrollX = (beat * pixelsPerBeat) - (Math.Max(at.X, GridLeft) - GridLeft);
+            RefreshSnap();   // the snap "Line" follows the lines that show
         }
         else if ((mods & ModifierKeys.Shift) != 0)
         {
@@ -1150,6 +1194,9 @@ public sealed class PianoRollView : FrameworkElement
         Focus();
         Point at = e.GetPosition(this);
         if (mode != Mode.None) { e.Handled = true; return; }
+        if (e.ClickCount == 1) drawn = null;
+        ShowSpot(null);
+        if (Steps is null) ShowWhyTip(null);
         if (e.ChangedButton == MouseButton.Middle && at.Y >= GridTop && at.Y < GridBottom)
         {
             StartPan(at, MouseButton.Middle);   // the middle button moves the view in both schemes
@@ -1180,12 +1227,7 @@ public sealed class PianoRollView : FrameworkElement
 
         if (e.ChangedButton == MouseButton.Right)
         {
-            if (at.X >= GridLeft && at.Y >= GridTop && at.Y < GridBottom && HitNote(at) is { } doomed)
-            {
-                notes.Remove(doomed);
-                RaiseChanged();
-            }
-
+            if (at.X >= GridLeft && at.Y >= GridTop && at.Y < GridBottom) StartErase(at);
             e.Handled = true;
             return;
         }
@@ -1211,17 +1253,30 @@ public sealed class PianoRollView : FrameworkElement
         }
 
         if (StampAt is { } stamp && at.Y >= GridTop && at.Y < GridBottom && HitNote(at) is null
-            && stamp(Math.Max(0, Math.Floor((BeatAt(at.X) / gridBeats) + 1e-9) * gridBeats), PitchAt(at.Y)))
+            && stamp(Math.Max(0, grid.Down(BeatAt(at.X), gridBeats)), PitchAt(at.Y)))
         {
             e.Handled = true;   // the chord stamp took the click
             return;
         }
 
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        if (e.ClickCount == 2 && OpenGhost(at))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0 && !ctrl && HitNote(at) is { } cut)
         {
+            if (ReadOnly)
+            {
+                AskToEdit();
+                e.Handled = true;
+                return;
+            }
+
             // Alt+click splits the note at the click (on the grid; the web's slice)
-            double atBeat = Math.Round(BeatAt(at.X) / gridBeats) * gridBeats;
+            double atBeat = grid.Snap(BeatAt(at.X), gridBeats);
             if (SplitNote(cut, atBeat)) RaiseChanged();
             e.Handled = true;
             return;
@@ -1248,6 +1303,7 @@ public sealed class PianoRollView : FrameworkElement
                 // a read-only roll selects and starts no drag: the first move of a drag snaps the note to the grid, and that was taken back as an edit,
                 // which threw the selection away (seen on the test VM with a trace, 2026-12-01: the click selected, the snap "changed" the notes, Alt+A had nothing)
                 Preview(hit.Pitch);
+                readOnlyPress = at;   // a drag from here asks whether the notes may be edited (OnMouseMove)
                 InvalidateVisual();
                 e.Handled = true;
                 return;
@@ -1255,9 +1311,11 @@ public sealed class PianoRollView : FrameworkElement
 
             grabbed = hit;
             lastVelocity = hit.Velocity;
+            lastLength = hit.Length;
             Rect r = NoteRect(hit);
             mode = at.X >= r.Right - EdgeGrab && r.Width > EdgeGrab * 2 ? Mode.Resize : Mode.Move;
             origin = notes.Where(n => n.Selected).ToDictionary(n => n, n => (n.Start, n.Length, n.Pitch));
+            copyOnDrag = FullGestures && mode == Mode.Move && (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             lastPreviewPitch = hit.Pitch;
             Preview(hit.Pitch);
         }
@@ -1284,12 +1342,14 @@ public sealed class PianoRollView : FrameworkElement
         {
             // NT18 (owner): "E3 · made by echo#1" on hover over a note of a pipeline
             EditNote? over = mode == Mode.None ? HitNote(at) : null;
-            string? tip = over is null ? null : Ample.Language.NoteBake.WhyTip(Steps, notes.IndexOf(over), MidiEventsModel.NoteName(over.Pitch));
+            string? tip = over is null ? null : Ample.Language.NoteBake.WhyTip(Steps, over.TextIndex, PitchNames.Tip(over.Pitch));
             ShowWhyTip(tip);
         }
 
         if (mode == Mode.None)
         {
+            WatchReadOnlyDrag(at, e.LeftButton);
+            HoverAt(at);
             if (at.Y >= GridBottom - 3)
             {
                 if (at.Y < GridBottom + 2)
@@ -1302,9 +1362,10 @@ public sealed class PianoRollView : FrameworkElement
                 return;
             }
 
-            Cursor = at.X >= GridLeft && at.Y >= GridTop && HitNote(at) is { } n && at.X >= NoteRect(n).Right - EdgeGrab && NoteRect(n).Width > EdgeGrab * 2
-                ? Cursors.SizeWE
-                : null;
+            EditNote? under = at.X >= GridLeft && at.Y >= GridTop ? HitNote(at) : null;
+            bool edge = under is not null && at.X >= NoteRect(under).Right - EdgeGrab && NoteRect(under).Width > EdgeGrab * 2;
+            bool copies = FullGestures && under is not null && !ReadOnly && (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            Cursor = edge ? Cursors.SizeWE : copies ? Cursors.Cross : null;
             return;
         }
 
@@ -1361,10 +1422,13 @@ public sealed class PianoRollView : FrameworkElement
                 LaneHeight = ActualHeight - at.Y;
                 break;
             case Mode.Ruler:
-                rulerDraft = Math.Abs(at.X - downAt.X) > DragStart ? RollEdits.LoopBars(rulerFrom, Math.Max(0, BeatAt(at.X)), beatsPerBar) : null;
+                rulerDraft = Math.Abs(at.X - downAt.X) > DragStart ? RollEdits.LoopBars(rulerFrom, Math.Max(0, BeatAt(at.X)), grid) : null;
                 break;
             case Mode.Ramp:
                 RampTo(at);
+                break;
+            case Mode.Erase:
+                EraseTo(at);
                 break;
         }
 
@@ -1383,9 +1447,10 @@ public sealed class PianoRollView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
-        if (mode == Mode.None || e.ChangedButton != (mode == Mode.Pan ? panButton : MouseButton.Left)) return;
+        readOnlyPress = null;
+        if (mode == Mode.None || e.ChangedButton != (mode == Mode.Pan ? panButton : mode == Mode.Erase ? MouseButton.Right : MouseButton.Left)) return;
         Point at = e.GetPosition(this);
-        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp or Mode.Curve or Mode.LaneSize) Drag(at);
+        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp or Mode.Curve or Mode.LaneSize or Mode.Erase) Drag(at);
         Finish(at);
         e.Handled = true;
     }
@@ -1415,14 +1480,17 @@ public sealed class PianoRollView : FrameworkElement
         if (IsMouseCaptured) ReleaseMouseCapture();
         if (ended == Mode.LaneSize) LaneHeightChanged?.Invoke(laneHeight);
         else if (ended == Mode.Pending && at is { } spot) AddAt(spot);
+        else if (ended == Mode.Erase) FinishErase();
+        else if (ended == Mode.Move && DropCopies()) InvalidateVisual();   // the copies ended on their notes: nothing changed
         else if (ended is Mode.Move or Mode.Resize && origin.Any(o => o.Key.Start != o.Value.Start || o.Key.Length != o.Value.Length || o.Key.Pitch != o.Value.Pitch))
         {
+            if (ended == Mode.Resize && grabbed is not null) lastLength = grabbed.Length;
             RaiseChanged();
         }
         else if (ended == Mode.Ruler)
         {
             if (rulerDraft is { } range) LoopRequested?.Invoke(range);
-            else if (at is not null) SeekRequested?.Invoke(1 + (rulerFrom / beatsPerBar));   // a click on the ruler: the song plays from there
+            else if (at is not null) SeekRequested?.Invoke(grid.BarsAt(rulerFrom));   // a click on the ruler: the song plays from there
             rulerDraft = null;
         }
         else if (ended == Mode.Ramp && velocityOrigin.Any(o => LaneValue(o.Key) != o.Value))
@@ -1445,6 +1513,7 @@ public sealed class PianoRollView : FrameworkElement
         origin = [];
         velocityOrigin = [];
         bandBase = [];
+        EndGesture(true);
         InvalidateVisual();
     }
 
@@ -1460,6 +1529,7 @@ public sealed class PianoRollView : FrameworkElement
 
         foreach ((EditNote n, int v) in velocityOrigin) SetLaneValue(n, v);
         foreach ((EditNote n, string marks) in markOrigin) n.Marks = marks;
+        PutBack();   // the wiped notes come back, the copies of this gesture go
         markOrigin = [];
         curveGrab = null;
         velocityOrigin = [];
@@ -1468,20 +1538,25 @@ public sealed class PianoRollView : FrameworkElement
         grabbed = null;
         origin = [];
         bandBase = [];
+        EndGesture(false);
         if (IsMouseCaptured) ReleaseMouseCapture();
     }
 
     private void AddAt(Point at)
     {
-        double start = Math.Max(0, Math.Floor((BeatAt(at.X) / gridBeats) + 1e-9) * gridBeats);
-        int pitch = PitchAt(at.Y);
-        double barEnd = BarEnd(start);
-        double length = Math.Min(gridBeats, barEnd - start);
-        if (length <= 1e-6) return;
+        if (ReadOnly)
+        {
+            AskToEdit();
+            return;
+        }
+
+        if (SpotAt(at) is not { } spot) return;
         foreach (EditNote n in notes) n.Selected = false;
-        EditNote added = new(R(start), R(length), pitch, lastVelocity) { Selected = true };
+        EditNote added = new(spot.Start, spot.Length, spot.Pitch, lastVelocity) { Selected = true };
         notes.Add(added);
-        Preview(pitch);
+        drawn = added;
+        if (spot.Cut) pastEnd = true;
+        Preview(spot.Pitch);
         RaiseChanged();
     }
 
@@ -1490,7 +1565,7 @@ public sealed class PianoRollView : FrameworkElement
     private void MoveTo(Point at)
     {
         if (grabbed is null || !origin.TryGetValue(grabbed, out var g)) return;
-        if (Math.Abs(at.X - downAt.X) < DragSlop && Math.Abs(at.Y - downAt.Y) < DragSlop)
+        if (copied.Count == 0 && Math.Abs(at.X - downAt.X) < DragSlop && Math.Abs(at.Y - downAt.Y) < DragSlop)
         {
             // not yet a drag: a click on a note keeps it where it is (it used to snap a note that is off the grid, so a click changed the clip)
             foreach ((EditNote n, var o) in origin)
@@ -1503,19 +1578,20 @@ public sealed class PianoRollView : FrameworkElement
             return;
         }
 
-        bool free = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        if (copyOnDrag && copied.Count == 0) StartCopies();
         double raw = g.Start + ((at.X - downAt.X) / pixelsPerBeat);
-        double target = free ? raw : Math.Round(raw / gridBeats) * gridBeats;
+        double target = IsFree ? raw : grid.Snap(raw, gridBeats);
         double delta = target - g.Start;
-        double minStart = origin.Values.Min(o => o.Start);
-        delta = Math.Max(delta, -minStart);
+        double minStart = origin.Values.Min(o => o.Start), maxEnd = origin.Values.Max(o => o.Start + o.Length);
+        double room = Math.Max(0, ClipEnd - maxEnd);   // only the start and the end of the clip hold a note; a note that is past the end already may go back
+        pastEnd = delta > room + 1e-6;
+        delta = Math.Max(Math.Min(delta, room), -minStart);
         int dPitch = -(int)Math.Round((at.Y - downAt.Y) / RowHeight);
         int minPitch = origin.Values.Min(o => o.Pitch), maxPitch = origin.Values.Max(o => o.Pitch);
         dPitch = Math.Clamp(dPitch, -minPitch, 127 - maxPitch);
         foreach ((EditNote n, var o) in origin)
         {
-            n.Length = o.Length;
-            n.Start = FitInBar(R(o.Start + delta), o.Length, 0);
+            (n.Start, n.Length) = delta == 0 ? (o.Start, o.Length) : RollTies.Settle(o.Start + delta, o.Length);
             n.Pitch = o.Pitch + dPitch;
         }
 
@@ -1529,15 +1605,18 @@ public sealed class PianoRollView : FrameworkElement
     private void ResizeTo(Point at)
     {
         if (grabbed is null || !origin.TryGetValue(grabbed, out var g)) return;
-        bool free = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
         double rawEnd = g.Start + g.Length + ((at.X - downAt.X) / pixelsPerBeat);
-        double end = free ? rawEnd : Math.Round(rawEnd / gridBeats) * gridBeats;
-        double delta = end - (g.Start + g.Length);
+        double end = IsFree ? rawEnd : grid.Snap(rawEnd, gridBeats);
+        double delta = Math.Abs(at.X - downAt.X) < DragSlop ? 0 : end - (g.Start + g.Length);
+        pastEnd = false;
         foreach ((EditNote n, var o) in origin)
         {
-            double room = BarEnd(o.Start) - o.Start;
-            double smallest = Math.Min(free ? 0.01 : gridBeats, room);
-            n.Length = R(Math.Clamp(o.Length + delta, Math.Max(smallest, 1e-6), Math.Max(room, 1e-6)));
+            // over every bar line, up to the end of the clip
+            double room = Math.Max(Math.Max(ClipEnd - o.Start, o.Length), 1e-6);
+            double smallest = Math.Min(Math.Max(IsFree ? 0.01 : gridBeats, 1e-6), room);
+            double length = Math.Clamp(o.Length + delta, smallest, room);
+            pastEnd |= o.Length + delta > room + 1e-6;
+            n.Length = delta == 0 ? o.Length : RollTies.Settle(o.Start, length).Length;
         }
     }
 
@@ -1595,9 +1674,17 @@ public sealed class PianoRollView : FrameworkElement
         if (e.Key == Key.System && e.SystemKey == Key.A && notes.Any(n => n.Selected))
         {
             // NT19b: Alt+A selects the chords of the selected notes (the same chord mark, or the notes that start together)
-            ISet<int> chordNotes = NotesText.ChordOf([.. notes.Select(n => n.ToRoll(beatsPerBar))], SelectedIndexes);
+            ISet<int> chordNotes = NotesText.ChordOf([.. notes.Select(n => n.Whole(grid))], SelectedPlaces);
             for (int i = 0; i < notes.Count; i++) notes[i].Selected = chordNotes.Contains(i);
             InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.System && e.SystemKey == Key.V && KeyMap.ActiveProfile == KeyMap.ProfileFlStudio)
+        {
+            // Alt+V: the notes of the other clips behind these, only with the Nectar keys and while the roll has the keyboard (else it opens the menu View)
+            RunCommand("roll-ghosts");
             e.Handled = true;
             return;
         }
@@ -1651,11 +1738,12 @@ public sealed class PianoRollView : FrameworkElement
             case Key.Left or Key.Right when chosen.Count > 0:
                 int dir = e.Key == Key.Right ? 1 : -1;
                 double shiftBy = dir * gridBeats;
-                if (chosen.All(n => n.Start + shiftBy >= -1e-9))
+                if (chosen.All(n => n.Start + shiftBy >= -1e-9 && (dir < 0 || n.Start + n.Length + shiftBy <= ClipEnd + 1e-6)))
                 {
-                    foreach (EditNote n in chosen) n.Start = FitInBar(R(Math.Max(0, n.Start + shiftBy)), n.Length, dir);
+                    foreach (EditNote n in chosen) (n.Start, n.Length) = RollTies.Settle(Math.Max(0, n.Start + shiftBy), n.Length);
                     RaiseChanged();
                 }
+                else if (dir > 0) ClipEndReached?.Invoke();
 
                 e.Handled = true;
                 break;
@@ -1672,7 +1760,7 @@ public sealed class PianoRollView : FrameworkElement
     // NT19 part 2: a chord action on the chords of the selection (NotesText.Voiced, the rule of the note steps); one change of the clip text
     private bool VoiceChords(string action)
     {
-        int[] after = NotesText.Voiced([.. notes.Select(n => n.ToRoll(beatsPerBar))], SelectedIndexes, action, beatsPerBar);
+        int[] after = NotesText.Voiced([.. notes.Select(n => n.Whole(grid))], SelectedPlaces, action, grid);
         if (after.Select((p, i) => p == notes[i].Pitch).All(same => same)) return true;
         for (int i = 0; i < notes.Count; i++) notes[i].Pitch = after[i];
         RaiseChanged();
@@ -1699,7 +1787,16 @@ public sealed class PianoRollView : FrameworkElement
                 return PasteNotes(TextFromClipboard(), PasteBeat());
             case "roll-duplicate":
                 if (chosen.Count == 0 || RollEdits.DuplicateAt([.. chosen.Select(Item)]) is not { } after) return false;
+                // the next bar or line, so that a rest at the end goes along (issue 4)
+                if (FullGestures) after = RollEdits.RepeatAt([.. chosen.Select(Item)], [.. notes.Where(n => !n.Selected).Select(Item)], IsFree ? 0 : gridBeats, grid) ?? after;
                 return PasteNotes(RollEdits.Copy(chosen.Select(Item)), after);
+            case "roll-deselect":
+                foreach (EditNote n in notes) n.Selected = false;
+                InvalidateVisual();
+                return true;
+            case "roll-ghosts":
+                GhostsToggled?.Invoke();
+                return true;
             case "roll-quantize":
                 return QuantizeNotes(chosen.Count > 0 ? chosen : [.. notes]);
             case "roll-split":
@@ -1711,7 +1808,9 @@ public sealed class PianoRollView : FrameworkElement
         }
     }
 
-    private static RollItem Item(EditNote n) => new(n.Start, n.Length, n.Pitch, n.Velocity);
+    private static RollItem Item(EditNote n) => new(n.Start, n.Length, n.Pitch, n.Velocity, n.Marks, n.Voice);
+
+    private static EditNote NoteOf(RollItem item) => new(item.Start, item.Length, item.Pitch, item.Velocity) { Marks = item.Marks, Voice = item.Voice };
 
     // the copy goes to the clipboard of the rolls and, as note text, to the clipboard of Windows (to paste into another app or a source)
     private void CopyNotes(List<EditNote> chosen)
@@ -1719,7 +1818,7 @@ public sealed class PianoRollView : FrameworkElement
         clipboard = RollEdits.Copy(chosen.Select(Item));
         try
         {
-            string text = NotesText.Format(RollEdits.Place(clipboard, 0, beatsPerBar).Select(n => new EditNote(n.Start, n.Length, n.Pitch, n.Velocity).ToRoll(beatsPerBar)), []);
+            string text = NotesText.Format(RollTies.Write([.. RollEdits.Place(clipboard, 0, grid, whole: true).Select(NoteOf)], grid), []);
             Clipboard.SetText(text);
         }
         catch (System.Runtime.InteropServices.COMException)
@@ -1741,24 +1840,30 @@ public sealed class PianoRollView : FrameworkElement
         }
 
         (List<RollNote> parsed, _) = NotesText.Parse(text);
-        return RollEdits.Copy(parsed.Select(n => new EditNote(n, beatsPerBar)).Select(Item));   // read in the meter of this song
+        return RollEdits.Copy(RollTies.Read(parsed, grid).Select(Item));   // read in the meter of this song
     }
 
     // where a paste goes: at the pointer when it is over the grid (on the grid), else at the play position, else at the start of the selection or bar 1
     private double PasteBeat()
     {
         Point at = Mouse.GetPosition(this);
-        if (IsMouseOver && at.X >= GridLeft && at.Y >= GridTop && at.Y < GridBottom) return Math.Max(0, Math.Floor((BeatAt(at.X) / gridBeats) + 1e-9) * gridBeats);
-        if (playBar is { } bar) return Math.Max(0, Math.Floor((((bar - 1) * beatsPerBar) / gridBeats) + 1e-9) * gridBeats);
+        if (IsMouseOver && at.X >= GridLeft && at.Y >= GridTop && at.Y < GridBottom) return Math.Max(0, grid.Down(BeatAt(at.X), gridBeats));
+        if (playBar is { } bar) return Math.Max(0, grid.Down(grid.At(bar), gridBeats));
         return notes.Where(n => n.Selected).Select(n => n.Start).DefaultIfEmpty(0).Min();
     }
 
     private bool PasteNotes(List<RollItem> copied, double at)
     {
-        List<RollItem> placed = RollEdits.Place(copied, at, beatsPerBar);
+        List<RollItem> placed = RollEdits.Place(copied, at, grid, whole: true);
         if (placed.Count == 0) return false;
         foreach (EditNote n in notes) n.Selected = false;
-        foreach (RollItem p in placed) notes.Add(new EditNote(p.Start, p.Length, p.Pitch, p.Velocity) { Selected = true });   // the pasted notes stay selected
+        foreach (RollItem p in placed)
+        {
+            EditNote added = NoteOf(p);
+            added.Selected = true;   // the pasted notes stay selected
+            notes.Add(added);
+        }
+
         RaiseChanged();
         return true;
     }
@@ -1768,8 +1873,9 @@ public sealed class PianoRollView : FrameworkElement
         bool changed = false;
         foreach (EditNote n in target)
         {
-            RollItem q = RollEdits.Quantize(Item(n), gridBeats, quantizeStrength, beatsPerBar);
+            RollItem q = RollEdits.Quantize(Item(n), gridBeats, quantizeStrength, grid);
             if (q.Start == n.Start && q.Length == n.Length) continue;
+            if (q.Start + q.Length > Math.Max(ClipEnd, n.Start + n.Length) + 1e-6) continue;   // it would end past the clip: it stays, as on the web
             n.Start = q.Start;
             n.Length = q.Length;
             changed = true;
@@ -1786,7 +1892,7 @@ public sealed class PianoRollView : FrameworkElement
     private bool SplitAtPlay(List<EditNote> target)
     {
         if (playBar is not { } bar) return false;
-        double at = R((bar - 1) * beatsPerBar);
+        double at = R(grid.At(bar));
         bool changed = false;
         foreach (EditNote n in target.ToList()) changed |= SplitNote(n, at);
         if (changed) RaiseChanged();
@@ -1797,27 +1903,14 @@ public sealed class PianoRollView : FrameworkElement
     private bool SplitNote(EditNote note, double at)
     {
         if (RollEdits.Split(Item(note), at) is not { } parts) return false;
-        note.Length = parts.First.Length;
-        notes.Insert(notes.IndexOf(note) + 1, new EditNote(parts.Second.Start, parts.Second.Length, parts.Second.Pitch, parts.Second.Velocity) { Selected = note.Selected });
+        (note.Length, note.Marks) = (parts.First.Length, parts.First.Marks);
+        EditNote second = NoteOf(parts.Second);   // no tie: it is struck again
+        second.Selected = note.Selected;
+        notes.Insert(notes.IndexOf(note) + 1, second);
         return true;
     }
 
     // ---------- helpers ----------
-
-    private double BarEnd(double start) => (Math.Floor((start + 1e-9) / beatsPerBar) + 1) * beatsPerBar;
-
-    /// <summary>Keeps a note inside one bar: a start that would make it cross the next bar line goes to the end of its bar or to the start of the
-    /// next bar (direction &gt; 0: next bar, &lt; 0: end of this bar, 0: whichever is nearer).</summary>
-    private double FitInBar(double start, double length, int direction)
-    {
-        if (length >= beatsPerBar - 1e-9) return R(Math.Round(start / beatsPerBar) * beatsPerBar);
-        double barEnd = BarEnd(start);
-        if (start + length <= barEnd + 1e-9) return start;
-        double left = barEnd - length, right = barEnd;
-        if (direction > 0) return R(right);
-        if (direction < 0) return R(left);
-        return R(start - left <= right - start ? left : right);
-    }
 
     private static double R(double value) => Math.Round(value, 6);
 
@@ -1862,7 +1955,7 @@ public sealed class PianoRollView : FrameworkElement
 
     private void RaiseChanged()
     {
-        string text = NotesText.Format(notes.Select(n => n.ToRoll(beatsPerBar)), unread);
+        string text = NotesText.Format(RollTies.Write(notes, grid), unread);
         // compared with the shown notes in the form this roll writes them: the text it was given may be written another way (a pipeline adds chord marks)
         switch (RollWrite.Decide(ReadOnly, shownFormatted, text))
         {
@@ -1874,8 +1967,9 @@ public sealed class PianoRollView : FrameworkElement
                     // a read-only roll (what a pipeline makes) takes the change back at once and says why (owner finding 2026-12-01: a note could be added and removed)
                     string back = lastText ?? string.Empty;
                     lastText = null;
-                    Show(back, beatsPerBar, bars);
+                    Show(back, grid, bars);
                     EditRefused?.Invoke();
+                    AskToEdit();
                     return;
                 }
         }
@@ -1907,62 +2001,5 @@ public sealed class PianoRollView : FrameworkElement
     {
         freezable.Freeze();
         return freezable;
-    }
-
-    /// <summary>A note while it is edited: the start in beats from bar 1. A note that ends where it was read keeps its original entry.</summary>
-    private sealed class EditNote
-    {
-        private readonly RollNote? original;
-        private readonly (double Start, double Length, int Pitch, int Velocity) read;
-        private readonly string readMarks = string.Empty;
-
-        public EditNote(RollNote note, double beatsPerBar)
-        {
-            original = note;
-            Start = NotesText.Start(note, beatsPerBar);
-            Length = note.Length;
-            Pitch = note.Pitch;
-            Velocity = note.Velocity;
-            Marks = note.Marks;
-            readMarks = note.Marks;
-            read = (Start, Length, Pitch, Velocity);
-        }
-
-        public EditNote(double start, double length, int pitch, int velocity)
-        {
-            Start = start;
-            Length = length;
-            Pitch = pitch;
-            Velocity = velocity;
-            read = (double.NaN, double.NaN, -1, -1);
-        }
-
-        public double Start { get; set; }
-
-        public double Length { get; set; }
-
-        public int Pitch { get; set; }
-
-        public int Velocity { get; set; }
-
-        public string Marks { get; set; } = string.Empty;
-
-        public bool Selected { get; set; }
-
-        public RollNote ToRoll(double beatsPerBar)
-        {
-            if (original is not null && read == (Start, Length, Pitch, Velocity) && Marks == readMarks) return original;
-            double start = Math.Max(0, Math.Round(Start, 6));
-            int barIndex = (int)Math.Floor((start + 1e-9) / beatsPerBar);
-            double beat = Math.Round(start - (barIndex * beatsPerBar), 6);
-            if (beat < 0) beat = 0;
-            if (beat >= beatsPerBar - 1e-9)
-            {
-                barIndex++;
-                beat = 0;
-            }
-
-            return new RollNote(barIndex + 1, beat, Math.Round(Length, 6), Pitch, Velocity, Marks);   // an edited note keeps its marks
-        }
     }
 }

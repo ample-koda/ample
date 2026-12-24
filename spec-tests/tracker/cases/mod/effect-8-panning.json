@@ -1,0 +1,15 @@
+{
+ "name": "effect-8-panning",
+ "says": "a pan of 8 bits",
+ "id": [],
+ "text": [
+  "tracker 1", "format mod", "channel 1", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32 finetune 2", "sample 3 file \"s/loop.wav\" rate 8363 volume 48 loop 0..64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 empty",
+  "sample 6 file \"s/long.wav\" rate 8363 volume 64 finetune 1", "sample 7 file \"s/loop.wav\" rate 8363 volume 32 loop 0..64",
+  "pattern 0 rows 2 {", "  0 1 C-5 01 ... 8C0", "  1 1 ... .. ... 810", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 6,
+ "expect": [{"channel": 1, "field": "pan", "from": 0, "values": [192, 192, 192, 16, 16, 16]}],
+ "changes": ["mod-ignore-panning"]
+}

@@ -1,0 +1,182 @@
+1  keyword.control.word:composition string.quoted.double:"Welcome to AMPLE" punctuation.separator:{ keyword.control.ample:ample constant.numeric:2 keyword.control.word:tempo constant.numeric:175 keyword.control.word:master-seed constant.numeric:175175 punctuation.separator:}
+3  comment.line.number-sign:# WELCOME TO AMPLE: the demo son~93
+4  comment.line.number-sign:# Play it, change it, break it: ~144
+5  comment.line.number-sign:# Make your own songs next to it~88
+6 x2  comment.line.number-sign:#
+7  comment.line.number-sign:#   bars  1-8   intro: piano and~63
+8  comment.line.number-sign:#   bars  9-16  build: the full ~49
+9  comment.line.number-sign:#   bars 17-32  drop 1: everythi~49
+10  comment.line.number-sign:#   bars 33-40  breakdown: piano~64
+11  comment.line.number-sign:#   bars 41-56  drop 2: everythi~57
+12  comment.line.number-sign:#   bars 57-60  outro
+14  comment.line.number-sign:# Try: change the tempo above (1~135
+15  comment.line.number-sign:# The chords are Am, F, C, G, on~97
+17  comment.line.number-sign:# ------------------------------~119
+18  comment.line.number-sign:# The piano holds a chord for a ~68
+19  entity.name.type.block:midi-clip variable.other.readwrite:piano_held8 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+20  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:4 punctuation.separator:: constant.numeric:57 punctuation.separator:: constant.numeric:80 constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:4 punctuation.separator:: constant.numeric:60 punctuation.separator:: constant.numeric:80 constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:4 punctuation.separator:: constant.numeric:64 punctuation.separator:: constant.numeric:80 constant.numeric:2 punctuation.separator:: +187 ed6ea5cf
+21 x7  variable.other.property.parameter:bars constant.numeric:8
+22 x31  punctuation.separator:}
+23  comment.line.number-sign:# The piano plays the chord in a~72
+24  entity.name.type.block:midi-clip variable.other.readwrite:piano_stabs keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+25  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:69 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:69 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: constant.numeric:1.5 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:69 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: +1267 2d92bb99
+28  entity.name.type.block:midi-clip variable.other.readwrite:piano_notes keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+29  variable.other.property.parameter:notes variable.other.readwrite:piano_held8 punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:0 constant.numeric.unit:bars punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:piano_stabs punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:8 constant.numeric.unit:bars punctuation.separator:) punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:piano_stabs punctuation.separator:. variable.other.property:notes keyword.operator:|> +78 77e068db
+32  entity.name.type.block:gm variable.other.readwrite:piano keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+33 x6  variable.other.property.parameter:ties punctuation.separator:. constant.numeric:1.32
+34 x2  variable.other.property.parameter:file punctuation.separator::
+35 x2  variable.other.property.parameter:program constant.numeric:0
+36  variable.other.property.parameter:gain constant.numeric:-10 constant.numeric.unit:dB
+37  keyword.control.word:from variable.other.readwrite:piano_notes punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+40  comment.line.number-sign:# ------------------------------~72
+41  comment.line.number-sign:# A soft pad under the chords.
+42  entity.name.type.block:midi-clip variable.other.readwrite:pad_held8 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+43  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:4 punctuation.separator:: constant.numeric:57 punctuation.separator:: constant.numeric:70 constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:4 punctuation.separator:: constant.numeric:60 punctuation.separator:: constant.numeric:70 constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:4 punctuation.separator:: constant.numeric:64 punctuation.separator:: constant.numeric:70 constant.numeric:2 punctuation.separator:: +187 ba5c91a0
+46  entity.name.type.block:midi-clip variable.other.readwrite:pad_notes keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+47  variable.other.property.parameter:notes variable.other.readwrite:pad_held8 punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:0 constant.numeric.unit:bars punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:pad_held8 punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:16 constant.numeric.unit:bars punctuation.separator:) punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:pad_held8 punctuation.separator:. variable.other.property:notes keyword.operator:|> +65 423cced5
+50  entity.name.type.block:synth variable.other.readwrite:pad keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+52 x4  variable.other.property.parameter:wave
+53  variable.other.property.parameter:attack constant.numeric:120 constant.numeric.unit:ms
+54  variable.other.property.parameter:release constant.numeric:400 constant.numeric.unit:ms
+55  variable.other.property.parameter:cutoff constant.numeric:3000 constant.numeric.unit:Hz
+56  variable.other.property.parameter:gain constant.numeric:-22 constant.numeric.unit:dB
+57  keyword.control.word:from variable.other.readwrite:pad_notes punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+60  comment.line.number-sign:# ------------------------------~120
+61  comment.line.number-sign:# Short chords on every offbeat.
+62  entity.name.type.block:midi-clip variable.other.readwrite:stab_8 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+63  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.3 punctuation.separator:: constant.numeric:69 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:1.5 punctuation.separator:: constant.numeric:0.3 punctuation.separator:: constant.numeric:69 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:2.5 punctuation.separator:: constant.numeric:0.3 punctuation.separator:: constant.numeric:69 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: +835 a01c0787
+66  entity.name.type.block:midi-clip variable.other.readwrite:stab_notes keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+67  variable.other.property.parameter:notes variable.other.readwrite:stab_8 punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:12 constant.numeric.unit:bars punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:stab_8 punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:16 constant.numeric.unit:bars punctuation.separator:) punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:stab_8 punctuation.separator:. variable.other.property:notes keyword.operator:|> +32 ec4be933
+70  entity.name.type.block:synth variable.other.readwrite:stab keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+71 x4  variable.other.property.parameter:tail constant.numeric:4 constant.numeric.unit:bars
+74  variable.other.property.parameter:detune constant.numeric:14
+75 x2  variable.other.property.parameter:attack constant.numeric:2 constant.numeric.unit:ms
+76  variable.other.property.parameter:decay constant.numeric:120 constant.numeric.unit:ms
+77  variable.other.property.parameter:sustain constant.numeric:25
+78  variable.other.property.parameter:release constant.numeric:80 constant.numeric.unit:ms
+79  variable.other.property.parameter:cutoff constant.numeric:6500 constant.numeric.unit:Hz
+80 x2  variable.other.property.parameter:gain constant.numeric:-20 constant.numeric.unit:dB
+81  keyword.control.word:from variable.other.readwrite:stab_notes punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+84  comment.line.number-sign:# ------------------------------~103
+85  comment.line.number-sign:# Three short notes after every ~53
+86  entity.name.type.block:midi-clip variable.other.readwrite:bass_8 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+87  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:45 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:57 punctuation.separator:: constant.numeric:96 constant.numeric:1 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:45 punctuation.separator:: constant.numeric:92 constant.numeric:1 punctuation.separator:: +835 9d06402e
+90  entity.name.type.block:midi-clip variable.other.readwrite:bass_notes keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+91  variable.other.property.parameter:notes variable.other.readwrite:bass_8 punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:8 constant.numeric.unit:bars punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:bass_8 punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:16 constant.numeric.unit:bars punctuation.separator:) punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:bass_8 punctuation.separator:. variable.other.property:notes keyword.operator:|> +32 3e11c621
+94  entity.name.type.block:synth variable.other.readwrite:bass keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+99  variable.other.property.parameter:decay constant.numeric:90 constant.numeric.unit:ms
+100  variable.other.property.parameter:sustain constant.numeric:60
+101  variable.other.property.parameter:release constant.numeric:40 constant.numeric.unit:ms
+102  variable.other.property.parameter:cutoff constant.numeric:700 constant.numeric.unit:Hz
+103  variable.other.property.parameter:gain constant.numeric:-14 constant.numeric.unit:dB
+104  keyword.control.word:from variable.other.readwrite:bass_notes punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+107  comment.line.number-sign:# ------------------------------~83
+108  comment.line.number-sign:# The four-bar hook, four times.
+109  entity.name.type.block:midi-clip variable.other.readwrite:hook_16 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:16 punctuation.separator:{
+110  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:76 punctuation.separator:: constant.numeric:104 constant.numeric:1 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:76 punctuation.separator:: constant.numeric:104 constant.numeric:1 punctuation.separator:: constant.numeric:1.5 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:74 punctuation.separator:: constant.numeric:104 constant.numeric:1 punctuation.separator:: +691 023ce7c4
+111 x2  variable.other.property.parameter:bars constant.numeric:16
+113  comment.line.number-sign:# The same hook an octave up, fo~50
+114  entity.name.type.block:midi-clip variable.other.readwrite:hook_up_16 keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:16 punctuation.separator:{
+115  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:88 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:0.75 punctuation.separator:: constant.numeric:88 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:1.5 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:86 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: +691 2f897aeb
+118  comment.line.number-sign:# Only the last long note of eac~53
+119  entity.name.type.block:midi-clip variable.other.readwrite:hook_sparse keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:4 punctuation.separator:{
+120  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:72 punctuation.separator:: constant.numeric:86 constant.numeric:2 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:72 punctuation.separator:: constant.numeric:86 constant.numeric:3 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:72 punctuation.separator:: constant.numeric:86 constant.numeric:4 punctuation.separator:: +7 80cd0867
+121 x2  variable.other.property.parameter:bars constant.numeric:4
+123  entity.name.type.block:midi-clip variable.other.readwrite:lead_notes keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+124  variable.other.property.parameter:notes variable.other.readwrite:hook_16 punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:16 constant.numeric.unit:bars punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:hook_sparse punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:32 constant.numeric.unit:bars punctuation.separator:) punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:hook_up_16 punctuation.separator:. variable.other.property:notes keyword.operator:|> +6 0987b11f
+127  entity.name.type.block:synth variable.other.readwrite:lead keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+131  variable.other.property.parameter:detune constant.numeric:8
+132  variable.other.property.parameter:attack constant.numeric:6 constant.numeric.unit:ms
+133  variable.other.property.parameter:release constant.numeric:200 constant.numeric.unit:ms
+134  variable.other.property.parameter:cutoff constant.numeric:7500 constant.numeric.unit:Hz
+136  keyword.control.word:from variable.other.readwrite:lead_notes punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+139  comment.line.number-sign:# ------------------------------~142
+140  comment.line.number-sign:# Only the kick, four to the flo~35
+141  entity.name.type.block:midi-clip variable.other.readwrite:beat_kick keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:4 punctuation.separator:{
+142  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:36 punctuation.separator:: constant.numeric:118 constant.numeric:1 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:36 punctuation.separator:: constant.numeric:118 constant.numeric:1 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:36 punctuation.separator:: constant.numeric:118 constant.numeric:1 punctuation.separator:: +115 fbeffc9d
+145  comment.line.number-sign:# The full beat: kick, clap on 2~116
+146  entity.name.type.block:midi-clip variable.other.readwrite:beat_full keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+147  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:36 punctuation.separator:: constant.numeric:118 constant.numeric:1 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:36 punctuation.separator:: constant.numeric:118 constant.numeric:1 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:0.25 punctuation.separator:: constant.numeric:36 punctuation.separator:: constant.numeric:118 constant.numeric:1 punctuation.separator:: +1276 25754921
+150  comment.line.number-sign:# Only hats.
+151  entity.name.type.block:midi-clip variable.other.readwrite:beat_hats keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:8 punctuation.separator:{
+152  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:42 punctuation.separator:: constant.numeric:70 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:42 punctuation.separator:: constant.numeric:52 constant.numeric:1 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:42 punctuation.separator:: constant.numeric:70 constant.numeric:1 punctuation.separator:: +547 df059ae3
+155  comment.line.number-sign:# A snare roll that speeds up, t~44
+156  entity.name.type.block:midi-clip variable.other.readwrite:beat_roll keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:3 punctuation.separator:{
+157  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:38 punctuation.separator:: constant.numeric:60 constant.numeric:1 punctuation.separator:: constant.numeric:0.5 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:38 punctuation.separator:: constant.numeric:62 constant.numeric:1 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:0.2 punctuation.separator:: constant.numeric:38 punctuation.separator:: constant.numeric:64 constant.numeric:1 punctuation.separator:: +196 5ab2102c
+158  variable.other.property.parameter:bars constant.numeric:3
+160  entity.name.type.block:midi-clip variable.other.readwrite:drum_notes keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+161  variable.other.property.parameter:notes variable.other.readwrite:beat_hats punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:0 constant.numeric.unit:bars punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:beat_kick punctuation.separator:. variable.other.property:notes keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( constant.numeric:4 constant.numeric.unit:bars punctuation.separator:) punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( variable.other.readwrite:beat_full punctuation.separator:. variable.other.property:notes keyword.operator:|> +84 4044d6cb
+164  entity.name.type.block:gm variable.other.readwrite:drums keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:60 punctuation.separator:{
+169  variable.other.property.parameter:channel constant.numeric:9
+170  variable.other.property.parameter:gain constant.numeric:-8 constant.numeric.unit:dB
+171  keyword.control.word:from variable.other.readwrite:drum_notes punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+174  comment.line.number-sign:# ------------------------------~101
+175  comment.line.number-sign:# The pump: the music dips at ev~125
+176  entity.name.type.block:mixer variable.other.readwrite:music punctuation.separator:{
+177  variable.other.property.parameter:gains constant.numeric:0 constant.numeric:0 constant.numeric:0 constant.numeric:0
+178  keyword.control.word:from variable.other.readwrite:piano punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio1
+179  keyword.control.word:from variable.other.readwrite:pad punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio2
+180  keyword.control.word:from variable.other.readwrite:stab punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio3
+181  keyword.control.word:from variable.other.readwrite:bass punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio4
+184  entity.name.type.block:duck variable.other.readwrite:pump punctuation.separator:{
+185  variable.other.property.parameter:depth constant.numeric:9 constant.numeric.unit:dB
+186  variable.other.property.parameter:release constant.numeric:120 constant.numeric.unit:ms
+187  variable.other.property.parameter:pattern string.quoted.double:x...x...x...x...
+188  keyword.control.word:from variable.other.readwrite:music punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio
+191  comment.line.number-sign:# The lead gets an echo (three s~88
+192  entity.name.type.block:delay variable.other.readwrite:echo punctuation.separator:{
+193  variable.other.property.parameter:time constant.numeric:257 constant.numeric.unit:ms
+194  variable.other.property.parameter:feedback constant.numeric:30 constant.numeric.unit:%
+195  variable.other.property.parameter:mix constant.numeric:22 constant.numeric.unit:%
+196  keyword.control.word:from variable.other.readwrite:lead punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio
+199  entity.name.type.block:reverb variable.other.readwrite:room punctuation.separator:{
+200  variable.other.property.parameter:size constant.numeric:45 constant.numeric.unit:%
+201  variable.other.property.parameter:decay constant.numeric:50 constant.numeric.unit:%
+202  variable.other.property.parameter:mix constant.numeric:14 constant.numeric.unit:%
+203  keyword.control.word:from variable.other.readwrite:echo punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio
+206  entity.name.type.block:mixer variable.other.readwrite:band punctuation.separator:{
+207  variable.other.property.parameter:gains constant.numeric:6 constant.numeric:6 constant.numeric:6
+208  keyword.control.word:from variable.other.readwrite:pump punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio1
+209  keyword.control.word:from variable.other.readwrite:room punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio2
+210  keyword.control.word:from variable.other.readwrite:drums punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio3
+213  comment.line.number-sign:# Nothing may clip: the limiter ~61
+214  entity.name.type.block:limiter variable.other.readwrite:safe punctuation.separator:{
+215  variable.other.property.parameter:ceiling constant.numeric:-1 constant.numeric.unit:dB
+216  keyword.control.word:from variable.other.readwrite:band punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio
+219  comment.line.number-sign:# master "out": what reaches the~85
+220  entity.name.type.block:master variable.other.readwrite:out punctuation.separator:{
+221  variable.other.property.parameter:tail keyword.control.word:off
+222  keyword.control.word:from variable.other.readwrite:safe punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio
+225  comment.line.number-sign:# ------------------------------~146
+226  comment.line.number-sign:# (the master is the top of the ~182
+227  keyword.control.word:layout variable.other.readwrite:out constant.numeric:1520 constant.numeric:40
+228  keyword.control.word:layout variable.other.readwrite:safe constant.numeric:1360 constant.numeric:208
+229  keyword.control.word:layout variable.other.readwrite:band constant.numeric:1250 constant.numeric:396
+230  keyword.control.word:layout variable.other.readwrite:pump constant.numeric:1140 constant.numeric:624
+231  keyword.control.word:layout variable.other.readwrite:music constant.numeric:1030 constant.numeric:812
+232  keyword.control.word:layout variable.other.readwrite:piano constant.numeric:920 constant.numeric:1040
+233  keyword.control.word:layout variable.other.readwrite:piano_notes constant.numeric:810 constant.numeric:1288
+234  keyword.control.word:layout variable.other.readwrite:piano_held8 constant.numeric:700 constant.numeric:1434
+235  keyword.control.word:layout variable.other.readwrite:piano_stabs constant.numeric:590 constant.numeric:1580
+236  keyword.control.word:layout variable.other.readwrite:pad constant.numeric:480 constant.numeric:1726
+237  keyword.control.word:layout variable.other.readwrite:pad_notes constant.numeric:370 constant.numeric:1894
+238  keyword.control.word:layout variable.other.readwrite:pad_held8 constant.numeric:260 constant.numeric:2040
+239  keyword.control.word:layout variable.other.readwrite:stab constant.numeric:150 constant.numeric:2186
+240  keyword.control.word:layout variable.other.readwrite:stab_notes constant.numeric:40 constant.numeric:2354
+241  keyword.control.word:layout variable.other.readwrite:room constant.numeric:1680 constant.numeric:208
+242  keyword.control.word:layout variable.other.readwrite:echo constant.numeric:1790 constant.numeric:396
+243  keyword.control.word:layout variable.other.readwrite:lead constant.numeric:1900 constant.numeric:584
+244  keyword.control.word:layout variable.other.readwrite:lead_notes constant.numeric:2010 constant.numeric:752
+245  keyword.control.word:layout variable.other.readwrite:hook_16 constant.numeric:2120 constant.numeric:898
+246  keyword.control.word:layout variable.other.readwrite:hook_up_16 constant.numeric:2230 constant.numeric:1044
+247  keyword.control.word:layout variable.other.readwrite:hook_sparse constant.numeric:2340 constant.numeric:1190
+248  keyword.control.word:layout variable.other.readwrite:drums constant.numeric:2450 constant.numeric:1336
+249  keyword.control.word:layout variable.other.readwrite:drum_notes constant.numeric:2560 constant.numeric:1584
+250  keyword.control.word:layout variable.other.readwrite:beat_full constant.numeric:2670 constant.numeric:1730
+251  keyword.control.word:layout variable.other.readwrite:beat_kick constant.numeric:2780 constant.numeric:1876
+252  keyword.control.word:layout variable.other.readwrite:beat_hats constant.numeric:2890 constant.numeric:2022
+253  keyword.control.word:layout variable.other.readwrite:beat_roll constant.numeric:3000 constant.numeric:2168
+254  keyword.control.word:layout variable.other.readwrite:stab_8 constant.numeric:1055 constant.numeric:1434
+255  keyword.control.word:layout variable.other.readwrite:bass_8 constant.numeric:1365 constant.numeric:1434
+256  keyword.control.word:layout variable.other.readwrite:bass_notes constant.numeric:1675 constant.numeric:1434
+257  keyword.control.word:layout variable.other.readwrite:bass constant.numeric:1985 constant.numeric:1434

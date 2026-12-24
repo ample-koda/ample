@@ -164,7 +164,7 @@ test('the synth 2.0 voice (oscillators, wavetables, FM, envelopes, LFOs, matrix,
   assert.ok(moved > corpus.cases.length / 2, `${moved} of ${corpus.cases.length} voices move under exact`);   // the doubles of the two maths differ in the last bits
   // the vectors: the wavetable and sample files, the FM operators, the nectar qualities and the plain synth, as the song renders them
   const vectors = Object.entries(loadVectors().cases).filter(([type]) => type.startsWith('synth~'));
-  assert.equal(vectors.length, 45);
+  assert.equal(vectors.length, 49);   // 49 with new-note cut, off and fade and a tuning file: they run here too, under exact
   for (const [type, entry] of vectors) {
     const out = await withoutPlatformMaths(() => PARITY_REFERENCES.synth(null, { ...entry.params, song: asExact(entry.params.song) }, entry.tempo, 1, { specs: sectionSpecs('synth') }));
     if (type === 'synth~one-off') assert.equal(energy(...out.channels), 0, type);   // enabled off: silence
@@ -174,7 +174,8 @@ test('the synth 2.0 voice (oscillators, wavetables, FM, envelopes, LFOs, matrix,
 
 test('the sampler 2.0 voice (its filters, SFZ regions, matrix, shaper and gains) calls no platform function under exact', async () => {
   const vectors = Object.entries(loadVectors().cases).filter(([type]) => type.startsWith('sampler~'));
-  assert.equal(vectors.length, 44);   // 44 with sampler~bend (#2789): the bend step runs here too, under exact
+  // 44 with sampler~bend (#2789), 51 with two sustain loops, new-note, duplicate and a tuning file: each runs here under exact
+  assert.equal(vectors.length, 51);
   for (const [type, entry] of vectors) {
     const out = await withoutPlatformMaths(() => PARITY_REFERENCES.sampler(null, { ...entry.params, song: asExact(entry.params.song) }, entry.tempo, 1, { specs: sectionSpecs('sampler') }));
     assert.ok(energy(...out.channels) > 0, type);

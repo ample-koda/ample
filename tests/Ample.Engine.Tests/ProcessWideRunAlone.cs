@@ -18,3 +18,8 @@ public sealed class RunAlone2Definition;
 /// <summary>The tests that write AMPLE_BUILD_MEMORY_GB, read by every build when it picks how many blocks render at once.</summary>
 [CollectionDefinition("Build memory budget (process-wide environment variable)", DisableParallelization = true)]
 public sealed class RunAloneBuildMemoryDefinition;
+
+/// <summary>The tests that write ScratchPool.BudgetBytes or empty the pool, read by every effect and mix that rents scratch: before
+/// piece 3b only the classes that named it were serialized, so a full run could empty the pool under the mixer's allocation test.</summary>
+[CollectionDefinition("Scratch pool (one static pool)", DisableParallelization = true)]
+public sealed class RunAloneScratchPoolDefinition;

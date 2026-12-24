@@ -1,6 +1,7 @@
 using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
+using Ample.Testing;
 using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 
 namespace Ample.Core.Tests;
@@ -160,8 +161,6 @@ public sealed class PulseMdaPianoTwinTests
         IStreamingInstrument twin = Twin(built);
         int[] work = new int[2 * 480];
         for (int k = 0; k < 100; k++) twin.Render(work, 480, 2);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int k = 0; k < 200; k++) twin.Render(work, 480, 2);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(200, _ => twin.Render(work, 480, 2)));
     }
 }

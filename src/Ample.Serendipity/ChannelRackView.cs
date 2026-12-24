@@ -266,6 +266,14 @@ public sealed class ChannelRackView : FrameworkElement
                 break;
             default:
                 if (hit.Step >= voice.Length) break;
+                if (RackGestures.Nectar)
+                {
+                    // the left button sets a step and never clears it; Shift goes round its strength
+                    char first = StepPatterns.Full(voice.Steps, width)[hit.Step];
+                    StartPaint(hit.Row, ChannelRack.Set(voice.Steps, hit.Step, RackGestures.ClickValue(first, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), key: false), width), hit.Step);
+                    break;
+                }
+
                 string steps = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
                     ? StepPatterns.CycleCell(voice.Steps, hit.Step, StepPatterns.DrumCycle, width)
                     : ChannelRack.Toggle(voice.Steps, hit.Step, width);

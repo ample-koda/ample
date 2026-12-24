@@ -75,6 +75,7 @@ public sealed class ErrorListPanel : DockPanel
             Height = 24,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
+        System.Windows.Automation.AutomationProperties.SetName(search, "Search Error List");
         placeholder = new TextBlock
         {
             Text = "Search Error List",
@@ -387,6 +388,9 @@ public sealed class ErrorListPanel : DockPanel
         bool chosen = selectedKey is not null && KeyOf(row.Diagnostic) == selectedKey.Value;
         row.Element.Background = chosen ? SelectionBack : row.Hovered ? HoverBack : Back;
     }
+
+    /// <summary>Gets the accessible name of the search field (a test).</summary>
+    internal string SearchNameForTests => System.Windows.Automation.AutomationProperties.GetName(search);
 
     /// <summary>Selects the first row (a test).</summary>
     internal void SelectFirstForTests() => Select(rows[0]);

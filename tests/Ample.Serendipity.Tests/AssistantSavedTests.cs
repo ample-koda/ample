@@ -26,19 +26,21 @@ public sealed class AssistantSavedTests : IDisposable
     {
         string copy = Path.Combine(temp, "copy"), project = Path.Combine(temp, "project"), empty = Path.Combine(temp, "empty");
         Directory.CreateDirectory(copy);
-        Directory.CreateDirectory(empty);
-        AssistantTools none = new(copy, StudioSession.FindAmpleRoot(), empty);
+        Directory.CreateDirectory(Path.Combine(empty, ".ample"));
+        SourceControlChoices choices = new(project + "-home");
+        choices.Write(empty, AmpleSourceControl.ProviderId, null);
+        AssistantTools none = new(copy, StudioSession.FindAmpleRoot(), empty) { SourceControlChoices = choices };
         Assert.Contains("no saved points", Call(none, "ample_revisions"), StringComparison.Ordinal);
-        Assert.Empty(Directory.EnumerateFileSystemEntries(empty));
+        Assert.Equal("source-control.json", Path.GetFileName(Assert.Single(Directory.EnumerateFiles(empty, "*", SearchOption.AllDirectories))));
 
-        using (StudioSession session = await StudioSession.OpenAsync(project, StudioSession.FindAmpleRoot()))
+        using (StudioSession session = (await StudioSession.OpenAsync(project, StudioSession.FindAmpleRoot())).WithSourceControl(project + "-home"))
         {
             await session.CheckpointAsync("start");
             await File.WriteAllTextAsync(Path.Combine(project, "new.amplet"), "composition \"n\" { ample 1  tempo 90 }\n");
             await session.CheckpointAsync("added a song");
         }
 
-        string listed = Call(new AssistantTools(copy, StudioSession.FindAmpleRoot(), project), "ample_revisions");
+        string listed = Call(new AssistantTools(copy, StudioSession.FindAmpleRoot(), project) { SourceControlChoices = choices }, "ample_revisions");
         Assert.Contains("added a song", listed, StringComparison.Ordinal);
         Assert.Contains("new.amplet", listed, StringComparison.Ordinal);
     }

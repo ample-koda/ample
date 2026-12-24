@@ -67,7 +67,7 @@ public sealed class PluginEditorWindow : Window
     {
         if (Node is not { } node) { Close(); return; }
         string Line(string name) => StandardHost.Value(node, name);
-        if (SongDocument.InstalledFor(node) is not { } plugin)
+        if (doc.InstalledFor(node) is not { } plugin)
         {
             tabs.Items.Clear();
             status.Text = StandardPlugins.Missing(PluginCatalog.Plugins, Line("plugin"), Line("version"));
@@ -93,7 +93,7 @@ public sealed class PluginEditorWindow : Window
         foreach (PluginPage page in PluginControls.Pages(plugin))
         {
             FrameworkElement controls = PluginControls.Build(plugin, page.Sections, Line, changes => Dispatcher.BeginInvoke(() => doc.SetParameters(block, changes)),
-                ui, p => doc.ConfigureControl(block, plugin, p));
+                ui, p => doc.ConfigureControl(block, plugin, p), SongLearn.For(doc, block), block);
             tabs.Items.Add(new TabItem { Header = page.Title, Content = new ScrollViewer { Content = controls, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } });
         }
 
@@ -115,7 +115,7 @@ public sealed class PluginEditorWindow : Window
                 || p.Group.Contains(text, StringComparison.OrdinalIgnoreCase))).Take(40).Select(p => p.Id)];
             results.Content = ids.Count == 0 ? new TextBlock { Text = text.Length == 0 ? string.Empty : "No parameter", Margin = new Thickness(8), Foreground = Brushes.Gray }
                 : PluginControls.Build(plugin, [new PluginSection(string.Empty, ids, [])], line, changes => Dispatcher.BeginInvoke(() => doc.SetParameters(block, changes)),
-                ui, p => doc.ConfigureControl(block, plugin, p));
+                ui, p => doc.ConfigureControl(block, plugin, p), SongLearn.For(doc, block), block);
         }
 
         query.TextChanged += (_, _) => Show();
@@ -130,7 +130,7 @@ public sealed class PluginEditorWindow : Window
 
     private void Reset()
     {
-        if (Node is not { } node || SongDocument.InstalledFor(node) is not { } plugin) return;
+        if (Node is not { } node || doc.InstalledFor(node) is not { } plugin) return;
         List<(string, string)> removed = [.. plugin.Params.Select(p => plugin.LineOf(p.Id)).Append("settings")
             .Where(line => node.Parameters.Any(p => p.Name == line)).Select(line => (line, string.Empty))];
         if (removed.Count > 0) doc.SetParameters(block, removed);

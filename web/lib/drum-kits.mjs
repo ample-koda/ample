@@ -154,7 +154,7 @@ export function kitPlay({ kit, params, seed, sampleRate, firstBar, bars, activeB
       if (!other.hasVoice(sample) && !other.hasFile(sample)) throw new Error(`The sample folder '${kitValue}' has no '${sample}.wav'.`);
       return { set: other, name: sample };
     };
-    return playKit({ kit: setName(kit), params, seed, sampleRate, firstBar, bars, activeBars, beatsPerBar, setOf, probe, overrides, overrideSource });
+    return playKit({ kit: setName(kit), params, seed, sampleRate, firstBar, bars, activeBars, beatsPerBar, setOf, probe, overrides, overrideSource, placement: context.placement ?? null });
   };
   const probe = { seen: false }, first = pass(1, probe);
   for (const w of sources.warnings) warn(w);

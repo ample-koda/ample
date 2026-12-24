@@ -9,7 +9,7 @@
     "realtimeClass": [
       "history"
     ],
-    "note": "uncertain: no twin listed in StreamingInstruments.Types; same state needs as the other instruments"
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
   },
   "plugin": null,
   "description": "An advanced block: channels, patterns and a playlist from a .ampleseq file or kept in the song, mixed into one output and into up to eight lanes that name the channels they carry. It can read a sequence file and gives audio.",
@@ -86,11 +86,32 @@
       "follows": "sample"
     },
     {
+      "name": "swing",
+      "type": "number",
+      "default": 0,
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 60,
+      "doc": "Swing of every channel in percent, the swing of a drums block: the odd steps, and the notes on odd sixteenths, come later by that part of a step. 0 keeps the grid straight. A channel can have its own (swing=30 on the channel line). Loops do not swing."
+    },
+    {
       "name": "sequence",
       "type": "text",
       "default": "",
       "kind": "text",
       "doc": "The sequence kept in the song itself, as a sequence { ... } part of the block (the text of a .ampleseq file). It is used instead of file. Use Embed in the song and Extract to a file in the sequencer."
+    },
+    {
+      "name": "placements",
+      "type": "text",
+      "default": "continue",
+      "kind": "choice",
+      "options": [
+        "continue",
+        "restart"
+      ],
+      "doc": "What a second placement of the block does (at 1 for 8, 17 for 8). continue: the playlist of the sequence goes on, so bar 17 plays bar 17 of it. restart: the playlist begins again at every placement."
     },
     {
       "name": "channels",
@@ -102,6 +123,29 @@
         "stereo"
       ],
       "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
+    },
+    {
+      "name": "meter",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.3.0",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "The bar the notes, bends and formula rows of the channels count in. song: a bar of the song's meter, three quarters in 3/4 (the default from ample 4). ample-legacy-v0.3.0: four quarters in every bar except in gm channels, as ample 3 played them. ample-legacy-v0.2.2: four quarters in every channel, as ample 1 and 2 did. In 4/4 all three are the same; drum steps and strums always follow the meter."
+    },
+    {
+      "name": "bends",
+      "type": "text",
+      "default": "joined",
+      "kind": "choice",
+      "options": [
+        "joined",
+        "ample-legacy-v0.3.1"
+      ],
+      "doc": "How the bend of a note over a bar line is read in the channels. joined: tied pieces with the same ;bend= are one glide over the whole note (the default from ample 4). ample-legacy-v0.3.1: every piece glides from its own pitch, so the pitch jumps back at the bar line, as ample 3 played it. A piece with another bend starts its own glide either way."
     },
     {
       "name": "math",

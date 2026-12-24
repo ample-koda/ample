@@ -206,7 +206,8 @@ internal static class LibraryCommands
     {
         string path = Path.GetFullPath(project ?? Directory.GetCurrentDirectory());
         string file = Path.Combine(path, ".ample", "project.json");
-        return File.Exists(file) ? Ample.Storage.Projects.ProjectFile.Parse(File.ReadAllText(file)).Id.ToString("D") : throw new AmpleException("AMP5201", $"'{path}' is not an AMPLE project (there is no .ample/project.json).");
+        return File.Exists(file) ? Ample.Storage.Projects.ProjectFile.Load(file).Id.ToString("D")
+            : throw new AmpleException("AMP5201", $"'{path}' is not an AMPLE project (there is no .ample/project.json).");
     }
 
     private static (List<AmpleDocument> Songs, List<ModuleUsage> Modules) Songs(string project, string? ampleRoot, LibraryService lib)

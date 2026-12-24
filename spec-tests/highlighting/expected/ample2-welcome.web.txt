@@ -1,0 +1,182 @@
+1  keyword:composition string:"Welcome to AMPLE" punctuation:{ ample-word:ample number:2 keyword:tempo number:175 keyword:master-seed number:175175 punctuation:}
+3  comment:# WELCOME TO AMPLE: the demo son~93
+4  comment:# Play it, change it, break it: ~144
+5  comment:# Make your own songs next to it~88
+6 x2  comment:#
+7  comment:#   bars  1-8   intro: piano and~63
+8  comment:#   bars  9-16  build: the full ~49
+9  comment:#   bars 17-32  drop 1: everythi~49
+10  comment:#   bars 33-40  breakdown: piano~64
+11  comment:#   bars 41-56  drop 2: everythi~57
+12  comment:#   bars 57-60  outro
+14  comment:# Try: change the tempo above (1~135
+15  comment:# The chords are Am, F, C, G, on~97
+17  comment:# ------------------------------~119
+18  comment:# The piano holds a chord for a ~68
+19  typeName:midi-clip variableName:piano_held8 keyword:at number:1 keyword:for number:8 punctuation:{
+20  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:57 punctuation:: number:80 number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:60 punctuation:: number:80 number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:64 punctuation:: number:80 number:2 punctuation:: +187 44ac12bc
+21 x7  propertyName:bars number:8
+22 x31  punctuation:}
+23  comment:# The piano plays the chord in a~72
+24  typeName:midi-clip variableName:piano_stabs keyword:at number:1 keyword:for number:8 punctuation:{
+25  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:0.75 punctuation:: number:69 punctuation:: number:96 number:1 punctuation:: number:0.75 punctuation:: number:0.75 punctuation:: number:69 punctuation:: number:96 number:1 punctuation:: number:1.5 punctuation:: number:0.5 punctuation:: number:69 punctuation:: number:96 number:1 punctuation:: +1267 28e25db6
+28  typeName:midi-clip variableName:piano_notes keyword:at number:1 keyword:for number:60 punctuation:{
+29  propertyName:notes variableName:piano_held8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:0 unit:bars punctuation:) operator:|> variableName.function.standard:merge punctuation:( variableName:piano_stabs punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:8 unit:bars punctuation:)) operator:|> variableName.function.standard:merge punctuation:( variableName:piano_stabs punctuation:. propertyName:notes operator:|> variableName.function.standard:shift +71 35f0020a
+32  typeName:gm variableName:piano keyword:at number:1 keyword:for number:60 punctuation:{
+33 x6  propertyName:ties punctuation:. number:1.32
+34 x2  propertyName:file punctuation::
+35 x2  propertyName:program number:0
+36  propertyName:gain number:-10 unit:dB
+37  keyword:from variableName:piano_notes punctuation:. propertyName:notes operator:-> labelName:notes
+40  comment:# ------------------------------~72
+41  comment:# A soft pad under the chords.
+42  typeName:midi-clip variableName:pad_held8 keyword:at number:1 keyword:for number:8 punctuation:{
+43  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:57 punctuation:: number:70 number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:60 punctuation:: number:70 number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:64 punctuation:: number:70 number:2 punctuation:: +187 27b2d413
+46  typeName:midi-clip variableName:pad_notes keyword:at number:1 keyword:for number:60 punctuation:{
+47  propertyName:notes variableName:pad_held8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:0 unit:bars punctuation:) operator:|> variableName.function.standard:merge punctuation:( variableName:pad_held8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:16 unit:bars punctuation:)) operator:|> variableName.function.standard:merge punctuation:( variableName:pad_held8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift +59 84e5109b
+50  typeName:synth variableName:pad keyword:at number:1 keyword:for number:60 punctuation:{
+52 x4  propertyName:wave
+53  propertyName:attack number:120 unit:ms
+54  propertyName:release number:400 unit:ms
+55  propertyName:cutoff number:3000 unit:Hz
+56  propertyName:gain number:-22 unit:dB
+57  keyword:from variableName:pad_notes punctuation:. propertyName:notes operator:-> labelName:notes
+60  comment:# ------------------------------~120
+61  comment:# Short chords on every offbeat.
+62  typeName:midi-clip variableName:stab_8 keyword:at number:1 keyword:for number:8 punctuation:{
+63  propertyName:notes number:1 punctuation:: number:0.5 punctuation:: number:0.3 punctuation:: number:69 punctuation:: number:100 number:1 punctuation:: number:1.5 punctuation:: number:0.3 punctuation:: number:69 punctuation:: number:100 number:1 punctuation:: number:2.5 punctuation:: number:0.3 punctuation:: number:69 punctuation:: number:100 number:1 punctuation:: +835 1238f9ae
+66  typeName:midi-clip variableName:stab_notes keyword:at number:1 keyword:for number:60 punctuation:{
+67  propertyName:notes variableName:stab_8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:12 unit:bars punctuation:) operator:|> variableName.function.standard:merge punctuation:( variableName:stab_8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:16 unit:bars punctuation:)) operator:|> variableName.function.standard:merge punctuation:( variableName:stab_8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift +28 7c060408
+70  typeName:synth variableName:stab keyword:at number:1 keyword:for number:60 punctuation:{
+71 x4  propertyName:tail number:4 unit:bars
+74  propertyName:detune number:14
+75 x2  propertyName:attack number:2 unit:ms
+76  propertyName:decay number:120 unit:ms
+77  propertyName:sustain number:25
+78  propertyName:release number:80 unit:ms
+79  propertyName:cutoff number:6500 unit:Hz
+80 x2  propertyName:gain number:-20 unit:dB
+81  keyword:from variableName:stab_notes punctuation:. propertyName:notes operator:-> labelName:notes
+84  comment:# ------------------------------~103
+85  comment:# Three short notes after every ~53
+86  typeName:midi-clip variableName:bass_8 keyword:at number:1 keyword:for number:8 punctuation:{
+87  propertyName:notes number:1 punctuation:: number:0.25 punctuation:: number:0.25 punctuation:: number:45 punctuation:: number:100 number:1 punctuation:: number:0.5 punctuation:: number:0.25 punctuation:: number:57 punctuation:: number:96 number:1 punctuation:: number:0.75 punctuation:: number:0.25 punctuation:: number:45 punctuation:: number:92 number:1 punctuation:: +835 d58285d5
+90  typeName:midi-clip variableName:bass_notes keyword:at number:1 keyword:for number:60 punctuation:{
+91  propertyName:notes variableName:bass_8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:8 unit:bars punctuation:) operator:|> variableName.function.standard:merge punctuation:( variableName:bass_8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:16 unit:bars punctuation:)) operator:|> variableName.function.standard:merge punctuation:( variableName:bass_8 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift +28 cf682950
+94  typeName:synth variableName:bass keyword:at number:1 keyword:for number:60 punctuation:{
+99  propertyName:decay number:90 unit:ms
+100  propertyName:sustain number:60
+101  propertyName:release number:40 unit:ms
+102  propertyName:cutoff number:700 unit:Hz
+103  propertyName:gain number:-14 unit:dB
+104  keyword:from variableName:bass_notes punctuation:. propertyName:notes operator:-> labelName:notes
+107  comment:# ------------------------------~83
+108  comment:# The four-bar hook, four times.
+109  typeName:midi-clip variableName:hook_16 keyword:at number:1 keyword:for number:16 punctuation:{
+110  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:0.75 punctuation:: number:76 punctuation:: number:104 number:1 punctuation:: number:0.75 punctuation:: number:0.75 punctuation:: number:76 punctuation:: number:104 number:1 punctuation:: number:1.5 punctuation:: number:0.5 punctuation:: number:74 punctuation:: number:104 number:1 punctuation:: +691 91c7a40f
+111 x2  propertyName:bars number:16
+113  comment:# The same hook an octave up, fo~50
+114  typeName:midi-clip variableName:hook_up_16 keyword:at number:1 keyword:for number:16 punctuation:{
+115  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:0.75 punctuation:: number:88 punctuation:: number:100 number:1 punctuation:: number:0.75 punctuation:: number:0.75 punctuation:: number:88 punctuation:: number:100 number:1 punctuation:: number:1.5 punctuation:: number:0.5 punctuation:: number:86 punctuation:: number:100 number:1 punctuation:: +691 5d8b7804
+118  comment:# Only the last long note of eac~53
+119  typeName:midi-clip variableName:hook_sparse keyword:at number:1 keyword:for number:4 punctuation:{
+120  propertyName:notes number:1 punctuation:: number:2 punctuation:: number:2 punctuation:: number:72 punctuation:: number:86 number:2 punctuation:: number:2 punctuation:: number:2 punctuation:: number:72 punctuation:: number:86 number:3 punctuation:: number:2 punctuation:: number:2 punctuation:: number:72 punctuation:: number:86 number:4 punctuation:: +7 70fa4610
+121 x2  propertyName:bars number:4
+123  typeName:midi-clip variableName:lead_notes keyword:at number:1 keyword:for number:60 punctuation:{
+124  propertyName:notes variableName:hook_16 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:16 unit:bars punctuation:) operator:|> variableName.function.standard:merge punctuation:( variableName:hook_sparse punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:32 unit:bars punctuation:)) operator:|> variableName.function.standard:merge punctuation:( variableName:hook_up_16 punctuation:. propertyName:notes operator:|> variableName.function.standard:shift +4 537226da
+127  typeName:synth variableName:lead keyword:at number:1 keyword:for number:60 punctuation:{
+131  propertyName:detune number:8
+132  propertyName:attack number:6 unit:ms
+133  propertyName:release number:200 unit:ms
+134  propertyName:cutoff number:7500 unit:Hz
+136  keyword:from variableName:lead_notes punctuation:. propertyName:notes operator:-> labelName:notes
+139  comment:# ------------------------------~142
+140  comment:# Only the kick, four to the flo~35
+141  typeName:midi-clip variableName:beat_kick keyword:at number:1 keyword:for number:4 punctuation:{
+142  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:0.25 punctuation:: number:36 punctuation:: number:118 number:1 punctuation:: number:1 punctuation:: number:0.25 punctuation:: number:36 punctuation:: number:118 number:1 punctuation:: number:2 punctuation:: number:0.25 punctuation:: number:36 punctuation:: number:118 number:1 punctuation:: +115 d1ebc7d6
+145  comment:# The full beat: kick, clap on 2~116
+146  typeName:midi-clip variableName:beat_full keyword:at number:1 keyword:for number:8 punctuation:{
+147  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:0.25 punctuation:: number:36 punctuation:: number:118 number:1 punctuation:: number:1 punctuation:: number:0.25 punctuation:: number:36 punctuation:: number:118 number:1 punctuation:: number:2 punctuation:: number:0.25 punctuation:: number:36 punctuation:: number:118 number:1 punctuation:: +1276 5bde53c4
+150  comment:# Only hats.
+151  typeName:midi-clip variableName:beat_hats keyword:at number:1 keyword:for number:8 punctuation:{
+152  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:0.2 punctuation:: number:42 punctuation:: number:70 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:42 punctuation:: number:52 number:1 punctuation:: number:1 punctuation:: number:0.2 punctuation:: number:42 punctuation:: number:70 number:1 punctuation:: +547 1f730b04
+155  comment:# A snare roll that speeds up, t~44
+156  typeName:midi-clip variableName:beat_roll keyword:at number:1 keyword:for number:3 punctuation:{
+157  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:0.2 punctuation:: number:38 punctuation:: number:60 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:38 punctuation:: number:62 number:1 punctuation:: number:1 punctuation:: number:0.2 punctuation:: number:38 punctuation:: number:64 number:1 punctuation:: +196 33c484a1
+158  propertyName:bars number:3
+160  typeName:midi-clip variableName:drum_notes keyword:at number:1 keyword:for number:60 punctuation:{
+161  propertyName:notes variableName:beat_hats punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:0 unit:bars punctuation:) operator:|> variableName.function.standard:merge punctuation:( variableName:beat_kick punctuation:. propertyName:notes operator:|> variableName.function.standard:shift punctuation:( number:4 unit:bars punctuation:)) operator:|> variableName.function.standard:merge punctuation:( variableName:beat_full punctuation:. propertyName:notes operator:|> variableName.function.standard:shift +76 845b175c
+164  typeName:gm variableName:drums keyword:at number:1 keyword:for number:60 punctuation:{
+169  propertyName:channel number:9
+170  propertyName:gain number:-8 unit:dB
+171  keyword:from variableName:drum_notes punctuation:. propertyName:notes operator:-> labelName:notes
+174  comment:# ------------------------------~101
+175  comment:# The pump: the music dips at ev~125
+176  typeName:mixer variableName:music punctuation:{
+177  propertyName:gains number:0 number:0 number:0 number:0
+178  keyword:from variableName:piano punctuation:. propertyName:audio operator:-> labelName:audio1
+179  keyword:from variableName:pad punctuation:. propertyName:audio operator:-> labelName:audio2
+180  keyword:from variableName:stab punctuation:. propertyName:audio operator:-> labelName:audio3
+181  keyword:from variableName:bass punctuation:. propertyName:audio operator:-> labelName:audio4
+184  typeName:duck variableName:pump punctuation:{
+185  propertyName:depth number:9 unit:dB
+186  propertyName:release number:120 unit:ms
+187  propertyName:pattern string:x...x...x...x...
+188  keyword:from variableName:music punctuation:. propertyName:audio operator:-> labelName:audio
+191  comment:# The lead gets an echo (three s~88
+192  typeName:delay variableName:echo punctuation:{
+193  propertyName:time number:257 unit:ms
+194  propertyName:feedback number:30 unit:%
+195  propertyName:mix number:22 unit:%
+196  keyword:from variableName:lead punctuation:. propertyName:audio operator:-> labelName:audio
+199  typeName:reverb variableName:room punctuation:{
+200  propertyName:size number:45 unit:%
+201  propertyName:decay number:50 unit:%
+202  propertyName:mix number:14 unit:%
+203  keyword:from variableName:echo punctuation:. propertyName:audio operator:-> labelName:audio
+206  typeName:mixer variableName:band punctuation:{
+207  propertyName:gains number:6 number:6 number:6
+208  keyword:from variableName:pump punctuation:. propertyName:audio operator:-> labelName:audio1
+209  keyword:from variableName:room punctuation:. propertyName:audio operator:-> labelName:audio2
+210  keyword:from variableName:drums punctuation:. propertyName:audio operator:-> labelName:audio3
+213  comment:# Nothing may clip: the limiter ~61
+214  typeName:limiter variableName:safe punctuation:{
+215  propertyName:ceiling number:-1 unit:dB
+216  keyword:from variableName:band punctuation:. propertyName:audio operator:-> labelName:audio
+219  comment:# master "out": what reaches the~85
+220  typeName:master variableName:out punctuation:{
+221  propertyName:tail keyword:off
+222  keyword:from variableName:safe punctuation:. propertyName:audio operator:-> labelName:audio
+225  comment:# ------------------------------~146
+226  comment:# (the master is the top of the ~182
+227  keyword:layout variableName:out number:1520 number:40
+228  keyword:layout variableName:safe number:1360 number:208
+229  keyword:layout variableName:band number:1250 number:396
+230  keyword:layout variableName:pump number:1140 number:624
+231  keyword:layout variableName:music number:1030 number:812
+232  keyword:layout variableName:piano number:920 number:1040
+233  keyword:layout variableName:piano_notes number:810 number:1288
+234  keyword:layout variableName:piano_held8 number:700 number:1434
+235  keyword:layout variableName:piano_stabs number:590 number:1580
+236  keyword:layout variableName:pad number:480 number:1726
+237  keyword:layout variableName:pad_notes number:370 number:1894
+238  keyword:layout variableName:pad_held8 number:260 number:2040
+239  keyword:layout variableName:stab number:150 number:2186
+240  keyword:layout variableName:stab_notes number:40 number:2354
+241  keyword:layout variableName:room number:1680 number:208
+242  keyword:layout variableName:echo number:1790 number:396
+243  keyword:layout variableName:lead number:1900 number:584
+244  keyword:layout variableName:lead_notes number:2010 number:752
+245  keyword:layout variableName:hook_16 number:2120 number:898
+246  keyword:layout variableName:hook_up_16 number:2230 number:1044
+247  keyword:layout variableName:hook_sparse number:2340 number:1190
+248  keyword:layout variableName:drums number:2450 number:1336
+249  keyword:layout variableName:drum_notes number:2560 number:1584
+250  keyword:layout variableName:beat_full number:2670 number:1730
+251  keyword:layout variableName:beat_kick number:2780 number:1876
+252  keyword:layout variableName:beat_hats number:2890 number:2022
+253  keyword:layout variableName:beat_roll number:3000 number:2168
+254  keyword:layout variableName:stab_8 number:1055 number:1434
+255  keyword:layout variableName:bass_8 number:1365 number:1434
+256  keyword:layout variableName:bass_notes number:1675 number:1434
+257  keyword:layout variableName:bass number:1985 number:1434

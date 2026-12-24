@@ -232,6 +232,15 @@ internal static class NoteCatalogData
           "type": "Duration",
           "required": true,
           "doc": "How far to move the notes in time, for example 1beat, 2bars or 250ms; negative moves them earlier."
+        },
+        {
+          "name": "of",
+          "type": "Choice",
+          "options": [
+            "notes",
+            "clip"
+          ],
+          "doc": "What is shifted. notes: the music (the default). clip: the place of a clip, written by the Playlist for a clip that does not begin on a bar line. Both sound the same."
         }
       ],
       "version": "1",
@@ -2034,12 +2043,12 @@ internal static class NoteCatalogData
     {
       "id": "bar",
       "kind": "unit",
-      "doc": "Length in bars (4 beats each): 1bar."
+      "doc": "Length in bars: one bar of the song's meter (4 beats in 4/4, 3 in 3/4): 1bar."
     },
     {
       "id": "bars",
       "kind": "unit",
-      "doc": "Length in bars (4 beats each): 2bars."
+      "doc": "Length in bars: bars of the song's meter (4 beats each in 4/4, 3 in 3/4): 2bars."
     },
     {
       "id": "beat",
@@ -2169,7 +2178,7 @@ internal static class NoteCatalogData
     {
       "id": "fail",
       "kind": "keyword",
-      "doc": "fail \"message\": stops the helper with an error (AMP6002) that a try can catch."
+      "doc": "fail \"message\": stops the helper with an error (AMP6002). A try in a Notes helper cannot catch it; a try in the process of an audio component can up to ample 3, and since ample 4 no try can (up to ample 3 the build warns, AMP6023)."
     },
     {
       "id": "throw",
@@ -2179,7 +2188,7 @@ internal static class NoteCatalogData
     {
       "id": "try",
       "kind": "keyword",
-      "doc": "try { ... } catch (e) { ... } finally { ... }: runs the body; an error of a fail, require, throw or a failing call goes to the first catch that matches; finally always runs."
+      "doc": "try { ... } catch (e) { ... } finally { ... }: runs the body; an error of a require, a throw or a failing call goes to the first catch that matches (a fail too, but only in the process of an audio component up to ample 3); finally always runs."
     },
     {
       "id": "catch",
@@ -2646,7 +2655,4 @@ internal static class NoteCatalogData
   ]
 }
 """"";
-
-    /** The words of the code language (spec/tokens.json codeKeywords) as JSON: the colouring of the editors reads them. */
-    internal const string CodeKeywordsJson = """{"definition":["helper","dynamic","type","let","var","error","import","reexport"],"control":["if","else","for","in","while","repeat","return","emit","max","stop","try","catch","finally"],"statement":["throw","fail","require","assert","log","debug","trace","warn"],"component":["component","embedded","module","id","version","current","requires","input","output","optional","fallback","property","private","process","ui","deprecated","migrate","seal"],"operator":["is","or","as","bake","override","editable","extends"],"literal":["true","false"]}""";
 }

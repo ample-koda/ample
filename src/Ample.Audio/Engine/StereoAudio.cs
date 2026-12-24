@@ -69,19 +69,7 @@ public static class StereoWav
     {
         ArgumentNullException.ThrowIfNull(buffer);
         int data = buffer.Length * 4;
-        byte[] bytes = new byte[44 + data];
-        Encoding.ASCII.GetBytes("RIFF").CopyTo(bytes, 0);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), 36 + data);
-        Encoding.ASCII.GetBytes("WAVEfmt ").CopyTo(bytes, 8);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(16), 16);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(20), 1);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(22), 2);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(24), sampleRate);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(28), sampleRate * 4);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(32), 4);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(34), 16);
-        Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(40), data);
+        byte[] bytes = Header(buffer.Length, sampleRate);
         if (BitConverter.IsLittleEndian)
         {
             // interleave through a view of the bytes as 16-bit values (the machine's order is the file's order)
@@ -102,6 +90,32 @@ public static class StereoWav
             }
         }
 
+        return bytes;
+    }
+
+    /// <summary>
+    /// The bytes of a 16-bit stereo WAV of <paramref name="frames"/> frames with its header written and its samples zero, as <see cref="Encode"/> writes them: a
+    /// writer that makes its samples one at a time writes frame i at byte 44 + 4 x i (left) and 46 + 4 x i (right), with no arrays in between (plan D step 10).
+    /// </summary>
+    /// <param name="frames">The number of frames.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <returns>The bytes.</returns>
+    public static byte[] Header(int frames, int sampleRate)
+    {
+        int data = frames * 4;
+        byte[] bytes = new byte[44 + data];
+        Encoding.ASCII.GetBytes("RIFF").CopyTo(bytes, 0);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), 36 + data);
+        Encoding.ASCII.GetBytes("WAVEfmt ").CopyTo(bytes, 8);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(16), 16);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(20), 1);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(22), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(24), sampleRate);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(28), sampleRate * 4);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(32), 4);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(34), 16);
+        Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(40), data);
         return bytes;
     }
 
@@ -133,8 +147,22 @@ public static class StereoWav
         return (new StereoBuffer(l, r), rate);
     }
 
+    /// <summary>Where the 16-bit samples of a stereo WAV start and how many frames <see cref="Decode"/> reads from there, with the same errors.</summary>
+    /// <param name="bytes">The WAV bytes.</param>
+    /// <returns>The byte where the samples start and the number of frames.</returns>
+    internal static (int Start, int Frames) Data(ReadOnlySpan<byte> bytes)
+    {
+        (_, int start, int frames) = Layout(bytes);
+        return (start, frames);
+    }
+
     /// <summary>The number of frames <see cref="Decode"/> gives, read from the header without decoding, with the same errors.</summary>
     public static int Frames(ReadOnlySpan<byte> bytes) => Layout(bytes).Frames;
+
+    /// <summary>The sample rate <see cref="Decode"/> gives, read from the header without decoding, with the same errors.</summary>
+    /// <param name="bytes">The WAV bytes.</param>
+    /// <returns>The sample rate.</returns>
+    public static int SampleRate(ReadOnlySpan<byte> bytes) => Layout(bytes).Rate;
 
     // where the samples are and how many frames there are: the one rule of Decode and Frames
     private static (int Rate, int Start, int Frames) Layout(ReadOnlySpan<byte> bytes)

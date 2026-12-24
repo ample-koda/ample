@@ -22,20 +22,23 @@ export function fuzzyScore(query, text) {
   return Math.max(0, score * 10 - t.length * 0.1);   // a match is never below 0: -1 only means "no match" (a very long path used to score below 0)
 }
 
+/** The order of two paths by their letters, case left out: the same on every machine and in the native Studio (a language of the browser orders _ and é in its own way). */
+export const byName = (a, b) => { const x = a.toUpperCase(), y = b.toUpperCase(); return x < y ? -1 : x > y ? 1 : 0; };
+
 /** The paths that match, best first; with an empty query the recent files come first (in the order given), then the rest alphabetically. */
 export function rankFiles(paths, query, recent = [], limit = 30) {
   const q = String(query || '').trim();
   if (!q) {
     const known = new Set(paths);
-    const head = recent.filter((p) => known.has(p));
-    const rest = paths.filter((p) => !head.includes(p)).sort((a, b) => a.localeCompare(b));
+    const head = [...new Set(recent)].filter((p) => known.has(p));
+    const rest = paths.filter((p) => !head.includes(p)).sort(byName);
     return [...head, ...rest].slice(0, limit);
   }
   return paths
     .map((p) => ({ p, base: fuzzyScore(q, p) }))
     .filter((x) => x.base >= 0)   // only a path that matches stays; being recent only moves it up (it used to keep a recent file that did not match: -1 + 5)
     .map((x) => ({ p: x.p, score: x.base + (recent.includes(x.p) ? 5 : 0) }))
-    .sort((a, b) => b.score - a.score || a.p.localeCompare(b.p))
+    .sort((a, b) => b.score - a.score || byName(a.p, b.p))
     .slice(0, limit)
     .map((x) => x.p);
 }

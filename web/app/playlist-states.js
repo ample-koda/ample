@@ -5,6 +5,7 @@ import { getContext } from '../lib/audio-engine.mjs';
 import { api } from './api.js';
 import { S } from './store.js';
 import { toast } from './ui.js';
+import { levelIn, levelProblemIn, scoreText, withLevel } from '../lib/game-score-model.mjs';
 import { stop as stopPlayer } from './player.js';
 
 export const scoreState = { loadedFor: null, summary: null, def: null, show: false, overlay: null };
@@ -32,7 +33,7 @@ export async function loadScore(force = false) {
 export const hasScore = () => !!scoreState.def && !!scoreState.summary?.ok;
 export const states = () => (scoreState.def?.states || []).map((s) => s.id);
 export const layers = () => scoreState.def?.layers || [];
-export const levelOf = (state, layerId) => Number(scoreState.def?.states?.find((s) => s.id === state)?.levels?.[layerId] ?? 0);
+export const levelOf = (state, layerId) => levelIn(scoreState.def, state, layerId);
 
 /** The layer of each line: the layers whose block is a block of the line; a layer whose block is not in the song has no line. */
 export function layerMap(model) {
@@ -52,22 +53,16 @@ export function lineLevel(model, line, state) {
 
 /** The reason a level is not allowed, or null: a number from 0 to 1, for a layer and a state that exist. */
 export function levelProblem(state, layerId, value) {
-  if (!scoreState.def?.states?.some((s) => s.id === state)) return `There is no state "${state}" in the score.`;
-  if (!layers().some((l) => l.id === layerId)) return `There is no layer "${layerId}" in the score.`;
-  if (!Number.isFinite(value) || value < 0 || value > 1) return 'A level is a number from 0 to 1.';
-  return null;
+  return levelProblemIn(scoreState.def, state, layerId, value);
 }
 
 /** Sets a level in game/score.json. The file keeps its two-space formatting and key order. Returns false (with a message) when it is refused. */
 export async function setLevel(state, layerId, value) {
   const problem = levelProblem(state, layerId, value);
   if (problem) { toast(problem); return false; }
-  const next = structuredClone(scoreState.def);
-  const target = next.states.find((s) => s.id === state);
-  target.levels = target.levels || {};
-  if (value === 0) delete target.levels[layerId]; else target.levels[layerId] = Math.round(value * 100) / 100;
+  const next = withLevel(scoreState.def, state, layerId, value);
   try {
-    await api.put('/api/file', { path: scoreState.summary.path, text: `${JSON.stringify(next, null, 2)}\n` });
+    await api.put('/api/file', { path: scoreState.summary.path, text: scoreText(next) });
     scoreState.def = next;
     return true;
   } catch (e) {

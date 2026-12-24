@@ -1,0 +1,596 @@
+{
+  "id": "tracker",
+  "title": "Tracker",
+  "category": "Advanced",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (TrackerStream); a place in the middle needs the player's saved state"
+  },
+  "plugin": null,
+  "strictChoices": true,
+  "clientPreview": true,
+  "description": "An advanced block: plays a tracker module (MOD, S3M, XM, IT, MPTM) or a .ampletracker text, from a file or kept in the song. It gives one mix, up to eight lanes with chosen channels or instruments, the notes as MIDI and up to four controls, and its instruments can play notes of the song.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": false,
+      "title": "Notes in",
+      "description": "Notes of the song that the instruments of the module play."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "mix",
+      "type": "audio",
+      "title": "Audio",
+      "description": "Everything the module plays."
+    },
+    {
+      "name": "lane1",
+      "type": "audio",
+      "title": "Lane 1",
+      "description": "The channels or instruments the lanes line gives this lane."
+    },
+    {
+      "name": "lane2",
+      "type": "audio",
+      "title": "Lane 2",
+      "description": "The channels or instruments the lanes line gives this lane."
+    },
+    {
+      "name": "lane3",
+      "type": "audio",
+      "title": "Lane 3",
+      "description": "The channels or instruments the lanes line gives this lane."
+    },
+    {
+      "name": "lane4",
+      "type": "audio",
+      "title": "Lane 4",
+      "description": "The channels or instruments the lanes line gives this lane."
+    },
+    {
+      "name": "lane5",
+      "type": "audio",
+      "title": "Lane 5",
+      "description": "The channels or instruments the lanes line gives this lane."
+    },
+    {
+      "name": "lane6",
+      "type": "audio",
+      "title": "Lane 6",
+      "description": "The channels or instruments the lanes line gives this lane."
+    },
+    {
+      "name": "lane7",
+      "type": "audio",
+      "title": "Lane 7",
+      "description": "The channels or instruments the lanes line gives this lane."
+    },
+    {
+      "name": "lane8",
+      "type": "audio",
+      "title": "Lane 8",
+      "description": "The channels or instruments the lanes line gives this lane."
+    },
+    {
+      "name": "notes",
+      "type": "midi",
+      "title": "Notes",
+      "description": "The notes that sound, exact to the frame."
+    },
+    {
+      "name": "notes1",
+      "type": "midi",
+      "title": "Notes 1",
+      "description": "The part of the notes that note-lanes gives this output."
+    },
+    {
+      "name": "notes2",
+      "type": "midi",
+      "title": "Notes 2",
+      "description": "The part of the notes that note-lanes gives this output."
+    },
+    {
+      "name": "notes3",
+      "type": "midi",
+      "title": "Notes 3",
+      "description": "The part of the notes that note-lanes gives this output."
+    },
+    {
+      "name": "notes4",
+      "type": "midi",
+      "title": "Notes 4",
+      "description": "The part of the notes that note-lanes gives this output."
+    },
+    {
+      "name": "control1",
+      "type": "control",
+      "title": "Control 1",
+      "description": "What the controls line names for this output."
+    },
+    {
+      "name": "control2",
+      "type": "control",
+      "title": "Control 2",
+      "description": "What the controls line names for this output."
+    },
+    {
+      "name": "control3",
+      "type": "control",
+      "title": "Control 3",
+      "description": "What the controls line names for this output."
+    },
+    {
+      "name": "control4",
+      "type": "control",
+      "title": "Control 4",
+      "description": "What the controls line names for this output."
+    },
+    {
+      "name": "warnings",
+      "type": "text",
+      "title": "Warnings",
+      "description": "What was left out or replaced, one per line."
+    }
+  ],
+  "parameters": [
+    {
+      "name": "file",
+      "type": "text",
+      "default": "",
+      "kind": "file",
+      "accept": [
+        ".ampletracker",
+        ".mod",
+        ".s3m",
+        ".xm",
+        ".it",
+        ".mptm",
+        ".nst",
+        ".m15",
+        ".stk",
+        ".wow"
+      ],
+      "placeholder": "choose a tracker file of the project",
+      "doc": "The music: a .ampletracker text of the project, or a module file (MOD, S3M, XM, IT, MPTM). What a file is is read from its content, not from its name. The Tracker editor writes the text form. The music can also be kept in the song itself (the source part of the block); write one of the two."
+    },
+    {
+      "name": "source",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "The music kept in the song itself, as a source { ... } part of the block (the text of a .ampletracker file). Write this or file, not both. Use Keep the file in the song and Move the source to a file in the Tracker editor."
+    },
+    {
+      "name": "samples",
+      "type": "text",
+      "default": "",
+      "kind": "file",
+      "placeholder": "a folder of the project",
+      "doc": "The folder with the samples a module names outside itself (an MPTM can do that). Empty: the folder <name>-samples next to the module. Only the file name is looked up there, never the path in the module."
+    },
+    {
+      "name": "subsong",
+      "type": "text",
+      "default": "0",
+      "kind": "text",
+      "placeholder": "0",
+      "doc": "Which sequence of the module plays: a number, 0 for the first, or its name in quotes."
+    },
+    {
+      "name": "start",
+      "type": "text",
+      "default": "0:0",
+      "kind": "text",
+      "placeholder": "order:row",
+      "doc": "Where the block begins in the module: an order, or order:row."
+    },
+    {
+      "name": "stop",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "order:row",
+      "doc": "Where the block ends in the module, before that row: an order, or order:row. Empty: at the end of the sequence."
+    },
+    {
+      "name": "repeats",
+      "type": "text",
+      "default": "0",
+      "kind": "number",
+      "min": 0,
+      "max": 99,
+      "step": 1,
+      "doc": "How many times more the module plays after the first time."
+    },
+    {
+      "name": "end",
+      "type": "text",
+      "default": "stop",
+      "kind": "choice",
+      "options": [
+        "stop",
+        "loop"
+      ],
+      "doc": "What happens when the module is over. stop: silence. loop: it goes on from its loop point to the end of the block, which then needs a length (for or bars)."
+    },
+    {
+      "name": "placements",
+      "type": "text",
+      "default": "continue",
+      "kind": "choice",
+      "options": [
+        "continue",
+        "restart"
+      ],
+      "doc": "What a second placement of the block does. continue: it goes on in the block's own time, as every other block. restart: the module begins again."
+    },
+    {
+      "name": "tail",
+      "type": "text",
+      "default": "0 s",
+      "kind": "number",
+      "unit": "s",
+      "min": 0,
+      "max": 30,
+      "doc": "How long notes may ring on after the last row. 0 s ends with the last row, as module players do."
+    },
+    {
+      "name": "tempo",
+      "type": "text",
+      "default": "original",
+      "kind": "combo",
+      "options": [
+        "original",
+        "song"
+      ],
+      "doc": "original: the module keeps its own tempo. song: its first tempo becomes the song's. A number: its first tempo becomes that many bpm (20 to 999). Tempo changes inside the module move along."
+    },
+    {
+      "name": "speed",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 25,
+      "max": 400,
+      "doc": "An extra factor on time: 200 % is twice as fast. The pitch stays, unless varispeed is on."
+    },
+    {
+      "name": "pitch",
+      "type": "text",
+      "default": "0 st",
+      "kind": "number",
+      "unit": "st",
+      "min": -24,
+      "max": 24,
+      "automatable": true,
+      "follows": "block",
+      "doc": "Moves all pitches without changing the time. Can be a curve (auto, lfo, env), read at every tick of the module."
+    },
+    {
+      "name": "varispeed",
+      "type": "text",
+      "default": "off",
+      "kind": "choice",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "on: speed and tempo change the pitch as well, as a record on a turntable."
+    },
+    {
+      "name": "ticks",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "openmpt"
+      ],
+      "doc": "How long a tick of the module is when it is no whole number of frames. exact: what is left over goes to the next tick, so the module stays in time. openmpt: the module is as long as in OpenMPT, to the frame. The classic and the alternative tempo of OpenMPT drop what is left over, so beside other blocks the module slowly runs ahead. How much depends on its tempo and the sample rate: at 137 bpm and 44100 Hz 0.09 %, which is 0.1 s after 112 s."
+    },
+    {
+      "name": "profile",
+      "type": "text",
+      "default": "auto",
+      "kind": "choice",
+      "options": [
+        "auto",
+        "protracker-2.3",
+        "protracker-vblank",
+        "soundtracker-15",
+        "startrekker",
+        "mod-pc",
+        "scream-tracker-3-sb",
+        "scream-tracker-3-gus",
+        "s3m-openmpt",
+        "fasttracker-2.09",
+        "milkytracker",
+        "xm-openmpt",
+        "impulse-tracker-2.14",
+        "schism",
+        "it-openmpt",
+        "openmpt",
+        "openmpt-legacy"
+      ],
+      "doc": "Which program's habits the module is played with. auto: the one the file says or shows it was made with."
+    },
+    {
+      "name": "interpolation",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "none",
+        "linear",
+        "cubic",
+        "sinc8",
+        "amiga500",
+        "amiga1200"
+      ],
+      "doc": "How a sample is read between two of its frames. song: as the module or its program does. none: steps, as old hardware. linear, cubic and sinc8: smoother each time. amiga500 and amiga1200: the steps of that machine with its filter."
+    },
+    {
+      "name": "ramping",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "off",
+        "short",
+        "long"
+      ],
+      "doc": "How fast a volume change may be, so that it does not click. song: as the program of the module. off: at once."
+    },
+    {
+      "name": "separation",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 200,
+      "doc": "The stereo width of the module's own panning. 0 % is mono, 200 % twice as wide."
+    },
+    {
+      "name": "seed",
+      "type": "text",
+      "default": "0",
+      "kind": "seed",
+      "doc": "The start of the module's own randomness (random waves, random swing). The same number gives the same music."
+    },
+    {
+      "name": "play",
+      "type": "text",
+      "default": "auto",
+      "kind": "choice",
+      "options": [
+        "auto",
+        "patterns",
+        "notes",
+        "both"
+      ],
+      "doc": "What sounds. patterns: the module's own patterns. notes: its instruments play the notes of the notes input. both: the two together. auto: notes when the notes input is connected, else patterns."
+    },
+    {
+      "name": "instrument",
+      "type": "text",
+      "default": "1",
+      "kind": "number",
+      "min": 1,
+      "max": 999,
+      "step": 1,
+      "doc": "The instrument of the module that plays the notes of the notes input, when note-channels names no other for their channel."
+    },
+    {
+      "name": "note-channels",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "ins1=1 ins2=10",
+      "doc": "The MIDI channel each instrument has on the notes outputs and the notes input: ins1=1 ins2=10. Empty: instrument n is channel n, and 17 is 1 again."
+    },
+    {
+      "name": "mute",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "3+5..8+ins:2",
+      "doc": "Channels and instruments that are silent: 3+5..8+ins:2 (channels 3 and 5 to 8, and instrument 2)."
+    },
+    {
+      "name": "solo",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "1+2",
+      "doc": "Only these channels and instruments sound, written as in mute."
+    },
+    {
+      "name": "outside",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "ins:4",
+      "doc": "Instruments that make no sound here, because the song plays them from the notes outputs: ins:4+ins:5."
+    },
+    {
+      "name": "lanes",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "lane1=1+2 lane2=rest",
+      "doc": "Which channels or instruments each lane carries: lane1=1+2 lane2=3..6 lane3=ins:4 lane4=\"Lead\" lane5=rest lane6=all. rest is every channel no other lane names. The audio output always has everything."
+    },
+    {
+      "name": "note-lanes",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "notes1=ins:4",
+      "doc": "Which channels or instruments each of the four notes outputs carries: notes1=ins:4 notes2=5+6. The notes output always has everything."
+    },
+    {
+      "name": "controls",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "control1=volume:3",
+      "doc": "What the four control outputs follow: control1=volume:3 (channel 3), control2=pan:3, control3=row, control4=plugin:1:12 (slot 1, parameter 12); also beat, global and macro:3."
+    },
+    {
+      "name": "missing",
+      "type": "text",
+      "default": "stop",
+      "kind": "choice",
+      "options": [
+        "stop",
+        "silent"
+      ],
+      "doc": "What a sample or plugin that is not there does. stop: the build says so and stops. silent: that part is silent and the warnings output names it."
+    },
+    {
+      "name": "plugins",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "off: the plugins of the module are left out and their input passes through."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -60,
+      "max": 12,
+      "automatable": true,
+      "follows": "sample",
+      "doc": "Output gain of the mix and of every lane. Can be a curve (auto, lfo, env), followed at every sample."
+    },
+    {
+      "name": "channels",
+      "type": "text",
+      "default": "auto",
+      "kind": "choice",
+      "options": [
+        "auto",
+        "mono",
+        "stereo"
+      ],
+      "doc": "auto and stereo: two channels; mono: the two summed to one."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "4.0",
+  "example": "composition \"Tracker in a song\" { ample 4  tempo 125  master-seed 5 }\n\ntracker tune at 1 for 2 {\n  lanes lane1=1 lane2=rest\n  source {\n    tracker 1\n    title \"Four bars\"\n    format it\n    speed 6  tempo 125\n    channel 1 \"Bass\" pan 100\n    channel 2 \"Lead\" pan 156\n    sample 1 \"bell\" opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00\n    sample 2 \"reed\" opl 01 01 1A 00 F1 F2 53 74 00 00 08 00\n    pattern 0 \"A\" rows 16 {\n       0  1 C-3 02 v64 | 2 C-5 01 v48\n       4  1 C-3 02 v52 | 2 E-5 01 v48\n       8  1 G-2 02 v64 | 2 G-5 01 v48\n      12  1 A#2 02 v52 | 2 D#5 01 v48\n    }\n    sequence 1 \"Main\" { 0 0 } restart 0\n  }\n}\n\nreverb space {\n  from tune.lane2 -> audio\n  mix 25 %\n}\n\nmixer mix {\n  from tune.lane1 -> audio1\n  from space.audio -> audio2\n}\n\nmaster master bake {\n  tail off\n  from mix.audio -> audio\n}\n",
+  "needs": [
+    "A .ampletracker text or a module file (parameter file), or the music kept in the song (source)."
+  ],
+  "soundSource": true,
+  "sections": [
+    {
+      "kind": "channel",
+      "label": "number",
+      "options": [
+        {
+          "name": "gain",
+          "kind": "number",
+          "unit": "dB",
+          "min": -60,
+          "max": 12,
+          "default": "0 dB",
+          "doc": "The level of this channel, over what the module does. Can be a curve (auto, lfo, env), followed at every sample."
+        },
+        {
+          "name": "pan",
+          "kind": "number",
+          "min": -100,
+          "max": 100,
+          "default": "0",
+          "doc": "The place of this channel, added to its own panning: -100 is left, 100 is right. Can be a curve."
+        },
+        {
+          "name": "pitch",
+          "kind": "number",
+          "unit": "cents",
+          "min": -2400,
+          "max": 2400,
+          "default": "0 cents",
+          "doc": "The pitch of this channel, added to its notes (100 cents is a semitone). Can be a curve, read at every tick."
+        },
+        {
+          "name": "cutoff",
+          "kind": "number",
+          "min": 0,
+          "max": 127,
+          "default": "0",
+          "doc": "Added to the filter of this channel, in the module's own steps of 0 to 127. Can be a curve, read at every tick."
+        },
+        {
+          "name": "mute",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: this channel is silent."
+        }
+      ]
+    },
+    {
+      "kind": "plugin",
+      "label": "number",
+      "options": [
+        {
+          "name": "id",
+          "kind": "text",
+          "default": "",
+          "doc": "The installed plugin that plays this slot of the module. Empty: the one the module itself names."
+        },
+        {
+          "name": "state",
+          "kind": "text",
+          "default": "",
+          "doc": "The state of the plugin, as a plugin block writes it. Empty: the state in the module."
+        },
+        {
+          "name": "enabled",
+          "kind": "choice",
+          "options": [
+            "on",
+            "off"
+          ],
+          "default": "on",
+          "doc": "off: the slot is left out and its input passes through."
+        },
+        {
+          "name": "mix",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "How much of the plugin's sound there is against its input."
+        }
+      ]
+    }
+  ]
+}

@@ -1,23 +1,26 @@
-// The edits of the Playlist. Each one is the same command the other views use (setParts, connect, disconnect, addBlock, removeBlock, ...); an edit of several steps
-// goes to the server as one list (editAll), which applies all of it or none of it, as one undo step. Nothing here changes seeds, plans or render inputs by itself.
+// The edits of the Playlist. The edits of lines and clips are the shared ones of both Studios (songEdits); the others are the commands the other views use (setParts,
+// removeFlag, ...), and several of them go to the server as one list (editAll). Every edit is one undo step. Nothing here changes seeds, plans or render inputs by itself.
 // Plan: plan/playlist-view/ (PV04, PV05, PV06, PV10). @ample:playlist-actions
 import { ask, toast } from './ui.js';
-import { S, activeDoc, applyText, editAll, edit, flat, notify, readOnly, saveGroups, saveViewData, select, viewOf } from './store.js';
+import { S, activeDoc, editAll, edit, flat, notify, pushFileStep, readOnly, select, songEdits, viewEdits } from './store.js';
 import { commitParts, writeParts } from './arrangement.js';
-import { groupBlocks } from './graph.js';
+import { makeGroup, removeGroups, renameGroup as renameGroupIn } from './view-edits.js';
+import { textEdits } from './text-edits.js';
 import { formatSong } from '../lib/pattern-model.mjs';
-import { blockLines, editPlaylist, parseSequencer } from '../lib/sequencer-lanes.mjs';
-import { addPart, movePart, movePartsBy, removePart, repeatPart, resizePart, splitPart } from '../lib/part-editing.mjs';
+import { blockRanges } from '../lib/template-model.mjs';
+import { headOf, ownBlocks } from '../lib/playlist-edits.mjs';
+import { blockLines } from '../lib/sequencer-lanes.mjs';
+import { movePart, movePartsBy, removePart, repeatPart, resizePart, splitPart } from '../lib/part-editing.mjs';
+import { clipLayout, cut, listOf, moved, needsSpots, placedClips, barOfSpot, saidSpot, sized, spotsProblem, without } from '../lib/clip-spots.mjs';
+import { restarts } from '../lib/clip-places.mjs';
+import { songOf } from '../lib/playlist-model.mjs';
+import { api } from './api.js';
+import { behaviour } from './workflow.js';
+import { placeSoundFile, undoAction } from './new-sound.js';
 
 const nodeOf = (id) => flat().nodes.find((n) => n.id === id);
+const textOfBlock = (n) => (n ? blockLines(activeDoc().text, n.line).join('\n') : '');
 const take = (result) => { if (result.problem) { toast(result.problem); return null; } return result.parts; };
-
-export const blockNames = () => new Set([...flat().nodes.map((n) => n.id), ...Object.keys(S.groups || {})]);
-export function uniqueName(base) {
-  const taken = blockNames();
-  if (!taken.has(base)) return base;
-  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
-}
 
 /** The parts of a block as the Arrangement sees them: its own, or one that spans `bars` or the song when it has none. */
 export function partsOf(block, songBars) {
@@ -28,12 +31,69 @@ export function partsOf(block, songBars) {
   return [{ at: 1, length: bars > 0 ? bars : songBars, name: '' }];
 }
 
+const refuse = ({ error }) => { toast(error); return false; };
 const guard = () => { if (readOnly()) { toast('The song has errors (or an old state is being looked at): it cannot be edited now.'); return false; } return true; };
+
+// the edits of lines and clips that both Studios make (docs/song-edits.md)
+const made = async (ops) => !!(await songEdits(ops));
+const madeAndChosen = async (ops) => {
+  const edit = await songEdits(ops);
+  if (edit?.summary) toast(edit.summary);
+  if (edit) { select(edit.selection.names[0]); notify(); }
+  return !!edit;
+};
 
 // ------------------------------------------------------------------------------------------------ clips
 
+/** The clips of a block as the Playlist shows them: { fine, list } with `fine` when their places are not those of its header (a clip inside a bar). */
+function clipsNow(block, songBars) {
+  const doc = activeDoc(), song = songOf(doc), spots = placedClips(new Map((doc.blocks || []).map((b) => [b.name, b])), block, song);
+  if (!spots) return { fine: false, list: listOf(partsOf(block, songBars).map((p, index) => ({ ...p, index }))) };
+  return { fine: true, list: listOf(spots.clips.map((c, index) => ({ index, at: barOfSpot(c, song.beatsPerBar), length: c.beats / song.beatsPerBar }))) };
+}
+
+/** Whether a clip may begin inside a bar: where a placed clip plays its pattern again (clip.place), in a song whose bars are all as long. */
+export const finePlaces = () => placesRepeat() && songOf(activeDoc()).even;
+
+/**
+ * Changes the clips of some blocks as places in the song (clip.layout), as one step of Undo; null when whole bars will do and the edit of the parts must be used.
+ * @param {Map<string, (list: object[]) => object[] | null>} changes the new list of each block @param {string} [said] what the message says
+ */
+async function spotted(changes, songBars, said = '', always = false) {
+  const next = [...changes].map(([block, change]) => { const now = clipsNow(block, songBars); return { block, fine: now.fine, list: change(now.list) }; });
+  if (next.some((n) => !n.list)) return false;
+  if (!always && !next.some((n) => n.fine || needsSpots(n.list))) return null;
+  const problem = next.map((n) => spotsProblem(n.list)).find(Boolean);
+  if (problem) { toast(problem); return false; }
+  const { beatsPerBar } = songOf(activeDoc()), edit = await songEdits(next.map((n) => clipLayout(n.block, n.list, beatsPerBar)));
+  if (edit && (edit.summary || said)) toast(edit.summary || said, undoAction());
+  return !!edit;
+}
+// whether the notes of a block begin again at every clip (placements restart)
+function beginsAgain(block) {
+  const blocks = activeDoc().blocks || [], at = (name) => blocks.find((b) => b.name === name);
+  let now = at(block);
+  for (let guard = 0; now && now.type !== 'midi-clip' && guard < 16; guard++) now = at(now.froms?.find((f) => !f.disabled && f.input === 'notes')?.block);
+  return !!now && now.parts?.length > 1 && restarts(Object.fromEntries((now.parameters ?? []).map((p) => [p.name, p.value])));
+}
+const one = (block, change) => new Map([[block, change]]);
+// where the menu of a clip is, said once: in the Nectar scheme the right button deletes
+function menuHint() {
+  if (behaviour('mouse.scheme') !== 'nectar') return '';
+  try { if (localStorage.getItem('ample.clip-menu-said')) return ''; localStorage.setItem('ample.clip-menu-said', '1'); } catch { return ''; }
+  return ' The right button deletes; right-click the name of a clip, or hold Alt, for its menu.';
+}
+// the clips of a selection, by block
+function byBlockOf(clips) {
+  const blocks = new Map();
+  for (const c of clips) (blocks.get(c.block) || blocks.set(c.block, []).get(c.block)).push(c.index);
+  return blocks;
+}
+
 export async function moveClip(clip, at, songBars) {
   if (!guard()) return false;
+  const fine = await spotted(one(clip.block, (list) => list.map((c) => (c.clip === clip.index ? { ...c, at } : c))), songBars);
+  if (fine !== null) return fine;
   const parts = take(movePart(partsOf(clip.block, songBars), clip.index, at));
   return parts ? writeParts(nodeOf(clip.block), parts, false) : false;
 }
@@ -41,8 +101,8 @@ export async function moveClip(clip, at, songBars) {
 /** Moves several clips by the same number of bars (each block's parts together; one refused part refuses everything). */
 export async function moveClips(clips, delta, songBars) {
   if (!guard() || !delta) return false;
-  const byBlock = new Map();
-  for (const c of clips) (byBlock.get(c.block) || byBlock.set(c.block, []).get(c.block)).push(c.index);
+  const byBlock = byBlockOf(clips), fine = await spotted(new Map([...byBlock].map(([block, indexes]) => [block, (list) => moved(list, indexes, delta)])), songBars);
+  if (fine !== null) return fine;
   const ops = [];
   for (const [block, indexes] of byBlock) {
     const parts = take(movePartsBy(partsOf(block, songBars), indexes, delta));
@@ -54,32 +114,115 @@ export async function moveClips(clips, delta, songBars) {
 
 export async function resizeClip(clip, length, songBars) {
   if (!guard()) return false;
+  const fine = await spotted(one(clip.block, (list) => sized(list, clip.index, length)), songBars);
+  if (fine !== null) return fine;
   const before = partsOf(clip.block, songBars);
   const parts = take(resizePart(before, clip.index, length));
   return parts ? commitParts(nodeOf(clip.block), parts, before[clip.index].length, length) : false;
 }
 
-/** A new clip on a line: another part of the line's source (if it has several sources, the first one that is placed). */
-export async function newClip(line, at, length, songBars) {
+/** Whether a clip that is placed plays the pattern again (clip.place), or goes on in the notes as a second part does in the text. */
+export const placesRepeat = () => behaviour('clip.place') === 'repeat';
+
+/**
+ * Plays clips again on other bars, as one step of Undo: every copy sounds as the clip it is a copy of (clip.repeat). The message says whether a copy has notes of its own.
+ * @param {{ block: string, index: number, length: number | null }[]} clips the clips
+ * @param {(clip: object) => number} at the first bar of the copy of a clip
+ */
+export async function repeatClips(clips, at) {
+  if (!guard() || !clips.length) return false;
+  const places = new Map([...byBlockOf(clips).keys()].map((block) => [block, clips.filter((c) => c.block === block)]));
+  const fine = await spotted(new Map([...places].map(([block, own]) => [block, (list) => own.reduce((all, c) => {
+    const from = list.find((x) => x.clip === c.index), next = { ...(from ?? list[0]), at: at(c) };
+    return [...all, c.length ? { ...next, length: c.length } : next];
+  }, list)])), 0);
+  if (fine !== null) return fine;
+  const edit = await songEdits(clips.map((c) => ({ type: 'clip.repeat', restart: true, block: c.block, part: c.index, at: at(c), ...(c.length ? { bars: c.length } : {}) })));
+  if (edit?.summary) toast(edit.summary, undoAction());
+  return !!edit;
+}
+
+/** Gives a clip without notes the notes of the first clip of its block. */
+export async function fillClip(clip) {
   if (!guard()) return false;
-  const source = line.sources.find((s) => s.block)?.block;
-  if (!source) { toast('This line has no source to place a clip of.'); return false; }
-  const parts = take(addPart(partsOf(source, songBars), at, length));
-  return parts ? writeParts(nodeOf(source), parts, false) : false;
+  const edit = await songEdits([{ type: 'clip.repeat', restart: true, block: clip.block, into: clip.index }]);
+  if (edit?.summary) toast(edit.summary, undoAction());
+  return !!edit;
+}
+
+/** A new clip on a line: another part of the block that holds the clips of the line. */
+export async function newClip(line, at, length, songBars) {
+  const block = line.clips[0]?.block;
+  if (!block) { toast('This line has no source to place a clip of.'); return false; }
+  return placesRepeat() ? repeatClips([{ block, index: 0, length }], () => at) : made([{ type: 'clip.add', block, at, length, bars: songBars }]);
+}
+
+/** A sound file that is dropped on the Playlist: a clip on a line of its own, on that bar, connected to the mixer. On a line that plays the same file it is played there once more. */
+export async function dropSound(path, at, line, { alone = false } = {}) {
+  if (!guard()) return false;
+  const same = line?.clips.find((c) => String(nodeOf(c.block)?.params.file ?? '').replace(/^"|"$/g, '') === path);
+  if (same) return repeatClips([{ block: same.block, index: same.index, length: same.length }], () => at);
+  const { freeBlockName } = await import('../lib/file-kinds.mjs');
+  return !!(await placeSoundFile(path, { name: freeBlockName(path, flat().nodes.map((n) => n.id)), at, alone }));
 }
 
 export async function deleteClip(clip, line, songBars) {
   if (!guard()) return false;
+  const now = clipsNow(clip.block, songBars);
+  if (now.fine && now.list.length > 1) {
+    return spotted(one(clip.block, (list) => without(list, [clip.index])), songBars, `Clip ${clip.block} deleted (${saidSpot(clip.at, songOf(activeDoc()).beatsPerBar)}).`);
+  }
   const before = partsOf(clip.block, songBars);
   const result = removePart(before, clip.index);
-  if (result === null) { toast('This is the only clip of the block. Remove the line (or the block) to take it out of the song.'); return false; }
+  if (result === null) {
+    toast('This is the only clip of the block. Remove the line (or the block) to take it out of the song.', { label: 'Remove the line', run: () => removeLine(line) });
+    return false;
+  }
   const parts = take(result);
-  return parts ? writeParts(nodeOf(clip.block), parts, false) : false;
+  if (!parts || !(await writeParts(nodeOf(clip.block), parts, false))) return false;
+  const { at, length } = before[clip.index];
+  toast(`Clip ${clip.block} deleted (bar ${at} to ${at + length - 1}).${menuHint()}`, undoAction());
+  return true;
+}
+
+/** Takes several clips away in one step of Undo. A block keeps one clip at least: it would play the whole song without one. */
+export async function deleteClips(clips, songBars) {
+  if (!guard() || !clips.length) return false;
+  const byBlock = new Map();
+  for (const c of clips) (byBlock.get(c.block) || byBlock.set(c.block, new Set()).get(c.block)).add(c.index);
+  const ops = [], whole = [];
+  let gone = 0;
+  // the clips that have places inside a bar go in a step of their own kind; the others as parts
+  const spots = [...byBlock].filter(([block]) => clipsNow(block, songBars).fine);
+  if (spots.length) {
+    const left = new Map([...byBlock].filter(([block, indexes]) => clipsNow(block, songBars).list.length > indexes.size)), only = [...byBlock.keys()].filter((block) => !left.has(block));
+    const stays = only.length ? ` ${only.join(' and ')} would lose its only clip, so it stays: remove its line for that.` : '';
+    if (!left.size) { toast(stays.trim()); return false; }
+    const count = [...left.values()].reduce((sum, set) => sum + set.size, 0);
+    return spotted(new Map([...left].map(([block, indexes]) => [block, (list) => without(list, [...indexes])])), songBars, `${count} clip${count === 1 ? '' : 's'} deleted.${stays}`);
+  }
+  for (const [block, indexes] of byBlock) {
+    const left = partsOf(block, songBars).filter((_, i) => !indexes.has(i));
+    if (!left.length) { whole.push(block); continue; }
+    gone += indexes.size;
+    ops.push({ type: 'setParts', block, parts: left });
+  }
+  const kept = whole.length ? ` ${whole.join(' and ')} would lose its only clip, so it stays: remove its line for that.` : '';
+  if (!ops.length) { toast(kept.trim()); return false; }
+  if (!(await editAll(ops))) return false;
+  toast(`${gone} clip${gone === 1 ? '' : 's'} deleted.${kept}${menuHint()}`, undoAction());
+  return true;
 }
 
 /** Splits a clip at a bar. A second part of a block plays the take again from its start (local time), so the sound can change: the message says so. */
 export async function splitClip(clip, bar, songBars) {
   if (!guard()) return false;
+  const fine = await spotted(one(clip.block, (list) => {
+    const pieces = cut(list, clip.index, bar);
+    if (!pieces) toast('Split inside the clip, not at its edge.');
+    return pieces;
+  }), songBars, 'Split in two clips. The second one goes on where the first one stops.', beginsAgain(clip.block));   // a second part of notes that begin again would not go on
+  if (fine !== null) return fine;
   const parts = take(splitPart(partsOf(clip.block, songBars), clip.index, bar));
   if (!parts) return false;
   const ok = await writeParts(nodeOf(clip.block), parts, false);
@@ -87,140 +230,74 @@ export async function splitClip(clip, bar, songBars) {
   return ok;
 }
 
-/** Paste: a copied clip becomes another part of the same block at a bar (the part keeps its length; it is refused when it would overlap or end after bar 256). */
+/** Paste: the copied clip is played again at a bar (it is refused when it would overlap or end after bar 256). */
 export async function pasteClip(copied, bar, songBars) {
-  if (!guard()) return false;
   if (!nodeOf(copied.block)) { toast('The block of the copied clip is not in the song any more.'); return false; }
-  const parts = take(addPart(partsOf(copied.block, songBars), bar, copied.length));
-  return parts ? writeParts(nodeOf(copied.block), parts, false) : false;
+  if (!placesRepeat() && !clipsNow(copied.block, songBars).fine) return made([{ type: 'clip.add', block: copied.block, at: bar, length: copied.length, bars: songBars }]);
+  return repeatClips([{ block: copied.block, index: copied.index ?? 0, length: copied.length }], () => bar);
 }
 
-/** "Repeat": one more part right after this one. */
-export async function repeatClip(clip, songBars) {
+/** One more part right after this one that goes on in the notes: what a second part means in the text. */
+export async function continueClip(clip, songBars) {
   if (!guard()) return false;
+  if (clipsNow(clip.block, songBars).fine) return repeatClips([clip], (c) => c.at + c.length);   // clips with places of their own each say what they play
   const parts = take(repeatPart(partsOf(clip.block, songBars), clip.index));
   return parts ? writeParts(nodeOf(clip.block), parts, false) : false;
 }
 
-/** The free input of a bus (or mixer): the first `audioN` that nothing feeds; `inputs` grows when the lanes are all taken. */
-export function freeInput(busName) {
-  const bus = (activeDoc().blocks || []).find((b) => b.name === busName);
-  if (!bus) return null;
-  // the document names an input by its internal name (in1, in2, ...), the song text by its public one (audio1, ...): the number is the same
-  const used = new Set(bus.froms.map((f) => Number(/(\d+)$/.exec(f.input)?.[1])).filter(Boolean));
-  const declared = Math.max(4, Number((bus.parameters.find((p) => p.name === 'inputs') || {}).value) || 4);
-  for (let n = 1; n <= 16; n++) if (!used.has(n)) return { input: `audio${n}`, grow: n > declared ? n : 0, name: busName };
-  return null;
-}
+// the bus at the end of a line, or undefined when it has none
+const busOf = (line) => line.chain.filter((b) => ['bus', 'mixer'].includes(nodeOf(b)?.tpl)).at(-1);
 
-const connectOps = (from, output, bus) => {
-  const free = freeInput(bus);
-  if (!free) return null;
-  return [...(free.grow ? [{ type: 'setParameter', block: bus, name: 'inputs', value: String(free.grow) }] : []), { type: 'connect', from, output, to: bus, input: free.input }];
-};
-
-/** "Copy as a new block": the block with its parameters, notes and inputs under a new name, put on the same bus as the clip's line. */
-export async function copyClipAsBlock(clip, line) {
+/** Gives a clip notes of its own, on a line of its own (clip.unique); a line with one clip gets a copy of its block. */
+export async function makeUnique(clip, line) {
   if (!guard()) return false;
-  const name = uniqueName(`${clip.block}-copy`);
-  const ops = [{ type: 'copyBlock', block: clip.block, newName: name }];
-  const bus = line.chain.filter((b) => ['bus', 'mixer'].includes(nodeOf(b)?.tpl)).at(-1);
-  const connect = bus ? connectOps(name, 'audio', bus) : null;
-  if (connect) ops.push(...connect);
-  const ok = await editAll(ops);
-  if (ok) toast(connect ? `Copied as ${name}, on the bus ${bus}.` : `Copied as ${name}. It is not connected yet.`);
-  return ok;
+  if (clipsNow(clip.block, 0).list.length < 2) return copyClipAsBlock(clip, line);
+  const edit = await songEdits([{ type: 'clip.unique', block: clip.block, part: clip.index }]);
+  if (edit?.summary) toast(edit.summary, undoAction());
+  return !!edit;
+}
+/** "Copy as a new block": the block that sounds, with its parameters, notes and inputs under a new name, put on the same bus as the clip's line. */
+export async function copyClipAsBlock(clip, line) {
+  const edit = await songEdits([{ type: 'clip.copy-block', block: clip.source || clip.block, bus: busOf(line) ?? null }]);
+  if (edit?.summary) toast(edit.summary);
+  return !!edit;
 }
 
-/** Moves the source of a clip to another line (another bus): re-routes it when it is alone on its line, else takes the one clip into a copy. */
+/** Moves a clip to another line: with its own sound to the bus of that line, or (a line without one) as a part of the block that holds the clips there. */
 export async function moveClipToLine(clip, fromLine, toLine, songBars) {
-  if (!guard() || fromLine === toLine) return false;
-  const bus = toLine.chain.filter((b) => ['bus', 'mixer'].includes(nodeOf(b)?.tpl)).at(-1);
-  if (!bus) { toast('The other line has no bus to connect to.'); return false; }
-  const sources = fromLine.sources.filter((s) => s.block);
-  // the whole block is moved by a cable only when this clip is its one placement; with more placements one of them is moved as a copy (issue 102)
-  if (sources.length === 1 && sources[0].block === clip.block && !sources[0].pre.length && partsOf(clip.block, songBars).length === 1) {
-    const edge = (activeDoc().blocks || []).flatMap((b) => b.froms.filter((f) => f.block === clip.block).map((f) => ({ to: b.name, input: f.input, output: f.output })))[0];
-    if (!edge) return false;
-    const connect = connectOps(clip.block, edge.output, bus);
-    if (!connect) { toast('The bus of the other line is full (16 inputs).'); return false; }
-    return editAll([{ type: 'disconnect', to: edge.to, input: edge.input }, ...connect]);
-  }
-  const parts = partsOf(clip.block, songBars);
-  const rest = removePart(parts, clip.index);
-  if (rest === null) { toast('That is the only clip of the block; move the whole line instead.'); return false; }
-  const name = uniqueName(`${clip.block}-moved`);
-  const connect = connectOps(name, 'audio', bus);
-  if (!connect) { toast('The bus of the other line is full (16 inputs).'); return false; }
-  const moved = [{ at: parts[clip.index].at, length: parts[clip.index].length, name: '' }];
-  return editAll([
-    { type: 'copyBlock', block: clip.block, newName: name },
-    { type: 'setParts', block: name, parts: moved },
-    { type: 'setParts', block: clip.block, parts: rest.parts },
-    ...connect,
-  ]);
+  if (fromLine === toLine) return false;
+  if (clip.fine) { toast('This clip has a place inside a bar. Put it on a whole bar first, or make it unique; then it can go to another line.'); return false; }
+  const sources = fromLine.sources.filter((s) => s.block), source = clip.source || clip.block;
+  const alone = sources.length === 1 && sources[0].block === source && !sources[0].pre.length;
+  return made([{ type: 'clip.to-line', block: clip.block, part: clip.index, source, bus: busOf(toLine) ?? null, to: toLine.clips[0]?.block ?? null, alone, bars: songBars }]);
 }
 
 // ------------------------------------------------------------------------------------------------ lines
 
-export const SOURCE_TYPES = ['synth', 'drums', 'sampler', 'gm', 'bass', 'piano', 'guitar', 'import-audio'];
+/** The sources the menu names first; the other ones are in a list of their own. */
+export const FIRST_SOURCES = ['synth', 'drums', 'sampler', 'gm', 'bass', 'piano', 'guitar', 'import-audio'];
 
-/** A new line: a source block, a bus for it, both connected to the terminal bus of the song. */
-export async function newLine(type, terminal, songBars) {
+/** A new line: a source block (with a clip for its notes), a bus of its own, connected to the terminal bus of the song. The new source is the chosen block. */
+export const newLine = (type, terminal, songBars) => madeAndChosen([{ type: 'line.add', source: type, bus: terminal ?? null, bars: songBars }]);
+
+export async function removeLine(line) {
   if (!guard()) return false;
-  if (!terminal) { toast('The song has no bus to connect a new line to.'); return false; }
-  const name = uniqueName(type === 'import-audio' ? 'audio' : type);
-  const bus = uniqueName(`${name}-bus`);
-  const connect = connectOps(bus, 'audio', terminal);
-  if (!connect) { toast('The bus is full (16 inputs); make a second bus first.'); return false; }
-  const ok = await editAll([
-    { type: 'addBlock', blockType: type, name },
-    { type: 'setParts', block: name, parts: [{ at: 1, length: songBars, name: '' }] },
-    { type: 'addBlock', blockType: 'bus', name: bus },
-    { type: 'connect', from: name, output: 'audio', to: bus, input: 'audio1' },
-    ...connect,
-  ]);
-  if (ok) { select(name); notify(); }
-  return ok;
-}
-
-/** The blocks that go when a line is removed: its chain, sources, lanes and note steps nothing else reads. */
-export function lineBlocks(line, model) {
-  const own = new Set([...line.chain, ...line.sources.map((s) => s.block), ...line.sources.flatMap((s) => s.pre), ...line.lanes].filter(Boolean));
-  const shared = new Set(model.sharedNotes);
-  for (const n of line.noteSides.flatMap((x) => x.steps)) if (!shared.has(n)) own.add(n);
-  return [...own];
-}
-
-export async function removeLine(line, model) {
-  if (!guard()) return false;
-  const go = lineBlocks(line, model);
-  const readersOutside = (name) => (activeDoc().blocks || []).some((b) => !go.includes(b.name) && b.froms.some((f) => f.block === name));
-  const keep = go.filter((n) => readersOutside(n));
-  const remove = go.filter((n) => !keep.includes(n));
-  const ok = await ask(`Remove the line ${line.name}`, `${remove.length} block${remove.length === 1 ? '' : 's'} will be removed: ${remove.join(', ')}.${keep.length ? ` Kept because other blocks read them: ${keep.join(', ')}.` : ''}`,
+  const op = { type: 'line.remove', blocks: ownBlocks(line), ...cableOf(routeOf(line)) };
+  // tried on a copy of the text first: the question says what goes and what stays
+  let tried;
+  try { tried = await textEdits(activeDoc().text, [op]); } catch (error) { return refuse({ error: error.message || String(error) }); }
+  const left = new Set(blockRanges(tried.text).map((b) => b.name)), gone = op.blocks.filter((b) => !left.has(b));
+  const ok = await ask(`Remove the line ${line.name}`,
+    `${gone.length} block${gone.length === 1 ? '' : 's'} will be removed: ${gone.join(', ')}.${tried.summary ? ` ${tried.summary}` : ''}`,
     [{ label: 'Cancel', value: false }, { label: 'Remove', value: true, primary: true }]);
-  if (!ok) return false;
-  // consumer first: a block can only go when nothing reads it
-  const order = [];
-  const pending = new Set(remove);
-  while (pending.size) {
-    const next = [...pending].find((n) => (activeDoc().blocks || []).every((b) => !pending.has(b.name) || b.name === n || !b.froms.some((f) => f.block === n)));
-    if (!next) { toast('The blocks of this line read each other in a way that cannot be removed in one step.'); return false; }
-    order.push(next);
-    pending.delete(next);
-  }
-  return editAll(order.map((block) => ({ type: 'removeBlock', block })));
+  return ok ? made([op]) : false;
 }
 
 /** The block a line is known by in the view block: the one nearest the bus. */
-export const lineKey = (line) => line.chain.at(-1) || line.sources.find((s) => s.block)?.block || line.id;
+export const lineKey = (line) => headOf(line) || line.id;
 
 export async function renameLine(line, name) {
-  const key = lineKey(line);
-  const lineNames = { ...viewOf().lineNames };
-  if (name && name !== line.name) lineNames[key] = name; else delete lineNames[key];
-  return saveViewData({ lineNames });
+  return !!(await viewEdits([{ type: 'view.line-name', block: lineKey(line), name: name && name !== line.name ? name : null }]));
 }
 
 export async function renameBlock(block, newName) {
@@ -230,7 +307,7 @@ export async function renameBlock(block, newName) {
 
 /** Writes the order of the lines (a block of each line) into the view block. */
 export async function orderLines(lines) {
-  return saveViewData({ order: lines.map(lineKey) });
+  return !!(await viewEdits([{ type: 'view.line-order', blocks: lines.map(lineKey) }]));
 }
 
 export async function moveLine(lines, line, delta) {
@@ -242,47 +319,21 @@ export async function moveLine(lines, line, delta) {
 }
 
 /** Groups the blocks of these lines in one group of the view block (the same group Nodes shows). */
-export function groupLines(lines, title) {
+export async function groupLines(lines, title) {
   if (!guard()) return false;
   const ids = lines.flatMap((l) => [...l.chain, ...l.sources.map((s) => s.block), ...l.sources.flatMap((s) => s.pre)]).filter(Boolean);
-  const r = groupBlocks(flat(), S.groups, [...new Set(ids)]);
-  if (r.error) { toast(r.error); return false; }
-  S.groups = r.groups;
-  if (title) S.groups[r.id].title = title;
-  saveGroups();
-  notify();
+  if (!(await makeGroup(ids, title))) return false;
   toast('Grouped. The group shows in Nodes too.');
   return true;
 }
 
-export function renameGroup(id, title) {
-  if (!S.groups[id]) return false;
-  S.groups[id].title = title;
-  saveGroups();
-  notify();
-  return true;
-}
-
-export function ungroup(id) {
-  const rest = { ...S.groups };
-  delete rest[id];
-  S.groups = rest;
-  saveGroups();
-  notify();
-}
+export const renameGroup = async (id, title) => !!(await renameGroupIn(id, title));
+export const ungroup = async (id) => !!(await removeGroups([id]));
 
 // ------------------------------------------------------------------------------------------------ chains
 
-export const effectTemplates = () => Object.values(S.tpl || {}).filter((t) => t.category === 'Effects' && (t.inputs || []).some((p) => p.type === 'audio') && (t.outputs || []).some((p) => p.type === 'audio'));
-
 /** Puts an effect after a block of a line (everything that read the block reads the effect). */
-export async function insertEffect(after, type) {
-  if (!guard()) return false;
-  const name = uniqueName(`${after}-${type}`);
-  const ok = await editAll([{ type: 'insertEffect', block: after, blockType: type, name }]);
-  if (ok) { select(name); notify(); }
-  return ok;
-}
+export const insertEffect = (after, type) => madeAndChosen([{ type: 'line.add-effect', after, effect: type }]);
 
 /** Takes an effect out of its chain (what read it reads what it read). A sidechain key into it goes too. */
 export async function bypassEffect(block) {
@@ -290,18 +341,12 @@ export async function bypassEffect(block) {
   const n = (activeDoc().blocks || []).find((b) => b.name === block);
   const key = n?.froms.find((f) => f.input === 'key');
   if (key && !(await ask(`Take out ${block}`, `${block} has a sidechain key from ${key.block}; that connection goes with it.`, [{ label: 'Cancel', value: false }, { label: 'Take it out', value: true, primary: true }]))) return false;
-  return editAll([{ type: 'bypassEffect', block }]);
+  return made([{ type: 'line.remove-effect', block }]);
 }
 
-/** Moves an effect one step in its chain: out, and in again after its neighbour, with the same name and parameters. */
-export async function moveEffect(block, neighbour) {
-  if (!guard()) return false;
-  const n = (activeDoc().blocks || []).find((b) => b.name === block);
-  if (!n) return false;
-  if ((n.flags || []).length || n.freeze) toast('Flags and a freeze of this block are not carried along; set them again.');
-  const parameters = n.parameters.map((p) => ({ name: p.name, value: p.value }));
-  const ops = [{ type: 'bypassEffect', block }, { type: 'insertEffect', block: neighbour, blockType: n.type, name: block, parameters }];
-  return editAll(ops);
+/** Moves an effect one step along the chain of its line: -1 towards the source, 1 towards the bus. */
+export async function moveEffect(line, block, by) {
+  return made([{ type: 'line.move-effect', chain: line.chain, block, by }]);
 }
 
 export async function setBlockDisabled(block, on) {
@@ -311,53 +356,31 @@ export async function setBlockDisabled(block, on) {
 
 // ------------------------------------------------------------------------------------------------ routing
 
-/** The connection that carries the line into its bus: { to, input, output } of the last chain block. */
-export const headOf = (line) => line.chain.at(-1) || line.sources.find((s) => s.block)?.block || null;
-
+/** The connection that carries the line into its bus: { from, output, to, input }; of a line with sends the one it is a line for. */
 export function routeOf(line) {
   const head = headOf(line);
+  const own = (activeDoc().blocks || []).find((b) => b.name === line.terminal)?.froms.find((f) => f.block === head && f.input === line.input && !f.disabled);
+  if (own) return { from: head, output: own.output, to: line.terminal, input: own.input };
   if (!head) return null;
   for (const b of activeDoc().blocks || []) for (const f of b.froms) if (f.block === head && !f.disabled && f.input !== 'key') return { from: head, output: f.output, to: b.name, input: f.input };
   return null;
 }
 
-/** Re-routes a line to another bus: the old connection goes and the new one comes, as one step (when the new one is refused, the old route stays). */
+/** Routes a line into another bus: the old connection (when there is one) goes and the new one comes, as one step; when the new one is refused, the old route stays. */
 export async function rerouteLine(line, bus) {
-  if (!guard()) return false;
   const route = routeOf(line);
-  if (!route) { toast('This line is not connected to a bus yet.'); return false; }
-  if (route.to === bus) return false;
-  const connect = connectOps(route.from, route.output, bus);
-  if (!connect) { toast(`${bus} is full (16 inputs).`); return false; }
-  return editAll([{ type: 'disconnect', to: route.to, input: route.input }, ...connect]);
+  if (route?.to === bus) return false;
+  return made([{ type: 'line.route', from: headOf(line), ...cableOf(route), to: bus }]);
 }
 
 /** A send: the line also feeds another bus or send block. */
-export async function addSend(line, target) {
-  if (!guard()) return false;
-  const head = headOf(line);
-  const connect = head ? connectOps(head, 'audio', target) : null;
-  if (!connect) { toast('That connection is not possible (no free input).'); return false; }
-  return editAll(connect);
-}
+export const addSend = (line, target) => made([{ type: 'line.send', from: headOf(line), ...cableOf(routeOf(line)), to: target }]);
 
-export async function removeConnection(to, input) {
-  if (!guard()) return false;
-  return editAll([{ type: 'disconnect', to, input }]);
-}
+// the input a line plays into, as an edit names it
+const cableOf = (route) => (route ? { cable: { bus: route.to, input: route.input } } : {});
 
-/** Sidechain: the output of a line feeds the key input of a compressor (or clears it). */
-export async function setKey(line, block) {
-  if (!guard()) return false;
-  const head = headOf(line);
-  const ops = [];
-  const present = (activeDoc().blocks || []).find((b) => b.name === block)?.froms.find((f) => f.input === 'key');
-  if (present) ops.push({ type: 'disconnect', to: block, input: 'key' });
-  ops.push({ type: 'connect', from: head, output: 'audio', to: block, input: 'key' });
-  return editAll(ops);
-}
-
-export async function clearKey(block) { return removeConnection(block, 'key'); }
+/** Sidechain: the output of a line feeds the key input of a compressor, or nothing does (null). */
+export const setKey = (line, block) => songEdits([{ type: 'key.set', block, from: line ? headOf(line) : null }]);
 
 
 // ------------------------------------------------------------------------------------------------ lanes: automation, drum patterns, sequencer playlist
@@ -375,17 +398,52 @@ export async function setDrumSong(block, entries) {
   return edit([value === '' ? { type: 'removeParameter', block, name: 'song' } : { type: 'setParameter', block, name: 'song', value }]);
 }
 
+const CLIP_EDITS = { set: 'kept.clip-set', remove: 'kept.clip-remove', add: 'kept.clip-add' };
+// the same edits on the text of a sequence file
+const FILE_EDITS = { set: 'seq.clip-set', remove: 'seq.clip-remove', add: 'seq.clip-add' };
+
+/** The sequence file a block plays ('' when it keeps its sequence in the song, or has none). */
+export const sequenceFile = (n) => String(n?.params.file ?? '').replace(/^"|"$/g, '');
+
+/** Changes a clip in the file of a sequence. The file is read first and written over what was read, so a change of another window is never lost. It is a step of the Undo of the song. */
+let fileEdits = Promise.resolve();   // one after the other: a quick second click is made on the text of the first
+function editSequenceFile(path, ops) {
+  const made = fileEdits.then(() => writeSequenceFile(path, ops));
+  fileEdits = made.catch(() => {});
+  return made;
+}
+async function writeSequenceFile(path, ops) {
+  const read = await api.get(`/api/file?path=${encodeURIComponent(path)}`);
+  const { text } = await textEdits(read.text, ops);
+  if (text === read.text) return false;
+  const written = await api.put('/api/file', { path, text, baseVersion: read.version });
+  document.dispatchEvent(new CustomEvent('ample:sequence-file', { detail: { path, text, version: written.version } }));
+  pushFileStep(path, read.text, text);   // the same Undo as the song
+  toast(`${path} changed: every song that uses this file plays it.`, undoAction());
+  return true;
+}
+/** The same for the rack: gives false when it was refused, and the person is told why. */
+export const editSequenceText = (path, ops) => editSequenceFile(path, ops).catch((error) => refuse({ error: error.message || String(error) }));
+
+/** Takes several clips of one sequencer away in one step of Undo, in the song or in its file. */
+export async function removeSequencerClips(block, indexes) {
+  if (!guard() || !indexes.length) return false;
+  const n = nodeOf(block), path = sequenceFile(n), kept = /^\s*sequence \{\s*$/m.test(textOfBlock(n)), last = [...indexes].sort((a, b) => b - a);   // the last one first: the numbers before it stay
+  if (path && !kept) return editSequenceText(path, last.map((index) => ({ type: FILE_EDITS.remove, index })));
+  const made = !!(await songEdits(last.map((index) => ({ type: CLIP_EDITS.remove, block, index }))));
+  if (made) toast(`${last.length} clip${last.length === 1 ? '' : 's'} deleted.`, undoAction());
+  return made;
+}
+
 /**
- * Changes the playlist inside a sequencer block, written in the song text as one undo step: { move: { row, at, length } }, { pattern: { row, name } }, { remove: row } or
- * { add: { pattern, track, at, length } }. `line` is the first line of the block (0-based); a row counts from there; `at` counts from bar 1 of the block.
+ * Changes a clip of the sequence that a sequencer block keeps in the song, as one undo step: 'set' with { index, at, bars } or { index, pattern }, 'remove' with { index }, 'add' with
+ * { pattern, track, at, bars }. The index is the place of the clip in the playlist of the block; `at` counts from bar 1 of the block.
  */
-export async function editSequencerPlaylist(line, change) {
+export async function editSequencerClip(block, what, clip) {
   if (!guard()) return false;
-  const doc = activeDoc();
-  const lines = blockLines(doc.text, line);
-  const next = editPlaylist(lines, parseSequencer(lines), change);
-  if (!next) { toast('This sequencer has no playlist to put the clip in.'); return false; }
-  const all = doc.text.split('\n');
-  all.splice(line, lines.length, ...next);
-  return !!(await applyText(all.join('\n')));
+  const n = nodeOf(block), path = sequenceFile(n), kept = /^\s*sequence \{\s*$/m.test(textOfBlock(n));
+  if (path && !kept) {
+    try { return await editSequenceFile(path, [{ type: FILE_EDITS[what], ...clip }]); } catch (error) { return refuse({ error: error.message || String(error) }); }
+  }
+  return !!(await songEdits([{ type: CLIP_EDITS[what], block, ...clip }]));
 }

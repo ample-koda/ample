@@ -2,10 +2,45 @@
 
 ## Unreleased
 
+### Added
+- `midi-clip`, `midi`, `sequencer` and `drums`: `placements continue | restart` (default `continue`), the word the tracker has. With `restart` the notes, the melody, the chords, the file, the song of patterns or the playlist, and the curves of a clip, begin again at every placement
+  (`at 1 for 4, 15 for 4`), with their loop, so a change of the pattern is heard at each. A song without it keeps its text, its sound and its takes. An older AMPLE refuses the word with `AMP2003`.
+- `shift(length, of=clip)` in a note pipeline and `of clip` on a `shift` block mark a shift as the place of a clip. The sound is that of a plain shift. The Playlist writes it.
+- `L015 clip-without-notes`: a clip of an instrument lies where its notes are over.
+- `AMP2264` counts the notes of a block with several placements up to the end of the last one, not of the longest.
+
 ### Changed
+- `sequencer`: new `meter song | ample-legacy-v0.3.0 | ample-legacy-v0.2.2` (default `song` in ample 4). The notes, bends and formula rows of its channels now count
+  in bars of the song's meter: in 3/4 beat 1 comes one quarter after the bar line. Ample 3 squeezed four quarters into every bar of a tone, sample or llama channel,
+  so those notes came too early and drifted from the `gm` channels of the same pattern. In 4/4 nothing changes, and drum steps and strums always followed the meter.
+  Migrating to ample 4 writes `meter ample-legacy-v0.3.0` (from ample 1 and 2: `ample-legacy-v0.2.2`) into a sequencer without `meter`, only in a song that is not in 4/4.
+- From ample 4 the old spellings `builtin` and `kit/tape` of the 0.1.32 drum kit give the warning `AMP1156` (an error under `strict on`), with the fix "Write kit ample-circuit". `ample-legacy-v0.1.32` stays quiet, and ample 1 to 3 songs are not warned. The assistants are told that the old kit exists, is discouraged and is not used in new work.
+- A `fail` is not caught from ample 4: a `try` in the process of an audio component no longer handles it, the build fails with `AMP6002`. In ample 3 and older it is still caught, with the new warning `AMP6023` (an error under `strict on`). Migrating to ample 4 writes `require false, ...` for such a `fail`. A `try` in a Notes helper never caught a `fail`. Use `require` for an error that a `catch` handles.
 - The current version is `ample 4`; new songs, modules and the starter songs write it. An `ample 3` song plays as before: the build, Pulse, the live chain and the browser carry its blocks to ample 4 in memory with the steps below. "Migrate to ample 4" (`ample migrate <file> --write`) keeps every sound by default; per block the author may take the new sound instead (the migrate dialog, `ample migrate --new-sound [a,b]`).
 - `eq`, `bitcrusher`, `filter`, `deesser`, `width` and `duck` (and `stretch` and `pitch` with an automated value) keep a float take for the block type alone in ample 4, also after a 16-bit input. In `ample 3` they keep the take of 0.3.0: float only after a float input, a 16-bit take after a 16-bit one. The new block word `takes ample-legacy-v0.3.0` keeps that rule in ample 4; migrating writes it into every such block without sections and without its own `takes`, unless the author takes the new sound.
 - A `bass`, `piano` or `guitar` block (and a sequencer channel with `tuning=exact`) that plays `pack:free/vsco-2-ce/violin-pizzicato` or a copy of it plays it one octave higher in ample 4, at the pitch its files hold (G3 to D6; the files are named g2 to d5, issue #2576). `tuning ample-legacy-v0.3.0` keeps the names as written, as ample 3 reads them; migrating writes it into such a block (and a block that plays a project folder) without `tuning`, unless the author takes the new sound.
+- A curve call with whitespace before its bracket (`gain auto (1:-3, 5:-6)`; also `lfo`, `env`, `fadein` and `fadeout`) is read as the call without it from ample 4. Ample 3 gave no error and played the spaced form as no curve (a volume gain stayed at its default); an `ample 3` song keeps its text and so its sound. `curve-calls ample-legacy-v0.3.0` keeps that reading in a block of ample 4; migrating writes it into every block with a spaced call (a sound choice: with the new sound the migration writes the call without the space instead). Only a parameter or section option that can take a curve is read that way (`spec/templates`: a number, an automatable one, a number option of a section, or a text option the template marks `"curve": true`), never a text, a lyric or a file name. `curve-calls` takes exactly the word `ample-legacy-v0.3.0`: another word, a typo or no word is the error `AMP2119` (a quick fix writes the right word when it is a near miss), never a silent reading as the new sound; with the line written twice the last one counts, and a line inside a section is not a line of the block. `ample migrate` and the Studio migration window list, for every sound choice and block, the lines that change when the old sound is kept and when the new one is taken; the line diff of `ample migrate` is a real diff now (an inserted line does not shift the lines after it).
+- A VST3 plugin in a `plugin-instrument` or `plugin-effect` is hosted right from ample 4: it is the instrument or the effect it says it is, its sound output is switched on, its two halves are connected and
+  a changed knob reaches it. Ample 3 had the numbers for notes and sound the wrong way round; an `ample 3` song keeps that host, its block types and its stored takes. `vst3-host ample-legacy-v0.3.1` keeps
+  it in a block of ample 4 and `vst3-host fixed` takes the right one in an older song; migrating writes the legacy word into every such block, unless the author takes the new sound. CLAP and VST2 plugins
+  are as before.
+- `midi-clip`: new `loop-count exact | ample-legacy-v0.3.1` (default `exact` in ample 4). `loop 2` in a clip whose notes are a pipeline (`notes riff.notes |> transpose(5)`) plays the notes twice.
+  A build of ample 3 looped them two times over, so they played four times when the clip was long enough; `loop on`, `loop until` and written notes were right. Migrating to ample 4 writes
+  `loop-count ample-legacy-v0.3.1` into such a clip, unless the author takes the new sound; an `ample 3` song plays as before.
+- `midi-clip` and `sequencer`: new `bends joined | ample-legacy-v0.3.1` (default `joined` in ample 4). A bent note over a bar line (tied pieces with the same `;bend=`) is one glide
+  over the whole note; ample 3 began the bend again in every piece. An `ample 3` song keeps its sound; migrating writes `bends ample-legacy-v0.3.1` where such a note may be,
+  unless the author takes the new sound. The same choice holds the place of a bend outside 4/4: in ample 4 the bend of a note of a `midi-clip` lies on its note in every meter; ample 3 counted
+  four quarters in every bar for it (in 3/4 it came too early and was too short).
+- A `volume` or `expression` with decimals in a `midi-clip` (`volume -3.5`, `auto(1:-3.5, 2:0)`) counts for a `gm` and a `midi-render` from ample 4, as it did for every other instrument. Ample 3 read
+  whole numbers there: it skipped such a number without a message (also `-3.0`), so the clip played at 0 dB, and stopped the build on such a curve (`AMP5371`). An `ample 3` song keeps that reading and
+  its takes, and gets the note `AMP1157`. `level-decimals ample-legacy-v0.3.1` keeps it in a clip of ample 4 and `level-decimals exact` takes the right one in an older song. Migrating asks per clip:
+  keep the sound (it writes `volume 0`, or the legacy word when another block follows the level) or keep the number.
+- `random(...)` and `walk(...)` as the `volume`, `expression` or `pan` of a `midi-clip` move every instrument from ample 4, with the values a `gm` gets. Ample 3 followed them in a `gm` and a `midi-render` only;
+  the others played 0 dB, or in the centre. A call that is no curve (`volume wobble(2)`, `cc "74=wobble(2)"`, a malformed `random`) is the error `AMP5506` from ample 4 in every controller of the
+  clip; it did nothing before. An `ample 3` song keeps its sound and its takes,
+  with the note `AMP1157`. `level-curves ample-legacy-v0.3.1` keeps that reading in a clip of ample 4, `level-curves exact` takes the new one in an older song. Migrating asks per clip: keep the sound
+  (`0`, or the legacy word when a `gm` followed the curve) or keep the curve. A call that is no curve is taken
+  out with both answers (`0`, `""`, or its entry out of `cc`).
 - The `variants` block is gone in ample 4 (`AMP2118`, an error; it built nothing). Migrating to ample 4 deletes it and links what read its pick to what fed it.
 - A file without `ample N` (`AMP1118`): the first quick fix is now "Migrate to ample 3 (sound stays)"; "Add ample 3 (sound may change)" is the second. Writing the current version alone changed the sound of a measured song (peak -9.6 to -1.0 dBFS). A component file now has a migration too: the first fix is "Migrate to ample 3 (sound stays)" (`ample migrate <file.amplec>` does the same). It writes what the steps change into the calls of the process (an added `math="ample-legacy-v0.2.2"`, a cut `ratio=40` as `ratio=20`) and the `ample 3` line, and it checks that the file builds to the same graph; it never seals again and never removes the seal block (a changed call makes the seal Invalid). The first fix is "Add ample 1 (sound stays)" only when the migration is refused (a processor called twice in one statement, a call over several lines, or a file that does not build as it stands); the second is always "Add ample 3 (sound may change)".
 - 36 block types (effects that compute their own curves, instruments, `import-audio`, `master`): new `math exact | ample-legacy-v0.2.2` (default `exact` in ample 3). `exact` makes the samples with AMPLE's own functions, so a song gives the same bits on Windows, Linux and arm64; `ample-legacy-v0.2.2` keeps the C library of the platform, as ample 1 and 2 played it. Migrating writes `math ample-legacy-v0.2.2` into every such block that says nothing (#2515).
@@ -13,6 +48,23 @@
 - AMP2264 also warns for a curve point beyond a block that has no placement of its own and follows a placed one (an effect after an `import-audio ... at 3 for 1`): such a block is made on the bars of that block and counts from 1 where it starts (#2597). The build is as before; the language page now says so.
 
 ### Added
+- `bend` of a `midi-clip` takes values with two decimals: `bend auto(1:0, 2:33.33)`, also in `lfo` and `env`. A step of 0.01 percent is 0.02 cents at a
+  `bend_range` of 2, 0.12 at 12 and 0.48 at 48; a third decimal is rounded, half away from zero. Before, the build refused a decimal with `AMP5371`, in every
+  `ample N`, so no song that built changes and the form holds for every version. Migration: none. A bend of whole numbers is worked out in whole cents as
+  before and gives the same samples.
+- `sequencer`: `swing 30%` in the block for every channel, and `swing=30` on a channel for that one, 0 to 60 percent as in a `drums` block. Without it nothing changes and stored takes stay.
+- `mixer` and `bus`: the level and the pan of one input as parameters of their own, `gain1` to `gain16` and `pan1` to `pan16` (`gain2 auto(1:-4 dB, 9:-12 dB)`). They can follow a curve, with a value at every sample, and go before the
+  item of `gains` or `pan`. A song without them gives the same samples and keeps its takes. An older AMPLE refuses them with `AMP2003`. See [05](05-blocks-and-templates.md).
+- `send`: the level of one input as a parameter of its own, `level1` to `level4`, with the same rules; it goes before the item of `levels`.
+- All of these take a control, by a cable (`from sweep.level -> gain2`) or in an expression.
+- New warning `AMP2120`: `gain9`, `pan9` or `level4` names an input that the block does not have.
+- Later tempos and meters in ample 4: `tempo 140 at 17`, `tempo 90 at 33 over 4`, `meter 7/8 at 9` on the composition line, or one per line in a `timeline { }` block. Every bar, note, curve, synced effect,
+  loop, plugin and export follows them. See "Later tempos and meters" in [03](03-syntax.md). Codes `AMP7130` to `AMP7133` and `AMP5820`. A song without `at` gives the same samples as before.
+- `tracker`: a block that plays a module (MOD, S3M, XM, IT, MPTM), an `.ampletracker` text file, or tracker text in the song between the braces of `source { }`. Outputs: the mix, eight lanes, notes and
+  values; a `notes` input plays its instruments. See [Tracker](../tracker.md) and [language page 21](21-tracker-text.md). It always reads as ample 4. Codes `AMP7000` to `AMP7135` and `AMP5800` to `AMP5820`.
+- `opl`: an instrument of the OPL3 FM chip with twelve presets, `.sbi` and `.s3i` files, or operators written as `op 1 { }` to `op 4 { }`. It always reads as ample 4.
+- `synth` and `sampler`: `new-note`, `duplicate`, `duplicate-action` and `fade-out` in the `voice` section, `sustain-loop { }` in a sampler, and `tuning` with a Scala file (also in `opl`). A block that writes one of
+  them reads as ample 4; without them nothing changes. `AMP7135` when `mode mono` or `legato` meets `new-note` or `duplicate`.
 - The `import-amplet` block builds another song of the project as that song builds alone (its own `ample N`, tempo, meter and seeds) and plays its master or the output a block of it gives (`output pads.audio`). A change in that song gives a new take. Loops (`AMP5403`), more than 4 levels or 32 imports (`AMP5404`), a missing song (`AMP5400`), a song that cannot be built (`AMP5401`) and an output it does not have (`AMP5402`) are errors. See language page 07.
 - `import-amplet` with `tempo song` builds the song at this song's tempo.
 - `import-amplet` plays two outputs of the song as a stereo pair with `left` and `right`.
@@ -718,7 +770,7 @@
 - Migration: none.
 
 ## Embed and extract of a sequence in the native Studio (2026-12-01)
-- The text edits of `sequence { }` (embed a file, read, replace, extract to a file) are `EmbeddedSequence` in the native Studio and `web/lib/embedded-seq.mjs` in the browser; both run the cases of `spec-tests/embedded-seq/cases.json`. One difference was closed: a sequence file with Windows line endings no longer brings a carriage return into the song when it is embedded. Nothing in the language changes.
+- The text edits of `sequence { }` (embed a file, read, replace, extract to a file) are `EmbeddedSequence`, which both Studios use since 2026-12-22 (`docs/song-edits.md`, the cases are in `spec-tests/song-edits/kept.json`). One difference was closed: a sequence file with Windows line endings no longer brings a carriage return into the song when it is embedded. Nothing in the language changes.
 - Migration: none.
 
 ## Random curves in `curve` (2026-12-01)

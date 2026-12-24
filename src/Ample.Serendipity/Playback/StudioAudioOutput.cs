@@ -12,7 +12,7 @@ namespace Ample.Serendipity.Playback;
 /// from the UI thread. The device opens with the first voice and closes when the last one leaves. A device that cannot be opened makes <see cref="Add"/> return
 /// false; the caller says so instead of failing.
 /// </summary>
-public sealed partial class StudioAudioOutput : IDisposable
+public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
 {
     /// <summary>The latency of the output when the settings say nothing (the safe value of the live-mode decision, 2026-11-25).</summary>
     public const int DefaultLatencyMs = 40;
@@ -22,7 +22,7 @@ public sealed partial class StudioAudioOutput : IDisposable
     // perf review (the audio thread and the UI never wait for each other): the gate guards opening, closing and the voice list; what is read every
     // frame (the clock, the peak, the format, the device) is published in volatile fields and read without it
     private readonly object gate = new();
-    private WasapiOut? output;
+    private IWavePlayer? output;
     private MMDevice? device;
     private volatile AudioMix? mix;
     private volatile AudioMix? clockMix;   // the mix whose clock is the audio clock: the open one (none while closed: the clock stands at the carry)
@@ -32,15 +32,27 @@ public sealed partial class StudioAudioOutput : IDisposable
     private volatile float volume = 1f;
     private bool disposed;
 
-    private StudioAudioOutput()
-    {
-    }
+    private StudioAudioOutput() => StudioActivity.Shared.Add(this);
+
+    /// <inheritdoc/>
+    bool ISoundDevice.Sounding => mix is { Resting: false };   // it closes with its last voice; the live keys keep it open while they wait
 
     /// <summary>Gets the one output of the application (made on first use, closed when the application exits).</summary>
     public static StudioAudioOutput Shared => SharedInstance.Value;
 
     /// <summary>Gets or sets the id of the device (empty: the default device); used when the output opens next.</summary>
-    public string DeviceId { get; set; } = AudioDevices.Default;
+    public string DeviceId
+    {
+        get => deviceId;
+        set
+        {
+            if (string.Equals(deviceId, value, StringComparison.Ordinal)) return;
+            deviceId = value;
+            DeviceChosen();   // the live sounds keep the output open, so they move to the new device themselves
+        }
+    }
+
+    private volatile string deviceId = AudioDevices.Default;
 
     /// <summary>Gets or sets the latency asked of the device in milliseconds (10 to 500); used when the output opens next.</summary>
     public int LatencyMs { get; set; } = DefaultLatencyMs;
@@ -51,8 +63,8 @@ public sealed partial class StudioAudioOutput : IDisposable
     /// <summary>Gets the channels of the mix (0 while closed).</summary>
     public int Channels => mix?.Channels ?? 0;
 
-    /// <summary>Gets the latency of the output as asked of the device.</summary>
-    public TimeSpan OutputLatency => TimeSpan.FromMilliseconds(Math.Clamp(LatencyMs, 10, 500));
+    /// <summary>Gets the latency of the output: as asked of the device, or what waits in it while live playing has its small buffers.</summary>
+    public TimeSpan OutputLatency => TimeSpan.FromMilliseconds(Load.QueueMs is > 0 and var queue ? queue : Math.Clamp(LatencyMs, 10, 500));
 
     /// <summary>
     /// Gets the audio clock: the frames mixed, carried over a close and the next open (a deck that worked out its start frame while another voice held the
@@ -149,12 +161,17 @@ public sealed partial class StudioAudioOutput : IDisposable
     /// <param name="voice">The voice.</param>
     public void Remove(IAudioVoice voice)
     {
+        bool lost = false;
         lock (gate)
         {
             if (mix is null) return;
             mix.Remove(voice);
             if (mix.Count == 0) Close(wait: false);
+            else if (!live || SwitchWhenOnlyLive()) return;   // the song stopped: the live sounds that stay get their small buffers
+            else lost = true;
         }
+
+        if (lost) LiveLost?.Invoke();
     }
 
     /// <summary>Gets the format a voice must render: the rate and the channels the output would open with now, opening nothing.</summary>
@@ -213,10 +230,14 @@ public sealed partial class StudioAudioOutput : IDisposable
     // the scripted demos and the Pulse meter tests: the recording gets the mix, the device gets silence (nothing sounds in the person's earphones)
     internal bool SilentDevice { get; set; }
 
-    private static StudioAudioOutput Create()
+    // the first use can come from any thread, and the application takes a handler only on its own: an error here would be kept as the answer of Shared for good
+    internal static StudioAudioOutput Create()
     {
         StudioAudioOutput shared = new();
-        if (Application.Current is { } app) app.Exit += (_, _) => shared.Dispose();
+        if (Application.Current is not { } app) return shared;
+        void Hook() => app.Exit += (_, _) => shared.Dispose();
+        if (app.Dispatcher.CheckAccess()) Hook();
+        else app.Dispatcher.BeginInvoke(Hook);
         return shared;
     }
 
@@ -231,10 +252,9 @@ public sealed partial class StudioAudioOutput : IDisposable
             AudioMix made = new(format.SampleRate > 0 ? format.SampleRate : 48000, Math.Clamp(format.Channels, 1, 8), start) { Volume = volume };
             retired?.WaitIdle();   // the cue ring has one writer: the old device thread is out of its last buffer
             Cue.Reset(made.SampleRate);
-            output = new WasapiOut(device, AudioClientShareMode.Shared, true, Math.Clamp(LatencyMs, 10, 500));
-            Load.Reset(Math.Clamp(LatencyMs, 10, 500));
-            output.Init(TakeProvider(made));
+            StartPlayer(device, made);
             openId = device.ID;
+            openWanted = DeviceId;
             clockMix = made;
             mix = made;
             made.Volume = volume;   // a volume set while it opened
@@ -247,11 +267,21 @@ public sealed partial class StudioAudioOutput : IDisposable
         }
     }
 
+    // under the gate. The step of the governor decides how the device opens; plain playback has the normal output
+    private IWavePlayer MakePlayer(MMDevice from, bool forLive)
+    {
+        LatencyStep step = forLive ? governor.Current : new LatencyStep(OutputShare.Safe, 0);
+        return step.Share == OutputShare.Safe
+            ? new WasapiOut(from, AudioClientShareMode.Shared, true, Math.Clamp(LatencyMs, 10, 500))
+            : new LowLatencyOutput(from.ID, step);
+    }
+
     // under the gate: the output is taken out at once; stopping the device and letting it go (tens to hundreds of ms) runs off the calling thread unless
     // it must be done now (the application ends, an open failed)
     private void Close(bool wait)
     {
-        (WasapiOut? oldOutput, MMDevice? oldDevice, AudioMix? closing) = (output, device, mix);
+        (IWavePlayer? oldOutput, MMDevice? oldDevice, AudioMix? closing) = (output, device, mix);
+        Load.QueueMs = 0;
         output = null;
         device = null;
         mix = null;
@@ -276,7 +306,7 @@ public sealed partial class StudioAudioOutput : IDisposable
         else _ = Task.Run(() => LetGo(oldOutput, oldDevice));
     }
 
-    private void LetGo(WasapiOut? oldOutput, MMDevice? oldDevice)
+    private void LetGo(IWavePlayer? oldOutput, MMDevice? oldDevice)
     {
         try
         {
@@ -319,6 +349,7 @@ public sealed partial class StudioAudioOutput : IDisposable
         {
             mix = made;
             clockMix = made;
+            openWanted = DeviceId;
             return TakeProvider(made);
         }
     }

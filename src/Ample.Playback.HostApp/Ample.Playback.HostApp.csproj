@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ample-vlc-host: the process the VLC plugin starts (plan/vlc/PLAN.md). Experimental. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>ample-vlc-host</AssemblyName>
+    <RootNamespace>Ample.Playback.HostApp</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- compiled ahead for a quicker first open -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ample.Playback.Host/Ample.Playback.Host.csproj" />
+    <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- playing makes several GB of short-lived arrays, and the collector left them in the process while the PC had memory free: Transcendence stood at 8.0 GB
+         after one minute with 2.5 GB in use. The same value as the CLI and the Studio. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+  <!-- not the libraries with the long sample loops: compiled ahead, such a loop stays in its first, slower code while it runs (exact start of a gm song: 12.2 s against
+       8.4 s, 2026-12-22) -->
+  <ItemGroup>
+    <PublishReadyToRunExclude Include="Ample.Audio.dll" />
+    <PublishReadyToRunExclude Include="Ample.Math.dll" />
+    <PublishReadyToRunExclude Include="Ample.Speech.dll" />
+  </ItemGroup>
+</Project>

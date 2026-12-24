@@ -51,7 +51,7 @@ public static class TakePrecision
     private static readonly string[] FloatFromFour = ["cut", "join", "reverse", "fade", "crossfade", "send", "splitter", "silence", "shift", "trim"];
 
     /// <summary>The instruments with a float output stage in ample 3 (<see cref="InstrumentFloat"/>; the synth is the entry with sections below).</summary>
-    private static readonly string[] FloatInstruments = ["mda-dx10", "mda-epiano", "mda-piano", "modal", "physical", "import-audio", "import-amplet"];
+    private static readonly string[] FloatInstruments = ["mda-dx10", "opl", "mda-epiano", "mda-piano", "modal", "physical", "import-audio", "import-amplet"];
 
     /// <summary>
     /// The block types that read and write 16 bits, and why (plan/float-ample4): blocks that only carry notes, curves or text (they make no audio take),
@@ -88,7 +88,7 @@ public static class TakePrecision
         "reverb",
         "width", "tremolo", "ringmod", "mda-loudness", "chop",
         "mda-subsynth",
-        "sampler", "drums", "drum-voice", "bass", "piano", "guitar", "gm", "midi", "midi-render", "sequencer",
+        "sampler", "drums", "drum-voice", "bass", "piano", "guitar", "gm", "midi", "midi-render", "sequencer", "tracker",
         "miauw", "speech", "click", "ambience", "basskit", "orbitkick", "master", "scratch", "plugin-instrument", "plugin-effect",
         "macro", "region-merge",
     ];

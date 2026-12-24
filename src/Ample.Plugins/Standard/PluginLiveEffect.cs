@@ -987,19 +987,20 @@ internal static class PluginEffectTwins
 
     /// <summary>Why a plugin effect block plays its take live, or null when its plugin is here (for the desktop, the web page and the server).</summary>
     /// <param name="block">The block.</param>
+    /// <param name="songVersion">The version of the song.</param>
     /// <returns>The reason, or null.</returns>
-    public static string? WhyTake(BlockNode block)
+    public static string? WhyTake(BlockNode block, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
         string id = StandardHost.Value(block, "plugin");
-        InstalledPlugin? plugin = PluginCatalog.Find(id, StandardHost.Value(block, "version"));
+        InstalledPlugin? plugin = PluginCatalog.Find(block, songVersion);
         return PluginEffectLiveRules.Refusal(plugin is { Kind: "effect" }, id.Length == 0 ? "of this block" : id, 0, 0, 1);
     }
 
     private static PluginLiveEffect? Make(Func<string, string> text, int rate, StreamTiming? timing, EffectHost host, string output)
     {
         if (timing is null || PluginLiveEffect.BusOf(output) is not { } bus) return null;
-        InstalledPlugin? plugin = PluginCatalog.Find(StandardHost.Value(host.Block, "plugin"), StandardHost.Value(host.Block, "version"));
+        InstalledPlugin? plugin = PluginCatalog.Find(host.Block, timing.AmpleVersion);
         if (plugin is not { Kind: "effect" }) return null;
         try
         {
@@ -1009,7 +1010,7 @@ internal static class PluginEffectTwins
             int perBar = rate == timing.SongRate ? timing.SamplesPerBar : (int)((long)timing.SamplesPerBar * rate / timing.SongRate);
             double tempo = 60.0 * rate * timing.BeatsPerBar / Math.Max(1, perBar);
             PluginSetup setup = new(rate, PluginLiveEffect.Block, tempo, 0, PluginValues.Sent(plugin, values, written, state is not null), state);
-            PluginSessionKey key = new(host.ProjectRoot, host.Block.Name, plugin.Id, plugin.Version, "in:2,out:2");
+            PluginSessionKey key = new(host.ProjectRoot, host.Block.Name, plugin.PrintName, plugin.Version, "in:2,out:2");
             PluginLiveSession session = PluginLiveSessions.For(host.ProjectRoot).Acquire(
                 key, () => new ProcessBlocks(PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), CancellationToken.None).GetAwaiter().GetResult()));
             if (session.AuxBuses < bus) return null;   // the plugin has no such output: its link plays the take (WhyAuxTake says why)

@@ -22,6 +22,8 @@ internal sealed class TremoloRenderer : ExtraEffect
         double? period = TremoloMath.SyncedPeriod(sync, wholeNote);
         bool synced = period is not null;
         if (period is double samples) hz = rate / samples;
+        // on the clock of a song whose tempo changes the wave counts the quarter notes that went by (RenderRequest.Steady); a rate in Hz stays seconds
+        bool onClock = synced && r.Span is not null;
 
         double phase0 = Num(r, "phase", 0) / 360;
         string shape = Text(r, "shape");
@@ -50,14 +52,14 @@ internal sealed class TremoloRenderer : ExtraEffect
         for (int i = 0; i < n; i++)
         {
             double phaseNow = phaseCurve is null ? phase0 : phaseCurve[i] / 360, depthNow = depthCurve is null ? depth : depthCurve[i] / 100;
-            double t = ((origin + i) * hz / rate) + phaseNow;
+            double t = ((onClock ? r.Steady(i) : origin + i) * hz / rate) + phaseNow;
             if (rateCurve is not null)
             {
                 t = accumulated + phaseNow;
                 accumulated += rateCurve[origin + i] / rate;
             }
 
-            double lfo = shape == "gate" ? GateLevel(pattern, origin + i, stepLength, rate) : TremoloMath.Wave(shape, t - Math.Floor(t));
+            double lfo = shape == "gate" ? GateLevel(pattern, r.Span is null ? origin + i : r.Steady(i), stepLength, rate) : TremoloMath.Wave(shape, t - Math.Floor(t));
             if (pan)
             {
                 (double gl, double gr) = TremoloMath.PanGains(depthNow, lfo, equalPower);
@@ -97,6 +99,8 @@ internal sealed class TremoloRenderer : ExtraEffect
         double? period = TremoloMath.SyncedPeriod(sync, wholeNote);
         bool synced = period is not null;
         if (period is double samples) hz = rate / samples;
+        // on the clock of a song whose tempo changes the wave counts the quarter notes that went by (RenderRequest.Steady); a rate in Hz stays seconds
+        bool onClock = synced && r.Span is not null;
 
         double phase0 = Num(r, "phase", 0) / 360;
         string shape = Text(r, "shape");
@@ -120,14 +124,14 @@ internal sealed class TremoloRenderer : ExtraEffect
         for (int i = 0; i < n; i++)
         {
             double phaseNow = phaseCurve is null ? phase0 : phaseCurve[i] / 360, depthNow = depthCurve is null ? depth : depthCurve[i] / 100;
-            double t = ((origin + i) * hz / rate) + phaseNow;
+            double t = ((onClock ? r.Steady(i) : origin + i) * hz / rate) + phaseNow;
             if (rateCurve is not null)
             {
                 t = accumulated + phaseNow;
                 accumulated += rateCurve[origin + i] / rate;
             }
 
-            double lfo = shape == "gate" ? GateLevel(pattern, origin + i, stepLength, rate) : TremoloMath.Wave(shape, t - Math.Floor(t));
+            double lfo = shape == "gate" ? GateLevel(pattern, r.Span is null ? origin + i : r.Steady(i), stepLength, rate) : TremoloMath.Wave(shape, t - Math.Floor(t));
             double a = fl[i] * 32768.0, b = stereo ? fr[i] * 32768.0 : a;
             if (pan)
             {
@@ -154,10 +158,10 @@ internal sealed class TremoloRenderer : ExtraEffect
 
     /// <summary>The trance gate as a value from -1 (closed) to 1 (open) at a song position: one character of the pattern per step, a 2 ms linear fade at every change.</summary>
     /// <param name="pattern">The step pattern (x is open, a to i are levels, anything else closed).</param>
-    /// <param name="position">The position in samples from the start of the song.</param>
+    /// <param name="position">The position in samples from the start of the song (on a clock of one tempo: <see cref="RenderRequest.Steady"/>).</param>
     /// <param name="stepLength">The length of a step in samples.</param>
     /// <param name="rate">The sample rate.</param>
-    internal static double GateLevel(string pattern, long position, double stepLength, int rate)
+    internal static double GateLevel(string pattern, double position, double stepLength, int rate)
     {
         if (pattern.Length == 0) return 1;
         long step = (long)Math.Floor(position / stepLength);

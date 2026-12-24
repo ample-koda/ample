@@ -10,6 +10,8 @@ Implementation-independent test cases for the AMPLE language. Any parser, format
 | `format/` | `NAME.in.amplet`, `NAME.out.amplet` | formatting `in` gives exactly `out`; formatting `out` changes nothing |
 | `roundtrip/` | `NAME.amplet` | canonical files: parse then print gives the same bytes |
 | `parity/` | scenario files | UI parity (chunk 05), not language |
+| `block-paste/` | `cases.json` | copy and paste of blocks: what belongs to the chosen blocks, the new text, the names and the notes; read by C# (`BlockPasteTests`), the web has no paste of blocks yet |
+| `twins/` | `TOPIC.json` | rules that AMPLE Serendipity (C#) and the web Studio (JavaScript) both have, not language; see [its README](twins/README.md) |
 
 Messages are compared too, but a message change is a deliberate, reviewed change ([maintenance](../docs/language/99-maintenance.md)).
 
@@ -19,4 +21,4 @@ Messages are compared too, but a message change is a deliberate, reviewed change
 
 The browser tests (`playwright.config.ts`) have a test timeout of 45 s. On a slow machine (the Windows test VM, a busy host) set `AMPLE_PW_SLOW=1` to raise it to 180 s; the live-chain-switch spec needs that on the VM. `PLAYWRIGHT_TIMEOUT_MS=<milliseconds>` sets an exact value and wins over `AMPLE_PW_SLOW`. Without either variable nothing changes.
 
-The long UI runs (these browser tests and the native Serendipity tests) are in `ui-tests.yml`, apart from `ci.yml` and the release flow.
+The long UI runs (these browser tests and the native Serendipity tests) are in `ui-tests.yml`, apart from `ci.yml` and the release flow. They run on every push to main, every night, and on a pull request with the label `full tests`; that label also runs the tests of `web/lib` and the window tests of Serendipity.

@@ -1,5 +1,5 @@
 {
-  "about": "The view block of a song read and written by web/lib/view-lines.mjs and src/Ample.Language/ViewLines.cs: parsed is parseView(text), written is writeView(text, ...parsed) for a case and writeView(text, groups, ...the rest of parsed) for a write. Read by web/lib/test/view-lines.test.mjs and tests/Ample.Language.Tests/ViewLinesTests.cs.",
+  "about": "The view block of a song as web/lib/view-lines.mjs and src/Ample.Language/ViewLines.cs read it: parsed is parseView(text), without is withoutViewText(text). What an edit writes is in spec-tests/song-edits/view.json. Read by web/lib/test/view-lines.test.mjs and tests/Ample.Language.Tests/ViewLinesTests.cs.",
   "cases": [
     {
       "name": "no view at all",
@@ -14,7 +14,7 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "a block with groups, sizes and pins",
@@ -49,7 +49,7 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  group g1 {\n    title \"Group \\\"1\\\"\"\n    member a\n    member \"b c\"\n    x 5\n    y 6\n    label \"a:0\" \"Beat\"\n  }\n  size a 0.8\n  size \"my block\" 1.25\n  pin \"a b\"\n  pin kick\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "sections, line names, order and unknown lines",
@@ -87,7 +87,7 @@
           "colour red"
         ]
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  section \"Intro\" at 1 for 8\n  section \"Drop\" at 33 for 32\n  line kick \"Kick stack\"\n  line \"b c\" \"Two words\"\n  order kick \"b c\" snare\n  pin kick\n  # my note\n  colour red\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "fields of the web: expanded, exposed lines, play line, proxy places",
@@ -143,7 +143,7 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  group group-1 {\n    title \"Lead\"\n    member a\n    member b\n    expanded true\n    x 120.5\n    y -40\n    exposedIns [{\"block\":\"a\",\"input\":\"in\",\"type\":\"audio\"}]\n    exposedOuts [{\"block\":\"b\",\"out\":0,\"name\":\"out\",\"type\":\"audio\"}]\n    playOut \"b:0\"\n    proxyPos {\"in\":{\"x\":-200,\"y\":10},\"out\":{\"x\":400,\"y\":10}}\n    label \"b:0\" \"Lead out\"\n  }\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "lines edited by hand are skipped",
@@ -171,7 +171,7 @@
           "section \"S\" at 1.5 for 2"
         ]
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  group g {\n    member a\n  }\n  size b 0.5\n  group broken\n  section \"S\" at 1.5 for 2\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "the older comment lines",
@@ -204,7 +204,7 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  group g1 {\n    title \"Group 1\"\n    member a\n    member \"b c\"\n    x 5\n    y 6\n    label \"a:0\" \"Beat\"\n  }\n  size \"my block\" 1.25\n  pin kick\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "CRLF line ends and a view block in the middle",
@@ -228,7 +228,7 @@
         "order": [],
         "unread": []
       },
-      "written": "drums a at 1 for 2 {\r\n}\r\nsynth s at 1 for 1 {\r\n}\r\n\nview {\n  group g {\n    title \"T\"\n    member a\n    member b\n  }\n}\n"
+      "without": "drums a at 1 for 2 {\r\n}\r\nsynth s at 1 for 1 {\r\n}"
     },
     {
       "name": "numbers as JavaScript writes them",
@@ -265,7 +265,7 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  section \"E\" at 10 for 2\n  group n {\n    member a\n    member b\n    x 1000\n    y 1e-7\n    w 1.5\n    big 1.2345678901234569e+23\n    neg 0\n  }\n  size a 16\n  size b 0.5\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "texts with quotes and unicode; a raw control character drops the line",
@@ -300,7 +300,7 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  line \"x y\" \"Naam \\\"q\\\"\"\n  group \"g é\" {\n    member \"naïve\"\n    member plain\n    note {\"1\":\"one\",\"2\":\"two\",\"z\":1,\"a\":[true,false,null]}\n  }\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "escaped control characters in a title",
@@ -324,7 +324,7 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  group e {\n    title \"Tab\\there \\u0001   end\"\n    member a\n    member b\n  }\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "a duplicate group id keeps its first place",
@@ -355,7 +355,7 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  group a {\n    title \"Again\"\n    member s\n    member t\n  }\n  group b {\n    member p\n    member r\n  }\n}\n"
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
     },
     {
       "name": "trailing blank lines and an empty view block",
@@ -370,56 +370,35 @@
         "order": [],
         "unread": []
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n"
-    }
-  ],
-  "writes": [
+      "without": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20"
+    },
     {
-      "name": "new groups replace the old ones and keep everything else",
-      "text": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  # my note\n  colour red\n  section \"Drop\" at 33 for 32\n  section \"Intro\" at 1 for 8\n  line kick \"Kick stack\"\n  line \"b c\" \"Two words\"\n  order kick \"b c\" snare\n  pin kick\n}\n",
-      "groups": {
-        "group-1": {
-          "id": "group-1",
-          "title": "Group 1",
-          "members": [
-            "kick",
-            "snare"
-          ],
-          "expanded": true,
-          "x": 40,
-          "y": 60
-        }
+      "name": "a comment that ends with a brace opens nothing",
+      "text": "drums a at 1 for 2 {\n}\nview {\n  # look here {\n  pin a\n  group g {\n    # and here {\n    title \"G\"\n    member a\n    member b\n  }\n}\ndrums b at 1 for 2 {\n}\n",
+      "parsed": {
+        "found": true,
+        "groups": {
+          "g": {
+            "id": "g",
+            "members": [
+              "a",
+              "b"
+            ],
+            "title": "G"
+          }
+        },
+        "sizes": {},
+        "pins": [
+          "a"
+        ],
+        "sections": [],
+        "lineNames": {},
+        "order": [],
+        "unread": [
+          "# look here {"
+        ]
       },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  section \"Intro\" at 1 for 8\n  section \"Drop\" at 33 for 32\n  line kick \"Kick stack\"\n  line \"b c\" \"Two words\"\n  order kick \"b c\" snare\n  group group-1 {\n    title \"Group 1\"\n    member kick\n    member snare\n    expanded true\n    x 40\n    y 60\n  }\n  pin kick\n  # my note\n  colour red\n}\n"
-    },
-    {
-      "name": "ungrouping the last group removes nothing else",
-      "text": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  group g1 {\n    title \"Group \\\"1\\\"\"\n    member a\n    member \"b c\"\n    x 5\n    y 6\n    label \"a:0\" \"Beat\"\n  }\n  size a 0.8\n  size \"my block\" 1.25\n  pin \"a b\"\n  pin kick\n}\n",
-      "groups": {},
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  size a 0.8\n  size \"my block\" 1.25\n  pin \"a b\"\n  pin kick\n}\n"
-    },
-    {
-      "name": "removing every group of a view with only groups removes the block",
-      "text": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  group g {\n    member a\n    member b\n  }\n}\n",
-      "groups": {},
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n"
-    },
-    {
-      "name": "a rename and a move of a group of Transcendence",
-      "text": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  section \"Threshold\" at 1 for 24\n  group g00 {\n    title \"Motifs\"\n    member m_theme\n    member m_mirror\n    x 20\n    y 10\n  }\n  line zap \"Zap\"\n}\n",
-      "groups": {
-        "g00": {
-          "id": "g00",
-          "title": "Motifs and seeds",
-          "members": [
-            "m_theme",
-            "m_mirror"
-          ],
-          "x": 2800,
-          "y": 10.25
-        }
-      },
-      "written": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n\nview {\n  section \"Threshold\" at 1 for 24\n  line zap \"Zap\"\n  group g00 {\n    title \"Motifs and seeds\"\n    member m_theme\n    member m_mirror\n    x 2800\n    y 10.25\n  }\n}\n"
+      "without": "drums a at 1 for 2 {\n}\ndrums b at 1 for 2 {\n}"
     }
   ]
 }

@@ -216,14 +216,14 @@ export function markdownBlocks(markdown) {
   const inline = (text) => {
     const parts = [];
     for (const piece of String(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean)) {
-      if (piece.startsWith('`')) parts.push({ text: piece.slice(1, -1), code: true });
-      else if (piece.startsWith('**')) parts.push({ text: piece.slice(2, -2), bold: true });
+      if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) parts.push({ text: piece.slice(1, -1), code: true });
+      else if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) parts.push({ text: piece.slice(2, -2), bold: true });
       else parts.push({ text: piece });
     }
     return parts;
   };
   const blocks = [];
-  const lines = String(markdown).split('\n');
+  const lines = String(markdown).split(/\r\n|\r|\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (line.startsWith('```')) { const code = []; for (i++; i < lines.length && !lines[i].startsWith('```'); i++) code.push(lines[i]); blocks.push({ type: 'code', text: code.join('\n') }); continue; }

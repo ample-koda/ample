@@ -554,8 +554,8 @@ internal sealed class VocoderRenderer : ExtraEffect
             throw new Ample.Core.Abstractions.AmpleException("AMP5398", "A vocoder needs a voice on its modulator input and a sound on its carrier input.");
         }
 
-        (float[] voiceLeft, float[] voiceRight, bool voiceStereo, int rate) = FloatTake.Decode(voiceBytes);
-        (float[] carrierLeft, float[] carrierRight, bool stereo, int carrierRate) = FloatTake.Decode(carrierBytes);
+        (double[] voiceLeft, double[] voiceRight, bool voiceStereo, int rate) = FloatTake.DecodeScaled(voiceBytes);
+        (double[] carrierLeft, double[] carrierRight, bool stereo, int carrierRate) = FloatTake.DecodeScaled(carrierBytes);
         if (carrierRate != rate)
         {
             throw new Ample.Core.Abstractions.AmpleException("AMP5398", "The voice and the carrier of a vocoder must have the same sample rate.");
@@ -565,20 +565,22 @@ internal sealed class VocoderRenderer : ExtraEffect
         double[] mono = new double[voiceLeft.Length];
         for (int i = 0; i < mono.Length; i++)
         {
-            mono[i] = VoiceOf(voiceLeft[i] * 32768.0, voiceRight[i] * 32768.0, voiceStereo);
+            mono[i] = VoiceOf(voiceLeft[i], voiceRight[i], voiceStereo);
         }
 
-        double[][] channels = stereo
-            ? [[.. carrierLeft.Select(v => v * 32768.0)], [.. carrierRight.Select(v => v * 32768.0)]]
-            : [[.. carrierLeft.Select(v => v * 32768.0)]];
+        double[][] channels = stereo ? [carrierLeft, carrierRight] : [carrierLeft];
         double[]? Curve(string name, double min, double max) => CurveReader.PerSample(Text(r, name), r.SamplesPerBar, rate, r.FirstBar, Math.Max(mono.Length, carrierLeft.Length), min, max);
         Vocoder.VocoderCurves curves = new(Curve("low", 40, 2000), Curve("high", 1000, 16000), Curve("width", 50, 300), Curve("sibilance", 0, 100), Curve("shift", -24, 24),
             Curve("mix", 0, 100), Curve("gain", -36, 12));
         bool curved = curves.Retunes || curves.Sibilance is not null || curves.Mix is not null || curves.Gain is not null;
         Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curved ? curves : null, Exact = SampleMath.Of(r).Exact };
         double[][] made = Vocoder.Process(mono, channels, rate, settings, r.Seed, cancellationToken);
-        float[][] limited = [.. made.Select(c => c.Select(v => (float)(Vocoder.LimitedD(v) / 32768.0)).ToArray())];
-        return Out(EncodeFloat(limited[0], stereo ? limited[1] : limited[0], rate, stereo));
+        foreach (double[] channel in made)
+        {
+            for (int i = 0; i < channel.Length; i++) channel[i] = Vocoder.LimitedD(channel[i]);
+        }
+
+        return Out(EncodeScaled(made[0], stereo ? made[1] : made[0], rate, stereo));
     }
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)

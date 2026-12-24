@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, Page } from '@playwright/test';
 import { startServer } from '../../web/tests/server';
-import { annotate, boxOf, built, fit, shot, unmark } from './lib';
+import { srcText } from '../../web/tests/support';
+import { annotate, boxOf, built, fit, shot, sourceAt, unmark } from './lib';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ample = path.resolve(here, '..', '..');
@@ -23,6 +24,8 @@ async function focus(page: Page, id: string) {
   await page.waitForTimeout(700);
 }
 
+// the packs of this computer (ample packs install); the repository holds none
+const packs = process.env.AMPLE_PACKS ?? path.join(ample, 'audio-packs');
 const copyDir = (from: string, to: string) => fs.cpSync(from, to, { recursive: true });
 
 test('the tutorial song', async ({ page }) => {
@@ -31,9 +34,9 @@ test('the tutorial song', async ({ page }) => {
     files: { 'sequences/band.seq': fs.readFileSync(path.join(example, 'sequences', 'band.seq'), 'utf8') },
     prepare: (_cli, folder) => {
       fs.mkdirSync(path.join(folder, 'samples'), { recursive: true });
-      copyDir(path.join(ample, 'audio-packs/free/big-rusty-drums/kit'), path.join(folder, 'samples/kit'));
-      copyDir(path.join(ample, 'audio-packs/free/emilyguitar/emily'), path.join(folder, 'samples/guitar'));
-      copyDir(path.join(ample, 'audio-packs/free/black-and-blue-basses/babyblue'), path.join(folder, 'samples/bass'));
+      copyDir(path.join(packs, 'free/big-rusty-drums/kit'), path.join(folder, 'samples/kit'));
+      copyDir(path.join(packs, 'free/emilyguitar/emily'), path.join(folder, 'samples/guitar'));
+      copyDir(path.join(packs, 'free/black-and-blue-basses/babyblue'), path.join(folder, 'samples/bass'));
     },
   });
   try {
@@ -45,13 +48,11 @@ test('the tutorial song', async ({ page }) => {
     // the code, in three pictures: the band, the choir and its chain, the mix
     await page.getByRole('button', { name: 'Source', exact: true }).first().click();
     await page.waitForTimeout(900);
-    const lines = (await page.locator('#se-ta').inputValue()).split('\n');
+    const lines = (await srcText(page)).split('\n');
     const codeShot = async (needle: string, name: string, height: number) => {
       const at = lines.findIndex((l) => l.includes(needle));
-      await page.locator('#se-ta').evaluate((el, top) => { (el as HTMLTextAreaElement).scrollTop = top; el.dispatchEvent(new Event('scroll')); }, Math.max(0, (at - 1) * 18 + 6));
-      await page.waitForTimeout(300);
-      const b = (await page.locator('#se-ta').boundingBox())!;
-      await shot(page, name, { x: b.x - 60, y: b.y, width: Math.min(1000, b.width + 60), height: Math.min(height, b.height) });
+      const b = await sourceAt(page, at - 1);
+      await shot(page, name, { x: b.x, y: b.y, width: Math.min(1000, b.width), height: Math.min(height, b.height) });
     };
     await codeShot('# ---- the band ----', 'tut-code-band', 380);
     await codeShot('# ---- the choir', 'tut-code-choir', 560);
@@ -97,10 +98,11 @@ test('the tutorial song', async ({ page }) => {
     await annotate(page, [{ selector: '#sq-rack', n: 1 }, { selector: '#sq-patterns', n: 2 }, { selector: '#sq-playlist', n: 3 }]);
     await shot(page, 'tut-sequencer', await boxOf(page, '#sq'));
     await unmark(page);
-    await page.locator('#sq .sqmain').evaluate((m) => { m.scrollTop = m.scrollHeight; });
+    await page.locator('#sq-lanes').evaluate((lanes) => lanes.scrollIntoView({ block: 'end' }));
     await page.waitForTimeout(300);
-    await shot(page, 'tut-lanes', await boxOf(page, '#sq-lanes', 8));
-    await page.locator('#sq-undoback').click();
+    const lanes = await boxOf(page, '#sq-lanes', 8), under = page.viewportSize()!.height;
+    await shot(page, 'tut-lanes', { ...lanes, height: Math.min(lanes.height, under - lanes.y) });
+    await page.locator('#sq-apply').click();
     await page.waitForTimeout(500);
     const confirm = page.locator('#dlg-btns button', { hasText: 'Undo and back' });
     if (await confirm.isVisible().catch(() => false)) await confirm.click();

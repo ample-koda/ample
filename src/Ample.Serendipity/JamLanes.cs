@@ -18,7 +18,7 @@ public sealed record AutomationLane(
     IReadOnlyList<(double Bar, double Value)>? Path = null);
 
 /// <summary>
-/// What the lanes under the AMPLE Jam roll show (web jam-lanes.js): the parts of the clip in the arrangement, the block whose sound plays the notes, and the automation of the
+/// What the lanes under the AMPLE Jam roll show (web/lib/jam-lane-model.mjs): the parts of the clip in the arrangement, the block whose sound plays the notes, and the automation of the
 /// blocks after the clip. Pure, so it is tested without a window.
 /// </summary>
 public static class JamLanes
@@ -82,13 +82,13 @@ public static class JamLanes
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is { Type: "midi-clip" } clip && spec.Templates.TryGetValue("midi-clip", out TemplateSpec? clipType)
             && clipType.ParameterSpecs.TryGetValue("bend", out TemplateParameterSpec? bend))
         {
-            lanes.Add(Lane(clip, bend, true));
+            lanes.Add(Lane(CurveCalls.Seen(clip, doc), bend, true));
         }
 
         foreach (BlockNode after in BlocksAfter(doc, block))
         {
             if (!spec.Templates.TryGetValue(after.Type, out TemplateSpec? type)) continue;
-            foreach (TemplateParameterSpec p in type.ParameterSpecs.Values.Where(p => p.Automatable)) lanes.Add(Lane(after, p, false));
+            foreach (TemplateParameterSpec p in type.ParameterSpecs.Values.Where(p => p.Automatable)) lanes.Add(Lane(CurveCalls.Seen(after, doc), p, false));
         }
 
         return lanes;
@@ -118,8 +118,10 @@ public static class JamLanes
             : double.TryParse(p.Default.TrimEnd('d', 'B', '%', ' ', 'H', 'z', 's', 'm'), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0;
         double min = p.Min ?? (bend ? -100 : Math.Min(0, Math.Min(flat, points?.Min(x => x.Value) ?? 0)));
         double max = p.Max ?? (bend ? 100 : Math.Max(1, Math.Max(flat, points?.Max(x => x.Value) ?? 1)));
-        IReadOnlyList<(double Bar, double Value)>? path = points is null ? null
-            : AutomationModel.Parse(value) is { } shaped ? AutomationModel.DrawnPath(shaped) : [.. points.Select(x => ((double)x.Bar, (double)x.Value))];
+        // the bend of a clip has decimals (a recorded wheel): its curve is drawn also when the reader of whole bars and values does not take it
+        IReadOnlyList<AutoPoint>? shaped = points is null && !bend ? null : AutomationModel.Parse(value, bend ? 2 : 0);
+        IReadOnlyList<(double Bar, double Value)>? path = shaped is not null ? AutomationModel.DrawnPath(shaped)
+            : points is null ? null : [.. points.Select(x => ((double)x.Bar, (double)x.Value))];
         return new AutomationLane(block.Name, p.Name, min, max, value, points, flat, bend, path);
     }
 }

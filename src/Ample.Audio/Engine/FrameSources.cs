@@ -70,7 +70,17 @@ internal sealed class ClickTake : IFloatFrameSource
         int inBar = (int)Math.Ceiling(perBar);
         List<long> at = [];
         List<bool> loud = [];
-        for (int bar = 0; bar < r.BarCount; bar++)
+        for (int bar = 1; r.Span is { } span && bar <= span.Bars; bar++)
+        {
+            // later tempos or meters: a click where the clock has the beat, in every bar as many as its meter has
+            for (int j = 0; j < (int)Math.Ceiling((r.BeatsOf(bar) * perBeat) - 1e-9); j++)
+            {
+                at.Add(span.Clock.FrameOf(bar, j * 1_000_000L / perBeat));
+                loud.Add(accent && j == 0);
+            }
+        }
+
+        for (int bar = 0; bar < (r.Span is null ? r.BarCount : 0); bar++)
         {
             for (int j = 0; j < inBar; j++)
             {
@@ -82,7 +92,13 @@ internal sealed class ClickTake : IFloatFrameSource
         starts = [.. at];
         accents = [.. loud];
         rate = r.SampleRate;
-        burst = Math.Min(Math.Max(1, rate * 25 / 1000), step);
+        burst = r.Span is null ? Math.Min(Math.Max(1, rate * 25 / 1000), step) : Shortest(at, Math.Max(1, rate * 25 / 1000));
+    }
+
+    private static int Shortest(List<long> at, int burst)
+    {
+        for (int i = 1; i < at.Count; i++) burst = (int)Math.Clamp(at[i] - at[i - 1], 1, burst);
+        return burst;
     }
 
     /// <inheritdoc />

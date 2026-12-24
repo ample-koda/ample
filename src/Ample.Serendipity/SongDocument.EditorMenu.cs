@@ -16,6 +16,9 @@ public sealed partial class SongDocument
             case "guitar":
                 yield return ("Patterns view…", string.Empty, () => OpenPatternsView(name));
                 break;
+            case "sequencer":
+                yield return ("Open the sequencer…", string.Empty, () => OpenSequence(name));
+                break;
             case "import-audio":
                 yield return ("Choose the part of the file…", string.Empty, () => ChooseAudioPart(name));
                 break;

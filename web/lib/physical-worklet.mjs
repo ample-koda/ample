@@ -1,8 +1,9 @@
 // The AudioWorklet of the live physical block: it hands blocks of 128 samples to PhysicalLive (physical-stream.mjs) and passes on the messages
 // { type: 'settings' | 'on' | 'off' | 'all-off' } (a time `at` is on the clock of the audio context). @ample:physical
 import { PhysicalLive } from './physical-stream.mjs';
+import { bendable } from './bend-source.mjs';
 
-class PhysicalProcessor extends AudioWorkletProcessor {
+class PhysicalProcessor extends bendable(AudioWorkletProcessor) {
   constructor() {
     super();
     this.core = new PhysicalLive(sampleRate);
@@ -14,7 +15,8 @@ class PhysicalProcessor extends AudioWorkletProcessor {
     };
   }
 
-  process(_inputs, outputs) {
+  process(_inputs, outputs, parameters) {
+    if (this.bent || parameters?.detune?.[0]) return this.bend(outputs, parameters);
     const out = outputs[0];
     this.core.render(out[0], out[1] || out[0], out[0].length, currentTime);
     return true;

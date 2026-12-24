@@ -326,7 +326,20 @@ public sealed class ProjectDoctorTests
     public async Task A_healthy_closed_project_has_only_the_old_heartbeat_note()
     {
         (InMemoryFileSystem fs, FakeClock clock) = await Healthy();
+        await fs.WriteAllTextAsync(Path.Combine(Root, ".ample", ProjectLayout.SourceControlFile), "{}", CancellationToken.None);   // a known file
         Assert.Equal(["AMP5215"], await Codes(fs, clock));
+    }
+
+    [Theory]
+    [InlineData("analysis")]
+    [InlineData("transcriptions")]
+    [InlineData("history-archive")]
+    [InlineData("pulse-state")]
+    public async Task A_folder_that_a_part_of_AMPLE_makes_is_not_called_unknown(string name)
+    {
+        (InMemoryFileSystem fs, FakeClock clock) = await Healthy();
+        await fs.WriteAllTextAsync(Path.Combine(Root, ".ample", name, "x.json"), "x", CancellationToken.None);
+        Assert.DoesNotContain("AMP5212", await Codes(fs, clock));
     }
 
     [Fact]

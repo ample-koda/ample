@@ -1,0 +1,39 @@
+{
+  "about": "What the modulation wheel and the pressure on a key do to a sound that is played live.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Audio/Live/LiveExpression.cs",
+      "js": "web/lib/live-expression.mjs"
+    }
+  ],
+  "tolerance": 1e-12,
+  "cases": [
+    {"fn":"vibratoDepth","name":"0","rule":"50 cents at a full wheel, held to 0 to 127","in":{"value":0},"out":0},
+    {"fn":"vibratoDepth","name":"127","rule":"50 cents at a full wheel, held to 0 to 127","in":{"value":127},"out":0.5},
+    {"fn":"vibratoDepth","name":"200","rule":"50 cents at a full wheel, held to 0 to 127","in":{"value":200},"out":0.5},
+    {"fn":"vibratoDepth","name":"-3","rule":"50 cents at a full wheel, held to 0 to 127","in":{"value":-3},"out":0},
+    {"fn":"vibrato","name":"0.5 at 0","rule":"depth times the sine of the phase","in":{"depth":0.5,"phase":0},"out":0},
+    {"fn":"vibrato","name":"0.5 at 0.25","rule":"depth times the sine of the phase","in":{"depth":0.5,"phase":0.25},"out":0.5},
+    {"fn":"vibrato","name":"0.5 at 0.75","rule":"depth times the sine of the phase","in":{"depth":0.5,"phase":0.75},"out":-0.5},
+    {"fn":"vibrato","name":"0 at 0.25","rule":"depth times the sine of the phase","in":{"depth":0,"phase":0.25},"out":0},
+    {"fn":"pressureGain","name":"0","rule":"1 + pressure / 127","in":{"value":0},"out":1},
+    {"fn":"pressureGain","name":"127","rule":"1 + pressure / 127","in":{"value":127},"out":2},
+    {"fn":"pressureGain","name":"-1","rule":"1 + pressure / 127","in":{"value":-1},"out":1},
+    {"fn":"pressureGain","name":"300","rule":"1 + pressure / 127","in":{"value":300},"out":2},
+    {"fn":"pressureBend","name":"0","rule":"two semitones at full pressure","in":{"value":0},"out":0},
+    {"fn":"pressureBend","name":"127","rule":"two semitones at full pressure","in":{"value":127},"out":2},
+    {"fn":"pressureBrightness","name":"0","rule":"64 less half the pressure, rounded down","in":{"value":0},"out":64},
+    {"fn":"pressureBrightness","name":"1","rule":"64 less half the pressure, rounded down","in":{"value":1},"out":64},
+    {"fn":"pressureBrightness","name":"2","rule":"64 less half the pressure, rounded down","in":{"value":2},"out":63},
+    {"fn":"pressureBrightness","name":"127","rule":"64 less half the pressure, rounded down","in":{"value":127},"out":1},
+    {"fn":"pressureLowPass","name":"0","rule":"the square of the brightness / 64","in":{"value":0},"out":1},
+    {"fn":"pressureLowPass","name":"64","rule":"the square of the brightness / 64","in":{"value":64},"out":0.25},
+    {"fn":"pressureLowPass","name":"127","rule":"the square of the brightness / 64","in":{"value":127},"out":0.000244140625},
+    {"fn":"ratio","name":"0","rule":"two to the power of an octave","in":{"semitones":0},"out":1},
+    {"fn":"ratio","name":"12","rule":"two to the power of an octave","in":{"semitones":12},"out":2},
+    {"fn":"ratio","name":"-12","rule":"two to the power of an octave","in":{"semitones":-12},"out":0.5},
+    {"fn":"bend","name":"2","rule":"held to 96 semitones either way","in":{"semitones":2},"out":2},
+    {"fn":"bend","name":"100","rule":"held to 96 semitones either way","in":{"semitones":100},"out":96},
+    {"fn":"bend","name":"-100","rule":"held to 96 semitones either way","in":{"semitones":-100},"out":-96}
+  ]
+}

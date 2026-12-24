@@ -1,5 +1,5 @@
 // The sections of a sampler 2.0 block: the JavaScript twin of SynthPatchReader.ReadSampler (src/Ample.Audio/Voice/SamplerPatchReader.cs). @ample:voice-sampler-patch
-import { forKind, specOf, one, percent, indexOf, adsr, points, lfo, AmpleError } from './voice-synth-patch.mjs';
+import { forKind, specOf, one, percent, indexOf, adsr, points, lfo, AmpleError, readVoiceRules } from './voice-synth-patch.mjs';
 import { echoTime, roundHalfEven } from './effect-sections.mjs';
 import { takes } from './voice-filters.mjs';
 import { modMatrixProblems } from './voice-modmatrix.mjs';
@@ -192,7 +192,7 @@ export function chokeSectionGroups(sections) {
 }
 
 export function readSampler(block, sections, specs, bpm = 120, beatsPerBar = 4, maths = undefined) {
-  for (const once of ['play', 'amp', 'choke', 'loop', 'tracking', 'velocity', 'slices', 'release-sample', 'sfz', 'shaper']) {
+  for (const once of ['play', 'amp', 'choke', 'loop', 'sustain-loop', 'voice', 'tracking', 'velocity', 'slices', 'release-sample', 'sfz', 'shaper']) {
     if (sections.filter((s) => s.kind === once).length > 1) throw new AmpleError(`${block}: there is more than one ${once} section`);
   }
   const play = forKind(block, specs, 'play', one(sections, 'play')), start = play.num('start'), end = play.num('end');
@@ -208,6 +208,13 @@ export function readSampler(block, sections, specs, bpm = 120, beatsPerBar = 4, 
     if (loopEnd > 0 && loopEnd <= loopStart) throw loop.fail('end must come after start (0 ms: the end of the played part)');
     looped = { mode: loop.choice('mode'), startMs: loopStart, endMs: loopEnd, crossfadeMs: loop.num('crossfade'), release: loop.choice('release') };
   }
+  const held = forKind(block, specs, 'sustain-loop', one(sections, 'sustain-loop')), voiced = forKind(block, specs, 'voice', one(sections, 'voice'));
+  let sustainLoop = null;
+  if (held.choice('mode') !== 'off') {
+    const heldStart = held.num('start'), heldEnd = held.num('end');
+    if (heldEnd > 0 && heldEnd <= heldStart) throw held.fail('end must come after start (0 ms: the end of the played part)');
+    sustainLoop = { pingPong: held.choice('mode') === 'ping-pong', startMs: heldStart, endMs: heldEnd };
+  }
   const releaseSection = forKind(block, specs, 'release-sample', one(sections, 'release-sample')), releaseFile = releaseSection.text('file');
   const sfz = forKind(block, specs, 'sfz', one(sections, 'sfz')).text('file');
   return {
@@ -217,6 +224,7 @@ export function readSampler(block, sections, specs, bpm = 120, beatsPerBar = 4, 
     release: releaseFile.length ? { file: releaseFile, gainDb: releaseSection.num('gain'), velocity: percent(releaseSection, 'velocity') } : null,
     zones: readZones(block, sections, specs), sfz: sfz.length ? sfz : null, pan: percent(a, 'pan'),
     chokeGroup: group(choke, 'group'), chokeCuts: group(choke, 'cuts'),
+    sustainLoop, rules: readVoiceRules(block, voiced, 'poly'), tuningFile: voiced.text('tuning'), tuningRoot: Math.trunc(voiced.num('tuning-root')),
   };
 }
 

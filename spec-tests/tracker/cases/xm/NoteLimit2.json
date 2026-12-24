@@ -1,0 +1,28 @@
+{
+ "name": "NoteLimit2",
+ "says": "the transpose of the new sample counts, not that of the old one",
+ "id": [],
+ "text": [
+  "tracker 1", "format xm", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 file \"s/short.wav\" rate 8363 volume 64",
+  "sample 4 file \"s/loop.wav\" rate 8363 volume 64 loop 0..64 ping-pong",
+  "sample 5 file \"s/long.wav\" rate 8363 volume 64 pan 32", "sample 6 file \"s/long.wav\" rate 8363 volume 64 transpose 48",
+  "sample 7 file \"s/long.wav\" rate 8363 volume 32 transpose 48", "sample 8 file \"s/long.wav\" rate 8363 volume 64 finetune 7",
+  "sample 9 file \"s/long.wav\" rate 8363 volume 64 finetune -1",
+  "sample 10 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 0 depth 15 sweep 4 wave square",
+  "sample 11 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 0 depth 15 sweep 3 wave square",
+  "sample 12 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 0 depth 15 sweep 2 wave square",
+  "sample 13 file \"s/long.wav\" rate 8363 volume 64 transpose -12", "instrument 1 \"\" {", "  map C-0..B-9 = 1", "}",
+  "instrument 2 \"\" {", "  map C-0..B-9 = 2", "}", "instrument 3 \"\" {", "  map C-0..B-9 = 3", "}", "instrument 4 \"\" {",
+  "  map C-0..B-9 = 4", "}", "instrument 5 \"\" {", "  map C-0..B-9 = 5", "}", "instrument 6 \"\" {", "  map C-0..B-9 = 6", "}",
+  "instrument 7 \"\" {", "  map C-0..B-9 = 7", "}", "instrument 8 \"\" {", "  map C-0..B-9 = 8", "}", "instrument 9 \"\" {",
+  "  map C-0..B-9 = 9", "}", "instrument 10 \"\" {", "  map C-0..B-9 = 10", "}", "instrument 11 \"\" {", "  map C-0..B-9 = 11",
+  "}", "instrument 12 \"\" {", "  map C-0..B-9 = 12", "}", "instrument 13 \"\" {", "  map C-0..B-9 = 13", "}",
+  "pattern 0 rows 2 {", "  0 1 C-5 06", "  1 1 C-8 01", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 6,
+ "expect": [
+  {"channel": 1, "field": "hertz", "from": 0, "values": [133808.0, 133808.0, 133808.0, 66904.0, 66904.0, 66904.0]},
+  {"channel": 1, "field": "new", "from": 0, "values": [1, 0, 0, 1, 0, 0]}
+ ]
+}

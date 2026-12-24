@@ -32,7 +32,7 @@ public sealed class SigningKeys
         PassphraseVault.CheckStrength(passphrase);
         using ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         byte[] publicKey = ecdsa.ExportSubjectPublicKeyInfo();
-        string keyId = Convert.ToHexStringLower(SHA256.HashData(publicKey))[..16];
+        string keyId = KeyIdOf(publicKey);
         byte[] salt = Crypto.Random(16);
         byte[] kek = Crypto.Derive(passphrase, salt, iterations);
         Directory.CreateDirectory(folder);
@@ -40,6 +40,22 @@ public sealed class SigningKeys
         Write(file);
         File.WriteAllText(Path.Combine(folder, "active.txt"), keyId + "\n");
         return Info(file);
+    }
+
+    /// <summary>
+    /// The key id of a public key: the first 16 hex digits of the SHA-256 of its SubjectPublicKeyInfo. A key number that is written next to a signature must always
+    /// be checked against this, because anyone can write any number next to a key of their own.
+    /// </summary>
+    /// <param name="publicKey">The public key (SubjectPublicKeyInfo).</param>
+    public static string KeyIdOf(ReadOnlySpan<byte> publicKey) => Convert.ToHexStringLower(SHA256.HashData(publicKey))[..16];
+
+    /// <summary>The key id of a public key given as base64 (as it is written in signature files).</summary>
+    /// <param name="publicKey">The public key (SubjectPublicKeyInfo, base64).</param>
+    /// <exception cref="FormatException">When the text is not base64.</exception>
+    public static string KeyIdOf(string publicKey)
+    {
+        ArgumentNullException.ThrowIfNull(publicKey);
+        return KeyIdOf(Convert.FromBase64String(publicKey));
     }
 
     /// <summary>The key that signs now, or null when there is none.</summary>
@@ -215,7 +231,8 @@ public static class Signatures
         string log = LogOf(projectRoot);
         if (!File.Exists(log))
         {
-            return new SignatureReport(0, 0, []);
+            // Without a key to trust nothing is wrong; with one, "no signature at all" is not proof of anything and must not pass.
+            return new SignatureReport(0, 0, trustedKeyId is null ? [] : [NoGoodSignature(trustedKeyId)]);
         }
 
         IReadOnlyDictionary<long, string> hashes = await journal.LineHashesAsync(cancellationToken).ConfigureAwait(false);
@@ -229,16 +246,26 @@ public static class Signatures
                 using JsonDocument doc = JsonDocument.Parse(text);
                 JsonElement r = doc.RootElement;
                 string keyId = r.GetProperty("keyId").GetString()!;
+                string publicKey = r.GetProperty("publicKey").GetString()!;
                 long seq = r.GetProperty("seq").GetInt64();
                 string head = r.GetProperty("head").GetString()!;
                 DateTimeOffset at = DateTimeOffset.Parse(r.GetProperty("at").GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-                if (trustedKeyId is not null && keyId != trustedKeyId)
+
+                // The number written in the log is only a claim: the signer is the key that is written next to it, and its number is worked out from that key.
+                string actualKeyId = SigningKeys.KeyIdOf(publicKey);
+                if (actualKeyId != keyId)
                 {
-                    problems.Add($"Signature {number} was made by key {keyId}, not by the key you trust ({trustedKeyId}).");
+                    problems.Add($"Signature {number} says it was made by key {keyId}, but the key that is written with it is key {actualKeyId}: the signature log was changed.");
                     continue;
                 }
 
-                if (!SigningKeys.Verify(r.GetProperty("publicKey").GetString()!, Message(projectId, seq, head, at), r.GetProperty("signature").GetString()!))
+                if (trustedKeyId is not null && actualKeyId != trustedKeyId)
+                {
+                    problems.Add($"Signature {number} was made by key {actualKeyId}, not by the key you trust ({trustedKeyId}).");
+                    continue;
+                }
+
+                if (!SigningKeys.Verify(publicKey, Message(projectId, seq, head, at), r.GetProperty("signature").GetString()!))
                 {
                     problems.Add($"Signature {number} (record {seq}) is not a valid signature of key {keyId}: the signature log was changed.");
                 }
@@ -268,8 +295,21 @@ public static class Signatures
             }
         }
 
+        // Asked to trust one key: that key must have signed something that holds. A project without such a signature is not "verified".
+        if (trustedKeyId is not null && good == 0)
+        {
+            problems.Add(NoGoodSignature(trustedKeyId, unverifiable));
+        }
+
         return new SignatureReport(good, unverifiable, problems);
     }
+
+    private static string NoGoodSignature(string trustedKeyId, int unverifiable = 0) =>
+        $"There is no valid signature of the key you trust ({trustedKeyId})"
+        + (unverifiable > 0
+            ? $"; {unverifiable.ToString(CultureInfo.InvariantCulture)} signature(s) can no longer be checked because their records were thinned away"
+            : string.Empty)
+        + ".";
 
     /// <summary>Signs a file (an export, a backup manifest) and writes the signature next to it as <c>file.sig</c>.</summary>
     public static string SignFile(string file, SigningKeys keys, string passphrase, DateTimeOffset now)
@@ -337,7 +377,17 @@ public static class Signatures
             using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(sig));
             JsonElement r = doc.RootElement;
             string hash = FileHash(file);
-            string keyId = r.GetProperty("keyId").GetString()!;
+            string claimed = r.GetProperty("keyId").GetString()!;
+            string publicKey = r.GetProperty("publicKey").GetString()!;
+
+            // The key number in the .sig file is only a claim. Work the number out from the key that is written with it, and refuse a file where the two differ:
+            // otherwise anyone can sign with a key of their own and write the number of the key you trust next to it.
+            string keyId = SigningKeys.KeyIdOf(publicKey);
+            if (keyId != claimed)
+            {
+                throw new AmpleException("AMP5312", $"The signature file says key {claimed}, but the key that is written in it is key {keyId}: the signature file was changed.");
+            }
+
             if (trustedKeyId is not null && keyId != trustedKeyId)
             {
                 throw new AmpleException("AMP5312", $"The file was signed by key {keyId}, not by the key you trust ({trustedKeyId}).");
@@ -348,11 +398,11 @@ public static class Signatures
                 throw new AmpleException("AMP5312", "The file has changed since it was signed.");
             }
 
-            return SigningKeys.Verify(r.GetProperty("publicKey").GetString()!, Encoding.UTF8.GetBytes($"ample-file-sig1|{hash}"), r.GetProperty("signature").GetString()!)
+            return SigningKeys.Verify(publicKey, Encoding.UTF8.GetBytes($"ample-file-sig1|{hash}"), r.GetProperty("signature").GetString()!)
                 ? keyId
                 : throw new AmpleException("AMP5312", "The signature is not valid.");
         }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             throw new AmpleException("AMP5312", "The signature file is damaged.");
         }

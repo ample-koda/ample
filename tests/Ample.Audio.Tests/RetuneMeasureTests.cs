@@ -29,6 +29,7 @@ public sealed class RetuneMeasureTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_step_where_new_values_come_and_the_bytes_of_a_fresh_twin()
     {
         int cut = (2 * Rate) + 123, frames = cut + (Rate / 2);

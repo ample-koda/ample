@@ -21,6 +21,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
+        r = r with { Stop = cancellationToken };
         // sampler 2.0 with a pan: one pass for each side of the output, the pan gains in the voice
         if (r.Probe is null && r.SampleChannel == 0 && r.PanSide == 0 && Panned(r)) return PannedAsync(r, cancellationToken);
         // a stereo file is played once per channel and the two renders are joined (A02)
@@ -28,11 +29,11 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         if (InstrumentOut.Floats("sampler", r))
         {
             // ample 3: the hits added without a clip, a float take
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, HitsOf(r), null, 0, r.SampleRate))]);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, HitsOf(r), null, 0, r.SampleRate, r.Stop))]);
         }
 
         short[] buffer = new short[r.BarCount * r.SamplesPerBar];
-        ToneHit.AddInto(buffer, HitsOf(r));
+        ToneHit.AddInto(buffer, HitsOf(r), r.Stop);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buffer, r.SampleRate, cancellationToken))]);
     }
 
@@ -40,7 +41,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
     internal static bool Panned(RenderRequest r)
     {
         if (r.Block.Sections.Count == 0) return false;
-        SamplerPatch two = SynthPatchReader.ReadSampler(r.Block.Name, r.Block.Sections, r.Template.Sections, SampleMath.Of(r), 120, (int)r.BeatsPerBar);
+        SamplerPatch two = SynthPatchReader.ReadSampler(r.Block.Name, r.Block.Sections, r.Template.Sections, SampleMath.Of(r), 120, (int)r.BaseBeats);
         if (two.Pan != 0 || (two.Zones?.Any(z => z.Pan != 0) ?? false) || (two.Voice?.Mods.Any(m => m.Destination == "amp.pan") ?? false)) return true;
         if (two.Sfz is not { } sfz) return false;
         string root = r.ProjectRoot ?? string.Empty;
@@ -86,7 +87,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         bool restrike = TieJoin.Restrikes(r);
         // sampler 2.0: the block has sections; without them nothing below differs from 1.x
         SamplerPatch? two = r.Block.Sections.Count > 0 ? SynthPatchReader.ReadSampler(
-            r.Block.Name, r.Block.Sections, r.Template.Sections, SampleMath.Of(r), r.SampleRate * 60.0 * r.BeatsPerBar / r.SamplesPerBar, (int)r.BeatsPerBar) : null;
+            r.Block.Name, r.Block.Sections, r.Template.Sections, SampleMath.Of(r), r.BaseTempo, (int)r.BaseBeats) : null;
         // only the 2.0 reads controllers (a source of its matrix, a move of an envelope)
         CcLanes? cc = two is not null && r.Inputs.TryGetValue("notes", out byte[]? controlBytes)
             ? CcLanes.Read(controlBytes, r.FirstBar, r.SamplesPerBar, r.SampleRate, (int)Math.Min(total, int.MaxValue))
@@ -99,17 +100,22 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
             ? Math.Max(1, Fine.Samples(Math.Clamp((int)Math.Round(c[0] * 100), 100, 200000), r.SampleRate))
             : fade;
         int gain = FixedAudio.GainFromCentiDb(Math.Clamp(Decibels.Hundredths(Text("gain"), 0), -3600, FixedAudio.WideMaxDb * 100));
+        // what a new note does to the notes before it (voice { new-note duplicate }): known when every note is, so the hits are made after the last one
+        VoiceRules? rules = two?.Rules;
+        List<Struck> played = [];
+        VoiceTuning? tuning = two is null ? null : VoiceTuning.Load(r.ProjectRoot, r.Block.Name, two.TuningFile, two.TuningRoot);
         // the notes that were struck, to join the pieces of a tied note: Note is the first piece, Made makes the hit again with the expression of that piece
-        List<(int Index, long Start, short[] Pitched, long NoteGain, int Pitch, long End, int Velocity, int Note, Func<long, short[], long, long, int, int, ToneHit> Made)> struck = [];
+        List<(int Index, long Start, short[] Pitched, long NoteGain, int Pitch, long End, int Velocity, int Note, HitMaker Made)> struck = [];
         List<int> groups = [];   // the choke group of each hit
         HashSet<int> releasedNotes = [];
-        List<(int Index, long Start, short[] Pitched, long NoteGain, int Pitch, long End, int Velocity, int Note, Func<long, short[], long, long, int, int, ToneHit> Made)> allStruck = [];
+        List<(int Index, long Start, short[] Pitched, long NoteGain, int Pitch, long End, int Velocity, int Note, HitMaker Made)> allStruck = [];
         JsonObject notes = r.Inputs.TryGetValue("notes", out byte[]? bytes) && JsonNode.Parse(bytes) is JsonObject parsed ? parsed : [];
         // the span of each note, to tell a first note (nothing else sounds as it starts) from a legato one (another note still sounds)
         List<(long Start, long End)> spans = [.. (notes["notes"] as JsonArray ?? []).OfType<JsonObject>().Select(n => SpanOf(r, n))];
         int[] heads = restrike ? [.. Enumerable.Range(0, spans.Count)] : TieHeads([.. (notes["notes"] as JsonArray ?? []).OfType<JsonObject>()], spans);
+        List<(int Index, long Start, short[] Pitched, long NoteGain, int Pitch, long End, int Velocity, int Note, HitMaker Made)> zoneStruck = [];
         long shapedFrames = 0;   // the frames of the shaped and looped notes, reserved before each one is made (SamplerVoice.MaxShapedFrames)
-        foreach (Zone zone in zones)
+        foreach ((Zone zone, int zoneIndex) in zones.Select((z, i) => (z, i)))
         {
             if (zone.IsRelease) continue;
             bool hold = blockHold && !zone.OneShot;
@@ -118,7 +124,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
             int root = zone.Root;
             short[][]? slices = two?.Slices is { } cut ? Slice(sample, cut, r.SampleRate, zone.Onsets) : null;
             if (two?.Slices is { } sliced) root = sliced.FirstKey;   // a slice is played by its key: the distance from the first key picks it
-            Dictionary<(int Cents, int Skip, int Slice), short[]> shifted = [];
+            Dictionary<(double Cents, int Skip, int Slice), short[]> shifted = [];
             struck.Clear();
             foreach ((JsonObject note, int noteIndex) in (notes["notes"] as JsonArray ?? []).OfType<JsonObject>().Select((n, i) => (n, i)))
             {
@@ -138,7 +144,8 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
                         (int index, long firstStart, short[] firstPitched, long firstGain, int pitch, _, int firstVelocity, int first, var firstMade) = struck[head];
                         long end = spans[noteIndex].End;
                         struck[head] = (index, firstStart, firstPitched, firstGain, pitch, end, firstVelocity, first, firstMade);
-                        if (blockHold && !zone.OneShot) hits[index] = firstMade(firstStart, firstPitched, firstGain, end - firstStart, pitch, firstVelocity);
+                        if (blockHold && !zone.OneShot && rules is null)
+                            hits[index] = firstMade(firstStart, firstPitched, firstGain, end - firstStart, pitch, firstVelocity, long.MaxValue);
                     }
 
                     continue;
@@ -161,7 +168,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
                 decimal beat = note["beat"] is JsonValue b && b.TryGetValue(out decimal bd) ? bd : 0m;
                 decimal beats = note["beats"] is JsonValue l && l.TryGetValue(out decimal ld) ? ld : 1m;
                 long start = ((long)(bar - r.FirstBar) * r.SamplesPerBar) + (long)(beat * r.SamplesPerBar / r.BeatsPerBarDecimal);
-                int cents = two is null ? semitones * 100 : slices is null ? Cents(two, semitones, velocity, zone.Tune) : SliceCents(two);
+                double cents = two is null ? semitones * 100 : slices is null ? Cents(two, semitones, velocity, zone.Tune, tuning, root) : SliceCents(two);
                 int skip = two is null ? 0 : Skip(two, velocity, r.SampleRate, whole.Length);
                 if (!shifted.TryGetValue((cents, skip, slices is null ? 0 : semitones), out short[]? pitched))
                 {
@@ -178,6 +185,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
 
                 // an SFZ region with its own sound: its amplifier envelope, filter, LFOs and velocity response replace the ones of the block
                 SamplerVoiceSpec? voiceSpec = SamplerVoice.Of(zone.Voice?.Voice, two?.Voice);
+                if (r.Span is not null && voiceSpec is not null) voiceSpec = voiceSpec with { Lfos = RenderClock.OnClock(voiceSpec.Lfos, r.Span) };
                 EnvelopeSpec? zoneAmp = zone.Voice?.Amp ?? two?.Amp;
                 long noteGain = zone.Voice?.VelGain is { } velGain ? ((long)velGain[velocity] * gain >> 15) * zone.Gain >> 15 : ((long)velocity * gain / 127 * zone.Gain) >> 15;
                 // the expression marks of the note: x, y, pressure and timbre are sources of the matrix, the gain (tenths of a dB) scales the note
@@ -206,7 +214,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
                     SamplerVoice.Shape(
                         Reserved(heard, SamplerVoice.WorstLength(heard.Length, SamplerVoice.Bends(SpecAt(at), noteCurves))),
                         SpecAt(at) ?? SamplerVoiceSpec.Empty, r.SampleRate, notePitch, noteVelocity, held ? Math.Max(1, noteLength) : long.MaxValue, at,
-                        r.SampleRate * 60.0 * r.BeatsPerBar / r.SamplesPerBar, (int)r.BeatsPerBar, r.PanSide, r.Probe?.Seen ?? false, Math.Clamp(two.Pan + zone.Pan, -1, 1),
+                        r.SampleRate * 60.0 * r.BeatsPerBar / r.SamplesPerBar, (int)r.BaseBeats, r.PanSide, r.Probe?.Seen ?? false, Math.Clamp(two.Pan + zone.Pan, -1, 1),
                         noteX / 100.0, noteY / 100.0, notePressure / 100.0, (noteTimbre - 50) / 50.0, noteCurves, cc);
                 short[] Reserved(short[] part, long frames)
                 {
@@ -214,32 +222,71 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
                     return part;
                 }
 
-                ToneHit Made(long at, short[] from, long level, long noteLength, int notePitch, int noteVelocity) => two is null
-                    ? new SamplerHit(at, from, hold ? (int)Math.Min(from.Length, Math.Max(1, noteLength)) : from.Length, level, hold, FadeAt(at), notePitch)
-                    : (zone.Loop ?? two.Loop) is { } loop
-                        ? new EnvelopeSamplerHit(
-                            at,
-                            Shaped(
-                                at, Looped(
-                                    Reserved(Skipped(slices is null ? sample : slices[notePitch - root], two, r, noteVelocity), (long)Math.Ceiling(noteLength * BendOf(at))), loop, AmpAt(at)!, r, two,
-                                    slices is null ? Cents(two, notePitch - root, noteVelocity, zone.Tune) : SliceCents(two),
-                                    (long)Math.Ceiling(noteLength * BendOf(at)), (long)Math.Ceiling((total - at) * BendOf(at))),
-                                noteLength, notePitch, noteVelocity, true),
-                            level, AmpAt(at)!, Math.Max(1, noteLength), r.SampleRate, noteVelocity, notePitch)
-                        : new EnvelopeSamplerHit(
-                            at, Shaped(at, from, noteLength, notePitch, noteVelocity, hold), level, AmpAt(at)!, hold ? Math.Max(1, noteLength) : long.MaxValue, r.SampleRate,
+                // off: the frame after the start a new note lets this one go at (long.MaxValue for none), also a one-shot
+                ToneHit Made(long at, short[] from, long level, long writtenLength, int notePitch, int noteVelocity, long off)
+                {
+                    long noteLength = Math.Min(writtenLength, off);
+                    bool held = hold || off != long.MaxValue;
+                    if (two is null)
+                        return new SamplerHit(at, from, hold ? (int)Math.Min(from.Length, Math.Max(1, noteLength)) : from.Length, level, hold, FadeAt(at), notePitch);
+                    SampleLoopSpec? loop = zone.Loop ?? two.Loop;
+                    if (loop is null && two.SustainLoop is null)
+                    {
+                        return new EnvelopeSamplerHit(
+                            at, Shaped(at, from, noteLength, notePitch, noteVelocity, held), level, AmpAt(at)!, held ? Math.Max(1, noteLength) : long.MaxValue, r.SampleRate,
                             noteVelocity, notePitch);
+                    }
+
+                    double loopCents = slices is null ? Cents(two, notePitch - root, noteVelocity, zone.Tune, tuning, root) : SliceCents(two);
+                    long longest = (long)Math.Ceiling(noteLength * BendOf(at)), room = (long)Math.Ceiling((total - at) * BendOf(at));
+                    short[] part = Reserved(Skipped(slices is null ? sample : slices[notePitch - root], two, r, noteVelocity), longest);
+                    short[] looped = Looped(part, loop, AmpAt(at)!, r, two, loopCents, longest, room);
+                    return new EnvelopeSamplerHit(
+                        at, Shaped(at, looped, noteLength, notePitch, noteVelocity, true), level, AmpAt(at)!, Math.Max(1, noteLength), r.SampleRate, noteVelocity, notePitch);
+                }
 
                 if (start < total)
                 {
                     struck.Add((hits.Count, start, pitched, noteGain, root + semitones, start + noteSamples, velocity, noteIndex, Made));
-                    hits.Add(Made(start, pitched, noteGain, noteSamples, root + semitones, velocity));
+                    if (rules is null)
+                    {
+                        hits.Add(Made(start, pitched, noteGain, noteSamples, root + semitones, velocity, long.MaxValue));
+                    }
+                    else
+                    {
+                        hits.Add(new SamplerHit(start, [], 0, 0, false, 1, root + semitones));   // its place in the order; the hit comes after the last note
+                        played.Add(new Struck(hits.Count - 1, noteIndex, zoneIndex, note["channel"]?.GetValue<int>() ?? 0, rawKey, hold));
+                    }
+
                     groups.Add(zone.Group);
                 }
             }
 
             // a release sounds once for a note, however many attack zones (layers) answered it
             allStruck.AddRange(struck.Where(s => releasedNotes.Add(s.Note)));
+            zoneStruck.AddRange(struck);
+        }
+
+        if (rules is not null)
+        {
+            VoiceMeetings meetings = new(rules, played.Select(n => (n.Channel, n.Key, n.Zone, spans[n.Note].Start)));
+            int cutFade = Math.Max(1, (int)Math.Round(VoiceEngine.DeclickMs * r.SampleRate / 1000.0)), fadeOut = (int)Math.Round(rules.FadeOutMs * r.SampleRate / 1000.0);
+            Dictionary<int, long> ends = [];   // where the key of a hit is let go; -1 for a hit that a new note silences before that
+            for (int i = 0; i < played.Count; i++)
+            {
+                Struck n = played[i];
+                (int index, long start, short[] pitched, long noteGain, int pitch, long end, int velocity, _, HitMaker made) = zoneStruck[i];
+                long length = n.Hold ? end - start : spans[n.Note].End - spans[n.Note].Start;
+                (long off, long cut, long fadeFrom) = meetings.Of(n.Channel, n.Key, n.Zone, start);
+                ToneHit hit = made(start, pitched, noteGain, length, pitch, velocity, off == long.MaxValue ? off : off - start);
+                if (fadeFrom != long.MaxValue && fadeFrom - start < hit.Total) hit = new ChokedHit(hit, (int)(fadeFrom - start), fadeOut);
+                if (cut != long.MaxValue && cut - start < hit.Total) hit = new ChokedHit(hit, (int)(cut - start), cutFade);
+                hits[index] = hit;
+                long letGo = Math.Min(end, off);
+                ends[index] = Math.Min(cut, fadeFrom) < letGo ? -1 : letGo;
+            }
+
+            allStruck = [.. allStruck.Where(s => ends[s.Index] >= 0).Select(s => s with { End = ends[s.Index] })];
         }
 
         if (two is not null && groups.Any(g => g > 0)) GroupChoke(hits, groups, zones, two.ChokeFadeMs, r.SampleRate);
@@ -249,7 +296,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
             foreach ((int _, long _, short[] _, long noteGain, int pitch, long end, int velocity, _, _) in allStruck)
             {
                 if (end >= total || pitch < zone.KeyLo || pitch > zone.KeyHi || velocity < zone.VelLo || velocity > zone.VelHi) continue;
-                int cents = Math.Clamp(((pitch - zone.Root) * 100) + zone.Tune, -2400, 2400);
+                double cents = Math.Clamp(((pitch - zone.Root) * 100) + zone.Tune + TunedBy(tuning, pitch), -2400, 2400);
                 short[] tail = Moved(zone.Sample, cents, two, r.SampleRate);
                 long level = ((long)velocity * gain / 127 * zone.Gain) >> 15;
                 hits.Add(new SamplerHit(end, tail, tail.Length, level, false, fade, pitch));
@@ -273,22 +320,37 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         return hits;
     }
 
+    // makes the hit of a note: its start, the moved sample, its level, its length, its key, its velocity and the frame after the start a new note lets it go at
+    private delegate ToneHit HitMaker(long at, short[] from, long level, long noteLength, int pitch, int velocity, long off);
+
+    // a note a zone struck, for the rules of a new note: its hit, its place in the notes, the zone, the channel, the key and whether the zone holds it
+    private sealed record Struck(int Hit, int Note, int Zone, int Channel, int Key, bool Hold);
+
     // a note of a looping sampler: the loop is made long enough for the note and its release at the recorded pitch, then moved to the pitch of the note
     // the pitch of a note in cents: the distance from the root moved by the key tracking, the velocity route, the zone's tune and the block's tune
-    private static int Cents(SamplerPatch two, int semitones, int velocity, int tune = 0)
+    // (with a tuning also the step of the scale, moved by the key tracking as the key is: whole cents without one)
+    private static double Cents(SamplerPatch two, int semitones, int velocity, int tune, VoiceTuning? tuning, int root)
     {
         long tracked = (long)Math.Round(Math.Clamp(semitones, -36, 36) * 100 * two.Tracking);
         long route = (long)Math.Round(two.VelocityPitchCents * (velocity - 1) / 126.0);
-        return (int)Math.Clamp(tracked + route + tune + two.TuneCents, -2400, 2400);
+        double scale = TunedBy(tuning, root + Math.Clamp(semitones, -36, 36)) * two.Tracking;
+        return Math.Clamp(tracked + route + tune + two.TuneCents + scale, -2400, 2400);
     }
+
+    // how far a tuning moves a key from the file as recorded: the file was recorded at its root in equal temperament, the key plays the step of the scale
+    private static double TunedBy(VoiceTuning? tuning, int key) => tuning is null ? 0 : tuning.Cents(key);
 
     // the pitch of a slice in cents: its recorded pitch moved by the block's tune only
     private static int SliceCents(SamplerPatch two) => Math.Clamp(two.TuneCents, -2400, 2400);
 
     // a note moved to its pitch: read faster or slower (the formants move with it), or with formant keep a psola shift that keeps the formants and the length
-    private static short[] Moved(short[] source, int cents, SamplerPatch? two, int rate) => cents == 0 ? source : two is { KeepFormants: true }
-        ? [.. TimeStretch.PitchShift([.. source.Select(v => (int)v)], cents, rate, TimeStretch.MethodVoice).Select(v => FixedAudio.Clip(v))]
+    private static short[] Moved(short[] source, double cents, SamplerPatch? two, int rate) => cents == 0 ? source : two is { KeepFormants: true }
+        ? [.. KeptFormants([.. source.Select(v => (int)v)], cents, rate).Select(v => FixedAudio.Clip(v))]
         : SampleSet.ShiftCents(source, cents);
+
+    private static int[] KeptFormants(int[] source, double cents, int rate) => cents == Math.Truncate(cents)
+        ? TimeStretch.PitchShift(source, (int)cents, rate, TimeStretch.MethodVoice)
+        : TimeStretch.Psola(source, SampleSet.RatioQ16OfCents(cents), rate);
 
     // the samples a note skips at the start of the part: the velocity route (a soft note starts later), never the whole part
     private static int Skip(SamplerPatch two, int velocity, int rate, int length) =>
@@ -298,15 +360,15 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         Skip(two, velocity, r.SampleRate, part.Length) is > 0 and int skip ? part[skip..] : part;
 
     // (with formant keep the move keeps the length, so the loop is made as long as the note)
-    private static short[] Looped(short[] part, SampleLoopSpec loop, EnvelopeSpec amp, RenderRequest r, SamplerPatch two, int cents, long noteLength, long room)
+    private static short[] Looped(short[] part, SampleLoopSpec? loop, EnvelopeSpec amp, RenderRequest r, SamplerPatch two, double cents, long noteLength, long room)
     {
         long tail = (long)Math.Ceiling(amp.Release * 4 * r.SampleRate / 1000.0);
         long wanted = Math.Max(1, Math.Min(Math.Max(1, room), noteLength + tail));
-        int clamped = Math.Clamp(cents, -2400, 2400);
+        double clamped = Math.Clamp(cents, -2400, 2400);
         long ratio = two.KeepFormants ? 65536 : SampleSet.RatioQ16OfCents(clamped);
         long source = (((wanted + 1) * ratio) >> 16) + 2;
         long gate = ((noteLength * ratio) >> 16) + 1;
-        short[] extended = SampleLoop.Extend(part, loop, r.SampleRate, source, gate);
+        short[] extended = two.SustainLoop is { } held ? SampleLoop.Hold(part, held, loop, r.SampleRate, source, gate) : SampleLoop.Extend(part, loop!, r.SampleRate, source, gate);
         return Moved(extended, clamped, two, r.SampleRate);
     }
 
@@ -421,7 +483,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         {
             byte[] wav = AudioFile.ReadWav(path);
             if (ChannelAudio.IsStereo(wav) && r.Probe is { } probe) probe.Seen = true;
-            return SampleSet.ReadWav(wav, r.SampleRate, r.SampleChannel);
+            return DecodedSamples.Shared.Get(wav, r.SampleRate, r.SampleChannel);   // one copy in memory for the song and the keys
         }
         catch (InvalidDataException ex)
         {
@@ -518,7 +580,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
             // the channel of the pass, like the attack: a stereo release keeps its sides and makes the block stereo
             byte[] wav = AudioFile.ReadWav(path);
             if (ChannelAudio.IsStereo(wav) && r.Probe is { } probe) probe.Seen = true;
-            return SampleSet.ReadWav(wav, r.SampleRate, r.SampleChannel);
+            return DecodedSamples.Shared.Get(wav, r.SampleRate, r.SampleChannel);   // one copy in memory for the song and the keys
         }
         catch (InvalidDataException ex)
         {

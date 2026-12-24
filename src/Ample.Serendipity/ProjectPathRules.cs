@@ -6,7 +6,7 @@ using Ample.Core.Abstractions;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The path rules of the Solution Explorer's file actions (new folder, new file, rename, move, duplicate, delete): one place for them, so every action checks the
+/// The path rules of the Project panel's file actions (new folder, new file, rename, move, duplicate, delete): one place for them, so every action checks the
 /// same way (CLAUDE.md security rules 1 and 2). A project path is relative with forward slashes; it is resolved with <see cref="ProjectPath.Resolve(IFileSystem,
 /// string, string, IReadOnlyCollection{string})"/> (which refuses <c>..</c>, absolute paths, reserved names and links that lead out), the private folder is
 /// tested with <see cref="ProjectPath.IsPrivate(string)"/>, and a part of the path that is a link (junction, symlink) is refused even when it stays inside, as the

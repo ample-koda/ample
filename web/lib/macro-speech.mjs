@@ -27,6 +27,9 @@ const NAIVE_PHONEMES = [
     [[66, 255], [75, 25], [100, 18], [102, 8], [104, 5]], [[63, 255], [77, 64], [99, 8], [104, 2], [110, 0]],
     [[63, 255], [77, 40], [100, 4], [106, 2], [110, 0]]],
 ];
+// f() for playFrameA: a store rounds to a float as Math.fround does. It runs some thirty times a second, so V8 keeps it in its middle tier, where each Math.fround is
+// a call with two numbers in a box (65536 bytes a second); a store and a load of a typed array are none
+const F = new Float32Array(8);
 const CLICK_SAMPLES = ((f(48000 * f(0.05))) | 0);
 
 export class NaiveSpeechSynth {
@@ -217,17 +220,23 @@ export class LpcSpeechSynth {
   playFrame(f1, f2, blend) { const a = this.a; a[0] = blend; this.playFrameA(f1, f2); }
   // playFrame with its numbers in this.a (#2744: a number into a call that is not inlined is a box)
   playFrameA(f1, f2) {
-    let blend = this.a[0];
-    const fr1 = f1[1] === 0 ? this.frequency : f(1 / f1[1]), fr2 = f2[1] === 0 ? this.frequency : f(1 / f2[1]);
-    this.frequency = f(fr1 + f(f(fr2 - fr1) * blend));
-    const e1 = f(f1[0] / 256), e2 = f(f2[0] / 256);
-    const n1 = f1[1] === 0 ? e1 : 0, n2 = f2[1] === 0 ? e2 : 0;
-    this.noiseEnergy = f(n1 + f(f(n2 - n1) * blend));
-    const p1 = f1[1] !== 0 ? e1 : 0, p2 = f2[1] !== 0 ? e2 : 0;
-    this.pulseEnergy = f(p1 + f(f(p2 - p1) * blend));
+    const blend = this.a[0];
+    // each step rounds: F[0] and F[1] are the two ends, F[2] is first their difference and then that times the blend
+    F[0] = f1[1] === 0 ? this.frequency : 1 / f1[1]; F[1] = f2[1] === 0 ? this.frequency : 1 / f2[1];
+    F[2] = F[1] - F[0]; F[2] = F[2] * blend; F[3] = F[0] + F[2];
+    this.frequency = F[3];
+    F[4] = f1[0] / 256; F[5] = f2[0] / 256;
+    F[0] = f1[1] === 0 ? F[4] : 0; F[1] = f2[1] === 0 ? F[5] : 0;
+    F[2] = F[1] - F[0]; F[2] = F[2] * blend; F[3] = F[0] + F[2];
+    this.noiseEnergy = F[3];
+    F[0] = f1[1] !== 0 ? F[4] : 0; F[1] = f2[1] !== 0 ? F[5] : 0;
+    F[2] = F[1] - F[0]; F[2] = F[2] * blend; F[3] = F[0] + F[2];
+    this.pulseEnergy = F[3];
     for (let i = 0; i < 10; i++) {
-      const scale = i < 2 ? 32768 : 128, a = f(f1[2 + i] / scale), b = f(f2[2 + i] / scale);
-      this.k[i] = f(a + f(f(b - a) * blend));
+      const scale = i < 2 ? 32768 : 128;
+      F[0] = f1[2 + i] / scale; F[1] = f2[2 + i] / scale;
+      F[2] = F[1] - F[0]; F[2] = F[2] * blend; F[3] = F[0] + F[2];
+      this.k[i] = F[3];
     }
   }
 }

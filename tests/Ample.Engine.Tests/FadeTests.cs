@@ -151,6 +151,7 @@ public sealed class FadeTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_crossfade_is_the_first_input_before_it_the_second_after_it_and_a_missing_input_is_silence()
     {
         (EngineRig rig, BuildReport report) = await BuildAsync("crossfade x {\n  from a.audio -> a\n  from b.audio -> b\n  start 3\n  length 1\n}\ncrossfade only {\n  from b.audio -> b\n  start 3\n  length 1\n}\n");

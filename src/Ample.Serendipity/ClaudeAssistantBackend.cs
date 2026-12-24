@@ -43,7 +43,7 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
         + "mcp__ample__ample_project,mcp__ample__ample_song,mcp__ample__ample_block,mcp__ample__ample_file,mcp__ample__ample_batch,"
         + "mcp__ample__ample_offered,mcp__ample__ample_project_log,mcp__ample__ample_component_library,"
         + "mcp__ample__ample_revision,mcp__ample__ample_redux_search,"
-        + "mcp__ample__ample_thinking,mcp__ample__ample_answer,mcp__ample__ample_skip_build";
+        + "mcp__ample__ample_thinking,mcp__ample__ample_answer,mcp__ample__ample_skip_build,mcp__ample__ample_tracker";
     private const string WriteTools = "mcp__ample__ample_edit,mcp__ample__ample_build,mcp__ample__ample_open_url,"
         + "mcp__ample__ample_memory_write,mcp__ample__ample_import_score,mcp__ample__ample_copy_file,mcp__ample__ample_move_file,"
         + "mcp__ample__ample_fetch_sample,mcp__ample__ample_present,mcp__ample__ample_sample_set_add,mcp__ample__ample_move,"
@@ -51,7 +51,7 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
         + "mcp__ample__ample_obsolete_sample,mcp__ample__ample_write_outside,"
         + "mcp__ample__ample_listen,mcp__ample__ample_analyze,mcp__ample__ample_offer_variants,"
         + "mcp__ample__ample_fetch_url,mcp__ample__ample_request_asset,"
-        + "mcp__ample__ample_request_access";
+        + "mcp__ample__ample_request_access,mcp__ample__ample_import_tracker";
     private const string NoBrowserTools = "mcp__claude-in-chrome__file_upload,mcp__claude-in-chrome__upload_image";   // no file leaves through the browser
 
     private readonly string projectRoot;
@@ -87,8 +87,11 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
     /// <summary>The MCP configuration for AMPLE's tools: the program and the arguments are the Studio's own.</summary>
     public static string McpConfig(string exe, string copyRoot, string projectRoot) => new JsonObject
     {
-        ["mcpServers"] = new JsonObject { ["ample"] = new JsonObject { ["command"] = exe, ["args"] = new JsonArray("--mcp", copyRoot, projectRoot) } },
+        ["mcpServers"] = new JsonObject { ["ample"] = new JsonObject { ["command"] = exe, ["args"] = new JsonArray("--mcp", copyRoot, projectRoot), ["env"] = Home() } },
     }.ToJsonString();
+
+    // the tools read the choices of this computer (source control) in the same folder as this Studio
+    private static JsonObject Home() => new() { ["AMPLE_HOME"] = Ample.Audio.IO.AmpleHome.DefaultPath() };
 
     /// <summary>The arguments of a conversation. Never <c>--bare</c> (it would take away a way of signing in) and never a mode that skips the permissions.</summary>
     public static IReadOnlyList<string> Arguments(
@@ -255,7 +258,7 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
         run.SetStatus("running");
         Interlocked.Increment(ref run.Sent);
         Persist();
-        await SendAsync(run, User(text.Trim())).ConfigureAwait(false);
+        await SendAsync(run, User(run.Names.With(text.Trim()))).ConfigureAwait(false);
         return run.Snapshot(long.MaxValue);
     }
 
@@ -507,7 +510,7 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
             run.Add("info", "Claude started.");
             string where = string.IsNullOrWhiteSpace(request.Path) ? string.Empty : $"\n(The person is looking at ./project/{request.Path.Replace('\\', '/')}.)";
             Interlocked.Increment(ref run.Sent);
-            await SendAsync(run, User(run.Prompt + where + attachedNote)).ConfigureAwait(false);
+            await SendAsync(run, User(run.Names.With(run.Prompt + where + attachedNote))).ConfigureAwait(false);
             await ReadAsync(run).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is AssistantException or IOException or UnauthorizedAccessException or ObjectDisposedException or System.ComponentModel.Win32Exception)
@@ -640,6 +643,8 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
         public string Id { get; } = id;
 
         public string Prompt { get; } = prompt;
+
+        public AssistantNoteNames Names { get; } = new();
 
         public string Kind { get; set; } = "do";
 

@@ -23,6 +23,21 @@ public static class EngineFiles
     private static readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> Virtuals = new(PathComparer);
     private static readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> VirtualFolders = new(PathComparer);
     private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> UsedFiles = new(PathComparer);
+    private static readonly ConcurrentDictionary<string, string> ReadRoots = new(PathComparer);
+
+    /// <summary>
+    /// Gives a build folder a folder it reads from (the VLC player: the folder of the song or its project, read in place, never copied, never
+    /// written): every name a block reads is resolved in <paramref name="folder"/> with the checks of <see cref="ProjectPath"/> (no "..", no absolute
+    /// part, no link that leads out, nothing of .ample), while the build writes only into its own folder (its .ample: takes, checkpoints).
+    /// </summary>
+    /// <param name="buildRoot">The folder the build runs in and writes to.</param>
+    /// <param name="folder">The folder it reads its files from.</param>
+    public static void RegisterReadRoot(string buildRoot, string folder) => ReadRoots[Key(buildRoot)] = Path.GetFullPath(folder);
+
+    /// <summary>The folder a build reads its files from: the registered read folder, else the build folder itself.</summary>
+    /// <param name="buildRoot">The build folder.</param>
+    /// <returns>The folder.</returns>
+    public static string ReadRootOf(string buildRoot) => ReadRoots.TryGetValue(Key(buildRoot), out string? folder) ? folder : buildRoot;
 
     /// <summary>
     /// Gives a build folder files that are not in it (the CLI's <c>--file name=path</c>): a block that names <paramref name="files"/> key reads that file. The keys are plain
@@ -45,6 +60,7 @@ public static class EngineFiles
     {
         Virtuals.TryRemove(Key(buildRoot), out _);
         VirtualFolders.TryRemove(Key(buildRoot), out _);
+        ReadRoots.TryRemove(Key(buildRoot), out _);
     }
 
     private static string? InVirtualFolder(string projectRoot, string relative)
@@ -100,7 +116,7 @@ public static class EngineFiles
         }
 
         // a link inside the project that leads into .ample: the text above does not show it
-        if (ProjectPath.LeadsIntoPrivate(projectRoot, full))
+        if (ProjectPath.LeadsIntoPrivate(ReadRootOf(projectRoot), full))
         {
             throw new Ample.Core.Abstractions.AmpleException("AMP5202", "A block cannot read the private folder of the project (.ample) through a link.");
         }
@@ -120,7 +136,7 @@ public static class EngineFiles
     {
         ArgumentNullException.ThrowIfNull(projectRoot);
         // every path goes through the one check first; a virtual file only changes which file a checked name stands for
-        string checkedPath = ProjectPath.Resolve(Disk, projectRoot, relative, LinkRoots.TryGetValue(Key(projectRoot), out string[]? roots) ? roots : null);
+        string checkedPath = ProjectPath.Resolve(Disk, ReadRootOf(projectRoot), relative, LinkRoots.TryGetValue(Key(projectRoot), out string[]? roots) ? roots : null);
         if (Virtuals.TryGetValue(Key(projectRoot), out IReadOnlyDictionary<string, string>? virtuals) && virtuals.TryGetValue(VirtualName(relative), out string? virtualFile))
         {
             return Recorded(projectRoot, relative, virtualFile);

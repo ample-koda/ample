@@ -4,16 +4,6 @@ using Ample.Storage.Takes;
 
 namespace Ample.Core.Tests;
 
-/// <summary>A test that needs symbolic links to files: those need administrator rights on Windows, so there it is reported as skipped (never passed without running).</summary>
-public sealed class FileLinkFactAttribute : FactAttribute
-{
-    /// <summary>Initializes the attribute; on Windows the test is skipped with the reason.</summary>
-    public FileLinkFactAttribute()
-    {
-        if (OperatingSystem.IsWindows()) Skip = "symbolic links to files need administrator rights on Windows; this test runs on Linux and macOS";
-    }
-}
-
 /// <summary>
 /// Issue #2546 (finding C8): the writers of project files made their temporary file under a fixed name (<c>&lt;file&gt;.tmp</c>, <c>&lt;file&gt;.part</c>), so a
 /// link a project planted there was written through and a file outside the project got the JSON. They now use <see cref="AtomicFile"/>: a random name, created

@@ -52,6 +52,18 @@ public sealed class PluginParamChanges
         }
     }
 
+    /// <summary>The keys that wait, for whoever keeps the pump from reading meanwhile (the turn of the session).</summary>
+    /// <returns>The keys.</returns>
+    internal HashSet<string> Waiting()
+    {
+        lock (writers)
+        {
+            HashSet<string> waiting = new(StringComparer.Ordinal);
+            for (long at = Volatile.Read(ref read); at < Volatile.Read(ref written); at++) waiting.Add(keys[(int)(at % keys.Length)]);
+            return waiting;
+        }
+    }
+
     /// <summary>Takes the oldest change (the pump thread only).</summary>
     /// <param name="key">The key.</param>
     /// <param name="value">The value.</param>

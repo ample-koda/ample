@@ -21,6 +21,7 @@ internal static class TakeDatabase
         ["segment_blobs"] = 1,
         ["history"] = 1,
         ["control"] = 1,
+        ["take_codec"] = 2,   // written by the takebank with its first take of more than two planes (TakeCodec)
     };
 
     private const string Schema = """
@@ -87,15 +88,31 @@ internal static class TakeDatabase
         INSERT OR IGNORE INTO schema_parts (part, version) VALUES ('segment_blobs', 1);
         """;
 
-    internal static SqliteConnection Open(string path)
+    internal static SqliteConnection Open(string path) => Open(path, scratch: false);
+
+    // scratch: a database that is thrown away with its folder (a player's temporary stage) waits for no disk (synchronous off): nothing in it has to survive a power cut;
+    // its connections are kept open between calls (a build of a big song opens one per take: about 0.9 s of Transcendence) until Release lets them go
+    internal static SqliteConnection Open(string path, bool scratch)
     {
-        SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadWriteCreate }.ToString());
+        SqliteConnection connection = new(Connection(path, scratch));
         connection.Open();
         using SqliteCommand pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
+        pragma.CommandText = scratch
+            ? "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = OFF;"
+            : "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
         pragma.ExecuteNonQuery();
         return connection;
     }
+
+    // closes the kept connections of a scratch database, so its folder can be deleted
+    internal static void Release(string path)
+    {
+        using SqliteConnection kept = new(Connection(path, scratch: true));
+        SqliteConnection.ClearPool(kept);
+    }
+
+    private static string Connection(string path, bool scratch) =>
+        new SqliteConnectionStringBuilder { DataSource = path, Pooling = scratch, Mode = SqliteOpenMode.ReadWriteCreate }.ToString();
 
     internal static SqliteConnection OpenReadOnly(string path)
     {

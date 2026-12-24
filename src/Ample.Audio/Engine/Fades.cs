@@ -158,19 +158,20 @@ internal sealed partial class FadeRenderer
     // ample 3: the same amounts (Q15) applied to float samples; a value above full scale stays
     private static IReadOnlyList<RenderOutput> RenderFloat(RenderRequest request, byte[] input, Func<string, string> value, CancellationToken cancellationToken)
     {
-        (float[] left, float[] right, bool _, int rate) = FloatTake.Decode(input);
-        float[] l = new float[left.Length], r = new float[left.Length];
+        // read in place and written straight into the take (plan D step 10); a mono take gives its one channel on both sides, as before
+        FloatTake.FloatView view = new(input);
+        byte[] faded = FloatTake.Header(view.Frames, true, view.SampleRate);
         FadeSpec spec = Fades.Parse(Fades.Expression(value("direction") == "in", value("start"), value("length"), value("shape")));
-        int[] amount = value("enabled") != "off" ? Fades.Amount(spec, request.SampleRate, request.SamplesPerBar, request.FirstBar, left.Length) : [];
-        for (int i = 0; i < left.Length; i++)
+        int[] amount = value("enabled") != "off" ? Fades.Amount(spec, request.SampleRate, request.SamplesPerBar, request.FirstBar, view.Frames) : [];
+        for (int i = 0; i < view.Frames; i++)
         {
             if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
             float gain = amount.Length == 0 ? 1f : amount[i] / 32768f;
-            l[i] = left[i] * gain;
-            r[i] = right[i] * gain;
+            FloatTake.Write(faded, i, 0, true, view.Left(i) * gain);
+            FloatTake.Write(faded, i, 1, true, view.Right(i) * gain);
         }
 
-        return [new RenderOutput("out", FloatTake.Encode(l, r, rate))];
+        return [new RenderOutput("out", faded)];
     }
 }
 
@@ -218,30 +219,33 @@ internal sealed partial class CrossfadeRenderer : IBlockRenderer
     private static IReadOnlyList<RenderOutput> RenderFloat(RenderRequest request, Func<string, string> value, CancellationToken cancellationToken)
     {
         int rate = request.SampleRate;
-        (float[] Left, float[] Right) Read(string port)
+        FloatTake.FloatView? Read(string port)
         {
-            if (!request.Inputs.TryGetValue(port, out byte[]? bytes)) return ([], []);
-            (float[] l, float[] r, bool _, int found) = FloatTake.Decode(bytes);
-            rate = found;
-            return (l, r);
+            if (!request.Inputs.TryGetValue(port, out byte[]? bytes)) return null;
+            FloatTake.FloatView view = new(bytes);
+            rate = view.SampleRate;
+            return view;
         }
 
-        (float[] aLeft, float[] aRight) = Read("a");
-        (float[] bLeft, float[] bRight) = Read("b");
-        int length = Math.Max(Math.Max(aLeft.Length, bLeft.Length), request.BarCount * request.SamplesPerBar);
+        // the two inputs are read in place and the sum is written straight into the take (plan D step 10)
+        FloatTake.FloatView? a = Read("a"), b = Read("b");
+        int aFrames = a?.Frames ?? 0, bFrames = b?.Frames ?? 0;
+        int length = Math.Max(Math.Max(aFrames, bFrames), request.BarCount * request.SamplesPerBar);
         string start = value("start"), span = value("length"), shape = value("shape");
         int[] outAmount = Fades.Amount(Fades.Parse(Fades.Expression(false, start, span, shape)), request.SampleRate, request.SamplesPerBar, request.FirstBar, length);
         int[] inAmount = Fades.Amount(Fades.Parse(Fades.Expression(true, start, span, shape)), request.SampleRate, request.SamplesPerBar, request.FirstBar, length);
-        float[] left = new float[length], right = new float[length];
+        byte[] mixed = FloatTake.Header(length, true, rate);
         for (int i = 0; i < length; i++)
         {
             if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
             float fadeOut = outAmount[i] / 32768f, fadeIn = inAmount[i] / 32768f;
-            left[i] = ((i < aLeft.Length ? aLeft[i] : 0f) * fadeOut) + ((i < bLeft.Length ? bLeft[i] : 0f) * fadeIn);
-            right[i] = ((i < aRight.Length ? aRight[i] : 0f) * fadeOut) + ((i < bRight.Length ? bRight[i] : 0f) * fadeIn);
+            float aLeft = i < aFrames ? a!.Value.Left(i) : 0f, aRight = i < aFrames ? a!.Value.Right(i) : 0f;
+            float bLeft = i < bFrames ? b!.Value.Left(i) : 0f, bRight = i < bFrames ? b!.Value.Right(i) : 0f;
+            FloatTake.Write(mixed, i, 0, true, (aLeft * fadeOut) + (bLeft * fadeIn));
+            FloatTake.Write(mixed, i, 1, true, (aRight * fadeOut) + (bRight * fadeIn));
         }
 
-        return [new RenderOutput("out", FloatTake.Encode(left, right, rate))];
+        return [new RenderOutput("out", mixed)];
     }
 
     /// <summary>One sample of the crossfade (Build and the live twin, W24): a faded out by its amount, b faded in by its amount (0 to 32768), summed.</summary>

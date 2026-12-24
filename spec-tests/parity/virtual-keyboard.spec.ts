@@ -245,13 +245,15 @@ test('the sustain pedal and the channel of a MIDI keyboard are followed, and the
   await midi(page, [0xe0, 0, 64]);
   await expect.poll(async () => Number(await dock.locator('.vkb-bend').getAttribute('aria-valuenow'))).toBeCloseTo(0, 1);
   // only channel 2 is listened to
-  await dock.getByLabel('MIDI channel').selectOption('2');
+  await dock.getByRole('tab', { name: 'Devices' }).click();
+  await dock.getByRole('button', { name: 'Advanced' }).click();
+  await dock.getByLabel('Channel').selectOption('2');
   await midi(page, [0x90, 60, 90]);   // channel 1
   await expect(dock.locator('.vkb-key[data-pitch="60"]')).not.toHaveClass(/on/);
   await midi(page, [0x91, 60, 90]);   // channel 2
   await expect(dock.locator('.vkb-key[data-pitch="60"]')).toHaveClass(/on/);
   await midi(page, [0x81, 60, 0]);
-  await dock.getByLabel('MIDI channel').selectOption('0');
+  await dock.getByLabel('Channel').selectOption('0');
 });
 
 test('the scale lock dims the notes outside the scale and plays the nearest note of it', async ({ page }) => {
@@ -287,14 +289,14 @@ test('the pitch wheel while a Jam take runs is written as a bend on the note', a
   await expect.poll(async () => notesOf('bent'), { timeout: 10000 }).toMatch(/bend=200/);   // two semitones, in cents
 });
 
-test('the record button of the dock makes a take of its own that is saved as a new clip', async ({ page }) => {
+test('the record button of the dock makes a take of its own that goes into the chosen clip', async ({ page }) => {
   await addTemplateBlock(page, 'midi-clip', 'tune');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'tune').locator('.nh .t').click();
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
   await dock.getByRole('button', { name: 'MIDI in' }).click();
-  const record = dock.getByRole('button', { name: 'Record', exact: true });
+  const record = dock.locator('.keys-record');
   await record.click();
   await expect(record).toHaveAttribute('data-state', 'waiting');
   await midi(page, [0x90, 60, 100]);
@@ -309,12 +311,11 @@ test('the record button of the dock makes a take of its own that is saved as a n
   const review = dock.locator('.mls-review');
   await expect(review).toBeVisible();
   await expect(review.locator('.mls-review-info')).toContainText('2 notes');
-  await review.getByRole('button', { name: 'Save as clip' }).click();
+  await review.getByRole('button', { name: 'Keep in tune' }).click();
   await expect(review).toBeHidden();
-  await expect.poll(async () => (await blockNames()).includes('take'), { timeout: 10000 }).toBe(true);
-  // the block comes first, then its notes and its length (the edits are applied one after the other)
-  await expect.poll(async () => notesOf('take'), { timeout: 10000 }).toMatch(/:60:/);
-  expect(await notesOf('take')).toMatch(/:67:/);
+  await expect.poll(async () => (await notesOf('tune')) ?? '', { timeout: 10000 }).toMatch(/:60:/);
+  expect(await notesOf('tune')).toMatch(/:67:/);
+  expect(await blockNames()).not.toContain('played-notes');
 });
 
 test('the dock can be dragged by its head or its pill, the place is remembered and a double click puts it back', async ({ page }) => {
@@ -392,7 +393,7 @@ test('on its own the dock plays a piano, and the sound can be changed: another i
   await page.mouse.up();
   expect(renders.some((body) => /"program":0/.test(body))).toBe(true);
   // another instrument: the list of the General MIDI instruments
-  await dock.getByRole('button', { name: /Sound/ }).click();
+  await dock.getByRole('button', { name: /Instrument/ }).click();
   const input = page.locator('.keys-sound-pop input.keys-sound-program');
   await input.fill('cello');
   await page.keyboard.press('ArrowDown');
@@ -409,13 +410,64 @@ test('on its own the dock plays a piano, and the sound can be changed: another i
   await page.locator('#btn-keys').click();
   await expect(dock.locator('.keys-target')).toContainText('own sound');
   // back to auto: the selected clip is played again
-  await dock.getByRole('button', { name: /Sound/ }).click();
+  await dock.getByRole('button', { name: /Instrument/ }).click();
   await dock.getByLabel('Plays').selectOption('auto');
   await expect(dock.locator('.keys-target')).toContainText('Playing: tune');
   // and a button puts the piano back
   await dock.getByRole('button', { name: 'Piano', exact: true }).click();
   await dock.getByLabel('Plays').selectOption('own');
   await expect(dock.locator('.keys-target')).toContainText('Acoustic Grand Piano');
+});
+
+test('the menu Instrument chooses a block of the song, the same as on the canvas', async ({ page }) => {
+  await page.locator('#btn-keys').click();
+  const dock = page.locator('#keys-dock'), list = dock.getByRole('listbox', { name: 'Instruments' });
+  await dock.getByRole('button', { name: /Instrument/ }).click();
+  await expect(list.getByRole('option').last()).toHaveText(/^Own sound: /);
+  await expect(list.getByRole('option', { selected: true })).toHaveText(/^Own sound: /);
+  // no clip plays the drums: the row is reached with the keys, says why, and does nothing
+  const drums = list.getByRole('option', { name: 'drums (drums)' }), own = list.getByRole('option').last();
+  await expect(own).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(drums).toBeFocused();
+  await expect(drums).toHaveAttribute('aria-disabled', 'true');
+  await expect(drums).toHaveAccessibleDescription('Connect a MIDI clip to play it live');
+  await page.keyboard.press('Enter');
+  await drums.click({ force: true });
+  await expect(own).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowUp');   // it stops at the first
+  await expect(drums).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(list.getByRole('option', { name: 'bass (bass)' })).toHaveAttribute('aria-selected', 'true');
+  await expect(list.getByRole('option', { name: 'bass (bass)' })).toBeFocused();   // also after the rows are made again
+  await page.keyboard.press('End');
+  await expect(own).toBeFocused();
+  await list.getByRole('option', { name: 'piano (piano)' }).click();
+  await expect(list.getByRole('option', { selected: true })).toHaveText('piano (piano)');
+  await expect(dock.locator('.keys-target')).toContainText('Playing: piano');
+  expect(await page.evaluate(() => import('/app/store.js').then((s) => s.S.sel))).toBe('piano');
+  // chosen on the canvas: the list follows
+  await page.evaluate(() => import('/app/store.js').then((s) => { s.select('bass'); s.notifySelection(); }));
+  await expect(list.getByRole('option', { selected: true })).toHaveText('bass (bass)');
+  await list.getByRole('option', { name: /^Own sound/ }).click();
+  await expect(dock.locator('.keys-target')).toContainText('own sound');
+  await expect(dock.getByLabel('Plays')).toHaveValue('own');
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(dock.locator('.keys-sound')).toBeFocused();
+});
+
+test('the menu Instrument of an empty song has the own sound only', async ({ page }) => {
+  await page.evaluate(() => import('/app/store.js').then((s) => s.applyText('composition "empty" { ample 1  tempo 120 }\n')));
+  await expect.poll(() => page.evaluate(() => import('/app/store.js').then((s) => s.flat().nodes.length))).toBe(0);
+  await page.locator('#btn-keys').click();
+  const dock = page.locator('#keys-dock'), list = dock.getByRole('listbox', { name: 'Instruments' });
+  await dock.getByRole('button', { name: /Instrument/ }).click();
+  await expect(list).toContainText('No instruments');
+  await expect(list.getByRole('option')).toHaveCount(1);
+  await expect(list.getByRole('option')).toHaveText(/^Own sound: /);
+  await expect(list.getByRole('option')).toBeFocused();
 });
 
 test('the dock cannot be made too small, and two fingers on it resize it (pinch), not the keys', async ({ page, context }) => {
@@ -429,14 +481,17 @@ test('the dock cannot be made too small, and two fingers on it resize it (pinch)
   expect(small.width).toBeGreaterThanOrEqual(411);
   expect((await dock.locator('.vkb-keys').boundingBox())!.height).toBeGreaterThanOrEqual(79);
   // every button of the head is still inside the dock
-  for (const name of ['Sound', 'Maximize the keyboard', 'Close the keyboard']) {
+  for (const name of ['Instrument', 'Maximize the keyboard', 'Close the keyboard']) {
     const button = (await dock.getByRole('button', { name: new RegExp(name) }).first().boundingBox())!;
     expect(button.x + button.width).toBeLessThanOrEqual(small.x + small.width + 1);
   }
   // a pinch on the head (two touches that move apart) makes it bigger
   const cdp = await context.newCDPSession(page);
-  const top = (await dock.boundingBox())!, y = top.y + 3, x = top.x + 30;   // the padding at the top of the dock: free of buttons
-  const touch = (type: string, points: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p) => ({ x: p.x, y: p.y, id: p.id })) });
+  // beside the close button the head is free; at the very top a finger is given to the grip of the bottom panel above the dock
+  const row = (await dock.getByRole('button', { name: 'Close the keyboard' }).boundingBox())!;
+  const top = (await dock.boundingBox())!, y = row.y + row.height / 2, x = top.x + 30;
+  const touch = (type: string, points: { x: number; y: number; id: number }[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p) => ({ x: p.x, y: p.y, id: p.id })) });
   await touch('touchStart', [{ x, y, id: 1 }, { x: x + 30, y, id: 2 }]);
   for (let step = 1; step <= 8; step++) await touch('touchMove', [{ x, y, id: 1 }, { x: x + 30 + step * 10, y, id: 2 }]);
   await touch('touchEnd', []);
@@ -513,7 +568,7 @@ test('the keys can be cut down to a few big ones (not fewer than five white keys
   await page.mouse.move(grip.x + 10, grip.y + 10); await page.mouse.down(); await page.mouse.move(grip.x - 500, grip.y + 10, { steps: 8 }); await page.mouse.up();
   const box = (await dock.boundingBox())!;
   expect(box.width).toBeLessThan(450);
-  for (const name of ['Sound', 'Maximize the keyboard', 'Close the keyboard']) {
+  for (const name of ['Instrument', 'Maximize the keyboard', 'Close the keyboard']) {
     const button = (await dock.getByRole('button', { name: new RegExp(name) }).first().boundingBox())!;
     expect(button.x).toBeGreaterThanOrEqual(box.x - 1);
     expect(button.x + button.width).toBeLessThanOrEqual(box.x + box.width + 1);

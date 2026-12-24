@@ -114,6 +114,7 @@ public static partial class StreamingEffects
     private static ScratchStream? Scratch(Func<string, string> T, int sampleRate, int c, StreamTiming? timing)
     {
         if (timing is null) return null;
+        if (Automation.Is(T("depth")) || Automation.Is(T("mix"))) return null;   // the engine follows these curves; the steps here read one depth and one mix
         string[] groups = [.. T("pattern").Split('|').Select(g => g.Replace(" ", string.Empty, StringComparison.Ordinal)).Where(g => g.Length > 0)];
         if (groups.Length == 0) groups = ["x.x.b...x.x.r..."];
         HashSet<int> bars = [.. T("bars").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries).Select(b => AudioEffects.Read(b, 0)).Where(b => b > 0)];

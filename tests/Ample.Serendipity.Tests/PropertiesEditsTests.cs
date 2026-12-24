@@ -83,35 +83,6 @@ public sealed class PropertiesEditsTests : IDisposable
     }
 
     [Fact]
-    public void The_sidechain_chooser_writes_the_key_connection_moves_it_and_none_takes_it_away()
-    {
-        AmpleDocument song = Parse(Song);
-        TemplateSpec compressor = Spec.Templates["compressor"];
-        Assert.True(Sidechain.Has(compressor));
-        Assert.False(Sidechain.Has(Spec.Templates["duck"]));
-        Assert.Null(Sidechain.Current(song, "comp"));
-        Assert.Equal(["beat", "other"], Sidechain.Candidates(song, Spec, "comp").Select(c => c.Block));
-
-        (string? keyed, string? error) = Sidechain.Choose(song, Spec, Song, "comp", "beat", Parse);
-        Assert.Null(error);
-        Assert.Contains("from beat.audio -> key", keyed, StringComparison.Ordinal);
-        Assert.Contains("from other.audio -> audio", keyed, StringComparison.Ordinal);
-        Assert.Equal("beat", Sidechain.Current(Parse(keyed!), "comp"));
-
-        (string? moved, _) = Sidechain.Choose(Parse(keyed!), Spec, keyed!, "comp", "other", Parse);
-        Assert.Contains("from other.audio -> key", moved, StringComparison.Ordinal);
-        Assert.DoesNotContain("beat.audio -> key", moved, StringComparison.Ordinal);
-
-        (string? none, _) = Sidechain.Choose(Parse(moved!), Spec, moved!, "comp", null, Parse);
-        Assert.DoesNotContain("-> key", none, StringComparison.Ordinal);
-        Assert.Contains("from other.audio -> audio", none, StringComparison.Ordinal);
-
-        (string? refused, string? why) = Sidechain.Choose(song, Spec, Song, "comp", "nothing", Parse);
-        Assert.Null(refused);
-        Assert.NotNull(why);
-    }
-
-    [Fact]
     public void The_tempo_and_the_meter_are_written_into_the_composition_line_and_4_4_takes_the_meter_away()
     {
         AmpleDocument song = Parse(Song);

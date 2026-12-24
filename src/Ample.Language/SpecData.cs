@@ -46,6 +46,12 @@ public sealed record TemplateParameterSpec(string Name, string Label, string Typ
     public string? Follows { get; init; }
 
     /// <summary>
+    /// Gets where the window of an instrument shows the parameter (<c>"group"</c> in the template: <c>sound</c>, <c>envelope</c> or <c>advanced</c>), or null: then it stands in the order it
+    /// always had. It says nothing about the sound.
+    /// </summary>
+    public string? Group { get; init; }
+
+    /// <summary>
     /// Gets the units the parameter takes when it takes more than one kind (<c>"units"</c> in the template): the unit a plain number means first, then the
     /// others its reader takes (<c>["bars", "s"]</c>), or null. A plain number on such a parameter is the warning AMP2116 (<see cref="UnitValues.Unstated"/>).
     /// </summary>
@@ -287,6 +293,7 @@ public sealed class SpecData
                     a.TryGetProperty("convert", out JsonElement conv) ? conv.GetString() : null))] : null)
                 {
                     Follows = p.TryGetProperty("follows", out JsonElement follows) ? follows.GetString() : null,
+                    Group = p.TryGetProperty("group", out JsonElement group) ? group.GetString() : null,
                     Units = p.TryGetProperty("units", out JsonElement unitList) ? [.. unitList.EnumerateArray().Select(u => u.GetString()!)] : null,
                     Prose = p.TryGetProperty("prose", out JsonElement prose) && prose.ValueKind == JsonValueKind.True,
                     LegacyWords = p.TryGetProperty("legacyWords", out JsonElement legacy)

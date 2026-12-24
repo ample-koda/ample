@@ -61,13 +61,14 @@ public sealed class SegmentInput
     private long writeFrame;
     private long ringStart;
     private int ringEpoch;
-    private long missingStart = -1, missingEnd = -1;
+    private volatile MissingWindow? missing;   // one object: the frames and the place they belong to are never seen apart
 
     // written by the audio thread, read by the worker
     private long readFrame;
     private int readEpoch;
 
     // written by any thread (Seek)
+    private int seeksBegun;   // raised before the target is written, seekEpoch after it: they differ while a seek is on its way
     private long seekTarget;
     private int seekEpoch;
 
@@ -91,6 +92,7 @@ public sealed class SegmentInput
     private readonly Func<double> clock;
     private double seekTime;                 // written by Seek, read by the audio thread (a double is written atomically on 64 bit)
     private int primedEpoch;                 // written under ringLock, read by the audio thread
+    private readonly TaskCompletionSource firstPrimed = new(TaskCreationOptions.RunContinuationsAsynchronously);   // the first start that was decided (never on the audio thread)
     private int startedEpoch;                // audio thread only: the place that started to deliver
     private int playingEpoch;                // written by the audio thread: the place whose pulls were all served since its last short one (0: none)
     private long heldFrames;                 // frames asked while the start was held
@@ -146,6 +148,7 @@ public sealed class SegmentInput
         ring = [new short[capacity], new short[capacity]];
         if (floatSource is not null) ringF = [new float[capacity], new float[capacity]];
         this.floatSource = floatSource;
+        Interlocked.Exchange(ref seeksBegun, 1);
         Interlocked.Exchange(ref seekEpoch, 1);   // epoch 0 is "no place yet"
     }
 
@@ -194,10 +197,13 @@ public sealed class SegmentInput
     public int SeekGeneration => Volatile.Read(ref seekEpoch);
 
     /// <summary>Gets the first frame of the window that is not held as exact segments, or -1 when nothing is missing.</summary>
-    public long MissingStart => Volatile.Read(ref missingStart);
+    public long MissingStart => missing?.Start ?? -1;
 
     /// <summary>Gets the end of the missing window (clamped to the take's length), or -1.</summary>
-    public long MissingEnd => Volatile.Read(ref missingEnd);
+    public long MissingEnd => missing?.End ?? -1;
+
+    /// <summary>Gets the missing window with the place it was found for, or null. After a seek this is the window of the old place until the next <see cref="Feed"/>.</summary>
+    internal MissingWindow? Missing => missing;
 
     /// <summary>Gets the frames in the ring that the audio thread has not read yet (0 while a seek waits for its first frames).</summary>
     public long BufferedFrames
@@ -216,6 +222,9 @@ public sealed class SegmentInput
 
     /// <summary>Gets a value indicating whether the feeder has decided that the current place may start (the wait cap can start it earlier).</summary>
     public bool Primed => Volatile.Read(ref primedEpoch) == Volatile.Read(ref seekEpoch);
+
+    /// <summary>Gets a task that ends when the feeder first decided that enough is ready to start: work that can wait (the measures of the follows) starts after it.</summary>
+    public Task FirstPrimed => firstPrimed.Task;
 
     /// <summary>Gets the frames that were ready when the last start was decided.</summary>
     public long PrimedAheadFrames => Volatile.Read(ref primedAheadFrames);
@@ -279,12 +288,17 @@ public sealed class SegmentInput
     /// <summary>Gets a value indicating whether the end of the take was read.</summary>
     public bool Finished => Volatile.Read(ref readFrame) >= length && Volatile.Read(ref readEpoch) == Volatile.Read(ref ringEpoch) && Volatile.Read(ref ringEpoch) != 0;
 
+    /// <summary>Gets or sets a seam for tests: called in a seek after its target is written and before its epoch is raised.</summary>
+    internal Action? BeforeSeekIsVisible { get; set; }
+
     /// <summary>Moves the play position: frames of the old place are unreadable from this call on, new ones come as the worker feeds them. Any thread.</summary>
     /// <param name="frame">The frame to play from (0 to the take's length).</param>
     public void Seek(long frame)
     {
+        Interlocked.Increment(ref seeksBegun);
         Volatile.Write(ref seekTarget, Math.Clamp(frame, 0, length));
         Volatile.Write(ref seekTime, clock());   // before the new epoch is visible: a Pull that sees the epoch sees this time
+        BeforeSeekIsVisible?.Invoke();
         Interlocked.Increment(ref seekEpoch);
     }
 
@@ -359,7 +373,7 @@ public sealed class SegmentInput
         }
 
         at = readFrame;
-        long available = Volatile.Read(ref writeFrame) - at;
+        long available = Math.Min(Volatile.Read(ref writeFrame), Interlocked.Read(ref length)) - at;   // the ring can hold frames from before CutAt that lie behind the new end
         n = (int)Math.Min(asked, Math.Max(0, available));
         return true;
     }
@@ -399,9 +413,9 @@ public sealed class SegmentInput
         {
             if (Volatile.Read(ref feederEpoch) == epoch) return true;
             long target = Volatile.Read(ref seekTarget);
-            if (Volatile.Read(ref seekEpoch) != epoch) return false;
-            Volatile.Write(ref missingStart, -1);
-            Volatile.Write(ref missingEnd, -1);
+            // a seek that wrote its target and has not raised the epoch yet: its place belongs to the epoch that comes, or it would be played twice
+            if (Volatile.Read(ref seeksBegun) != epoch || Volatile.Read(ref seekEpoch) != epoch) return false;
+            missing = null;
             ringStart = target;
             Volatile.Write(ref spanCount, 0);
             lastWriteApproximate = false;
@@ -617,6 +631,7 @@ public sealed class SegmentInput
         primedAheadFrames = ahead;
         primedRate = rate;
         Volatile.Write(ref primedEpoch, epoch);
+        firstPrimed.TrySetResult();
     }
 
     // apart from FeedUnprimed so that the closure of Obsolete (allocated on entry) is not made for a full ring
@@ -660,8 +675,8 @@ public sealed class SegmentInput
 
             if (!store.TryGet(key, seg.Start, seg.End, out short[][] samples))
             {
-                Volatile.Write(ref missingStart, Math.Max(windowStart, seg.Start));   // what is behind the first missing segment is held or not wanted: made from here on
-                Volatile.Write(ref missingEnd, windowEnd);
+                if (Obsolete()) return SegmentFeed.Filled;   // a seek came after the last look at the place: the next call starts at the new one
+                missing = new MissingWindow(Math.Max(windowStart, seg.Start), windowEnd, epoch);   // behind the first missing segment is held or not wanted: made from here on
                 return any ? SegmentFeed.Filled : SegmentFeed.Missing;
             }
 
@@ -704,11 +719,16 @@ public sealed class SegmentInput
             any = true;
         }
 
-        Volatile.Write(ref missingStart, -1);
-        Volatile.Write(ref missingEnd, -1);
+        missing = null;
         return any ? SegmentFeed.Filled : SegmentFeed.End;
     }
 }
+
+/// <summary>Frames an input needs and does not find in the store.</summary>
+/// <param name="Start">The first missing frame.</param>
+/// <param name="End">The end of the window.</param>
+/// <param name="Epoch">The place they are needed for (<see cref="SegmentInput.SeekGeneration"/>).</param>
+internal sealed record MissingWindow(long Start, long End, int Epoch);
 
 /// <summary>What <see cref="SegmentInput.PutApproximate"/> did.</summary>
 public enum ApproximatePut

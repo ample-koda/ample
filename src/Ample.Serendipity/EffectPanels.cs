@@ -22,6 +22,9 @@ public sealed record EffectPanelContext(
     double BeatsPerBar,
     Action<IReadOnlyList<(string Name, string Value)>> Commit)
 {
+    /// <summary>Gets the composition line from the bar where the block starts (later tempos and meters), or null.</summary>
+    public ProjectInfo? Song { get; init; }
+
     /// <summary>Gets the waveform of the sound that comes in (the upstream block of the last build), or null before a build.</summary>
     public WavePeaks? Input { get; init; }
 

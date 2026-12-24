@@ -1,0 +1,7 @@
+1: 0+48 comment
+2: 0+11 keyword, 12+6 text, 19+1 punctuation, 21+5 ampleWord, 27+1 number, 30+5 keyword, 36+2 number, 40+11 keyword, 52+6 number, 59+1 punctuation
+3: 0+9 blockType, 10+13 text, 24+1 punctuation
+4: 0+1 punctuation
+5: 0+5 blockType, 6+12 text, 19+10 version, 30+1 punctuation
+6: 2+4 keyword, 7+13 text, 20+1 punctuation, 21+5 property, 27+2 operator, 30+5 port
+7: 0+1 punctuation

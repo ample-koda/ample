@@ -1,9 +1,11 @@
-using System.IO;
 using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity.Tests;
 
-/// <summary>What lights up while Live Preview plays (J1.1): the same marks as the web's <c>web/lib/listen-highlight.mjs</c> (compared by node) and the heard time mapped back to the take.</summary>
+/// <summary>
+/// What lights up while Live Preview plays (J1.1): the same marks as the web's <c>web/lib/listen-highlight.mjs</c> (held together by
+/// <c>spec-tests/twins/listen.json</c>) and the heard time mapped back to the take.
+/// </summary>
 public sealed class ListenHighlightTests
 {
     private static readonly string Song = string.Join("\n",
@@ -11,43 +13,10 @@ public sealed class ListenHighlightTests
         "midi-clip lead at 1 for 2 {",
         "  notes \"1:0:1:60:90 1:1:2:62:90 2:0:4:64:90\"",
         "}",
-        "piano keys {",
+        "midi-clip keys {",
         "  chords Am F.G C",
-        "  melody mf c4:1 r:1 e4:2 g4:4",
         "}",
         string.Empty);
-
-    [RepoFileTheory("web/lib/listen-highlight.mjs")]   // a packaged Studio has no web folder (#2523)
-    [InlineData("lead", 1.0)]
-    [InlineData("lead", 1.3)]
-    [InlineData("lead", 2.5)]
-    [InlineData("keys", 1.1)]
-    [InlineData("keys", 2.6)]
-    [InlineData("keys", 3.9)]
-    public void The_marks_are_the_ones_the_web_lights(string block, double bar)
-    {
-        IReadOnlyList<ListenMark> mine = ListenHighlight.Marks(Song, block, bar);
-        Assert.Contains(mine, m => !m.Now);   // the block itself
-        string web = Path.Combine(StudioSession.FindAmpleRoot(), "web", "lib", "listen-highlight.mjs");
-        string script = $"import {{ blockSpan, notesLines, soundingTokens, chordMarks, melodyMarks }} from {System.Text.Json.JsonSerializer.Serialize(new Uri(web).AbsoluteUri)};\n"
-            + $"const text = {System.Text.Json.JsonSerializer.Serialize(Song)}; const span = blockSpan(text, {System.Text.Json.JsonSerializer.Serialize(block)});\n"
-            + $"const bar = {bar.ToString(System.Globalization.CultureInfo.InvariantCulture)};\n"
-            + "const out = [[span.from, span.to]];\n"
-            + "for (const l of notesLines(text, span).filter((l) => l.literal)) for (const m of soundingTokens(text, l, bar)) out.push([m.from, m.to]);\n"
-            + "for (const m of [...chordMarks(text, span, bar), ...melodyMarks(text, span, bar, 1)]) out.push([m.from, m.to]);\n"
-            + "console.log(JSON.stringify(out));";
-        string file = Path.Combine(Path.GetTempPath(), "listen-hl-" + Guid.NewGuid().ToString("N")[..8] + ".mjs");
-        File.WriteAllText(file, script);
-        try
-        {
-            int[][] theirs = System.Text.Json.JsonSerializer.Deserialize<int[][]>(NodeRun.Output(file))!;
-            Assert.Equal(theirs.Select(p => (p[0], p[1])), mine.Select(m => (m.From, m.To)));
-        }
-        finally
-        {
-            File.Delete(file);
-        }
-    }
 
     [Fact]
     public void The_note_that_sounds_is_lit_and_the_chord_of_a_shared_bar_changes_half_way()
@@ -58,6 +27,13 @@ public sealed class ListenHighlightTests
         Assert.StartsWith("F", Lit("keys", 2.4), StringComparison.Ordinal);   // the first half of bar 2 is F
         Assert.StartsWith("G", Lit("keys", 2.6), StringComparison.Ordinal);
         Assert.Empty(ListenHighlight.Marks(Song, "nope", 1));
+    }
+
+    [Fact]
+    public void A_clip_with_a_melody_and_chords_lights_the_melody_that_it_plays()
+    {
+        string both = Song.Replace("  chords Am F.G C\n", "  chords Am F.G C\n  melody mf c4:1 r:1 e4:2 g4:4\n", StringComparison.Ordinal);
+        Assert.Equal(["c4:1"], ListenHighlight.Marks(both, "keys", 1.1).Where(m => m.Now).Select(m => both[m.From..m.To]));
     }
 
     [Fact]

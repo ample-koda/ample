@@ -1,0 +1,15 @@
+1  comment:# A complete small song.
+2  keyword:composition string:"demo" punctuation:{ ample-word:ample number:1 keyword:tempo number:92 keyword:master-seed number:424242 punctuation:}
+3  keyword:features punctuation:{ propertyName:quality keyword:off propertyName:credits keyword:off propertyName:signing keyword:off propertyName:secrets keyword:on propertyName:lyrics keyword:on propertyName:git-mirror keyword:off propertyName:assist keyword:diff punctuation:}
+4  typeName:drums variableName:drums keyword:at number:1 keyword:for number:16 keyword:as string:"beat A" punctuation:{
+5  propertyName:pattern
+6 x5  punctuation:}
+7  typeName:bass variableName:bass punctuation:{
+8  keyword:from variableName:chords punctuation:. propertyName:notes operator:-> labelName:notes
+10  typeName:midi-clip variableName:chords punctuation:{
+12  typeName:mixer variableName:mix punctuation:{
+13  keyword:from variableName:drums punctuation:. propertyName:audio operator:-> labelName:audio1
+14  keyword:from variableName:bass punctuation:. propertyName:audio operator:-> labelName:audio2
+16  typeName:master variableName:master keyword:bake punctuation:{
+17  keyword:from variableName:mix punctuation:. propertyName:audio operator:-> labelName:audio
+19  keyword:layout variableName:drums number:280 number:20

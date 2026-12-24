@@ -2,6 +2,7 @@
 // in rows and groups, drawn with the studio widgets. One renderer for the three places: the properties panel, the board card and the popup. @ample:component-ui
 import { fieldFor } from './fields.js';
 import { stripUnit } from '../lib/numfield-model.js';
+import { curvePoints, curveText, numberText as tightNumber, propertiesIn, rangeFor } from '../lib/component-values.mjs';
 import { curveEditor, fader, knob, led, meter, readout, selector, xyPad } from './studio/index.js';
 import { el } from './ui.js';
 
@@ -27,44 +28,13 @@ export function cardHeightOf(nodes) {
   return items.length ? items.reduce((sum, n) => sum + own(n) + 6, 8) : 0;
 }
 
-/** A range for a number property that has no MinValue/MaxValue: what the type usually means. */
-const TYPE_RANGES = {
-  Percent: [0, 100, 1], Probability: [0, 100, 1], Gain: [-60, 12, 0.5], Frequency: [20, 20000, 1], Velocity: [1, 127, 1], Octave: [-4, 4, 1], Int: [0, 100, 1], Float: [0, 100, 0.1], Number: [0, 100, 0.1],
-};
-
-/** Whether a layout needs this renderer: any item that is not the plain field of the panel (a layout of only fields keeps the standard rows). */
-export function usesLayout(nodes) {
-  return (nodes || []).some((n) => n.kind !== 'field');
-}
-
-/** The names of the properties a layout shows (the rest stay in the standard rows). */
-export function propertiesIn(nodes) {
-  const names = new Set();
-  for (const n of nodes || []) {
-    if (n.property && n.kind !== 'meter') names.add(n.property);
-    if (n.second) names.add(n.second);
-    propertiesIn(n.children).forEach((x) => names.add(x));
-  }
-  return names;
-}
-
-/** The range, step, unit and scale of a number property: the attributes when there are, else what the type usually means. */
-export function rangeFor(meta) {
-  const base = TYPE_RANGES[String(meta?.type || '').replace('?', '')] || [0, 100, 1];
-  const min = Number.isFinite(meta?.min) ? meta.min : base[0];
-  const max = Number.isFinite(meta?.max) ? meta.max : base[1];
-  const step = Number.isFinite(meta?.step) ? meta.step : base[2];
-  const decimals = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step)));
-  return { min, max, step, decimals, scale: meta?.type === 'Frequency' && min > 0 ? 'log' : 'lin' };
-}
-
 const numberOf = (text, meta, fallback) => {
   const n = Number.parseFloat(stripUnit(text, meta?.unit));
   return Number.isFinite(n) ? n : fallback;
 };
 
-/** The text a number is written with in the song (a component writes them tight: -3dB, 35%). */
-export const numberText = (value, meta) => `${Number(Number(value).toFixed(4))}${meta?.unit || ''}`;
+/** The text a number of a property is written with in the song. */
+const numberText = (value, meta) => tightNumber(value, meta?.unit);
 
 /**
  * Draws a layout.
@@ -132,10 +102,13 @@ export function renderComponentUi(template, values, nodes, mode, o) {
       case 'curve': {
         // a text property that holds points: x:y pairs from 0 to 1 ("0:0 0.5:1 1:0"), drawn and edited as a curve
         const W = 240, H = 120;
-        const parsed = String(value).replace(/^"|"$/g, '').split(/\s+/).filter(Boolean).map((p) => p.split(':').map(Number)).filter((p) => p.length === 2 && p.every(Number.isFinite));
-        const start = parsed.length >= 2 ? parsed : [[0, 0], [1, 1]];
-        const text = (points) => '"' + points.map((p) => Number((p.x / W).toFixed(3)) + ':' + Number((p.y / H).toFixed(3))).join(' ') + '"';
-        const control = curveEditor({ label: labelOf(n, name), width: W, height: H, snap: 1, minGap: 6, points: start.map(([x, y]) => ({ x: x * W, y: y * H })), disabled: o.disabled, onPreview: (points) => o.preview?.({ [name]: text(points) }), onCommit: (points) => o.save(name, text(points)) });
+        const text = (points) => curveText(points.map((p) => ({ x: p.x / W, y: p.y / H })));
+        const control = curveEditor({
+          label: labelOf(n, name), width: W, height: H, snap: 1, minGap: 6, disabled: o.disabled,
+          points: curvePoints(value).map(({ x, y }) => ({ x: x * W, y: y * H })),
+          onPreview: (points) => o.preview?.({ [name]: text(points) }),
+          onCommit: (points) => o.save(name, text(points)),
+        });
         return el('div', { className: 'cui-item cui-curve', title: title(name) }, [el('span', { className: 'cui-label', textContent: labelOf(n, name) }), control]);
       }
       case 'field': default: {

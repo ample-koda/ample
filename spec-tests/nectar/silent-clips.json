@@ -1,0 +1,29 @@
+{
+  "about": "The warning L015 as the server writes it, and what the pages read out of it: ClipSilenceTests makes the messages of these songs, silent-clips.test.mjs reads them.",
+  "cases": [
+    {
+      "name": "a second part after the notes",
+      "song": ["composition \"s\" { ample 4  tempo 120  master-seed 1 }", "midi-clip bassClip at 1 for 4 {", "  melody \"a2:4 f2:4 c3:4 g2:4\"", "}", "synth bass at 1 for 4, 15 for 4 {", "  from bassClip.notes -> notes", "}", "master out {", "  from bass.audio -> audio", "}", ""],
+      "messages": ["\"bass\" has no notes in bars 15 to 18: the notes of bassClip end at bar 4.  [clip-without-notes]"],
+      "clips": { "bass@15": "The notes of bassClip end at bar 4." }
+    },
+    {
+      "name": "parts that start later count from the first one",
+      "song": ["composition \"s\" { ample 4  tempo 120  master-seed 1 }", "midi-clip riff at 5 for 2 {", "  notes 1:0:1:60:96 2:0:1:62:96", "}", "synth lead at 5 for 2, 7 for 2 {", "  from riff.notes -> notes", "}", "master out {", "  from lead.audio -> audio", "}", ""],
+      "messages": ["\"lead\" has no notes in bars 7 to 8: the notes of riff end at bar 6.  [clip-without-notes]"],
+      "clips": { "lead@7": "The notes of riff end at bar 6." }
+    },
+    {
+      "name": "chords go round, so every part has notes when the clip covers it",
+      "song": ["composition \"s\" { ample 4  tempo 120  master-seed 1 }", "midi-clip pads at 1 for 4, 9 for 4 {", "  chords Am F C G", "}", "synth pad at 1 for 4, 9 for 4 {", "  from pads.notes -> notes", "}", "master out {", "  from pad.audio -> audio", "}", ""],
+      "messages": [],
+      "clips": {}
+    },
+    {
+      "name": "the notes were written again",
+      "song": ["composition \"s\" { ample 4  tempo 120  master-seed 1 }", "midi-clip bassClip at 1 for 4, 15 for 4 {", "  melody \"a2:4 f2:4 c3:4 g2:4 r:40 a2:4 f2:4 c3:4 g2:4\"", "}", "synth bass at 1 for 4, 15 for 4 {", "  from bassClip.notes -> notes", "}", "master out {", "  from bass.audio -> audio", "}", ""],
+      "messages": [],
+      "clips": {}
+    }
+  ]
+}

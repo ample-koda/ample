@@ -5,6 +5,7 @@
 import { getToken } from './api.js';
 import { previewSongBars } from '../lib/master-tail.mjs';
 import { flat, S } from './store.js';
+import { songChanges, songPlaces } from './song-time.js';
 import { crossfadeAudio, cutAudio, fadeAudio, joinAudio, reverseAudio, shiftAudio, splitAudio } from '../lib/clientside-sample-ops.mjs';
 import { clickAudio } from '../lib/clientside-click.mjs';
 import { vocodeAudio } from '../lib/clientside-vocoder.mjs';
@@ -22,7 +23,9 @@ import { joinTiedNotes, tieFramesOf } from '../lib/note-frames.mjs';
 import { previewSynth2, SYNTH2_PRE_ROLL_BARS } from '../lib/clientside-synth2.mjs';
 import { PREVIEW_COST_LIMIT_S } from '../lib/preview-cost.mjs';
 import { renderBassChannels } from '../lib/clientside-bass.mjs';
+import { clipPlaces, placementOf } from '../lib/clip-places.mjs';
 import { renderSequenceChannels, sequencePreviewPlan } from '../lib/clientside-sequencer.mjs';
+import { sequencerBarBeats } from '../lib/sequencer-meter.mjs';
 import { chopAudio } from '../lib/clientside-chop.mjs';
 import { rewindAudio } from '../lib/clientside-rewind.mjs';
 import { processScratchChannels } from '../lib/clientside-scratch.mjs';
@@ -37,7 +40,7 @@ import { arpeggiateMidiEvents } from '../lib/clientside-midi-arpeggiator.mjs';
 import { marblesMidiEvents } from '../lib/clientside-midi-marbles.mjs';
 import { parseEffectiveGranularSeed } from '../lib/clientside-granular.mjs';
 import { barBeats } from '../lib/meter.mjs';
-import { midiBarBeats } from '../lib/midi-meter.mjs';
+import { midiBarBeats, playsNotesIn } from '../lib/midi-meter.mjs';
 import { fitLiveBars, liveBarsNote, windowNotes, windowStart } from '../lib/live-bars.mjs';
 import { fireNotes, followSeries } from '../lib/control-follow.mjs';
 import { curveLevel } from '../lib/control-live.mjs';
@@ -48,7 +51,10 @@ import { resolveDrums } from './drum-folders.js';
 import { blockVersion, playParams, songVersion } from '../lib/drum-grid.mjs';
 import { mathIsExact, playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
 import { sampleMath } from '../lib/sample-math.mjs';
+import { bendCurveOfNotes, bendWithCurve } from '../lib/pitch-bend.mjs';
 import { drumSong, onlyVoiceSections } from './drum-song.js';
+import { renderTrackerBlock } from '../lib/clientside-tracker.mjs';
+import { notesAreElsewhere, trackerOrigin, trackerState } from './tracker-source.js';
 
 const RATE = 44100;
 const infos = new Map();
@@ -69,7 +75,14 @@ const samplesPerBar = (rate) => Math.floor(barBeats() * 60 * rate * 1000 / Math.
 export const songBars = () => previewSongBars(flat().nodes);
 
 /** The bars the Fuse chain plays: the song, or a window of the bars that fit the working set (long songs loop that window; the badge says so). */
-export const liveBars = () => fitLiveBars(songBars(), samplesPerBar(RATE));
+export const liveBars = () => fitLiveBars(songBars(), songChanges() ? longestBar() : samplesPerBar(RATE));
+// the frames of the longest bar of a song with later tempos or meters
+function longestBar() {
+  const places = songPlaces();
+  let most = 0;
+  for (let bar = 1, last = songBars(); bar <= last; bar++) most = Math.max(most, places.lengthOf(bar, 1));
+  return Math.max(1, Math.ceil(most * RATE));
+}
 let wanted = 1;
 /** The first bar of the window (1 when the song fits entirely): the loop range start the user chose, kept inside the song. Every live render below starts at this bar. */
 export const liveFirstBar = () => windowStart(songBars(), liveBars(), wanted);
@@ -90,11 +103,15 @@ async function effectiveSeed(block) {
 
 async function clipNotes(clip) {
   // the notes of a clip only change when its text does: the song text is the key
-  const key = `${S.path}#${clip}#${JSON.stringify(flat().nodes.find((n) => n.id === clip)?.params)}`;
+  const key = `${S.path}#${clip}#${JSON.stringify([flat().nodes.find((n) => n.id === clip)].map((n) => [n?.params, clipPlaces(n?.parts, n?.params)]))}`;
   if (!cache.clips.has(key)) {
     const response = await fetch('/api/midi/clip-notes', { method: 'POST', headers: { 'X-Ample-Token': getToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path: S.path, block: clip }) });
     if (!response.ok) throw new Error(`The notes of ${clip} could not be read.`);
-    const notes = String((await response.json()).text || '').trim().split(/\s+/).filter(Boolean).map((entry) => { const [bar, beat, beats, pitch, velocity] = entry.split(':').map(Number); return { bar, beat, beats, pitch, velocity, pan: 0 }; });
+    const notes = String((await response.json()).text || '').trim().split(/\s+/).filter(Boolean).map((entry) => {
+      // a bend of a note is heard (bendLive); any other mark, and a note over a bar line, leaves the clip to the built take
+      const [, plain, bend] = /^(.*?)(?:;bend=(-?\d+))?$/.exec(entry), [bar, beat, beats, pitch, velocity] = plain.split(':').map(Number);
+      return { bar, beat, beats, pitch, velocity, pan: 0, ...(bend ? { bend: Number(bend) } : {}) };
+    });
     if (!notes.every((note) => Object.values(note).every(Number.isFinite))) throw new Error(`The notes of ${clip} are not plain notes the browser can play.`);
     cache.clips.set(key, notes);
   }
@@ -204,7 +221,8 @@ async function kitDrumPlan(item, full, bars, first, node, folders, context = {})
   if (drumWorkingSetBytes(bars * samplesPerBar(RATE)) > 128 * 1024 * 1024) throw new Error('The drums are too long for the live preview.');
   const seed = String(await effectiveSeed(item.id)), activeBars = drumBars(node, bars, first);
   const folderSets = new Map(folders.map((data) => [data.folder, data]));
-  const plan = kitHits({ kit: kitOf(full), params: full, seed, sampleRate: RATE, firstBar: first, bars, activeBars, beatsPerBar: barBeats(), folderSets, context });
+  const plan = kitHits({ kit: kitOf(full), params: full, seed, sampleRate: RATE, firstBar: first, bars, activeBars, beatsPerBar: barBeats(), folderSets,
+    context: { ...context, placement: placementOf(node?.parts, full) } });
   const audio = new Map();
   const hits = plan.hits.map((hit) => {
     if (!audio.has(hit.samples)) audio.set(hit.samples, { left: hitAudio(hit.samples), right: hit.right ? hitAudio(hit.right) : undefined });
@@ -226,7 +244,8 @@ export async function drumVoicePlan(item, { paramsOf }) {
   if (drumWorkingSetBytes(bars * samplesPerBar(RATE)) > 128 * 1024 * 1024) throw new Error('The drums are too long for the live preview.');
   const seed = String(await effectiveSeed(item.id));
   if (!noises.has(seed)) { if (noises.size > 4) noises.clear(); noises.set(seed, noiseStream(seed)); }
-  const noise = noises.get(seed), plan = drumHits({ params: full, sampleRate: RATE, firstBar: first, bars, activeBars: drumBars(node, bars, first), beatsPerBar: barBeats() });
+  const noise = noises.get(seed), plan = drumHits({ params: full, sampleRate: RATE, firstBar: first, bars, activeBars: drumBars(node, bars, first), beatsPerBar: barBeats(),
+    placement: placementOf(node?.parts, full) });
   if (hitBuffers.size > 4000) hitBuffers.clear();
   const hits = plan.hits.map((hit) => {
     const key = [seed, hit.kind, hit.length, hit.fullLength, hit.tonal ? 0 : hit.noiseAt].join(':');
@@ -234,6 +253,19 @@ export async function drumVoicePlan(item, { paramsOf }) {
     return { at: hit.start / RATE, kind: hit.kind, samples: hitBuffers.get(key) };
   });
   return { rate: RATE, loop: plan.total / RATE, hits };
+}
+
+/**
+ * The sound of an instrument bent by its notes, as the build bends the take of a block (PitchBend.Apply): the bends of the notes after the MIDI effects, and the bend curve of the
+ * clip. The same steps as the build preview; from bar 1 on the same samples as the build, in a window of a long song the phases start at the window.
+ */
+function bendLive(item, audio, notes, paramsOf) {
+  const version = songVersion(S.doc?.project), node = nodeOf(item.midi?.clip);
+  // the parts go along: with placements restart the curve of the clip begins again where its notes do (addClipBend)
+  const clip = node ? { ...stepParams('midi-clip', paramsOf(node.id), { version: blockVersion(node, version) }), parts: node.parts } : null;
+  const beats = playsNotesIn({ ...nodeOf(item.id), params: paramsOf(item.id) }, S.doc?.project);
+  const curve = bendCurveOfNotes(notes, clip, audio.sampleRate, samplesPerBar(audio.sampleRate), liveFirstBar(), audio.channels[0]?.length ?? 0, beats);
+  return curve ? bendWithCurve(audio, curve, sampleMath(mathIsExact(playedParams({ ...nodeOf(item.id), params: paramsOf(item.id) }, {}, version)))) : audio;
 }
 
 /**
@@ -260,11 +292,12 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
   }
   if (item.tpl === 'sequencer') {
     // the lanes of an inline sequence, played by the tone renderer of the build preview; every output (mix, lane1..8) comes from one render, kept while the sequence and the song do not change
-    const bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE);
-    const key = JSON.stringify([item.base, params.sequence, params.lanes, params.gain, params.channels, params.math, bars, first, per]);
+    const bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE), places = clipPlaces(flat().nodes.find((n) => n.id === item.base)?.parts, params);
+    const key = JSON.stringify([item.base, params.sequence, params.lanes, params.gain, params.channels, params.math, params.meter, params.swing, bars, first, per, places]);
     if (!cache.sequences.has(key)) {
       cache.sequences.clear();
-      const plan = sequencePreviewPlan(params.sequence, params.lanes, first, bars);
+      const plan = sequencePreviewPlan(params.sequence, params.lanes, first, bars,
+        sequencerBarBeats({ ...flat().nodes.find((n) => n.id === item.id), params }, S.doc?.project), places, params.swing);
       if (!plan) throw new Error('The browser cannot play this sequence; it is built by the server.');
       const maths = sampleMath(mathIsExact(playedParams({ ...flat().nodes.find((n) => n.id === item.id), params }, {}, songVersion(S.doc?.project))));   // bends its notes (#2789)
       cache.sequences.set(key, renderSequenceChannels(plan, params, RATE, first, bars, per, signal || new AbortController().signal, maths));
@@ -272,17 +305,32 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     const all = await cache.sequences.get(key);
     return all[item.port] || { sampleRate: RATE, channels: [new Float32Array(bars * per)] };
   }
+  if (item.tpl === 'tracker') {
+    // for a block that works on its sound (cut, reverse …): the bars of the window, every output that is used from one render
+    const node = nodeOf(item.base), clip = item.midi ? nodeOf(item.midi.clip) : null, bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE);
+    if (clip && notesAreElsewhere(node, clip)) throw new Error(`${item.base}: its notes stand in other bars of the song; it is built by the server.`);
+    const state = await trackerState(node, params, { rate: RATE, bars: first - 1 + bars, notes: item.midi ? await notesOf(item.midi, paramsOf) : null, signal });
+    const { loaded, ...rest } = state, used = flat().links.filter((l) => l.from === item.base && l.type === 'audio' && !l.disabled).map((l) => (/^lane\d$/.test(l.outName) ? l.outName : 'mix'));
+    const outputs = [...new Set([...used, item.port])].sort(), key = JSON.stringify([rest, bars, first, outputs]);
+    if (cache.tracker?.key !== key || cache.tracker.module !== loaded.module) {
+      const range = { lead: (trackerOrigin(node) - 1) * per, from: (first - 1) * per, frames: bars * per, outputs };
+      cache.tracker = { key, module: loaded.module, made: renderTrackerBlock(state, range, signal) };
+    }
+    const mine = cache.tracker;
+    try { return { sampleRate: RATE, channels: (await mine.made).outputs[item.port] }; } catch (error) { if (cache.tracker === mine) cache.tracker = null; throw error; }
+  }
   if (item.voice) {
     // an instrument that plays the notes of a clip: the same renderers as the "Build and play preview" (and the piano roll), made again when a knob or a note changes
     const bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE), node = flat().nodes.find((n) => n.id === item.id), notes = await notesOf(item.midi, paramsOf);
     let channels;
     // the ties word as the build reads it (an ample 1 synth: ties ample-legacy-v0.1.32, an ample 1 piano: restrike)
     const version = songVersion(S.doc?.project), played = { ...node, params };
-    if (item.voice === 'synth2') return synthTwoAudio(node, notes, first, bars, per, signal, params);
+    const bent = (audio) => bendLive(item, audio, notes, paramsOf);
+    if (item.voice === 'synth2') return bent(await synthTwoAudio(node, notes, first, bars, per, signal, params));
     if (item.voice === 'sf2-twin') {
       // the bar the notes' beats count in, as the build reads the block (MidiMeter: the song's meter from ample 3 on)
       const noteBeats = midiBarBeats(playedParams(played, {}, version).meter, blockVersion(node, version), barBeats());
-      return gmTwinAudio(params, playedParams(played, {}, version).ties, notes, first, bars, per, noteBeats);
+      return bent(await gmTwinAudio(params, playedParams(played, {}, version).ties, notes, first, bars, per, noteBeats));
     }
     if (item.voice === 'synth') {
       const ties = playedParams(played, {}, version).ties;
@@ -293,8 +341,9 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     } else if (item.voice === 'bass') channels = [await renderBassChannels(notes, RATE, first, bars, per, signal, params)];
     else {
       const render = item.tpl === 'guitar' ? previewGuitar : previewPitchedSampleSet;
-      return render({ ...node, params, parts: [] }, context, signal, { firstBar: first, bars }, bars, async () => notes);
+      return bent(await render({ ...node, params, parts: [] }, context, signal, { firstBar: first, bars }, bars, async () => notes));
     }
+    ({ channels } = bent({ sampleRate: RATE, channels }));   // before the channel mode, as the build
     if (params.channels === 'mono' && channels.length > 1) channels = [Float32Array.from(channels[0], (v, i) => (v + channels[1][i]) * 0.5)];
     if (params.channels === 'stereo' && channels.length === 1) channels = [channels[0], channels[0]];
     return { sampleRate: RATE, channels };
@@ -328,7 +377,7 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     if (node?.hasSections || !builtinDrumSongSupported(full)) throw new Error('The live drums play beat-A and beat-B (and their song sequence); other patterns are built by the server.');
     if (drumWorkingSetBytes(bars * samplesPerBar(RATE)) > 128 * 1024 * 1024) throw new Error('The drums are too long for the live preview.');
     const activeBars = drumBars(node, bars, first);
-    const channels = await renderBuiltinDrumChannels(full, await effectiveSeed(item.id), RATE, first, bars, activeBars, signal);
+    const channels = await renderBuiltinDrumChannels(full, await effectiveSeed(item.id), RATE, first, bars, activeBars, signal, [], { placement: placementOf(node?.parts, full) });
     return { sampleRate: RATE, channels };
   }
   if (item.tpl === 'sampler') {
@@ -339,7 +388,8 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     const sampleChannels = Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c).slice());
     const hasSections = Boolean(flat().nodes.find((n) => n.id === item.id)?.hasSections);
     const played = stepParams('sampler', params, { sections: hasSections, version: blockVersion(nodeOf(item.id), songVersion(S.doc?.project)) });   // AmpleVersions.ForBuild
-    const channels = await renderSamplerChannels(sampleChannels, decoded.sampleRate, notes, played, RATE, first, bars, per, signal);
+    const straight = await renderSamplerChannels(sampleChannels, decoded.sampleRate, notes, played, RATE, first, bars, per, signal);
+    const { channels } = bendLive(item, { sampleRate: RATE, channels: straight }, notes, paramsOf);
     return { sampleRate: RATE, channels: params.channels === 'mono' && channels.length > 1 ? [Float32Array.from(channels[0], (v, i) => (v + channels[1][i]) * 0.5)] : channels };
   }
   const input = inputs.get(item.inputs[0].from);

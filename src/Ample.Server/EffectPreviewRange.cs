@@ -1,13 +1,27 @@
 using Ample.Audio.Engine;
+using Ample.Core.Abstractions;
 
 namespace Ample.Server;
 
 /// <summary>Cuts a WAV (mono or stereo, 16 bit) to a range in milliseconds: the audio that a preview of an effect works on.</summary>
 internal static class EffectPreviewRange
 {
+    /// <exception cref="AmpleException">AMP5530 when the take is no WAV file that can be read.</exception>
     public static byte[] Cut(byte[] wav, int fromMs, int toMs)
     {
         ArgumentNullException.ThrowIfNull(wav);
+        try
+        {
+            return CutWav(wav, fromMs, toMs);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException)
+        {
+            throw new AmpleException("AMP5530", "The take is not a supported WAV file.", ex);
+        }
+    }
+
+    private static byte[] CutWav(byte[] wav, int fromMs, int toMs)
+    {
         if (FloatTake.Is(wav))
         {
             // a float take stays float: the effect preview works on the samples as they are
@@ -28,10 +42,13 @@ internal static class EffectPreviewRange
         return Wav.Encode(samples.AsSpan(from, to - from), rate);
     }
 
-    private static (int First, int Last) Bounds(int length, int rate, int fromMs, int toMs)
+    /// <summary>The first sample of a range and the one after its last, inside a take. The rate is a number of the file: one that no sound has is refused (SA-14).</summary>
+    /// <exception cref="AmpleException">AMP5530 for a sample rate that cannot be.</exception>
+    internal static (int First, int Last) Bounds(int length, int rate, int fromMs, int toMs)
     {
-        int first = Math.Min(length, checked((int)((long)Math.Max(0, fromMs) * rate / 1000)));
-        int last = Math.Min(length, checked((int)((long)Math.Max(fromMs, toMs) * rate / 1000)));
+        if (rate is < 1000 or > 768_000) throw new AmpleException("AMP5530", "The take is not a supported WAV file: its sample rate cannot be right.");
+        int first = (int)Math.Min(length, (long)Math.Max(0, fromMs) * rate / 1000);
+        int last = (int)Math.Min(length, (long)Math.Max(fromMs, toMs) * rate / 1000);
         return (first, Math.Max(first, last));
     }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -16,7 +17,9 @@ public partial class MainWindow
             TimeSpan at = TimeSpan.FromSeconds(Math.Min(seconds, Math.Max(length.TotalSeconds, 0.001)));
             if (!seeking) Position.Value = Math.Min(Position.Maximum, at.TotalSeconds);
             Lcd.ShowPosition(at.TotalSeconds);
-            playingSong?.SetPlayBar(1 + (at.TotalSeconds * tempo / 60 / beatsPerBar));
+            double bar = SongPlaces.BarsAt(soundingProject, at.TotalSeconds);
+            playingSong?.SetPlayBar(bar);
+            if (ReferenceEquals(playingSong, ActiveSong)) Tempo.ShowPlaying(SongPlaces.TempoAt(soundingProject, bar));
             RenderTrace.PlayBarMoved();
             return;
         }
@@ -24,7 +27,9 @@ public partial class MainWindow
         if (FuseChainHost.Shared is { Playing: true, Song: { } fuseSong } fuse)
         {
             double seconds = playhead.Now(fuse.PositionSeconds, now);
-            fuseSong.SetPlayBar(1 + (seconds * tempo / 60 / beatsPerBar));
+            double bar = SongPlaces.BarsAt(soundingProject, seconds);
+            fuseSong.SetPlayBar(bar);
+            if (ReferenceEquals(fuseSong, ActiveSong)) Tempo.ShowPlaying(SongPlaces.TempoAt(soundingProject, bar));
             RenderTrace.PlayBarMoved();
             return;
         }

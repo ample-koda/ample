@@ -7,11 +7,13 @@ const read = (text, fallback) => { const n = Number.parseFloat(String(text ?? ''
 
 /** Reads the events text: `at 6s scratch 2s back 5s; at 14s scratch 1s back -3s`. A time is seconds (6s), milliseconds (500ms) or decimal bars from the start of the block (4.5). Throws an Error with a plain sentence. */
 export function parseRewindEvents(text, rate, samplesPerBar) {
-  const time = (word, chunk) => {
+  // samplesPerBar: a number, or { at(bars), lengthAt(samples) } in a song whose bars differ: a stop lies where that bar is, a length counts the bar of the stop
+  const barAt = (samples) => (typeof samplesPerBar === 'number' ? samplesPerBar : samplesPerBar.lengthAt(samples));
+  const time = (word, chunk, bar, place = false) => {
     const m = /^(-?\d+(?:\.\d+)?)(s|ms|bar|bars)?$/i.exec(word);
     if (!m) throw new Error(`'${word}' in '${chunk}' is not a time: write seconds (6s), milliseconds (500ms) or bars (4.5).`);
     const unit = (m[2] || '').toLowerCase(), n = Number(m[1]);
-    const samples = unit === 's' ? n * rate : unit === 'ms' ? n * rate / 1000 : n * samplesPerBar;
+    const samples = unit === 's' ? n * rate : unit === 'ms' ? n * rate / 1000  : place && typeof samplesPerBar !== 'number' ? samplesPerBar.at(n) : n * bar;
     if (Math.abs(samples) > 600 * rate) throw new Error(`'${word}' in '${chunk}' is further than 10 minutes.`);
     return Math.round(samples);
   };
@@ -19,9 +21,11 @@ export function parseRewindEvents(text, rate, samplesPerBar) {
   for (const chunk of String(text ?? '').split(/[;\n]/).map((c) => c.trim()).filter(Boolean)) {
     const words = chunk.split(/\s+/);
     let at = null, scratch = rate, back = 0;
+    const place = words.findIndex((word) => word.toLowerCase() === 'at');
+    const bar = barAt(place >= 0 && place + 1 < words.length ? Math.max(0, time(words[place + 1], chunk, barAt(0), true)) : 0);
     for (let i = 0; i < words.length; i += 2) {
       if (i + 1 >= words.length) throw new Error(`'${chunk}' ends after '${words[i]}': give a time after it.`);
-      const value = time(words[i + 1], chunk), key = words[i].toLowerCase();
+      const key = words[i].toLowerCase(), value = time(words[i + 1], chunk, bar, key === 'at');
       if (key === 'at') at = value; else if (key === 'scratch') scratch = value; else if (key === 'back') back = value;
       else throw new Error(`'${words[i]}' in '${chunk}' is not known: use at, scratch and back.`);
     }

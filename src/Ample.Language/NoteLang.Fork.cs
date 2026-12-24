@@ -55,11 +55,13 @@ public static partial class NotePipeline
             {
                 Tempo = context.Tempo,
                 BeatsPerBar = context.BeatsPerBar,
+                Bars = context.Bars,
                 Limit = context.Limit,
                 MasterSeed = context.MasterSeed,
                 Streams = context.Streams,
                 Helpers = table,
                 Clock = context.Clock,
+                ClockAt = context.ClockAt,
                 Capabilities = context.Capabilities,
                 Cancellation = context.Cancellation,
                 TimeSource = context.TimeSource,
@@ -126,7 +128,7 @@ public static partial class NotePipeline
                 catch (LangFailure error)
                 {
                     string id = error.Id == "reported" ? fork.errors.LastOrDefault()?.Id ?? error.Id : error.Id;
-                    result = id is "fuel" or "memory" or "stack-depth" or "loop-limit" or "while-limit" or "cap-events" or "unknown-reference"
+                    result = id is "fuel" or "memory" or "stack-depth" or "loop-limit" or "while-limit" or "cap-events" or "cap-time" or "unknown-reference"
                         ? AssertionCondition.Unavailable
                         : AssertionCondition.Raised;
                 }

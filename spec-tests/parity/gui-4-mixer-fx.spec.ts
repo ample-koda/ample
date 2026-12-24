@@ -36,3 +36,16 @@ test('the + adds an effect between the source and the mixer input, bypass writes
   for (let left = await undoLeft(); left > 0; left--) { await page.locator('#btn-undo').click(); await expect.poll(undoLeft).toBe(left - 1); }
   await expect(lane(page, 1).locator('.mixfxchip')).toHaveCount(0);
 });
+
+test('the + stays where it is when a chip loses the focus, so a click on it is not lost', async ({ page }) => {
+  await lane(page, 1).getByRole('button', { name: 'mix input 2 add effect' }).click();
+  await page.locator('#menu').getByText('Compressor').click();
+  const chip = lane(page, 1).locator('.mixfxchip');
+  await expect(chip).toHaveCount(1);
+  const height = () => chip.evaluate((element) => element.getBoundingClientRect().height);
+  await page.mouse.move(1, 1);
+  await lane(page, 1).getByRole('button', { name: 'bass-compressor bypass' }).focus();
+  const focused = await height();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  expect(await height()).toBe(focused);
+});

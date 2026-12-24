@@ -52,6 +52,12 @@ namespace Ample.Server.Lite;
 /// <param name="MaxSpeechBlocks">Maximum expanded speech blocks per build.</param>
 /// <param name="CacheMinutes">How long a cached block take is kept after its last use (0 switches the build cache off).</param>
 /// <param name="CacheTotalMegabytes">The most megabytes the shared build cache holds (0 switches it off).</param>
+/// <param name="MaxModuleBytes">The largest module of another tracker (mod, s3m, xm, it, mptm and the old names of a mod).</param>
+/// <param name="ConcurrentChecks">How many language checks run at the same time (a component check, a completion, note origins, a message of the language server).</param>
+/// <param name="CheckWaitSeconds">How long the request of a check waits for its turn before it is refused.</param>
+/// <param name="CheckSeconds">The wall clock time that the evaluations of one check may take together.</param>
+/// <param name="CheckSteps">The evaluation steps of one check (one evaluation may take 2,000,000 by default).</param>
+/// <param name="CheckMegabytes">The megabytes that the evaluations of one check may allocate together.</param>
 public sealed record LiteLimits(
     int MaxFiles = 200,
     int MaxDepth = 6,
@@ -100,7 +106,13 @@ public sealed record LiteLimits(
     int MaxSpeechNoteEvents = 1024,
     int MaxSpeechBlocks = 128,
     int CacheMinutes = 15,
-    int CacheTotalMegabytes = 8192)
+    int CacheTotalMegabytes = 8192,
+    long MaxModuleBytes = 8L * 1024 * 1024,
+    int ConcurrentChecks = 2,
+    int CheckWaitSeconds = 10,
+    double CheckSeconds = 3,
+    long CheckSteps = 10_000_000,
+    int CheckMegabytes = 1024)
 {
     /// <summary>The most files a build still accepts: <see cref="MaxFiles"/>, or <see cref="BuildMaxFiles"/> when that is higher. Lower MaxFiles later and set BuildMaxFiles to the old value: projects that exist keep building, new files cannot be added past MaxFiles.</summary>
     public int FilesAccepted => Math.Max(MaxFiles, BuildMaxFiles);
@@ -147,7 +159,8 @@ public sealed record LiteLimits(
 
     /// <summary>
     /// The defaults with the rate limits of the environment on top (<c>AMPLE_LITE_BUILDS_PER_MINUTE</c>, <c>AMPLE_LITE_BUILDS_PER_HOUR</c>, <c>AMPLE_LITE_DOWNLOADS_PER_MINUTE</c>,
-    /// <c>AMPLE_LITE_DOWNLOADS_PER_HOUR</c>, <c>AMPLE_LITE_ENCODED_MB_PER_HOUR</c>, <c>AMPLE_LITE_QUEUE_WAITING</c>): a test run or an owner who wants it stricter or looser sets them.
+    /// <c>AMPLE_LITE_DOWNLOADS_PER_HOUR</c>, <c>AMPLE_LITE_ENCODED_MB_PER_HOUR</c>, <c>AMPLE_LITE_QUEUE_WAITING</c>,
+    /// <c>AMPLE_LITE_CONCURRENT_CHECKS</c>): a test run or an owner who wants it stricter or looser sets them.
     /// A value that is not a positive number is ignored.
     /// </summary>
     /// <returns>The limits.</returns>
@@ -172,6 +185,7 @@ public sealed record LiteLimits(
             DownloadsPerHour = Number("AMPLE_LITE_DOWNLOADS_PER_HOUR", d.DownloadsPerHour),
             EncodedMegabytesPerHour = Number("AMPLE_LITE_ENCODED_MB_PER_HOUR", (int)d.EncodedMegabytesPerHour),
             QueueWaiting = Number("AMPLE_LITE_QUEUE_WAITING", d.QueueWaiting),
+            ConcurrentChecks = Number("AMPLE_LITE_CONCURRENT_CHECKS", d.ConcurrentChecks),
         };
     }
 }

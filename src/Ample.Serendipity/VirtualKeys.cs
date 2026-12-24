@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Ample.Serendipity;
 
 /// <summary>One key of the on-screen keyboard.</summary>
@@ -10,29 +8,21 @@ public sealed record VirtualKey(int Pitch, bool Black, int White);
 
 /// <summary>
 /// The maths of the on-screen keyboard (todo K1, the twin of <c>web/lib/virtual-keys.mjs</c>): where the keys are, what a touch height means, how the range moves and
-/// zooms, the keys of the computer keyboard, and the notes of a take as beats. No WPF here.
+/// zooms, and the notes of a take as beats. No WPF here.
 /// </summary>
 public static class VirtualKeys
 {
     private static readonly string[] Names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-
-    // the computer keys from the first C of the keys shown: the lower row is the white keys, the row above the black keys (as most DAWs do)
-    private static readonly (char Key, int Offset)[] ComputerKeys =
-    [
-        ('A', 0), ('W', 1), ('S', 2), ('E', 3), ('D', 4), ('F', 5), ('T', 6), ('G', 7), ('Y', 8), ('H', 9), ('U', 10), ('J', 11),
-        ('K', 12), ('O', 13), ('L', 14), ('P', 15),
-    ];
 
     /// <summary>Whether a pitch is a black key.</summary>
     /// <param name="pitch">The pitch.</param>
     /// <returns>True for C#, D#, F#, G# and A#.</returns>
     public static bool IsBlack(int pitch) => (((pitch % 12) + 12) % 12) is 1 or 3 or 6 or 8 or 10;
 
-    /// <summary>The name of a pitch: C4 is 60.</summary>
+    /// <summary>The name of a pitch on the keys of the screen (<see cref="PitchNames.Shown"/>): C4 is 60, unless the person chose C5.</summary>
     /// <param name="pitch">The pitch.</param>
     /// <returns>The name.</returns>
-    public static string PitchName(int pitch) =>
-        Names[((pitch % 12) + 12) % 12] + (((int)Math.Floor(pitch / 12.0)) - 1).ToString(CultureInfo.InvariantCulture);
+    public static string PitchName(int pitch) => PitchNames.Shown(pitch);
 
     /// <summary>The keys from <paramref name="first"/> to <paramref name="last"/> (both included) and how many of them are white.</summary>
     /// <param name="first">The first pitch.</param>
@@ -176,21 +166,6 @@ public static class VirtualKeys
     /// <param name="width">The width of the keys.</param>
     /// <returns>1 to 6.</returns>
     public static int OctavesFor(double width) => Math.Clamp((int)Math.Round(Math.Floor(Math.Max(0, width) / 40) / 7), 1, 6);
-
-    /// <summary>The pitch a key of the computer keyboard plays: A is the first C of the keys shown, W its C#, and so on up to P.</summary>
-    /// <param name="key">The key, as a capital letter.</param>
-    /// <param name="first">The first pitch shown.</param>
-    /// <returns>The pitch, or null for a key that plays nothing.</returns>
-    public static int? ComputerKeyPitch(char key, int first)
-    {
-        int c = first + ((12 - (((first % 12) + 12) % 12)) % 12);   // the first C at or above the first key
-        foreach ((char k, int offset) in ComputerKeys)
-        {
-            if (k == char.ToUpperInvariant(key)) return c + offset <= 127 ? c + offset : null;
-        }
-
-        return null;
-    }
 
     /// <summary>Gets the scales the keyboard can lock to: the semitones above the root (the web's SCALES, in its order).</summary>
     public static IReadOnlyList<(string Name, int[] Steps)> Scales { get; } =

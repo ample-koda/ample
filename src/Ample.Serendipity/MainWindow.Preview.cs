@@ -6,7 +6,7 @@ using AvalonDock.Layout;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The preview tab (plan H1, as in Visual Studio): a single click on a file in the Solution Explorer shows it in one tab with its title in italics, and the next single
+/// The preview tab (plan H1, as in Visual Studio): a single click on a file in the Project panel shows it in one tab with its title in italics, and the next single
 /// click shows the next file in that same tab. A double click (in the explorer or on the tab), an edit or opening the file another way keeps the tab. A setting turns
 /// the single click off.
 /// </summary>

@@ -83,7 +83,10 @@ internal sealed class ImportAmpletRenderer : IBlockRenderer
     private static (int From, int Count) Part(RenderRequest request, int songLength)
     {
         if (!request.Inputs.TryGetValue("part", out byte[]? part)) return (0, songLength);
-        long[] p = [.. System.Text.Encoding.UTF8.GetString(part).Split(' ').Select(v => long.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
+        string text = System.Text.Encoding.UTF8.GetString(part);
+        bool frames = text.StartsWith("frames ", StringComparison.Ordinal);   // an imported song with later tempos or meters: its clock has done the counting
+        long[] p = [.. (frames ? text["frames ".Length..] : text).Split(' ').Select(v => long.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
+        if (frames) return ((int)Math.Min(songLength, p[0]), (int)(Math.Min(songLength, p[1]) - Math.Min(songLength, p[0])));
         // the bar of the imported song: its own tempo and meter, at this build's rate (the take was built at it)
         long bar = FixedAudio.SamplesPerBar(request.SampleRate, p[2], (int)p[3], (int)p[4]);
         long from = Math.Min(songLength, (p[0] - 1) * bar), end = Math.Min(songLength, (p[1] - 1) * bar);

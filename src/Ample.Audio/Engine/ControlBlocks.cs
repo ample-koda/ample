@@ -328,6 +328,13 @@ public static partial class ControlBlocks
 
     private sealed class FireRenderer : ControlRenderer
     {
+        // the bar, the thousandths of a beat in it and the length in thousandths of a beat of a hit
+        private static (int Bar, long Beat1000, long Length1000) PlaceOn(SongClock clock, long frame, long length)
+        {
+            (int bar, long micro) = clock.PlaceOf(frame);
+            return (bar, micro / 1000, Math.Max(1, (long)((clock.QuartersAt(frame + length) - clock.QuartersAt(frame)) * 1000)));
+        }
+
         public override string BlockType => "fire";
 
         public override ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
@@ -348,9 +355,10 @@ public static partial class ControlBlocks
                     int fixedVelocity = (int)Math.Clamp(Fixed(velocityText, 100000) / 1000, 1, 127);
                     int gap = Milliseconds(Text(r, "gap"), 600);
                     int lengthMs = Math.Max(10, Milliseconds(Text(r, "length"), 250));
-                    long firstSample = (long)(source.FirstBar - 1) * r.SamplesPerBar;
-                    long barBeats1000 = (long)Math.Round(r.BeatsPerBar * 1000);   // 4000 in 4/4
-                    long lengthBeats1000 = (long)lengthMs * r.SampleRate / 1000 * barBeats1000 / r.SamplesPerBar;
+                    SongClock? clock = r.Span?.Clock;   // a song with later tempos or meters: the place and the length in beats come from its clock
+                    long firstSample = clock is null ? (long)(source.FirstBar - 1) * r.SamplesPerBar : clock.BarStart(source.FirstBar);
+                    long barBeats1000 = clock is null ? (long)Math.Round(r.BeatsPerBar * 1000) : 0;   // 4000 in 4/4
+                    long lengthFrames = (long)lengthMs * r.SampleRate / 1000;
                     int last = int.MinValue;
                     for (int k = 1; k < source.Values.Length; k++)
                     {
@@ -358,9 +366,10 @@ public static partial class ControlBlocks
                         if (!crossed || (last != int.MinValue && k - last < gap)) continue;
                         last = k;
                         long t = firstSample + ((long)k * r.SampleRate / ControlCurve.Rate);
-                        int bar = (int)(t / r.SamplesPerBar) + 1;
+                        (int bar, long beat1000, long lengthBeats1000) = clock is null
+                            ? ((int)(t / r.SamplesPerBar) + 1, t % r.SamplesPerBar * barBeats1000 / r.SamplesPerBar, lengthFrames * barBeats1000 / r.SamplesPerBar)
+                            : PlaceOn(clock, t, lengthFrames);
                         if (bar < r.FirstBar || bar >= r.FirstBar + r.BarCount) continue;
-                        long beat1000 = t % r.SamplesPerBar * barBeats1000 / r.SamplesPerBar;
                         int velocity = velocityText.Equals("level", StringComparison.OrdinalIgnoreCase) ? (int)Math.Clamp(1 + (source.Values[k] * 126L / 1000), 1, 127) : fixedVelocity;
                         writer.WriteStartObject();
                         writer.WriteNumber("bar", bar);

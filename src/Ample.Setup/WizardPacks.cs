@@ -66,13 +66,31 @@ namespace Ample.Setup
             return p;
         }
 
-        // the packs page needs room: the window grows while it is shown and goes back to its size on the other pages
+        // the height of the window on the pages other than the packs: the smallest, or what the person dragged it to
+        private const int RestHeight = 380;
+        private int restHeight = RestHeight;
+
+        /// <summary>Starts the window at a given height (--shot --height), never below the smallest.</summary>
+        internal void UseHeight(int height) { restHeight = Math.Max(RestHeight, height); }
+
+        // the packs page needs room: the window grows while it is shown (at least 520) and goes back to its height on the other pages
         private void FitForPage(Control current)
         {
-            int height = current == packsPage ? 520 : 380;
+            int height = current == packsPage ? Math.Max(520, restHeight) : restHeight;
             if (ClientSize.Height != height) ClientSize = new Size(560, height);
+            LayoutHeight();
+        }
+
+        // every page, list and button follows the height of the window
+        private void LayoutHeight()
+        {
+            if (packsPage == null || resultPage == null) return;   // the window is sized before its pages are made
+            int height = ClientSize.Height;
             back.Top = next.Top = cancel.Top = height - 44;
-            if (current == packsPage) packsPage.Height = height - 68 - 54;
+            foreach (Control p in pages) p.Height = height - 68 - 54;
+            healthRows.Height = Math.Max(100, healthPage.Height - healthRows.Top);
+            extraRows.Height = Math.Max(100, extrasPage.Height - extraRows.Top);
+            results.Height = Math.Max(100, resultPage.Height - results.Top - 2);
             LayoutPacksTop();
             packRows.Height = Math.Max(100, packsPage.Height - packRows.Top - 52);
             packsSummary.Top = packRows.Top + packRows.Height + 6;
@@ -96,7 +114,8 @@ namespace Ample.Setup
         // --shot: waits until the page has what it shows, draws the window into a PNG and closes
         internal async void CaptureAndClose(string file, string pageName, int scroll)
         {
-            Control wanted = pageName == "health" ? healthPage : pageName == "extras" ? extrasPage : pageName == "actions" ? actionsPage : pageName == "signin" ? signInPage : packsPage;
+            Control wanted = pageName == "health" ? healthPage : pageName == "extras" ? extrasPage : pageName == "actions" ? actionsPage
+                : pageName == "signin" ? signInPage : pageName == "vlc" ? vlcPage : packsPage;
             int index = pages.IndexOf(wanted);
             if (index < 0) { Close(); return; }   // a page that this installation does not show (the sign-in without the web studio): no picture
             Show(index);
@@ -105,7 +124,12 @@ namespace Ample.Setup
                 await Task.Delay(100);
             }
             await Task.Delay(300);
-            if (scroll > 0) { packRows.AutoScrollPosition = new Point(0, scroll); await Task.Delay(200); }
+            if (scroll > 0)
+            {
+                ScrollableControl rows = wanted == vlcPage ? (ScrollableControl)vlcPage : packRows;
+                rows.AutoScrollPosition = new Point(0, scroll);
+                await Task.Delay(200);
+            }
             using (Bitmap picture = new Bitmap(Width, Height))
             {
                 DrawToBitmap(picture, new Rectangle(0, 0, Width, Height));

@@ -93,7 +93,7 @@ test('a helper call shows its types, its doc comment, the notes of its parameter
 test('a built-in operator shows its signature, what it does and what its parameters mean; a unit is explained too', async ({ page }) => {
   await openSong(page, SONG);
   let tip = await hover(page, 'shift(');
-  await expect(tip).toContainText('shift(Duration by) -> Notes');
+  await expect(tip).toContainText('shift(Duration by, Choice of) -> Notes');
   await expect(tip).toContainText('How far to move the notes in time');
   await expect(tip.locator('.dt-badge')).toHaveText('Built in');
   await page.mouse.move(5, 5);

@@ -63,16 +63,16 @@ public sealed record MidiFileNotes(IReadOnlyList<MidiNoteSpan> Notes, int Ppq, b
     /// <param name="beatsPerBar">The beats of a bar of the song.</param>
     /// <param name="plain">Leave channel, bank and program out: the text the roll shows (it draws only plain notes; the copy keeps them).</param>
     /// <returns>The text, without quotes.</returns>
-    public string ToNotesText(double beatsPerBar, bool plain = false)
+    public string ToNotesText(RollBars beatsPerBar, bool plain = false)
     {
-        double bar = beatsPerBar > 0 ? beatsPerBar : 4;
+        ArgumentNullException.ThrowIfNull(beatsPerBar);
         StringBuilder sb = new();
         foreach (MidiNoteSpan n in Notes)
         {
             double start = n.StartTick / (double)Ppq, length = Math.Max(1, n.EndTick - n.StartTick) / (double)Ppq;
-            int barIndex = (int)Math.Floor(start / bar);
+            int bar = beatsPerBar.BarOf(start);
             if (sb.Length > 0) sb.Append(' ');
-            sb.Append(barIndex + 1).Append(':').Append(NotesText.Number(start - (barIndex * bar))).Append(':').Append(NotesText.Number(length)).Append(':')
+            sb.Append(bar).Append(':').Append(NotesText.Number(Math.Max(0, start - beatsPerBar.Start(bar)))).Append(':').Append(NotesText.Number(length)).Append(':')
                 .Append(n.Pitch).Append(':').Append(Math.Clamp(n.Velocity, 1, 127));
             if (!plain && (n.Channel != 0 || n.Bank != 0 || n.Program != 0))
             {

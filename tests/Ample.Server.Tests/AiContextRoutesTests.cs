@@ -21,6 +21,8 @@ public sealed class AiContextRoutesTests
         ("GET", "/api/ai/context/analyze", "ContextAnalyze"),
         ("GET", "/api/ai/context/access", "ContextAccess"),
         ("POST", "/api/ai/context/import-score", "ContextImportScore"),
+        ("GET", "/api/ai/context/tracker", "ContextTracker"),
+        ("POST", "/api/ai/context/import-tracker", "ContextImportTracker"),
         ("GET", "/api/ai/context/project-log", "ContextProjectLog"),
     ];
 

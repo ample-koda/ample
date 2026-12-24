@@ -9,7 +9,7 @@ using AvalonDock.Layout;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The file actions of the Solution Explorer and the Project menu (plan/native-studio-gaps.md, "Project tree"): new folders and files of a kind, rename as a
+/// The file actions of the Project panel and the Project menu (plan/native-studio-gaps.md, "Project tree"): new folders and files of a kind, rename as a
 /// refactor with a preview of the lines that follow, move (also a drop of chosen rows on a folder) after a question, duplicate, delete after a question, Use in
 /// song, Show where used, copy name and paths, and the play button of a sound file. The work is done by <see cref="StudioSession"/> (the command path, the path
 /// rules); an open file that a change touches is closed first (a file with changes is never closed without the question) and opened again where it went.
@@ -27,6 +27,8 @@ public partial class MainWindow
         Explorer.WhereUsedRequested += ShowWhereUsed;
         Explorer.PlayRequested += full => OpenSoundPreview(full);
         Explorer.RecordRequested += RecordInto;   // K4
+        Explorer.Audition.Problem += line => Say(line, ToastKind.Error);
+        Explorer.Audition.ChoiceMade += () => { if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
     }
 
     // the project path of a folder row (the root is the empty path), or null outside the project
@@ -416,12 +418,13 @@ public partial class MainWindow
 
     private void ProjectMenuClick(object sender, RoutedEventArgs e)
     {
+        if (RefusedInLook("Change the files of the project")) return;
         if (sender is not MenuItem { Tag: string action }) return;
         if (session is null) { Status.Text = "Open a project first."; return; }
         // after the menu has closed: an action that asks (a dialog) does not run inside the click (UI Automation's Invoke then returns at once)
         Dispatcher.BeginInvoke(() =>
         {
-            if (!Explorer.Run(action)) Status.Text = "Choose a file or folder in the Solution Explorer first.";
+            if (!Explorer.Run(action)) Status.Text = "Choose a file or folder in the Project panel first.";
         });
     }
 }

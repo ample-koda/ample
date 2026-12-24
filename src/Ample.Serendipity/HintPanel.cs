@@ -75,15 +75,16 @@ public sealed class HintPanel : UserControl
     private PlayMode mode = PlayMode.Build;
     private UIElement? root;
     private string found = string.Empty;
-    private string rest = TransportRules.Rest(TransportAct.Play, PlayMode.Build, starting: false);
+    private string rest = TransportRules.Ready(KeyMap.PlayKeyOf(KeyMap.OwnKeys()));
 
     /// <summary>Initializes a new instance of the <see cref="HintPanel"/> class.</summary>
     public HintPanel()
     {
+        BarFold.SetNoMenu(this, true);   // its hints stay in the tooltips of the controls
         hint = info.Line;
         hint.FontSize = 12;
         hint.FontFamily = new FontFamily("Bahnschrift SemiCondensed, Bahnschrift, Segoe UI");   // the owner's pick: narrow letters, so more fits without scrolling
-        info.Text = TransportRules.Rest(TransportAct.Play, PlayMode.Build, starting: false);
+        info.Text = TransportRules.Ready(KeyMap.PlayKeyOf(KeyMap.OwnKeys()));
         ShowMode();
         foreach (TextBlock line in new[] { song, hint })
         {

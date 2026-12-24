@@ -9,8 +9,13 @@ namespace Ample.Serendipity;
 /// </summary>
 /// <param name="owner">The view.</param>
 /// <param name="className">The class name UI Automation reports.</param>
-internal sealed class DrawnViewPeer(FrameworkElement owner, string className) : FrameworkElementAutomationPeer(owner)
+/// <param name="places">Where the drawn parts stand, for a UI test only (AMPLE_STUDIO_UITEST_LAYOUT=1): it is the help text then. A person never gets it.</param>
+internal sealed class DrawnViewPeer(FrameworkElement owner, string className, Func<string>? places = null) : FrameworkElementAutomationPeer(owner)
 {
+    /// <inheritdoc/>
+    protected override string GetHelpTextCore() =>
+        places is not null && Environment.GetEnvironmentVariable(UiTestLayout.Variable) == "1" ? places() : base.GetHelpTextCore();
+
     /// <inheritdoc/>
     protected override string GetClassNameCore() => className;
 

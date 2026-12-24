@@ -21,7 +21,7 @@ public partial class MainWindow
     private void ShowCommandPalette()
     {
         if (palette is { IsOpen: true }) return;
-        IReadOnlyList<PaletteEntry> entries = CommandPalette.Entries(MenuEntries(), id => KeyMap.KeysOf(settings.Shortcuts.Keys, id));
+        IReadOnlyList<PaletteEntry> entries = PaletteEntries();
         palette = QuickPick.Show(
             this,
             "Type a command",
@@ -29,6 +29,11 @@ public partial class MainWindow
             typed => [.. CommandPalette.Rank(entries, typed).Select(e => new QuickPickItem(e.FullTitle, e.Keys, e))],
             row => { if (row.Value is PaletteEntry entry) _ = Dispatcher.InvokeAsync(() => RunPaletteEntry(entry)); });   // after the box gave the focus back
     }
+
+    /// <summary>Everything the palette offers now.</summary>
+    /// <returns>The entries, in the order of the menu.</returns>
+    internal IReadOnlyList<PaletteEntry> PaletteEntries() => [.. CommandPalette.Entries(MenuEntries(), id => KeyMap.KeysOf(settings.Shortcuts.Keys, id))
+        .Where(e => SourceControlModel.Offers(e.Target as string, SourceState))];   // what the menu leaves out is not offered here either
 
     /// <summary>Collects the menu items that run something, with their place in the menu and the key map id they name.</summary>
     private List<(PaletteEntry Entry, string? CommandId)> MenuEntries()
@@ -57,7 +62,7 @@ public partial class MainWindow
                 continue;
             }
 
-            if (!item.IsEnabled) continue;
+            if (!item.IsEnabled || item.Visibility != Visibility.Visible) continue;
             if (item.IsCheckable) title += item.IsChecked ? " (on)" : " (off)";
             string? id = item.Tag is string tag && tag.StartsWith("keys:", StringComparison.Ordinal) ? tag[5..] : null;
             found.Add((new PaletteEntry(title, group, item.InputGestureText ?? string.Empty, item), id));
@@ -85,7 +90,7 @@ public partial class MainWindow
     /// <summary>Opens the shortcut overview of the active key profile with the person's own keys.</summary>
     private void ShowShortcuts()
     {
-        string profile = KeyMap.KnownProfile(settings.Shortcuts.Profile);
+        string profile = KeyMap.ActiveProfile;   // the one that holds now, also when the project chose it
         string title = KeyMap.Profiles.First(p => p.Id == profile).Title;
         ShortcutsWindow window = new(ShortcutSheet.Lines(settings.Shortcuts.Keys, profile), title) { Owner = this };
         window.Show();

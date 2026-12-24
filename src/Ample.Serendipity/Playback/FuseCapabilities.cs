@@ -55,6 +55,7 @@ public static class FuseCapabilities
         if (type == "mda-piano") return ("live instrument", MdaPianoNote + MdaPianoKnob);
         if (StreamingInstruments.Mda.Contains(type))
         {
+            if (type == "opl") return ("live instrument", "the FM chip of the build plays its notes from the sequence, exact; live notes, 18 voices (9 with four operators)" + FadeKnob);
             string voices = type == "mda-dx10" ? "8" : "32";
             return ("live instrument", $"the engine of the build plays its notes from the sequence, exact; live notes, {voices} voices (the original's)" + FadeKnob);
         }
@@ -67,6 +68,7 @@ public static class FuseCapabilities
         if (type == "synth") return ("live instrument", "plays its notes live, exact; live notes, 32 voices" + SynthKnob);
         if (type == "modal") return ("live instrument", ModalNote + ModalKnob);
         if (type == "sequencer") return ("live instrument", SequencerNote + FadeKnob);
+        if (type == "tracker") return ("live instrument", TrackerNote);
         if (StreamingInstruments.ExtendedLabels.TryGetValue(type, out string? extended)) return ("live plugin", extended);
         if (StreamingEffects.ExtendedLabels.TryGetValue(type, out string? extendedEffect)) return ("live plugin", extendedEffect);
         if (StreamingInstruments.Types.Contains(type)) return ("live instrument", "plays its notes live, exact; live notes, 32 voices" + HitKnob);
@@ -99,7 +101,7 @@ public static class FuseCapabilities
         }
 
         if (StreamingEffects.Types.Contains(type)) return ("live twin", Twin);
-        string reason = FuseReasons.Of(spec, new BlockNode { Type = type, Name = type });
+        string reason = FuseReasons.Of(spec, new BlockNode { Type = type, Name = type }, AmpleVersions.Current);
         if (reason.Length == 0 && spec.Templates.TryGetValue(type, out TemplateSpec? t) && !t.Outputs.Any(o => o.Type == "audio"))
         {
             return ("notes or data", "no sound of its own: the build makes its data in a moment, a live instrument after it plays from it");
@@ -124,6 +126,12 @@ public static class FuseCapabilities
     private const string MdaPianoNote = "plays its notes live, exact (the stepper of Build, float in the same order); live notes, 8 to 32 voices";
 
     private const string MdaPianoKnob = "; a knob: the next notes and releases take it, the sounding voices keep theirs, as in the original";
+
+    /// <summary>What is said of a tracker block.</summary>
+    internal const string TrackerNote =
+        "The player of the take, exact from any place through saved states; mute, gain, channel levels and pitch glide while it plays; "
+        + "a cell edit is heard from the next row on. With a VST2, VST3 or CLAP plugin it is approximate (APPROX): the plugin plays live, and after a jump "
+        + "long notes and echoes from before are missing for a moment; a plugin that is missing, not approved or stopped plays the take.";
 
     private const string FadeKnob = "; a knob: a twin of the new values starts at the place and fades in over 10 ms";
 

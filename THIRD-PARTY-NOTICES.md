@@ -44,6 +44,8 @@ AMPLE is MIT licensed. It uses the following third-party software and sound sets
 | Airwindows kAlienSpaceship (C# and JavaScript translations of `plugins/LinuxVST/src/kAlienSpaceship/kAlienSpaceshipProc.cpp`, for `reverb` with `room { model alien-spaceship }`; a modification, not endorsed by the author) | airwindows b2b3533b, 2026-12-05 | 2025 Chris Johnson | [MIT](LICENSES/airwindows.txt) |
 | Mutable Instruments Elements (a C# translation of `elements/dsp/` (exciter, resonator, string, tube, envelope, voice, part, fx engine, diffuser, reverb) in `src/Ample.Audio/Mutable/Elements`, the lookup tables of `elements/resources.cc` as `ElementsTables.cs` and its strike and noise samples as `src/Ample.Audio/Instruments/ModalSamples.bin`, for the `modal` block; a modification, not endorsed by the author) | eurorack commit f4cfa7697095a28d292bff758beb51deb49b5a86 | 2014-2015 Emilie Gillet | [MIT](LICENSES/mutable-instruments.txt) |
 | The Synthesis ToolKit in C++ (STK) (a C# translation of `Clarinet`, `StifKarp`, `Shakers`, `Voicer` and the classes they use (`Noise`, `SineWave`, `Envelope`, `OneZero`, `BiQuad`, `Delay`, `DelayL`, `DelayA`, `Filter::phaseDelay`), and of `Flute`, `Saxofony`, `Brass`, `Recorder`, `BlowBotl`, `BlowHole`, `Whistle`, `Bowed`, `Plucked`, `Sitar`, `Mandolin`, `Guitar`, `Twang` with `ADSR`, `PoleZero`, `Iir`, `Fir`, `JetTable`, `ReedTable`, `BowTable`, `Sphere`, `Vector3D` and the part of `FileWvIn` that Mandolin uses, and of `FM`, `Rhodey`, `Wurley`, `TubeBell`, `BeeThree`, `HevyMetl`, `PercFlut`, `FMVoices`, `Modal`, `ModalBar`, `BandedWG`, `VoicForm`, `SingWave`, `Modulate`, `FormSwep`, `Phonemes`, `Mesh2D`, `Resonate`, `JCRev`, `NRev`, `PRCRev` with `TwoZero`, `FileLoop` and `FileWvIn`, in `src/Ample.Audio/Stk`, for the `physical` block; a modification. Also STK's `rawwaves/mand1.raw` to `mand12.raw`, unchanged, in `src/Ample.Audio/Stk/rawwaves`; and `sinewave.raw`, `fwavblnk.raw`, `marmstk1.raw` and `impuls20.raw` as 16-bit tables in `src/Ample.Audio/Stk/StkRawTables.cs`, unchanged) | thestk/stk commit 6aacd35 | 1995-2023 Perry R. Cook and Gary P. Scavone | [MIT-like, STK licence](LICENSES/stk.txt) |
+| OpenMPT / libopenmpt (tracker replay rules, module formats, effects and the built-in plugins of the `tracker` block; rewritten in C# and JavaScript, a modification, not endorsed by the authors; inside it, as its source names them: the Paula pulses after Antti S. Lankila, the echo after BSD-2-Clause code of Grzegorz Kraszewski, the use of the FM chip by Schism Tracker contributors who allowed the BSD licence) | 0.8.10 | 2004-2026 OpenMPT Project Developers and Contributors; 1997-2003 Olivier Lapicque | [BSD-3-Clause](LICENSES/OpenMPT.txt) |
+| Opal OPL3 emulator of Reality Adlib Tracker 2 (rewritten in C# and JavaScript for the `tracker` and `opl` blocks) | 2.0a | none: public domain | [Public domain](LICENSES/Opal.txt) |
 | NVorbis | 0.10.5 | 2020 Andrew Ward | [MIT](LICENSES/nvorbis.txt) |
 | spessasynth_core (vendored in `web/vendor/spessasynth/`) | 4.4.10 | spessasus | [Apache-2.0](LICENSES/Apache-2.0.txt) |
 | stb-vorbis (vendored, with spessasynth_core) | 0.0.7 | spessasus | [Apache-2.0](LICENSES/Apache-2.0.txt) |
@@ -55,12 +57,23 @@ AMPLE is MIT licensed. It uses the following third-party software and sound sets
 | Microsoft.Playwright (.NET) | 1.63.0 | Microsoft Corporation | [MIT](LICENSES/playwright-dotnet.txt) |
 | Playwright driver (`koda-browser` pack) | 1.63.0 | Microsoft Corporation | [Apache-2.0](LICENSES/Apache-2.0.txt), [NOTICE](LICENSES/playwright-NOTICE.txt); the driver's own list of third-party licences is `ThirdPartyNotices.txt` inside the pack |
 | Node.js (inside the `koda-browser` pack) | as shipped by the Playwright driver | Node.js contributors | [MIT, with bundled components](LICENSES/nodejs.txt) |
-| @codemirror/state 6.7.6, view 6.43.14, language 6.13.1, commands 6.11.1 | bundled in `web/vendor/codemirror-ample.js` | 2018-2021 Marijn Haverbeke and others | [MIT](LICENSES/codemirror.txt) |
-| @lezer/common 1.5.5, highlight 1.2.5, lr 1.4.12 | bundled | 2018 Marijn Haverbeke and others | [MIT](LICENSES/lezer.txt) |
+| @codemirror/state | 6.7.6, bundled in `web/vendor/codemirror-ample.js` | 2018-2021 Marijn Haverbeke and others | [MIT](LICENSES/codemirror.txt) |
+| @codemirror/view | 6.43.14, bundled in `web/vendor/codemirror-ample.js` | 2018-2021 Marijn Haverbeke and others | [MIT](LICENSES/codemirror.txt) |
+| @codemirror/language | 6.13.1, bundled in `web/vendor/codemirror-ample.js` | 2018-2021 Marijn Haverbeke and others | [MIT](LICENSES/codemirror.txt) |
+| @codemirror/commands | 6.11.1, bundled in `web/vendor/codemirror-ample.js` | 2018-2021 Marijn Haverbeke and others | [MIT](LICENSES/codemirror.txt) |
+| @codemirror/search | 6.7.2, bundled in `web/vendor/codemirror-ample.js` | 2018-2021 Marijn Haverbeke and others | [MIT](LICENSES/codemirror.txt) |
+| @codemirror/streamparser | 6.0.0, bundled in `web/vendor/codemirror-ample.js` | 2018-2021 Marijn Haverbeke and others | [MIT](LICENSES/codemirror.txt) |
+| @lezer/common | 1.5.3, bundled | 2018 Marijn Haverbeke and others | [MIT](LICENSES/lezer.txt) |
+| @lezer/highlight | 1.2.5, bundled | 2018 Marijn Haverbeke and others | [MIT](LICENSES/lezer.txt) |
+| @lezer/lr | 1.4.11, bundled | 2018 Marijn Haverbeke and others | [MIT](LICENSES/lezer.txt) |
+| @marijn/find-cluster-break | 1.0.4, bundled | Marijn Haverbeke | [MIT](LICENSES/crelt.txt) |
 | style-mod | 4.1.4, bundled | 2018 Marijn Haverbeke and others | [MIT](LICENSES/style-mod.txt) |
 | w3c-keyname | 2.2.8, bundled | 2016 Marijn Haverbeke and others | [MIT](LICENSES/w3c-keyname.txt) |
 | crelt | 1.0.7, bundled | 2020 Marijn Haverbeke | [MIT](LICENSES/crelt.txt) |
-| vscode-languageclient | ^9.0.1 (VS Code extension) | Microsoft Corporation | [MIT](LICENSES/vscode-languageclient.txt) |
+| vscode-languageclient | 9.0.1 (VS Code extension) | Microsoft Corporation | [MIT](LICENSES/vscode-languageclient.txt) |
+| vscode-languageserver-protocol, vscode-languageserver-types, vscode-jsonrpc | 3.17.5, 3.17.5, 8.2.0 | Microsoft Corporation | [MIT](LICENSES/vscode-languageclient.txt) (VS Code extension) |
+| semver, minimatch | 7.8.5, 5.1.9 | Isaac Z. Schlueter and Contributors | [ISC](LICENSES/isc-npm.txt) (VS Code extension) |
+| brace-expansion, balanced-match | 2.1.7, 1.0.2 | 2013 Julian Gruber | [MIT](LICENSES/juliangruber.txt) (VS Code extension) |
 | WixToolset.Dtf.CustomAction | 6.0.2 (Windows installer) | .NET Foundation and contributors | [WiX Open Source Maintenance Fee EULA](LICENSES/wix-osmfeula.txt) |
 
 ## Shipped with AMPLE Serendipity (the native Windows Studio)
@@ -76,6 +89,21 @@ and are kept apart from AMPLE's own MIT code. The Studio package ships this file
 | AvalonEdit | 6.3.0.90 | 2000-2023 AlphaSierraPapa for the SharpDevelop Team (AvalonEdit Contributors) | MIT (package licence expression) |
 | Dirkster.AvalonDock | 5.0.2 | AvalonDock contributors (package copyright 2017-2026) | [Ms-PL](LICENSES/avalondock-ms-pl.txt) |
 | Dirkster.AvalonDock.Themes.VS2013 | 5.0.2 | AvalonDock contributors | [Ms-PL](LICENSES/avalondock-ms-pl.txt) |
+| Dirkster.AvalonDock.Serializer.Xml | 5.0.2 | AvalonDock contributors | [Ms-PL](LICENSES/avalondock-ms-pl.txt) |
+
+The Debian package `ample-serendipity` (Serendipity on Ubuntu, through Wine) holds these too. Wine itself and the other fonts are packages of Ubuntu, not part of it.
+
+| Component | Version | Copyright | Licence |
+| --- | --- | --- | --- |
+| .NET runtime and Windows Desktop runtime for Windows (`runtime/`) | 9.0.23 | .NET Foundation and contributors | MIT; the licence and the notices of the runtime are in `runtime/` |
+| Selawik (font, unmodified) | 1.01 | 2015 Microsoft Corporation | [OFL-1.1](LICENSES/selawik.txt) |
+| Uno.Fonts.Fluent (icon font "Symbols", unmodified) | 2.10.1 | 2015-2023 Uno Platform inc. | [Apache-2.0](LICENSES/Apache-2.0.txt) |
+
+## The VLC plugin (alpha)
+
+| Component | Version | Copyright | Licence |
+|---|---|---|---|
+| VLC plugin headers (vlc_common.h, vlc_plugin.h and the other headers of the VLC SDK) | 3.0 and 4.0 SDK | VideoLAN and the VLC authors | [LGPL-2.1](LICENSES/lgpl-2.1.txt); the plugin (libamplet_plugin.dll) is built against these headers and links libvlccore dynamically; it ships no code of VLC, and VLC is not part of AMPLE |
 
 ## Sounds, models and programs
 
@@ -112,3 +140,11 @@ The optional models and programs are not part of an AMPLE release: you install t
 | vscode-oniguruma | 2.0.1 | Microsoft Corporation | [MIT](LICENSES/vscode-oniguruma.txt) |
 | Microsoft.NETFramework.ReferenceAssemblies | 1.0.3 | Microsoft Corporation | [MIT](LICENSES/microsoft-netframework-referenceassemblies.txt) |
 | WiX Toolset | 4.0.6 | .NET Foundation and contributors | [MS-RL](LICENSES/wix-ms-rl.txt) |
+| Microsoft.VSSDK.BuildTools | 17.14.2142 (Visual Studio extension) | Microsoft Corporation | Microsoft software licence terms, in the package |
+| Microsoft.VisualStudio.ProjectSystem.SDK | 17.9.380 (supplied by Visual Studio) | Microsoft Corporation | Microsoft software licence terms, in the package |
+| Microsoft.VisualStudio.LanguageServer.Client | 17.14.60 (supplied by Visual Studio) | Microsoft Corporation | Microsoft software licence terms, in the package |
+| Microsoft.VisualStudio.CoreUtility, Microsoft.VisualStudio.Text.Logic, Microsoft.VisualStudio.Text.UI.Wpf | 17.14.249, 17.14.249, 17.14.249 | Microsoft Corporation | Microsoft software licence terms, in the package |
+| Microsoft.VisualStudio.Shell.Framework, Microsoft.VisualStudio.Shell.15.0 | 17.14.40264, 17.14.40264 | Microsoft Corporation | Microsoft software licence terms, in the package |
+| Microsoft.VisualStudio.TemplateWizardInterface | 17.10.40170 (supplied by Visual Studio) | Microsoft Corporation | Microsoft software licence terms, in the package |
+| libopenmpt and openmpt123 (the first oracle of the tracker tests) | 0.8.10 | 2004-2026 OpenMPT Project Developers and Contributors; 1997-2003 Olivier Lapicque | [BSD-3-Clause](LICENSES/OpenMPT.txt) |
+| ymfm (the second oracle of the OPL tests) | commit 7c14828549bcfc0fde5347aa32518eb25386d68b | Aaron Giles | BSD-3-Clause |

@@ -93,17 +93,27 @@ public partial class MainWindow
         return visualLive;
     }
 
-    private SongTimeline? SectionsOf(SongDocument song, double secondsPerBar)
+    private SongTimeline? SectionsOf(SongDocument song, double secondsPerBar, ProjectInfo? map)
     {
         if (!ReferenceEquals(song, visualSectionsSong) || song.Revision != visualSectionsRevision)
         {
             visualSectionsSong = song;
             visualSectionsRevision = song.Revision;
             List<SongSection> found = SongSections.Read(song.Text.Split('\n'));
-            visualSections = found.Count == 0 ? null : SongTimeline.From(found, secondsPerBar);
+            visualSections = found.Count == 0 ? null : map is null ? SongTimeline.From(found, secondsPerBar) : SongTimeline.From(found, map);
         }
 
         return visualSections;
+    }
+
+    // a song whose tempo or meter changes: the bar that sounds gives the length of a bar and its beats
+    private static void FollowMap(VisualiserInput into, ProjectInfo? project, double seconds)
+    {
+        into.Map = SongPlaces.Changes(project) ? project : null;
+        if (into.Map is not { } map) return;
+        int bar = Math.Max(1, (int)Math.Floor(SongPlaces.BarsAt(map, seconds) + 1e-9));
+        into.SecondsPerBar = SongPlaces.SecondsAt(map, bar + 1) - SongPlaces.SecondsAt(map, bar);
+        into.BeatsPerBar = Math.Max(1, (int)SongPlaces.BeatsIn(map, bar));
     }
 
     /// <summary>Fills what the Visualiser reads this frame (UI thread; cheap: it only reads state that is already kept).</summary>
@@ -114,6 +124,7 @@ public partial class MainWindow
         SongDocument? song = null;
         double heard = 0;
         into.Playing = false;
+        into.Map = null;
         into.Master = 0f;
         if (audio.Playing && playingSong is { } built)
         {
@@ -124,6 +135,7 @@ public partial class MainWindow
             into.Stems = ReferenceEquals(song, visualStemsSong) ? visualStems : [];
             into.SecondsPerBar = BlockActivity.SecondsPerBar(tempo, (int)beatsPerBar);
             into.BeatsPerBar = (int)beatsPerBar;
+            FollowMap(into, soundingProject, heard);
         }
         else if (FuseChainHost.Shared is { Playing: true, PlayingSong: { } live } fuse)
         {
@@ -136,6 +148,7 @@ public partial class MainWindow
             double liveBeats = live.Parsed?.Project?.BeatsPerBar ?? 4;
             into.SecondsPerBar = BlockActivity.SecondsPerBar(liveTempo, (int)liveBeats);
             into.BeatsPerBar = (int)liveBeats;
+            FollowMap(into, live.Parsed?.Project, heard);
         }
         else
         {
@@ -145,7 +158,7 @@ public partial class MainWindow
 
         into.Heard = heard;
         into.Title = song is null ? string.Empty : Path.GetFileNameWithoutExtension(song.Path);
-        into.Sections = song is null ? null : SectionsOf(song, into.SecondsPerBar);
+        into.Sections = song is null ? null : SectionsOf(song, into.SecondsPerBar, into.Map);
         if (into.Playing && wall - visualBandsAt >= 1.0 / 30)
         {
             visualBandsAt = wall;

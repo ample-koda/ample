@@ -1,4 +1,5 @@
 using System.Windows;
+using Ample.Serendipity.MidiLive;
 using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity;
@@ -21,10 +22,22 @@ public partial class MainWindow
         else Status.Text = "The piano roll belongs to a song: open or choose a song first.";
     }
 
+    private void TrackerWindowClick(object sender, RoutedEventArgs e)
+    {
+        if (ActiveSong is { } song) song.OpenChosenTracker();
+        else Status.Text = "A tracker block belongs to a song: open or choose a song first.";
+    }
+
     private void ReplaceClick(object sender, RoutedEventArgs e)
     {
         if (ActiveDocument is { } doc) doc.ShowReplace();
         else Status.Text = "Open a file first.";
+    }
+
+    private void PasteSpecialClick(object sender, RoutedEventArgs e)
+    {
+        if (ActiveSong is { } song) song.RunBoardCommand("board-paste-special");
+        else Status.Text = "Open a song first.";
     }
 
     private void SettingsClick(object sender, RoutedEventArgs e) => OpenSettings(string.Empty);
@@ -53,6 +66,8 @@ public partial class MainWindow
         ThemeDarkItem.IsChecked = settings.Appearance.Theme == StudioTheme.Dark;
         AmplePlayLightsItem.IsChecked = BlockGraphView.LightsOn;
         ShowLabelsItem.IsChecked = settings.Appearance.ShowLabels;
+        WorkflowAmpleItem.IsChecked = StudioBehaviour.Person == Workflow.Ample;
+        WorkflowNectarItem.IsChecked = StudioBehaviour.Person == Workflow.Nectar;
     }
 
     // the » of the title bar: the menus that do not fit, with the same items and the same handlers (MenuMirror)
@@ -95,6 +110,7 @@ public partial class MainWindow
             BlockGraphView.LightsOn = settings.Appearance.PlayLights;   // the setting and the button are one
             ShowLabels(settings.Appearance.ShowLabels);
             Lcd.Format = settings.Appearance.PositionFormat;
+            ApplyFloatingHeaders();
             LoopToggle.IsChecked = settings.Playback.LoopSong;   // Loop and Live too
             LiveToggle.IsChecked = settings.Playback.LiveRebuild;
             BlockGraphView.ZoomLimits = settings.Appearance.BoardZoomLimits();
@@ -114,11 +130,12 @@ public partial class MainWindow
                 doc.ApplyReduxSettings(settings.Redux);
             }
 
+            Serendipity.Tracker.TrackerEditorSettings.Use(settings.Tracker);   // open trackers take the keys and the size at once
             if (session is { } open) open.Redux.Level = settings.Redux.ParsedLevel;
             ApplyKodaSetting();
             if (session is { } current && providerInUse != settings.Assistant.Provider) UseAssistant(current.ProjectRoot);
-            KeyMap.ActiveProfile = settings.Shortcuts.Profile;
-            ShowMenuKeys();   // the keys of the menu follow the shortcuts   // from now on; nothing kept is deleted
+            StudioBehaviour.Refresh();   // the workflow, the key profile and the mouse; a change tells every view (MainWindow.Workflow.cs)
+            KeysChanged();   // an own key changes no behaviour, and is still named in the menus and the bar
             _ = settings.Save(StudioSettings.DefaultPath);
         };
         window.ShowDialog();
@@ -128,9 +145,7 @@ public partial class MainWindow
     {
         if (!IsLoaded) return;
         ListeningVolume.Apply(e.NewValue, audio);   // the player and the Fuse and Pulse output
-        settings.Playback.ListenVolume = e.NewValue;
-        settings.Playback.Normalize();
-        if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        StudioLevel.Studio.Set(e.NewValue);
     }
 
     private void ViewBlocksClick(object sender, RoutedEventArgs e) => ShowView(0);
@@ -163,6 +178,8 @@ public partial class MainWindow
     {
         ViewPlaylistButton.Visibility = settings.Appearance.PlaylistTab ? Visibility.Visible : Visibility.Collapsed;
         LightView([ViewBlocksButton, ViewSourceButton, ViewArrangementButton, ViewRollButton, ViewMixerButton, ViewPlaylistButton], ActiveSong?.ViewIndex ?? -1);
+        ApplyFloatingHeaders();   // a window can hold another song now
+        SyncFloatingHeaders();
     }
 
     /// <summary>Lights the button of the view that shows and only that one (a click flips a toggle; this puts it right again).</summary>

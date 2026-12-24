@@ -162,7 +162,8 @@ public sealed partial class LlamaWindow : Window
 
     private double Tempo => doc.Parsed?.Project?.Tempo is { } t && t > 0 ? t : 120;
 
-    private double BeatsPerBar => doc.Parsed?.Project?.BeatsPerBar ?? 4;
+    // the beat (quarter note) of the song at a number of seconds, through its later tempos
+    private double BeatAt(double seconds) => SongPlaces.QuartersAt(doc.Parsed?.Project, SongPlaces.BarsAt(doc.Parsed?.Project, seconds));
 
     private void Reload(IReadOnlyList<Diagnostic> problems)
     {
@@ -338,6 +339,12 @@ public sealed partial class LlamaWindow : Window
         slider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => Commit()));
         slider.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(Commit, DispatcherPriority.Input);
         slider.KeyUp += (_, _) => Commit();
+        SongLearn.For(doc, Block)?.Invoke(slider, name, null, new LearnValue(
+            () => (slider.Value - min) / (max - min), place => slider.Value = min + (place * (max - min)), Commit)
+        {
+            Text = () => value.Text,
+            Range = new MidiLive.ParameterRange(min, max, unit, 0, false),
+        });
         knobs[name] = (slider, value, unit);
         StackPanel row = Row(title, slider, value);
         row.Margin = new Thickness(0, 0, 0, 8);
@@ -452,11 +459,11 @@ public sealed partial class LlamaWindow : Window
         if (!player.Loaded) { timer.Stop(); return; }
         double at = player.Position.TotalSeconds;
         stage.Seconds = at;
-        stage.State = recording || pad.Dragging ? new LlamaState(62, Place.Vowel, Place.Mouth, 0.85) : LlamaSinger.StateAt(sung, at * Tempo / 60, Value("vowel"), Value("mouth"));
+        stage.State = recording || pad.Dragging ? new LlamaState(62, Place.Vowel, Place.Mouth, 0.85) : LlamaSinger.StateAt(sung, BeatAt(at), Value("vowel"), Value("mouth"));
         strip.At = at;
         if (recording)
         {
-            FollowClip(at * Tempo / 60);
+            FollowClip(BeatAt(at));
             if (pad.Dragging) PadPressed(Place.Vowel, Place.Mouth);   // the place is sampled while the pad is held, also when the pointer does not move
             TimeSpan t = DateTime.UtcNow - recordStart;
             Say($"● REC {(int)t.TotalMinutes}:{t.Seconds:00}" + (pad.Dragging ? string.Empty : " · hold the pad and move"));
@@ -536,11 +543,11 @@ public sealed partial class LlamaWindow : Window
             return;
         }
 
-        double firstBar = 1 + (recordFrom / (BeatsPerBar * 60 / Tempo));
+        double BarOf(double seconds) => SongPlaces.BarsAt(doc.Parsed?.Project, recordFrom + seconds);
         (string Name, string Value)[] values =
         [
-            ("vowel", LlamaPad.CurveText(kept, true, firstBar, Tempo, BeatsPerBar)),
-            ("mouth", LlamaPad.CurveText(kept, false, firstBar, Tempo, BeatsPerBar)),
+            ("vowel", LlamaPad.CurveText(kept, true, BarOf)),
+            ("mouth", LlamaPad.CurveText(kept, false, BarOf)),
         ];
         doc.SetParameters(Block, values, $"Recorded {Math.Round(kept[^1].Seconds)} s of vowel and mouth on {Block}.");
         undoRecording.Visibility = Visibility.Visible;
@@ -631,7 +638,7 @@ public sealed partial class LlamaWindow : Window
                 double x = 8 + (i / 4.0 * (w - 16));
                 dc.DrawLine(Grid, new Point(x, 18), new Point(x, h - 4));
                 FormattedText t = new(vowels[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 12, Text, dpi);
-                dc.DrawText(t, new Point(Math.Clamp(x - (t.Width / 2), 2, w - t.Width - 2), 2));
+                dc.DrawText(t, new Point(Math.Clamp(x - (t.Width / 2), 2, Math.Max(2, w - t.Width - 2)), 2));
             }
 
             dc.DrawText(new FormattedText("mouth ↑", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 10, Text, dpi), new Point(6, h - 18));

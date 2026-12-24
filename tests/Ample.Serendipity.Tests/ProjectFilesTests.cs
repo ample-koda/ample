@@ -4,7 +4,7 @@ using Ample.Core.Abstractions;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>
-/// The file actions of the Solution Explorer: every path through one set of rules (no way out of the project, not into the private folder, not through a link),
+/// The file actions of the Project panel: every path through one set of rules (no way out of the project, not into the private folder, not through a link),
 /// and new folder, new file, duplicate, rename with the references following, move and delete through the journal.
 /// </summary>
 public sealed class ProjectFilesTests

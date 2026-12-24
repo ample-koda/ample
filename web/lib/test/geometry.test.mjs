@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HEAD, ROW, autoLayout, bounds, compatible, fitPhoneView, fitReadableView, fitView, nodesInRect, snap, zoomAt, align, distribute, linkPath, nodeHeight, nodeWidth, portPos, W } from '../../app/geometry.js';
-import { connectedEffectChain, containerView, flatGraph, groupBlocks, pruneGroups, ungroup } from '../../app/graph.js';
+import { connectedEffectChain, containerView, flatGraph, pruneGroups } from '../../app/graph.js';
 
 const templates = {
   src: { class: 'stable', version: '1.0', dynamic: false, plugin: null, inputs: [], outputs: [{ name: 'out', type: 'midi' }] },
@@ -104,10 +104,11 @@ test('a connection to an unknown port is left out', () => {
   assert.equal(flatGraph(bad, templates).links.length, 0);
 });
 
+const groupOf = (...members) => ({ id: 'group-1', groups: { 'group-1': { id: 'group-1', title: 'Group 1', members, expanded: true, x: 0, y: 0 } } });
+
 test('grouping turns crossing links into group ports and ungrouping restores the view', () => {
   const flat = flatGraph(doc, templates);
-  const r = groupBlocks(flat, {}, ['b', 'c']);
-  assert.ok(!r.error);
+  const r = groupOf('b', 'c');
   const root = containerView(flat, r.groups, 'root');
   assert.deepEqual(root.nodes.map((n) => n.id).sort(), ['a', r.id].sort());
   assert.equal(root.links.length, 1);
@@ -117,21 +118,14 @@ test('grouping turns crossing links into group ports and ungrouping restores the
   const inner = containerView(flat, r.groups, r.id);
   assert.deepEqual(inner.nodes.filter((n) => !n.proxy).map((n) => n.id), ['b', 'c']);
   assert.equal(inner.links.length, 2);
-  const back = containerView(flat, ungroup(r.groups, r.id), 'root');
+  const back = containerView(flat, {}, 'root');
   assert.equal(back.nodes.length, 3);
   assert.equal(back.links.length, 2);
 });
 
-test('grouping refuses fewer than two free blocks', () => {
-  const flat = flatGraph(doc, templates);
-  assert.ok(groupBlocks(flat, {}, ['a']).error);
-  const r = groupBlocks(flat, {}, ['a', 'b']);
-  assert.ok(groupBlocks(flat, r.groups, ['a', 'c']).error);
-});
-
 test('groups lose members that left the source', () => {
   const flat = flatGraph(doc, templates);
-  const r = groupBlocks(flat, {}, ['a', 'b']);
+  const r = groupOf('a', 'b');
   const smaller = flatGraph({ blocks: doc.blocks.slice(1) }, templates);
   assert.deepEqual(pruneGroups(r.groups, smaller), {});
 });

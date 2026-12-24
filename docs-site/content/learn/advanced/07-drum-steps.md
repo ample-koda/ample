@@ -22,7 +22,7 @@ They combine: `x7>?80%_` is a soft, late hit that plays four times out of five a
 composition "drum steps" { ample 2  tempo 96  master-seed 7 }
 
 drums beat at 1 for 4 {
-  kit builtin
+  kit ample-circuit
   pattern kick:x.....x<..x...... snare:....f.....o.x..r3 hat:x?xx6x?80%xx6x?xx6x?80%xx6x?xx6x?80%xx6x?xx6x?80%xx6
   seed 7
   nudge 15 %
@@ -44,7 +44,7 @@ A voice can also be a line that makes its steps: `name = helpers`. The line is t
 composition "drum helpers" { ample 2  tempo 100  master-seed 7 }
 
 drums beat at 1 for 4 {
-  kit builtin
+  kit ample-circuit
   pattern snare:....x.......x...
   kick = euclid(5, 16)
   hat = every(1/8) | accent(every 4) | chance(85%)

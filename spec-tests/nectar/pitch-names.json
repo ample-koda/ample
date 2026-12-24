@@ -1,0 +1,10 @@
+{
+  "about": "The name of a pitch: shown (follows the choice of the person) and written (in a song: C4 is 60, always). Read by web/lib/test/pitch-names.test.mjs and tests/Ample.Serendipity.Tests/PitchNamesTests.cs.",
+  "cases": [
+    { "pitch": 60, "written": "C4", "c4": "C4", "c5": "C5", "tip": "C5 · C4 in the song text" },
+    { "pitch": 0, "written": "C-1", "c4": "C-1", "c5": "C0", "tip": "C0 · C-1 in the song text" },
+    { "pitch": 59, "written": "B3", "c4": "B3", "c5": "B4", "tip": "B4 · B3 in the song text" },
+    { "pitch": 61, "written": "C#4", "c4": "C#4", "c5": "C#5", "tip": "C#5 · C#4 in the song text" },
+    { "pitch": 127, "written": "G9", "c4": "G9", "c5": "G10", "tip": "G10 · G9 in the song text" }
+  ]
+}

@@ -1,0 +1,22 @@
+tracker 1
+title "Seven"
+format it
+speed 6  tempo 125
+rows-per-beat 4  rows-per-measure 14
+channel 1 "Lead"
+channel 2 "Bass"
+channel 3 "Drum"
+channel 4 "Empty"
+sample 1 "pluck" file "samples/pluck.wav" rate 44100 volume 64
+sample 2 "saw" file "samples/saw.wav" rate 44100 volume 64 loop 0..200
+sample 3 "tick" file "samples/tick.wav" rate 44100 volume 64
+pattern 0 "A" rows 14 {
+   0  1 C-5 01 v64
+   2  1 C-5 01 v64
+   4  1 C-5 01 v64
+   6  1 C-5 01 v64
+   8  1 C-5 01 v64
+  10  1 C-5 01 v64
+  12  1 C-5 01 v64
+}
+sequence 1 "Main" { 0 0 }

@@ -36,16 +36,14 @@ public static class NoteBake
     /// <param name="block">The midi-clip block.</param>
     /// <param name="stage">The stage to bake, or null for the last one (a stage called <c>baked</c> is added when there is none).</param>
     /// <param name="filePath">A project-relative file to keep the notes in, or null to keep them in the stage.</param>
-    /// <param name="readFile">How a project file is read (stages that keep their notes in a file), or null.</param>
-    /// <param name="limit">The largest number of notes.</param>
-    /// <param name="midiSource">How the notes of a midi block (a MIDI file) are read, or null.</param>
+    /// <param name="options">The options of the project (its capabilities, its files, its MIDI files and the note limit); the host takes them from its factory.</param>
     /// <param name="cancellation">Cancellation.</param>
     /// <returns>The outcome.</returns>
-    public static BakeOutcome Bake(string songText, SpecData spec, string block, string? stage, string? filePath, Func<string, string?>? readFile, int limit, Func<BlockNode, PipeValue?>? midiSource = null, CancellationToken cancellation = default)
+    public static BakeOutcome Bake(string songText, SpecData spec, string block, string? stage, string? filePath, ParseOptions options, CancellationToken cancellation = default)
     {
         bool crlf = songText.Contains("\r\n", StringComparison.Ordinal);
         string text = songText.Replace("\r\n", "\n", StringComparison.Ordinal);
-        (BlockNode b, Parameter p, ParseOptions options) = Find(text, spec, block, readFile, limit, midiSource, out AmpleDocument doc);
+        (_, Parameter p) = Find(text, spec, block, options, out AmpleDocument doc);
         List<PipeIssue> issues = [];
         IReadOnlyList<BakeStage> stages = NotePipeline.Stages(p.Value, issues);
         if (issues.Count > 0) throw new NoteBakeException("AMP1111", issues[0].Message + ".");
@@ -55,13 +53,15 @@ public static class NoteBake
             string indent = Indent(doc, p, p.Value.Length);
             string added = p.Value.TrimEnd() + "\n" + indent + "  |> bake " + name;
             text = Replace(text, doc, p, added);
-            (b, p, options) = Find(text, spec, block, readFile, limit, midiSource, out doc);
+            (_, p) = Find(text, spec, block, options, out doc);
             stages = NotePipeline.Stages(p.Value, issues);
         }
 
         string tempo = (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture);
-        IReadOnlyDictionary<string, FlowEntry> flow = NoteFlow.Analyze(doc.Blocks, tempo, limit, readFile, block, name, midiSource, doc.Project?.MasterSeed ?? 0, cancellation,
-            doc.HelperTable, LangLimits.From(doc.Settings), null, doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0, version: AmpleVersions.Of(doc));
+        IReadOnlyDictionary<string, FlowEntry> flow = NoteFlow.Analyze(
+            doc.Blocks, tempo, options.NoteLimit, options.ReadFile, block, name, options.MidiSource, doc.Project?.MasterSeed ?? 0, cancellation,
+            doc.HelperTable, LangLimits.From(doc.Settings), null, doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0,
+                version: AmpleVersions.Of(doc), bars: b => ClipBars.Of(doc.Project, b));
         FlowEntry entry = flow[block];
         if (entry.Result.Errors.Count > 0) throw new NoteBakeException("AMP2024", entry.Result.Errors[0].Message + ".");
         PipeValue value = entry.Stopped ?? throw new NoteBakeException("AMP2034", $"The stage \"{name}\" was not reached.");
@@ -72,7 +72,6 @@ public static class NoteBake
         string body = StageText(name, target.Strict, input, notesHash, NoteFlow.SpanText(value.Span), filePath is null ? notes : null, filePath, Indent(doc, p, target.Start));
         string newValue = p.Value[..target.Start] + body + p.Value[target.End..];
         string result = Replace(text, doc, p, newValue);
-        _ = (b, options);
         return new BakeOutcome(crlf ? result.Replace("\n", "\r\n", StringComparison.Ordinal) : result, filePath, filePath is null ? null : notes + "\n", value.Events.Count, name, notesHash, input);
     }
 
@@ -80,19 +79,18 @@ public static class NoteBake
     /// <param name="songText">The text of the song.</param>
     /// <param name="spec">The language spec.</param>
     /// <param name="block">The midi-clip block.</param>
-    /// <param name="readFile">How a project file is read, or null.</param>
-    /// <param name="limit">The largest number of notes.</param>
-    /// <param name="midiSource">How the notes of a midi block (a MIDI file) are read, or null.</param>
+    /// <param name="options">The options of the project (its capabilities, its files, its MIDI files and the note limit); the host takes them from its factory.</param>
     /// <param name="cancellation">Cancellation.</param>
     /// <returns>The outcome.</returns>
-    public static BakeOutcome Detach(string songText, SpecData spec, string block, Func<string, string?>? readFile, int limit, Func<BlockNode, PipeValue?>? midiSource = null, CancellationToken cancellation = default)
+    public static BakeOutcome Detach(string songText, SpecData spec, string block, ParseOptions options, CancellationToken cancellation = default)
     {
         bool crlf = songText.Contains("\r\n", StringComparison.Ordinal);
         string text = songText.Replace("\r\n", "\n", StringComparison.Ordinal);
-        (_, Parameter p, _) = Find(text, spec, block, readFile, limit, midiSource, out AmpleDocument doc);
+        (_, Parameter p) = Find(text, spec, block, options, out AmpleDocument doc);
         string tempo = (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture);
-        FlowEntry entry = NoteFlow.Analyze(doc.Blocks, tempo, limit, readFile, null, null, midiSource, doc.Project?.MasterSeed ?? 0, cancellation,
-            doc.HelperTable, LangLimits.From(doc.Settings), null, doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0, version: AmpleVersions.Of(doc))[block];
+        FlowEntry entry = NoteFlow.Analyze(doc.Blocks, tempo, options.NoteLimit, options.ReadFile, null, null, options.MidiSource, doc.Project?.MasterSeed ?? 0, cancellation,
+            doc.HelperTable, LangLimits.From(doc.Settings), null, doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0,
+                version: AmpleVersions.Of(doc), bars: b => ClipBars.Of(doc.Project, b))[block];
         if (entry.Result.Notes is null) throw new NoteBakeException("AMP2024", (entry.Result.Errors.FirstOrDefault()?.Message ?? "The notes could not be worked out") + ".");
         // the loop line stays, so the plain notes are the part once (the looped notes under the same loop would play it twice over)
         string result = Replace(text, doc, p, (entry.Unlooped ?? entry.Result).Notes ?? entry.Result.Notes);
@@ -107,31 +105,47 @@ public static class NoteBake
     /// <param name="songText">The text of the song.</param>
     /// <param name="spec">The language specification.</param>
     /// <param name="block">The name of the clip.</param>
-    /// <param name="readFile">How a file of the project is read, or null.</param>
-    /// <param name="limit">The note limit.</param>
-    /// <param name="midiSource">How the notes of a midi block are read, or null.</param>
+    /// <param name="options">The options of the project (its capabilities, its files, its MIDI files and the note limit); the host takes them from its factory.</param>
     /// <param name="cancellation">Cancellation.</param>
     /// <returns>The notes with their origin, in the order of the chain's result.</returns>
     public static IReadOnlyList<(long At, long Len, int Pitch, NoteOrigin? Origin)> Origins(
-        string songText, SpecData spec, string block, Func<string, string?>? readFile, int limit, Func<BlockNode, PipeValue?>? midiSource = null, CancellationToken cancellation = default)
+        string songText, SpecData spec, string block, ParseOptions options, CancellationToken cancellation = default)
     {
-        try
-        {
-            (_, _, _) = Find(songText.Replace("\r\n", "\n", StringComparison.Ordinal), spec, block, readFile, limit, midiSource, out AmpleDocument doc);
-            string tempo = (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture);
-            LangLimits limits = LangLimits.From(doc.Settings);
-            FlowEntry entry = NoteFlow.Analyze(
-                doc.Blocks, tempo, limit, readFile, null, null, midiSource, doc.Project?.MasterSeed ?? 0, cancellation,
-                    doc.HelperTable, limits, null, doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0, version: AmpleVersions.Of(doc))[block];
-            return entry.Result.Value is { } value
-                ? [.. value.Events.Select(n => (n.At, n.Len, n.Pitch, n.Origin))]
-                : [];
-        }
-        catch (NoteBakeException)
-        {
-            return [];
-        }
+        return OriginsOf(songText, spec, [block], options, cancellation).TryGetValue(block, out IReadOnlyList<(long At, long Len, int Pitch, NoteOrigin? Origin)>? found) ? found : [];
     }
+
+    /// <summary>The same for several clips of a song, which is read and worked out once for all of them.</summary>
+    /// <param name="songText">The text of the song.</param>
+    /// <param name="spec">The language specification.</param>
+    /// <param name="blocks">The names of the clips.</param>
+    /// <param name="options">The options of the project (its capabilities, its files, its MIDI files and the note limit); the host takes them from its factory.</param>
+    /// <param name="cancellation">Cancellation.</param>
+    /// <returns>The notes by clip; a clip whose notes are not a pipeline or cannot be worked out is left out.</returns>
+    public static IReadOnlyDictionary<string, IReadOnlyList<(long At, long Len, int Pitch, NoteOrigin? Origin)>> OriginsOf(
+        string songText, SpecData spec, IReadOnlyCollection<string> blocks, ParseOptions options, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        Dictionary<string, IReadOnlyList<(long At, long Len, int Pitch, NoteOrigin? Origin)>> found = new(StringComparer.Ordinal);
+        if (blocks.Count == 0) return found;
+        AmpleDocument doc = Parser.Parse(songText.Replace("\r\n", "\n", StringComparison.Ordinal), spec, options);
+        string[] wanted = [.. blocks.Distinct(StringComparer.Ordinal).Where(name => IsPipelineClip(doc, name))];
+        if (wanted.Length == 0) return found;
+        string tempo = (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture);
+        IReadOnlyDictionary<string, FlowEntry> flow = NoteFlow.Analyze(
+            doc.Blocks, tempo, options.NoteLimit, options.ReadFile, null, null, options.MidiSource, doc.Project?.MasterSeed ?? 0, cancellation,
+            doc.HelperTable, LangLimits.From(doc.Settings), null, doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0, version: AmpleVersions.Of(doc),
+            bars: b => ClipBars.Of(doc.Project, b));
+        foreach (string name in wanted)
+        {
+            if (flow.TryGetValue(name, out FlowEntry? entry) && entry.Result.Value is { } value) found[name] = [.. value.Events.Select(n => (n.At, n.Len, n.Pitch, n.Origin))];
+        }
+
+        return found;
+    }
+
+    private static bool IsPipelineClip(AmpleDocument doc, string name) =>
+        doc.Blocks.FirstOrDefault(b => b.Type == "midi-clip" && b.Name == name)?.Parameters.FirstOrDefault(p => p.Name == "notes") is { } notes
+        && NotePipeline.IsExpression(notes.Value);
 
     /// <summary>
     /// What a clip whose notes are a pipeline makes (NT18): the notes text and, for every written note of it in the order of the text, the step that made or last
@@ -140,21 +154,21 @@ public static class NoteBake
     /// <param name="songText">The text of the song.</param>
     /// <param name="spec">The language specification.</param>
     /// <param name="block">The name of the clip.</param>
-    /// <param name="readFile">How a file of the project is read, or null.</param>
-    /// <param name="limit">The note limit.</param>
-    /// <param name="midiSource">How the notes of a midi block are read, or null.</param>
+    /// <param name="options">The options of the project (its capabilities, its files, its MIDI files and the note limit); the host takes them from its factory.</param>
     /// <param name="cancellation">Cancellation.</param>
     /// <returns>The notes text and the steps, or null.</returns>
     public static (string Text, IReadOnlyList<string> Steps)? Made(
-        string songText, SpecData spec, string block, Func<string, string?>? readFile, int limit, Func<BlockNode, PipeValue?>? midiSource = null, CancellationToken cancellation = default)
+        string songText, SpecData spec, string block, ParseOptions options, CancellationToken cancellation = default)
     {
         try
         {
-            (_, _, _) = Find(songText.Replace("\r\n", "\n", StringComparison.Ordinal), spec, block, readFile, limit, midiSource, out AmpleDocument doc);
+            _ = Find(songText.Replace("\r\n", "\n", StringComparison.Ordinal), spec, block, options, out AmpleDocument doc);
             string tempo = (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture);
             FlowEntry entry = NoteFlow.Analyze(
-                doc.Blocks, tempo, limit, readFile, null, null, midiSource, doc.Project?.MasterSeed ?? 0, cancellation, doc.HelperTable, LangLimits.From(doc.Settings), null,
-                doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0, version: AmpleVersions.Of(doc))[block];
+                doc.Blocks, tempo, options.NoteLimit, options.ReadFile, null, null, options.MidiSource, doc.Project?.MasterSeed ?? 0,
+                cancellation, doc.HelperTable, LangLimits.From(doc.Settings), null,
+                doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0,
+                version: AmpleVersions.Of(doc), bars: b => ClipBars.Of(doc.Project, b))[block];
             return entry.IsExpression && entry.Result.Value is not null && entry.Result.Notes is { } text ? (text, entry.Result.NoteSteps) : null;
         }
         catch (NoteBakeException)
@@ -335,15 +349,16 @@ public static class NoteBake
     /// <param name="songText">The text of the song.</param>
     /// <param name="spec">The language spec.</param>
     /// <param name="block">The clip.</param>
-    /// <param name="readFile">How a project file is read, or null.</param>
-    /// <param name="midiSource">How a midi block is read, or null.</param>
+    /// <param name="options">The options of the project (its capabilities, its files, its MIDI files and the note limit); the host takes them from its factory.</param>
     /// <returns>The provenance.</returns>
-    public static (IReadOnlyList<SeedUseInfo> Seeds, IReadOnlyList<StreamUseInfo> Streams, IReadOnlyList<(string Name, int Count)> Names) Provenance(string songText, SpecData spec, string block, Func<string, string?>? readFile, Func<BlockNode, PipeValue?>? midiSource)
+    public static (IReadOnlyList<SeedUseInfo> Seeds, IReadOnlyList<StreamUseInfo> Streams, IReadOnlyList<(string Name, int Count)> Names) Provenance(
+        string songText, SpecData spec, string block, ParseOptions options)
     {
-        AmpleDocument doc = Parser.Parse(songText.Replace("\r\n", "\n", StringComparison.Ordinal), spec, new ParseOptions { NoteLimit = NotePipeline.DefaultBuildLimit, ReadFile = readFile, MidiSource = midiSource });
+        AmpleDocument doc = Parser.Parse(songText.Replace("\r\n", "\n", StringComparison.Ordinal), spec, options);
         string tempo = (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture);
-        IReadOnlyDictionary<string, FlowEntry> flow = NoteFlow.Analyze(doc.Blocks, tempo, NotePipeline.DefaultBuildLimit, readFile, null, null, midiSource, doc.Project?.MasterSeed ?? 0, default,
-            doc.HelperTable, LangLimits.From(doc.Settings), null, doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0, version: AmpleVersions.Of(doc));
+        IReadOnlyDictionary<string, FlowEntry> flow = NoteFlow.Analyze(doc.Blocks, tempo, options.NoteLimit, options.ReadFile, null, null, options.MidiSource, doc.Project?.MasterSeed ?? 0, default,
+            doc.HelperTable, LangLimits.From(doc.Settings), null, doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0,
+                version: AmpleVersions.Of(doc), bars: b => ClipBars.Of(doc.Project, b));
         flow.TryGetValue(block, out FlowEntry? mine);
         Dictionary<string, int> names = new(StringComparer.Ordinal);
         foreach (FlowEntry e in flow.Values)
@@ -355,14 +370,13 @@ public static class NoteBake
         return (mine?.Result.Seeds ?? [], mine?.Result.Streams ?? [], [.. names.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => (x.Key, x.Value))]);
     }
 
-    private static (BlockNode, Parameter, ParseOptions) Find(string text, SpecData spec, string block, Func<string, string?>? readFile, int limit, Func<BlockNode, PipeValue?>? midiSource, out AmpleDocument doc)
+    private static (BlockNode Block, Parameter Notes) Find(string text, SpecData spec, string block, ParseOptions options, out AmpleDocument doc)
     {
-        ParseOptions options = new() { NoteLimit = limit, ReadFile = readFile, MidiSource = midiSource };
         doc = Parser.Parse(text, spec, options);
         BlockNode b = doc.Blocks.FirstOrDefault(x => x.Type == "midi-clip" && x.Name == block) ?? throw new NoteBakeException("AMP5501", $"The block \"{block}\" is not a midi-clip.");
         Parameter p = b.Parameters.FirstOrDefault(x => x.Name == "notes") ?? throw new NoteBakeException("AMP5702", $"The clip \"{block}\" has no notes.");
         if (!NotePipeline.IsExpression(p.Value)) throw new NoteBakeException("AMP5702", $"The notes of \"{block}\" are not a pipeline: write one first (for example notes {block}.notes |> bake name).");
-        return (b, p, options);
+        return (b, p);
     }
 
     private static string Indent(AmpleDocument doc, Parameter p, int offset)
@@ -395,7 +409,7 @@ public static class NoteBake
     {
         bool crlf = songText.Contains("\r\n", StringComparison.Ordinal);
         string text = songText.Replace("\r\n", "\n", StringComparison.Ordinal);
-        (_, Parameter p, _) = Find(text, spec, block, null, NotePipeline.MaxEvents, null, out AmpleDocument doc);
+        (_, Parameter p) = Find(text, spec, block, new ParseOptions(), out AmpleDocument doc);   // only the text of the clip is read, nothing is evaluated
         IReadOnlyList<(int Start, int End, string Entries)> pieces = NotePipeline.Editables(p.Value);
         if (index < 0 || index >= pieces.Count) throw new NoteBakeException("AMP5702", $"The clip \"{block}\" has no editable piece number {index + 1}.");
         List<PipeIssue> issues = [];

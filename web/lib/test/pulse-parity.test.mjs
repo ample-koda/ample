@@ -3,7 +3,7 @@
 // These tests pin those rules and the same reading of the values as the C# twins.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { liveEffectGraph } from '../../app/studio/preview/audio.js';
+import { liveEffectGraph, prepareWorklets } from '../../app/studio/preview/audio.js';
 import { ReverbStream } from '../reverb-stream.mjs';
 import { tailBars, tailOn, tailPlays } from '../master-tail.mjs';
 import { playedParams } from '../ample-steps.mjs';
@@ -50,6 +50,26 @@ test('a live filter turned to another cutoff keeps its nodes and glides', () => 
   assert.equal(c.nodes.length, nodes);
   assert.equal(stage.frequency.sets.at(-1), 'glide');
   assert.equal(stage.frequency.value, first * 4, 'the cutoff is read in the same unit: four times the cutoff is four times the frequency');
+});
+
+test('the worklet of a live filter starts with the values of its block, not with a message that can come after the first buffers', async (t) => {
+  const made = [];
+  t.after(() => { delete globalThis.AudioWorkletNode; });
+  globalThis.AudioWorkletNode = class {
+    constructor(owner, name, options) { made.push({ name, options, posted: [] }); this.port = { postMessage: (data) => made[0].posted.push(data) }; }
+    connect(target) { return target; }
+    disconnect() {}
+  };
+  const c = { ...context(), audioWorklet: { addModule: async () => {} } };
+  assert.equal(await prepareWorklets(c), true);
+  const values = { enabled: 'on', type: 'highpass', cutoff: '4000', lfo_rate: '1/4', lfo_depth: '2' };
+  liveEffectGraph(c, c.createGain(), c.createGain(), 'filter', values, 120);
+  const [{ name, options, posted }] = made;
+  assert.equal(name, 'ample-filter-pair');
+  assert.equal(options.processorOptions.params.highpass, true);
+  assert.equal(options.processorOptions.params.depth, 2);
+  assert.ok(options.processorOptions.params.cutoff > 1000);
+  assert.deepEqual(options.processorOptions.params, posted[0].params, 'the start values are what the first message says');
 });
 
 // the reverb: a knob message keeps the rings (what rang keeps ringing); only the rounding unit makes an empty room

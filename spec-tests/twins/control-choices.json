@@ -1,0 +1,27 @@
+{
+  "about": "Steering a parameter: the controls of a song, what steers a parameter now, and the range the lane of a control shows",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/ControlSteering.cs",
+      "js": "web/lib/control-choices.mjs"
+    },
+    {
+      "csharp": "src/Ample.Serendipity/ControlLine.cs",
+      "js": "web/lib/control-choices.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"controls","name":"all","in":{"song":{"blocks":[{"name":"drums","type":"drums"},{"name":"sweep","type":"curve"},{"name":"duck","type":"follow","from":["drums.audio -> audio"]},{"name":"m","type":"map","from":["duck.level -> input"]},{"name":"loud","type":"volume","from":["drums.audio -> audio","sweep.level -> gain"]}]}},"out":[{"block":"sweep","output":"level","type":"control","label":"sweep.level"},{"block":"duck","output":"level","type":"control","label":"duck.level"},{"block":"duck","output":"gate","type":"control","label":"duck.gate"},{"block":"m","output":"level","type":"control","label":"m.level"}]},
+    {"fn":"controls","name":"without the block itself","in":{"song":{"blocks":[{"name":"drums","type":"drums"},{"name":"sweep","type":"curve"},{"name":"duck","type":"follow","from":["drums.audio -> audio"]},{"name":"m","type":"map","from":["duck.level -> input"]},{"name":"loud","type":"volume","from":["drums.audio -> audio","sweep.level -> gain"]}]},"except":"sweep"},"out":[{"block":"duck","output":"level","type":"control","label":"duck.level"},{"block":"duck","output":"gate","type":"control","label":"duck.gate"},{"block":"m","output":"level","type":"control","label":"m.level"}]},
+    {"fn":"controls","name":"none","in":{"song":{"blocks":[{"name":"drums","type":"drums"}]}},"out":[]},
+    {"fn":"steeredBy","name":"a cable","in":{"song":{"blocks":[{"name":"drums","type":"drums"},{"name":"sweep","type":"curve"},{"name":"duck","type":"follow","from":["drums.audio -> audio"]},{"name":"m","type":"map","from":["duck.level -> input"]},{"name":"loud","type":"volume","from":["drums.audio -> audio","sweep.level -> gain"]}]},"block":"loud","parameter":"gain"},"out":{"block":"sweep","output":"level"}},
+    {"fn":"steeredBy","name":"nothing","in":{"song":{"blocks":[{"name":"drums","type":"drums"},{"name":"sweep","type":"curve"},{"name":"duck","type":"follow","from":["drums.audio -> audio"]},{"name":"m","type":"map","from":["duck.level -> input"]},{"name":"loud","type":"volume","from":["drums.audio -> audio","sweep.level -> gain"]}]},"block":"loud","parameter":"mix"},"out":null},
+    {"fn":"steeredBy","name":"a block that is not there","in":{"song":{"blocks":[{"name":"drums","type":"drums"},{"name":"sweep","type":"curve"},{"name":"duck","type":"follow","from":["drums.audio -> audio"]},{"name":"m","type":"map","from":["duck.level -> input"]},{"name":"loud","type":"volume","from":["drums.audio -> audio","sweep.level -> gain"]}]},"block":"nope","parameter":"gain"},"out":null},
+    {"fn":"range","name":"null [0,500]","in":{"unit":null,"values":[0,500]},"out":{"low":0,"high":1000}},
+    {"fn":"range","name":"Hz [200,800,400]","in":{"unit":"Hz","values":[200,800,400]},"out":{"low":200,"high":800}},
+    {"fn":"range","name":"Hz [440]","in":{"unit":"Hz","values":[440]},"out":{"low":440,"high":441}},
+    {"fn":"range","name":"dB [-12,-12]","in":{"unit":"dB","values":[-12,-12]},"out":{"low":-12,"high":-11}},
+    {"fn":"range","name":"Hz []","in":{"unit":"Hz","values":[]},"out":{"low":0,"high":1000}},
+    {"fn":"range","name":"dB [-60,0,-6]","in":{"unit":"dB","values":[-60,0,-6]},"out":{"low":-60,"high":0}}
+  ]
+}

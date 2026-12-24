@@ -24,7 +24,7 @@ internal static class AiApi
     /// <returns>The answer.</returns>
     internal static async Task<IResult> Faer(ProjectSession s, HttpContext c)
     {
-        ProjectManifest m = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted));
+        ProjectManifest m = await ProjectFile.LoadAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted);
         Ample.Plugins.FaerProfile? profile = Ample.Plugins.FaerProfile.LoadLocal();
         if (profile is null) return Ok(new { routes = m.Settings.Faer, configured = false, connected = false });
         try
@@ -300,6 +300,7 @@ internal static class AiApi
         {
             Strict = b.TryGetProperty("strict", out JsonElement strict) && strict.ValueKind == JsonValueKind.True,
             Context = Opt(b, "context") == "saved" ? "saved" : "unsaved",
+            NoteNames = Ample.Language.SpokenNoteNames.Known(Opt(b, "noteNames")),
         };
         AiTask task = await s.Ai.StartTaskAsync(request, AssistantBase(c), sessionId, c.RequestAborted);
         return Ok(AiService.TaskJson(task, false));
@@ -575,6 +576,25 @@ internal static class AiApi
     internal static async Task<IResult> ContextImportScore(ProjectSession s, HttpContext c)
     {
         return Ok(s.Ai.ImportScore(c.Request.Headers["X-Ample-Context"].ToString(), await Body(c)));
+    }
+
+    /// <summary>The route /api/ai/context/tracker. (GET /api/ai/context/tracker)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult ContextTracker(ProjectSession s, HttpContext c)
+    {
+        IQueryCollection q = c.Request.Query;
+        return Ok(s.Ai.Tracker(c.Request.Headers["X-Ample-Context"].ToString(), name => q[name].ToString(), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/ai/context/import-tracker. (POST /api/ai/context/import-tracker)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> ContextImportTracker(ProjectSession s, HttpContext c)
+    {
+        return Ok(s.Ai.ImportTracker(c.Request.Headers["X-Ample-Context"].ToString(), await Body(c), c.RequestAborted));
     }
 
     /// <summary>The route /api/ai/context/project-log. (GET /api/ai/context/project-log)</summary>
@@ -1039,7 +1059,7 @@ internal static class AiApi
             b.TryGetProperty(name, out JsonElement list) && list.ValueKind == JsonValueKind.Array
                 ? [.. list.EnumerateArray().Select(x => x.GetString() ?? string.Empty)]
                 : null;
-        return Ok(AiService.TaskJson(s.Ai.SendMessage(id, Str(b, "text"), Strings(b, "hums"), Strings(b, "offered"), Strings(b, "attachments")), false));
+        return Ok(AiService.TaskJson(s.Ai.SendMessage(id, Str(b, "text"), Strings(b, "hums"), Strings(b, "offered"), Strings(b, "attachments"), Opt(b, "noteNames")), false));
     }
 
     /// <summary>The route /api/ai/context/thought. (GET /api/ai/context/thought)</summary>

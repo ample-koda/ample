@@ -141,6 +141,8 @@ test('the flite panel offers the leading silence, the pause length and the brigh
   await expect(dialog.getByText('Brightness', { exact: true })).toBeVisible();
   await dialog.getByRole('combobox', { name: 'Leading silence' }).selectOption('on');
   await expect.poll(docText).toContain('lead_trim "on"');
+  await dialog.getByRole('combobox', { name: 'Loudness' }).selectOption('peak');   // the native editor has it too
+  await expect.poll(docText).toContain('level "peak"');
   await dialog.getByRole('combobox', { name: 'Loudness' }).selectOption('matched');
   await expect.poll(docText).toContain('level "matched"');
 

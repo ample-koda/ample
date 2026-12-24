@@ -1,21 +1,24 @@
 using System.IO;
-using Ample.Docs;
 using Ample.Language;
 
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The language help of a component file (A11): its problems, the attributes and widgets inside #[...], and imports read only from inside the project.</summary>
-public sealed class ComponentFileLanguageTests : IDisposable
+public sealed class ComponentFileLanguageTests : IAsyncLifetime, IDisposable
 {
     private static readonly string Root = FindRoot();
-    private static readonly SpecData Spec = SpecRoot.At(Root).LoadSpecData();
     private static readonly string Good = File.ReadAllText(Path.Combine(Root, "spec-tests", "components", "components", "triple-notes.amplec")).Replace("\r\n", "\n", StringComparison.Ordinal);
     private readonly string project = Path.Combine(Path.GetTempPath(), "ample-amplec-" + Guid.NewGuid().ToString("N"));
 
-    public ComponentFileLanguageTests() => Directory.CreateDirectory(project);
+    private StudioSession session = null!;
+
+    public async Task InitializeAsync() => session = await StudioSession.OpenAsync(project, StudioSession.FindAmpleRoot());
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     public void Dispose()
     {
+        session.Dispose();
         if (Directory.Exists(project)) Directory.Delete(project, recursive: true);
     }
 
@@ -24,17 +27,28 @@ public sealed class ComponentFileLanguageTests : IDisposable
         return global::Ample.Testing.RepoRoot.Folder;
     }
 
+    [Theory]
+    [InlineData(".ample/secret.amplec")]
+    [InlineData("./.AMPLE/secret.amplec")]
+    public void An_import_in_the_private_folder_is_not_read(string path)
+    {
+        // a file a component imports is read as the build reads it: never the private folder (security finding 144)
+        Directory.CreateDirectory(Path.Combine(project, ".ample"));
+        File.WriteAllText(Path.Combine(project, ".ample", "secret.amplec"), "component secret {\n}\n");
+        Assert.Null(session.ComponentFileOptions().ReadFile!(path));
+    }
+
     [Fact]
     public void A_good_component_file_reads_without_errors_and_needs_no_composition_line()
     {
-        AmpleDocument doc = ComponentFileLanguage.Parse(Spec, project, Good);
+        AmpleDocument doc = ComponentFileLanguage.Parse(session, Good);
         Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
     }
 
     [Fact]
     public void A_broken_component_file_has_an_error()
     {
-        AmpleDocument doc = ComponentFileLanguage.Parse(Spec, project, Good.Replace("  output notes: Notes\n", "  output notes: Nonsense\n", StringComparison.Ordinal));
+        AmpleDocument doc = ComponentFileLanguage.Parse(session, Good.Replace("  output notes: Notes\n", "  output notes: Nonsense\n", StringComparison.Ordinal));
         Assert.Contains(doc.Diagnostics, d => d.Severity == Severity.Error);
     }
 
@@ -63,7 +77,7 @@ public sealed class ComponentFileLanguageTests : IDisposable
     {
         File.WriteAllText(Path.Combine(project, "big.amplec"), new string('a', (int)Ample.Audio.IO.ProjectPath.MaxTextBytes + 1));
         File.WriteAllText(Path.Combine(project, "fits.amplec"), new string('a', 1000));
-        Func<string, string?> read = ComponentFileLanguage.Reader(project);
+        Func<string, string?> read = session.ComponentFileOptions().ReadFile!;
         Assert.Null(read("big.amplec"));
         Assert.Equal(1000, read("fits.amplec")!.Length);
         Assert.Null(read("../big.amplec"));   // a path that leaves the project is still missing
@@ -79,7 +93,7 @@ public sealed class ComponentFileLanguageTests : IDisposable
     public void An_import_is_read_from_the_project_and_never_from_outside_it()
     {
         File.WriteAllText(Path.Combine(project, "inside.amplec"), "x");
-        Func<string, string?> read = ComponentFileLanguage.Reader(project);
+        Func<string, string?> read = session.ComponentFileOptions().ReadFile!;
         Assert.Equal("x", read("inside.amplec"));
         Assert.Null(read("missing.amplec"));
         Assert.Null(read("../outside.amplec"));

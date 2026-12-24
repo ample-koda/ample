@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.IO;
+using Ample.Language;
 using NAudio.Wave;
 
 namespace Ample.Serendipity;
@@ -22,12 +22,7 @@ public static class LaneLevels
     /// </summary>
     /// <param name="input">The input name.</param>
     /// <returns>The lane (0..63), or -1 when the name is not a lane.</returns>
-    public static int LaneOf(string input)
-    {
-        ArgumentNullException.ThrowIfNull(input);
-        int digits = input.StartsWith("audio", StringComparison.Ordinal) ? 5 : input.StartsWith("in", StringComparison.Ordinal) ? 2 : -1;
-        return digits > 0 && int.TryParse(input.AsSpan(digits), NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n is >= 1 and <= 64 ? n - 1 : -1;
-    }
+    public static int LaneOf(string input) => PortNames.LaneOf(input);
 
     /// <summary>Reads a WAV stream into its peak envelope: the largest absolute sample of any channel in each step. An unreadable stream gives an empty envelope.</summary>
     /// <param name="wav">The seekable WAV stream.</param>

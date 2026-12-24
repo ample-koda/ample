@@ -77,6 +77,7 @@ public sealed class PhysicalStreamTests
 
     [Theory]
     [MemberData(nameof(Models))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_is_the_take_and_a_start_from_a_saved_state_goes_on_as_the_take(string model)
     {
         Built built = await BuildAsync(Song(model));
@@ -109,6 +110,7 @@ public sealed class PhysicalStreamTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_live_note_sounds_beside_the_take()
     {
         Built built = await BuildAsync(Song("plucked"));

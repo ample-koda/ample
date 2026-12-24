@@ -1,0 +1,30 @@
+1  ample.keyword:ample ample.number:1
+2  ample.comment:/** Cleans up a voice recording:~103
+3  ample.punctuation:#[ ample.directive:DisplayName ample.punctuation:( ample.string:"Voice clean" ample.punctuation:) ample.punctuation:]
+4  ample.punctuation:#[ ample.directive:Category ample.punctuation:( ample.string:"Audio effects" ample.punctuation:) ample.punctuation:]
+5  ample.punctuation:#[ ample.directive:Tags ample.punctuation:( ample.string:"voice" ample.punctuation:, ample.string:"recording" ample.punctuation:, ample.string:"noise" ample.punctuation:, ample.string:"cleanup" ample.punctuation:, ample.string:"gate" ample.punctuation:, ample.string:"deesser" ample.punctuation:) ample.punctuation:]
+6  ample.keyword:component ample.blocktype:ample.voice.clean ample.keyword:version ample.version:1.0.0 ample.keyword:current ample.punctuation:{
+7  ample.keyword:id ample.string:"ample.builtin.voice-clean"
+9  ample.keyword:input ample.variable:audio ample.punctuation:: ample.blocktype:Audio
+11  ample.punctuation:#[ ample.directive:MinValue ample.punctuation:( ample.number:0 ample.unit:% ample.punctuation:) ample.punctuation:, ample.directive:MaxValue ample.punctuation:( ample.number:100 ample.unit:% ample.punctuation:) ample.punctuation:]
+12  ample.keyword:property ample.variable:noise ample.punctuation:: ample.blocktype:Percent ample.operator:= ample.number:50 ample.unit:%
+14  ample.punctuation:#[ ample.directive:MinValue ample.punctuation:( ample.number:-70 ample.unit:dB ample.punctuation:) ample.punctuation:, ample.directive:MaxValue ample.punctuation:( ample.number:-20 ample.unit:dB ample.punctuation:) ample.punctuation:]
+15  ample.keyword:property ample.variable:gate ample.punctuation:: ample.blocktype:Gain ample.operator:= ample.number:-50 ample.unit:dB
+17  ample.punctuation:#[ ample.directive:MinValue ample.punctuation:( ample.number:-50 ample.unit:dB ample.punctuation:) ample.punctuation:, ample.directive:MaxValue ample.punctuation:( ample.number:-10 ample.unit:dB ample.punctuation:) ample.punctuation:]
+18  ample.keyword:property ample.variable:sibilance ample.punctuation:: ample.blocktype:Gain ample.operator:= ample.number:-30 ample.unit:dB
+20  ample.keyword:output ample.variable:audio ample.punctuation:: ample.blocktype:Audio
+22  ample.keyword:ui ample.punctuation:{
+23  ample.property:row ample.punctuation:{
+24  ample.property:knob ample.string:"Noise"
+25  ample.property:knob ample.string:"Gate"
+26  ample.property:knob ample.string:"S sounds"
+27 x5  ample.punctuation:}
+28  ample.property:meter
+29  ample.property:card ample.punctuation:{
+30 x2  ample.property:knob
+35  ample.keyword:process ample.punctuation:{
+36  ample.control:emit ample.declaration:audio
+37  ample.operator:|> ample.function:filter ample.punctuation:( ample.property:type ample.operator:= ample.declaration:highpass ample.punctuation:, ample.property:cutoff ample.operator:= ample.number:80 ample.unit:Hz ample.punctuation:)
+38  ample.operator:|> ample.function:denoise ample.punctuation:( ample.property:sensitivity ample.operator:= ample.declaration:noise ample.punctuation:)
+39  ample.operator:|> ample.function:gate ample.punctuation:( ample.property:threshold ample.operator:= ample.declaration:gate ample.punctuation:)
+40  ample.operator:|> ample.function:deesser ample.punctuation:( ample.property:threshold ample.operator:= ample.declaration:sibilance ample.punctuation:)

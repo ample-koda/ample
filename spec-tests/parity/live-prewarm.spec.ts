@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addTemplateBlock, openApp } from '../../web/tests/support';
+import { addTemplateBlock, openApp, addServerDrums } from '../../web/tests/support';
 import { connect, wavFixture } from './support/live-chain-fixture';
 import { freshServerPerTest } from '../../web/tests/support';
 
@@ -9,7 +9,7 @@ freshServerPerTest();
 test('@audio selecting an effect downloads its source once, and the chain then starts from the cache', async ({ page }) => {
   let hits = 0;
   await openApp(page, { reset: false });
-  await addTemplateBlock(page, 'drums', 'src');
+  await addServerDrums(page, 'src');
   await addTemplateBlock(page, 'eq', 'tone');
   await connect(page, 'src', 'tone');
   await expect.poll(() => page.evaluate(() => import('/app/store.js').then((s) => s.flat().links.some((l) => l.from === 'src' && l.to === 'tone')))).toBe(true);

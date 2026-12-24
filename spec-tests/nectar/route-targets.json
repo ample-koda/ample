@@ -1,0 +1,29 @@
+{
+  "about": "The mixers and buses that lead to the master, the nearest first: web/lib/route-targets.mjs and RouteEdits.Targets must give the same order.",
+  "cases": [
+    {
+      "name": "one mixer",
+      "blocks": [["beat", "drums"], ["console", "mixer"], ["out", "master"]],
+      "cables": [["beat", "console"], ["console", "out"]],
+      "targets": ["console"]
+    },
+    {
+      "name": "a bus behind a mixer, and an effect on the way",
+      "blocks": [["beat", "drums"], ["drumbus", "bus"], ["console", "mixer"], ["glue", "compressor"], ["out", "master"]],
+      "cables": [["beat", "drumbus"], ["drumbus", "console"], ["console", "glue"], ["glue", "out"]],
+      "targets": ["console", "drumbus"]
+    },
+    {
+      "name": "a mixer that leads nowhere is no place for a sound",
+      "blocks": [["loose", "mixer"], ["console", "mixer"], ["out", "master"]],
+      "cables": [["console", "out"]],
+      "targets": ["console"]
+    },
+    {
+      "name": "no mixer",
+      "blocks": [["beat", "drums"], ["out", "master"]],
+      "cables": [["beat", "out"]],
+      "targets": []
+    }
+  ]
+}

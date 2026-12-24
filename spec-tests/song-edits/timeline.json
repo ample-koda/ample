@@ -1,0 +1,310 @@
+{
+  "about": "The later tempos and meters of a song. Format and runners: docs/song-edits.md.",
+  "cases": [
+    {
+      "name": "a later tempo is added",
+      "op": {
+        "type": "timeline.set",
+        "from": "",
+        "to": "tempo 90 at 33"
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"clock\" { ample 4  tempo 100  tempo 140 at 17  tempo 90 at 33  master-seed 1 }",
+          "",
+          "master out {",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a later tempo moves and gets a way to it",
+      "op": {
+        "type": "timeline.set",
+        "from": "tempo 140 at 17",
+        "to": "tempo 140 at 21 over 2"
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"clock\" { ample 4  tempo 100  tempo 140 at 21 over 2  master-seed 1 }",
+          "",
+          "master out {",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a later tempo goes",
+      "op": {
+        "type": "timeline.set",
+        "from": "tempo 140 at 17"
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"clock\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "master out {",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a meter is added",
+      "op": {
+        "type": "timeline.set",
+        "to": "meter 3/4 at 9"
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"clock\" { ample 4  tempo 100  tempo 140 at 17  meter 3/4 at 9  master-seed 1 }",
+          "",
+          "master out {",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "an entry that is not there any more",
+      "op": {
+        "type": "timeline.set",
+        "from": "tempo 120 at 17",
+        "to": "tempo 150 at 17"
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The song has changed: that tempo or meter is not there any more."
+      }
+    },
+    {
+      "name": "an edit without an entry",
+      "op": {
+        "type": "timeline.set"
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "Nothing to change."
+      }
+    },
+    {
+      "name": "the tempo in force in a bar",
+      "op": {
+        "type": "timeline.tempo",
+        "bar": 24.5,
+        "tempo": 133.5
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"clock\" { ample 4  tempo 100  tempo 133.5 at 17  master-seed 1 }",
+          "",
+          "master out {",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "the tempo the song starts with",
+      "op": {
+        "type": "timeline.tempo",
+        "tempo": 96
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"clock\" { ample 4  tempo 96  tempo 140 at 17  master-seed 1 }",
+          "",
+          "master out {",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "the tempo that is there already",
+      "op": {
+        "type": "timeline.tempo",
+        "bar": 20,
+        "tempo": 140
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "same": true
+      }
+    },
+    {
+      "name": "a tempo that is no number",
+      "op": {
+        "type": "timeline.tempo",
+        "tempo": "fast"
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The field 'tempo' of the edit must be a number."
+      }
+    },
+    {
+      "name": "a tempo out of the range",
+      "op": {
+        "type": "timeline.tempo",
+        "tempo": 999
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The tempo must be between 20 and 300."
+      }
+    },
+    {
+      "name": "the meter the song starts with",
+      "op": {
+        "type": "timeline.meter",
+        "bar": 4,
+        "top": 3,
+        "bottom": 4
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"clock\" { ample 4  tempo 100  tempo 140 at 17  meter 3/4  master-seed 1 }",
+          "",
+          "master out {",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a meter that is no whole number",
+      "op": {
+        "type": "timeline.meter",
+        "top": 4.5,
+        "bottom": 4
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The field 'top' of the edit must be a whole number."
+      }
+    },
+    {
+      "name": "a meter with a bottom number that is no note",
+      "op": {
+        "type": "timeline.meter",
+        "top": 4,
+        "bottom": 3
+      },
+      "text": [
+        "composition \"clock\" { ample 4  tempo 100  master-seed 1  tempo 140 at 17 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The top number of a meter is 1 to 16 and the bottom number is 2, 4, 8 or 16, and it begins at the start of a bar."
+      }
+    },
+    {
+      "name": "a song of an older version has no later tempos",
+      "op": {
+        "type": "timeline.set",
+        "to": "meter 3/4 at 9"
+      },
+      "text": [
+        "composition \"clock\" { ample 3  tempo 100  master-seed 1 }",
+        "",
+        "master out {",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "A later tempo or meter needs ample 4. Migrate the song first."
+      }
+    }
+  ]
+}

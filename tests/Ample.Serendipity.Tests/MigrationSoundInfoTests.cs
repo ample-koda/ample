@@ -54,6 +54,15 @@ public sealed class MigrationSoundInfoTests
     }
 
     [Fact]
+    public void The_whole_song_row_names_the_bars_of_the_song_not_the_measured_bars()
+    {
+        Assert.Equal("Whole song (bars 1-32 and its tail)", MigrationSoundInfo.WholeSong(32, 46));   // the renders ran 14 bars past the song
+        Assert.Equal("Whole song (bars 1-32)", MigrationSoundInfo.WholeSong(32, 32));
+        Assert.Equal("Whole song (bars 1-32)", MigrationSoundInfo.WholeSong(32, 30));
+        Assert.Equal("Whole song (bars 1-1)", MigrationSoundInfo.WholeSong(0, 0));
+    }
+
+    [Fact]
     public void A_block_of_a_choice_rule_keeps_its_old_sound_unless_it_is_ticked()
     {
         Assert.Equal(SoundChangeKind.Choice, Rule.Kind);
@@ -150,5 +159,41 @@ public sealed class MigrationSoundInfoTests
         Assert.Contains("x", MigrationSoundInfo.Details((Rule, new("fx", 9, true, "x"))), StringComparison.Ordinal);
         Assert.Equal("Compared: every listed block with the new sound (no block is set to New sound).", MigrationSoundInfo.Comparison(new HashSet<string>()));
         Assert.Equal("Compared: your choices, new sound for a, b; the others keep the old sound.", MigrationSoundInfo.Comparison(new HashSet<string> { "b", "a" }));
+    }
+
+    [Fact]
+    public void A_sound_choice_shows_the_text_it_writes_for_both_choices()
+    {
+        const string Song = "composition \"s\" { ample 3  tempo 120  master-seed 7 }\nvolume v {\n  gain auto (1:-3, 5:-6)\n}\n";
+        SoundChange rule = SoundChanges.All.Single(c => c.Key == "AmpleVersions.CurveCallSpaceFrom");
+        (SoundChange, SoundChangeHit) row = SoundChanges.Rows(Parse(Song), 4).Single(r => r.Change == rule);
+        IReadOnlyList<string> lines = MigrationSoundInfo.EditLines(AmpleMigration.ChoiceDiffs(Song, Spec), row);
+        Assert.Equal(
+            ["Keep old sound:", "     3 +   curve-calls ample-legacy-v0.3.0", "New sound:", "     3 -   gain auto (1:-3, 5:-6)", "     3 +   gain auto(1:-3, 5:-6)"],
+            lines);
+        Assert.Empty(MigrationSoundInfo.EditLines(null, row));   // no text change known: nothing is shown
+    }
+
+    [Fact]
+    public void A_clip_level_with_decimals_asks_with_both_levels_and_is_compared_at_the_block_that_skipped_it()
+    {
+        const string Song = "composition \"s\" { ample 3  tempo 120  master-seed 7 }\nmidi-clip tune {\n  notes \"1:0:4:60:100\"\n  volume -3.5\n}\n"
+            + "piano p {\n  from tune.notes -> notes\n}\ngm keys {\n  from tune.notes -> notes\n}\n";
+        AmpleDocument doc = Parse(Song);
+        (SoundChange, SoundChangeHit Hit) row = SoundChanges.Rows(doc, 4).Single(r => r.Change.Key == "ClipLevels.ExactFrom");
+        Assert.Contains("0 dB in ample 3, -3.5 dB as written, so 3.5 dB softer", MigrationSoundInfo.Details(row), StringComparison.Ordinal);
+        Assert.Equal(
+            ["Keep old sound:", "     3 +   level-decimals ample-legacy-v0.3.1", "New sound:", "  the text stays as it is"],
+            MigrationSoundInfo.EditLines(AmpleMigration.ChoiceDiffs(Song, Spec), row));
+        Assert.Equal("keys", MigrationSoundInfo.HeardAt(doc, "tune"));   // the take of a clip is notes, no sound
+        Assert.Equal("p", MigrationSoundInfo.HeardAt(doc, "p"));
+    }
+
+    [Fact]
+    public void The_detail_rows_of_an_ample_4_song_show_a_spaced_curve_as_a_curve()
+    {
+        string song = "composition \"s\" { ample 4  tempo 120  master-seed 7 }\nfilter f {\n  cutoff auto (1:200, 2:900)\n}\n";
+        Assert.Contains(PlaylistDetailRows.For(Parse(song), "f", null), r => r.Kind == PlaylistDetailKind.Curve && r.Parameter == "cutoff");
+        Assert.DoesNotContain(PlaylistDetailRows.For(Parse(song.Replace("ample 4", "ample 3", StringComparison.Ordinal)), "f", null), r => r.Kind == PlaylistDetailKind.Curve);
     }
 }

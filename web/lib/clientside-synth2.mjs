@@ -6,6 +6,7 @@ import { blockSectionsAsRead as blockSections } from './synth-editing.mjs';
 import { readSynthPatch } from './voice-synth-patch.mjs';
 import { mathOf } from './sample-math.mjs';
 import { songVersionOf } from './statements.mjs';
+import { voiceVersion } from './drum-grid.mjs';
 import { blockParameters } from './clientside-sampler-two.mjs';
 import { renderSynth, mixSynthChains } from './voice-synth.mjs';
 import { curvePerSample } from './curve-reader.mjs';
@@ -112,10 +113,10 @@ function renderRange({ lines, header, block, specs, notes, rate, firstBar, bars,
   if (!Number.isSafeInteger(frames) || frames < 1 || synth2WorkingSetBytes(frames) > 256 * 1024 * 1024) throw new Error('Synth preview exceeds its working-set limit.');
   const sections = blockSections(lines, header);
   // the block's maths (#2515): the voice, its filters and its wavetables
-  const maths = mathOf(blockParameters(lines, header), songVersionOf(lines));
+  const maths = mathOf(blockParameters(lines, header), voiceVersion('synth', sections, songVersionOf(lines)));
   const { patch, files } = readSynthPatch(block, sections, specs, rate, gainDb, false, maths);
   // the wavetables and samples the patch names come from the caller (previewSynth2 loads them); without them the caller keeps the built take
-  const loaded = synthFileNames(files).length ? loadedSynthFiles(files, given, block, maths) : { tables: null, samples: null, operatorSamples: null };
+  const loaded = synthFileNames(files).length ? loadedSynthFiles(files, given, block, maths) : { tables: null, samples: null, operatorSamples: null, tuning: null };
   // a curve on the cutoff or the resonance of a filter is read over the song (twin of CurveReader.PerSample)
   const filterCurves = patch.filters.map((f) => [
     f.cutoffCurve ? curvePerSample(f.cutoffCurve, samplesPerBar, rate, firstBar, frames, 20, 20000) : null,
@@ -155,7 +156,7 @@ function renderRange({ lines, header, block, specs, notes, rate, firstBar, bars,
   return { left: Float32Array.from(out.left), right: Float32Array.from(out.right) };
 }
 
-/** The paths of the wavetable and sample files a synth block names. */
+/** The paths of the wavetable, sample and tuning files a synth block names. */
 export function synth2FileNames({ lines, header, block, specs, rate = 44100 }) {
   return synthFileNames(readSynthPatch(block, blockSections(lines, header), specs, rate, -6, false).files);
 }

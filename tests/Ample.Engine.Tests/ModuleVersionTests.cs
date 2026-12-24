@@ -34,6 +34,7 @@ public sealed class ModuleVersionTests
         AmpleVersions.ForBuild(doc).Blocks.Single(b => b.Name == "b/d").Parameters.Single(p => p.Name == "pattern").Value;
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_module_plays_by_its_own_version_in_a_host_of_either_version()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

@@ -326,6 +326,85 @@ public sealed class SecurityTests : IDisposable
     }
 
     [Fact]
+    public void A_key_number_is_worked_out_from_the_key_and_never_taken_from_the_file()
+    {
+        SigningKeyInfo mine = new SigningKeys(P("mine")).Generate(Passphrase, clock.UtcNow, Fast);
+        SigningKeys theirs = new(P("theirs"));
+        SigningKeyInfo forger = theirs.Generate(Passphrase, clock.UtcNow, Fast);
+        Assert.Equal(forger.KeyId, SigningKeys.KeyIdOf(forger.PublicKey));
+        Assert.NotEqual(mine.KeyId, forger.KeyId);
+
+        // A file signed by someone else, with the number of the key you trust written into the signature file (finding SB-08).
+        string file = P("export.ample");
+        File.WriteAllText(file, "an export that was changed by someone else");
+        string sig = Signatures.SignFile(file, theirs, Passphrase, clock.UtcNow);
+        Assert.Equal(forger.KeyId, Signatures.VerifyFile(file, forger.KeyId));
+        File.WriteAllText(sig, File.ReadAllText(sig).Replace(forger.KeyId, mine.KeyId, StringComparison.Ordinal));
+
+        AmpleException trusted = Assert.Throws<AmpleException>(() => Signatures.VerifyFile(file, mine.KeyId));
+        Assert.Equal("AMP5312", trusted.DiagnosticCode);
+        Assert.Contains("written in it", trusted.Message, StringComparison.Ordinal);
+        Assert.Equal("AMP5312", Assert.Throws<AmpleException>(() => Signatures.VerifyFile(file)).DiagnosticCode);
+        Assert.Equal("AMP5312", Assert.Throws<AmpleException>(() => Signatures.VerifyFile(file, forger.KeyId)).DiagnosticCode);
+
+        // A key written as something that is not base64 is a damaged file, not a crash.
+        File.WriteAllText(sig, File.ReadAllText(sig).Replace("\"publicKey\": \"", "\"publicKey\": \"!!", StringComparison.Ordinal));
+        Assert.Equal("AMP5312", Assert.Throws<AmpleException>(() => Signatures.VerifyFile(file)).DiagnosticCode);
+    }
+
+    [Fact]
+    public async Task A_project_signed_by_another_key_cannot_pass_as_signed_by_the_key_you_trust()
+    {
+        (string root, Guid id) = await ProjectAsync();
+        SigningKeyInfo mine = new SigningKeys(P("mine")).Generate(Passphrase, clock.UtcNow, Fast);
+        SigningKeys theirs = new(P("theirs"));
+        SigningKeyInfo forger = theirs.Generate(Passphrase, clock.UtcNow, Fast);
+
+        using Journal journal = await JournalAsync(root, id);
+        await journal.AppendAsync("user", "a", "ok", "c1", "{}");
+        Signatures.SignHead(journal, root, id, theirs, Passphrase, clock.UtcNow);
+        Assert.True((await Signatures.VerifyHeadsAsync(journal, root, id, forger.KeyId)).Ok);
+
+        // The signature log says the signatures are of the key you trust, with the key of the forger still written in it.
+        string log = Signatures.LogOf(root);
+        File.WriteAllText(log, File.ReadAllText(log).Replace($"\"keyId\":\"{forger.KeyId}\"", $"\"keyId\":\"{mine.KeyId}\"", StringComparison.Ordinal));
+        SignatureReport forged = await Signatures.VerifyHeadsAsync(journal, root, id, mine.KeyId);
+        Assert.False(forged.Ok);
+        Assert.Equal(0, forged.Checked);
+        Assert.Contains("the signature log was changed", string.Join(" | ", forged.Problems), StringComparison.Ordinal);
+        Assert.False((await Signatures.VerifyHeadsAsync(journal, root, id, null)).Ok);
+    }
+
+    [Fact]
+    public async Task Trusting_a_key_needs_a_good_signature_of_that_key_and_no_signatures_is_not_good()
+    {
+        (string root, Guid id) = await ProjectAsync();
+        SigningKeys keys = new(P("home"));
+        SigningKeyInfo key = keys.Generate(Passphrase, clock.UtcNow, Fast);
+        using Journal journal = await JournalAsync(root, id);
+        await journal.AppendAsync("user", "a", "ok", "c1", "{}");
+
+        // No signature log at all: fine when nothing is trusted, a problem when a key is.
+        SignatureReport none = await Signatures.VerifyHeadsAsync(journal, root, id, null);
+        Assert.True(none.Ok);
+        Assert.Equal(0, none.Checked);
+        SignatureReport noneTrusted = await Signatures.VerifyHeadsAsync(journal, root, id, key.KeyId);
+        Assert.False(noneTrusted.Ok);
+        Assert.Contains("no valid signature of the key you trust", string.Join(" | ", noneTrusted.Problems), StringComparison.Ordinal);
+
+        // Signed by the key: good, with or without trusting it.
+        Signatures.SignHead(journal, root, id, keys, Passphrase, clock.UtcNow);
+        SignatureReport trusted = await Signatures.VerifyHeadsAsync(journal, root, id, key.KeyId);
+        Assert.True(trusted.Ok);
+        Assert.Equal(1, trusted.Checked);
+
+        // The signature log is deleted again: nothing is wrong without a trust, but trusting the key now fails.
+        File.Delete(Signatures.LogOf(root));
+        Assert.True((await Signatures.VerifyHeadsAsync(journal, root, id, null)).Ok);
+        Assert.False((await Signatures.VerifyHeadsAsync(journal, root, id, key.KeyId)).Ok);
+    }
+
+    [Fact]
     public void A_rotated_key_still_verifies_its_old_signatures_but_cannot_sign()
     {
         string home = P("home");

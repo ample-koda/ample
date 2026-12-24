@@ -89,10 +89,32 @@
       "doc": "How often the melody, the chords or the notes play inside the clip. off: once. on: repeat to the end of the clip. 2: that many times, then silence. until 8: repeat up to the end of bar 8 of the clip, then silence. Not written: chords repeat, melody and notes play once."
     },
     {
+      "name": "loop-count",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.3.1"
+      ],
+      "doc": "How often loop with a number plays notes that are a pipeline (notes riff.notes |> transpose(5)). exact: that many times (the default from ample 4). ample-legacy-v0.3.1: the number times itself, as far as the clip is long, as ample 3 played it (loop 2 played four times). Written notes, a melody, chords, loop on and loop until play the same either way."
+    },
+    {
+      "name": "placements",
+      "type": "text",
+      "default": "continue",
+      "kind": "choice",
+      "options": [
+        "continue",
+        "restart"
+      ],
+      "doc": "What a second placement of the clip does (at 1 for 4, 15 for 4). continue: it goes on in the notes, so bar 15 plays the notes of bar 15 of the clip. restart: the melody, the chords or the notes begin again at every placement, with their loop, so a change of the notes is heard at each. A note stops at the end of its placement. The curves of the clip (bend, volume, pan, cc) begin again with the notes."
+    },
+    {
       "name": "bend",
       "type": "text",
       "default": "",
-      "doc": "A pitch bend curve over the clip, like the pitch wheel: auto(1:0, 2:100, 3:0) in percent of bend_range (100 is all the way up, -100 all the way down). The block that plays the notes bends its sound with it (every instrument). One note bends on its own with ;bend=<cents> on that note (;bend=200 glides two semitones up over the note)."
+      "doc": "A pitch bend curve over the clip, like the pitch wheel: auto(1:0, 2:100, 3:0) in percent of bend_range (100 is all the way up, -100 all the way down). A value can have two decimals (33.33): 0.01 percent is 0.12 cents at a range of 12. The block that plays the notes bends its sound with it (every instrument). One note bends on its own with ;bend=<cents> on that note (;bend=200 glides two semitones up over the note)."
     },
     {
       "name": "bend_range",
@@ -102,6 +124,17 @@
       "min": 1,
       "max": 48,
       "doc": "Semitones: how far a bend of 100 goes up (-100 as far down). 2 (the usual pitch wheel, the default when empty), 7, 12 (an octave) or 24."
+    },
+    {
+      "name": "bends",
+      "type": "text",
+      "default": "joined",
+      "kind": "choice",
+      "options": [
+        "joined",
+        "ample-legacy-v0.3.1"
+      ],
+      "doc": "How the bends of notes (;bend=) are read. joined (the default from ample 4): a bend lies on its note in every meter, and tied pieces with the same ;bend= over a bar line are one glide over the whole note. ample-legacy-v0.3.1, as ample 3 played it: every piece glides from its own pitch, so the pitch jumps back at the bar line, and the bends count four quarters in every bar, so in 3/4 they come before their note. A piece with another bend starts its own glide either way."
     },
     {
       "name": "pressure_events",
@@ -124,13 +157,35 @@
       "name": "volume",
       "type": "text",
       "default": "",
-      "doc": "The volume of the part in dB, 0 down to -96: a number (-6) or a curve such as auto(1:0, 2:-12). Every instrument follows it; the gm block plays it as controller 7, so -6 dB is -6 dB there too."
+      "doc": "The volume of the part in dB, 0 down to -96: a number (-6) or a curve such as auto(1:0, 2:-12) or random(0.5, -12, 0, seed=7). Every instrument follows it; the gm block plays it as controller 7, so -6 dB is -6 dB there too, to the nearest of its 128 steps. Decimals count there from ample 4 (level-decimals)."
     },
     {
       "name": "expression",
       "type": "text",
       "default": "",
       "doc": "The expression in dB, 0 down to -96, added to volume: for swells inside a part. Every instrument follows it (controller 11 in the gm block)."
+    },
+    {
+      "name": "level-decimals",
+      "type": "text",
+      "default": "",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.3.1"
+      ],
+      "doc": "How a volume or expression with decimals (-3.5) is read. exact: every instrument follows it (the default from ample 4). ample-legacy-v0.3.1: a gm and a midi-render skip the number and play 0 dB, as ample 3 and older did; other instruments follow it. A clip without the line gets the reading of its song's version."
+    },
+    {
+      "name": "level-curves",
+      "type": "text",
+      "default": "",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.3.1"
+      ],
+      "doc": "Who follows a volume, expression or pan written as random(rate, low, high, seed=7) or walk(rate, low, high, step, seed=7). exact: every instrument, with the same values (the default from ample 4). ample-legacy-v0.3.1: a gm and a midi-render only, and the others play 0 dB and in the centre, as ample 3 and older did; a call that is no curve does nothing. A clip without the line gets the reading of its song's version."
     },
     {
       "name": "pan",

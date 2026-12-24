@@ -1,0 +1,20 @@
+{
+  "about": "The bars that a midi-clip with a pipeline plays with a loop (LoopCount.cs, clip-loop.mjs). notes: the bars of the pipeline's notes; bars: the length of the clip; plays: the bars with a note in the take.",
+  "cases": [
+    { "name": "loop 2 plays twice", "ample": 4, "notes": [1], "loop": "2", "bars": 8, "plays": [1, 2] },
+    { "name": "ample 3 played it four times", "ample": 3, "notes": [1], "loop": "2", "bars": 8, "plays": [1, 2, 3, 4] },
+    { "name": "the old word in an ample 4 song", "ample": 4, "word": "ample-legacy-v0.3.1", "notes": [1], "loop": "2", "bars": 8, "plays": [1, 2, 3, 4] },
+    { "name": "the new word in an ample 3 song", "ample": 3, "word": "exact", "notes": [1], "loop": "2", "bars": 8, "plays": [1, 2] },
+    { "name": "two bars, twice", "ample": 4, "notes": [1, 2], "loop": "2", "bars": 8, "plays": [1, 2, 3, 4] },
+    { "name": "two bars in ample 3", "ample": 3, "notes": [1, 2], "loop": "2", "bars": 8, "plays": [1, 2, 3, 4, 5, 6, 7, 8] },
+    { "name": "three times three stops at the end of the clip", "ample": 3, "notes": [1], "loop": "3", "bars": 8, "plays": [1, 2, 3, 4, 5, 6, 7, 8] },
+    { "name": "three times", "ample": 4, "notes": [1], "loop": "3", "bars": 8, "plays": [1, 2, 3] },
+    { "name": "a clip as short as its loop is the same in both", "ample": 3, "notes": [1], "loop": "2", "bars": 2, "plays": [1, 2] },
+    { "name": "a silent first bar", "ample": 4, "notes": [2], "loop": "2", "bars": 8, "plays": [2, 4] },
+    { "name": "loop on was right", "ample": 3, "notes": [1], "loop": "on", "bars": 5, "plays": [1, 2, 3, 4, 5] },
+    { "name": "loop on", "ample": 4, "notes": [1], "loop": "on", "bars": 5, "plays": [1, 2, 3, 4, 5] },
+    { "name": "until was right", "ample": 3, "notes": [1, 2], "loop": "until 3", "bars": 8, "plays": [1, 2, 3] },
+    { "name": "until", "ample": 4, "notes": [1, 2], "loop": "until 3", "bars": 8, "plays": [1, 2, 3] },
+    { "name": "off", "ample": 4, "notes": [1, 2], "loop": "off", "bars": 8, "plays": [1, 2] }
+  ]
+}

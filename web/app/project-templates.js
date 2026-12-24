@@ -1,12 +1,12 @@
 // The templates of a project: JSON files in its templates folder (so they travel with the project and its history). Saving some blocks of the song as a template, choosing which of their values become settings,
 // and putting a template into a song at a bar, under free names. @ample:templates
 import { api } from './api.js';
-import { S, applyText, flat, notify, notifySelection, select } from './store.js';
+import { S, activeDoc, flat, notify, notifySelection, select, songEdits } from './store.js';
+import { textEdits } from './text-edits.js';
 import { ask, el, toast } from './ui.js';
 import { openWindow } from './window.js';
 import { play } from './player.js';
-import { adjustableValues, appendSource, blockRanges, extractBlocks, fill, hasMaster, makeTemplate, mergeMaster, parametrize, renameBlocks, shiftBars, switchableBlocks, templateProblems } from '../lib/template-model.mjs';
-import { HEADER_TAIL } from '../lib/block-header.mjs';
+import { adjustableValues, blockRanges, firstBar, makeTemplate, readSettings, switchableBlocks, templateProblems } from '../lib/template-model.mjs';
 
 const DIR = 'templates';
 
@@ -27,17 +27,13 @@ export async function listProjectTemplates() {
 export const saveProjectTemplate = (template) => api.put('/api/file', { path: `${DIR}/${template.id}.json`, text: `${JSON.stringify(template, null, 2)}\n` });
 export const deleteProjectTemplate = (path) => api.delete(`/api/project/file?path=${encodeURIComponent(path)}`);
 
-/** The blocks one can listen to: the master when the template has one, else every block of it (three sample blocks: three to pick from). */
-export function templateEndpoints(template) {
-  const blocks = blockRanges(template.source);
-  const master = blocks.filter((b) => b.type === 'master');
-  return (master.length ? master : blocks).map((b) => b.name);
-}
+// the settings of a template as an edit takes them
+const settingsOf = (template) => readSettings(template).map((s) => ({ name: s.name, default: s.default, ...(s.off === null ? {} : { kind: 'switch', off: s.off }) }));
+const isMaster = (b) => b.type === 'master';
 
 /** Builds the template as a draft (its settings at their defaults, nothing added to the song) and plays one block of it (or its master). */
 export async function listenTemplate(template, only) {
-  const values = Object.fromEntries((template.settings ?? []).map((s) => [s.name, s.kind === 'switch' ? (String(s.default ?? '').trim() !== 'disabled' ? '' : (s.off ?? ' disabled')) : (s.default ?? '')]));
-  const text = fill(template.source, template.settings ?? [], values);
+  const { text } = await textEdits(template.source, [{ type: 'template.fill', song: activeDoc()?.text ?? null, settings: settingsOf(template) }]);
   const report = await api.post('/api/build/text', { text, ...(only ? { only } : {}) });
   const take = only ? (report.blocks || []).find((b) => (b.block ?? b.Block) === only)?.takeId : report.masterTakeId;
   if (!take) throw new Error(only ? `${only} did not make any sound.` : 'This template has no master to listen to.');
@@ -53,10 +49,13 @@ export function selectedBlockNames() {
 }
 
 /** The window that saves the selected blocks as a template: a name, a note, tags, and which values become settings. */
-export function openSaveTemplate() {
+export async function openSaveTemplate() {
   const names = selectedBlockNames();
   if (!names.length) { toast('Select the blocks first: a template is made from the blocks that are selected.'); return null; }
-  const { source, names: found, external } = extractBlocks(S.doc.text, names);
+  const blocks = activeDoc().blocks.filter((b) => names.includes(b.name)), found = blocks.map((b) => b.name);
+  const external = blocks.flatMap((b) => b.froms.filter((f) => !names.includes(f.block)).map((f) => ({ block: b.name, from: f.block })));
+  let source;
+  try { source = (await textEdits(activeDoc().text, [{ type: 'template.extract', blocks: found }])).text; } catch (error) { toast(error.message || String(error)); return null; }
   const values = adjustableValues(source);
   const name = el('input', { value: found.length === 1 ? found[0] : `${found[0]} and more`, 'aria-label': 'Template name' });
   const say = el('input', { placeholder: 'What it does, in a line', 'aria-label': 'Description' });
@@ -87,10 +86,19 @@ export function openSaveTemplate() {
   ]);
   const save = async () => {
     if (!name.value.trim()) { toast('Give the template a name.'); return false; }
-    const picks = rows.filter((r) => r.box.checked).map((r, i) => ({ block: r.v.block, param: r.v.param, key: `${r.v.block}-${r.v.param}`.replace(/[^\w-]+/g, '-'), label: r.label.value.trim() || r.v.param, order: i }));
-    const picked = switches.filter((r) => r.box.checked).map((r) => ({ block: r.b.block, key: ('use-' + r.b.block).replace(/[^\w-]+/g, '-'), label: r.label.value.trim() || r.b.block }));
-    const made = parametrize(source, picks, picked);
-    const template = makeTemplate({ name: name.value, say: say.value.trim(), tags: tags.value.split(',').map((t) => t.trim()).filter(Boolean), source: made.source, settings: made.settings });
+    const picks = rows.filter((r) => r.box.checked).map(({ v, label }) => ({ ...v, name: `${v.block}-${v.param}`.replace(/[^\w-]+/g, '-'), label: label.value.trim() || v.param }));
+    const picked = switches.filter((r) => r.box.checked).map(({ b, label }) => ({ ...b, name: ('use-' + b.block).replace(/[^\w-]+/g, '-'), label: label.value.trim() || b.block }));
+    const made = await textEdits(source, [{
+      type: 'template.settings',
+      values: picks.map(({ block, param, name: key }) => ({ block, param, name: key })), switches: picked.map(({ block, name: key }) => ({ block, name: key })),
+    }]);
+    const settings = [
+      ...picks.map((p) => ({ name: p.name, label: p.label, default: p.value })),
+      ...picked.map((p) => ({ name: p.name, label: p.label, kind: 'switch', off: ' disabled', default: p.on ? '' : ' disabled' })),
+    ];
+    const template = makeTemplate({
+      name: name.value, say: say.value.trim(), tags: tags.value.split(',').map((t) => t.trim()).filter(Boolean), source: made.text, settings,
+    });
     const existing = (await listProjectTemplates()).find((t) => t.id === template.id);
     if (existing && (await ask('Replace the template?', `A template named ${existing.name} exists in this project.`, [{ label: 'Cancel', value: false }, { label: 'Replace', value: true, primary: true }])) !== true) return false;
     await saveProjectTemplate(template);
@@ -110,40 +118,40 @@ export function openSaveTemplate() {
 
 /** The window that puts a template into the song: where it starts, its settings, and the names the blocks will get. */
 export function openInsertTemplate(template) {
-  const minAt = Math.min(...[...template.source.matchAll(new RegExp(String.raw`^[A-Za-z][\w-]*\s+[A-Za-z][\w-]*` + HEADER_TAIL + String.raw`[^\n{]*?\bat\s+(\d+)`, 'gm'))].map((m) => Number(m[1])), Infinity);
-  const first = Number.isFinite(minAt) ? minAt : 1;
-  const start = el('input', { type: 'number', min: 1, value: first, 'aria-label': 'Starts at bar' });
-  const inputs = (template.settings ?? []).map((s) => ({ s, input: s.kind === 'switch' ? el('input', { type: 'checkbox', checked: String(s.default ?? '').trim() !== 'disabled', role: 'switch', 'aria-label': s.label || s.name }) : el('input', { value: s.default ?? '', 'aria-label': s.label || s.name }) }));
+  const start = el('input', { type: 'number', min: 1, value: firstBar(template.source), 'aria-label': 'Starts at bar' });
+  const inputs = readSettings(template).map((s) => ({
+    s,
+    input: s.off === null ? el('input', { value: s.default, 'aria-label': s.label })
+      : el('input', { type: 'checkbox', checked: s.on, role: 'switch', 'aria-label': s.label }),
+  }));
   let touched = false;
   for (const x of [start, ...inputs.map((i) => i.input)]) x.oninput = () => { touched = true; };
   const content = el('div', { className: 'pt' }, [
     ...(template.say ? [el('p', { textContent: template.say })] : []),
     ...(template.tags?.length ? [el('div', { className: 'bw-chips' }, template.tags.map((t) => el('span', { className: 'tpl-chip', textContent: t })))] : []),
     el('label', { className: 'bw-field' }, [el('span', { textContent: 'Starts at bar' }), start]),
-    ...inputs.map(({ s, input }) => el('label', { className: s.kind === 'switch' ? 'bw-switch' : 'bw-field' }, s.kind === 'switch' ? [input, el('span', { textContent: s.label || s.name })] : [el('span', { textContent: s.label || s.name }), input])),
+    ...inputs.map(({ s, input }) => {
+      const label = el('span', { textContent: s.label });
+      return el('label', { className: s.off === null ? 'bw-field' : 'bw-switch' }, s.off === null ? [label, input] : [input, label]);
+    }),
     el('pre', { className: 'pt-source', textContent: template.source }),
   ]);
   const add = async () => {
-    const values = Object.fromEntries(inputs.map(({ s, input }) => [s.name, s.kind === 'switch' ? (input.checked ? '' : (s.off ?? ' disabled')) : input.value]));
-    const filled = fill(template.source, template.settings ?? [], values);
-    const shifted = shiftBars(filled, (Math.max(1, Number(start.value) || 1)) - first);
-    const taken = flat().nodes.map((n) => n.id);
-    const { source, map } = renameBlocks(shifted, taken);
-    let songText = S.doc.text, body = source, linked = [];
-    if (hasMaster(body) && hasMaster(songText)) {
-      const choice = await ask('This template has a master', 'The song already has a master. Link the template to it (the sound of the template goes into the master of the song), or add its master as well?', [{ label: 'Cancel', value: false }, { label: 'Add its own master', value: 'both' }, { label: 'Link to the master of the song', value: 'link', primary: true }]);
-      if (!choice) return false;
-      if (choice === 'link') {
-        linked = blockRanges(body).filter((r) => r.type === 'master').map((r) => r.name);
-        const t = S.tpl?.mixer;
-        const merged = mergeMaster(songText, body);
-        songText = merged.songText; body = merged.source;
-      }
+    const values = Object.fromEntries(inputs.map(({ s, input }) => [s.name, s.off === null ? input.value : input.checked ? 'on' : 'off']));
+    let master;
+    if (blockRanges(template.source).some(isMaster) && activeDoc().blocks.some(isMaster)) {
+      const why = 'The song already has a master. Link the template to it (the sound of the template goes into the master of the song), or add its master as well?';
+      master = await ask('This template has a master', why, [
+        { label: 'Cancel', value: false }, { label: 'Add its own master', value: 'add' }, { label: 'Link to the master of the song', value: 'link', primary: true, focus: true },
+      ]);
+      if (!master) return false;
     }
-    const result = await applyText(body ? appendSource(songText, body) : songText);
-    if (result === null) return false;
-    // the blocks that came in are selected, so they can be moved, grouped or deleted at once (a master that was merged into the song's own is not one of them)
-    const added = Object.values(map).filter((name) => !linked.includes(name));
+    const made = await songEdits([{
+      type: 'template.insert', source: template.source, settings: settingsOf(template), values, at: Math.max(1, Math.trunc(Number(start.value)) || 1), master,
+    }]);
+    if (!made) return false;
+    // the blocks that came in are selected, so they can be moved, grouped or deleted at once (a master that was linked to the song's own is not one of them)
+    const added = made.selection?.names ?? [];
     if (added.length) { select(added[0]); for (const name of added.slice(1)) select(name, true); notifySelection(); notify(); }
     toast(`Added ${added.join(', ')}.`);
     return true;
@@ -166,15 +174,18 @@ export function dragTemplate(template, start, card) {
   const over = (x, y) => { const r = board()?.getBoundingClientRect(); return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
   let ghost = null;
   const makeGhost = () => {
-    const { map } = renameBlocks(template.source, flat().nodes.map((n) => n.id));
-    const blocks = blockRanges(template.source).map((r) => ({ type: r.type, name: map[r.name] ?? r.name }));
+    const blocks = blockRanges(template.source);
+    const names = blocks.map((b) => el('span', { textContent: b.name }));
     ghost = el('div', { className: 'tpl-drag', 'aria-hidden': 'true' }, [
       el('b', { textContent: `${template.name}: adds ${blocks.length} block${blocks.length === 1 ? '' : 's'}` }),
-      ...blocks.slice(0, 8).map((b) => el('div', { className: 'tpl-drag-block' }, [el('span', { textContent: b.name }), el('small', { textContent: b.type })])),
+      ...blocks.slice(0, 8).map((b, i) => el('div', { className: 'tpl-drag-block' }, [names[i], el('small', { textContent: b.type })])),
       ...(blocks.length > 8 ? [el('small', { textContent: `and ${blocks.length - 8} more` })] : []),
       el('small', { className: 'tpl-drag-hint' }),
     ]);
     document.body.append(ghost);
+    // the names they would get: the edit is tried on a copy of the text
+    textEdits(activeDoc().text, [{ type: 'template.insert', source: template.source, settings: settingsOf(template), at: 1, master: 'add' }])
+      .then(({ selection }) => names.forEach((label, i) => { label.textContent = selection?.names[i] ?? label.textContent; }), () => { /* the names of the template stay */ });
   };
   const place = (e) => {
     ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`;

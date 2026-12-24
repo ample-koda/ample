@@ -51,6 +51,7 @@ public sealed partial class SongDocument
         window.Owner ??= Window.GetWindow(this);
         editorWindows[key] = window;
         window.Closed += (_, _) => editorWindows.Remove(key);
+        if (window is not Tracker.TrackerBlockWindow) WindowKeys.Follow(window);   // the tracker window asks its pattern first and does this itself
         window.Show();
     }
 
@@ -62,12 +63,13 @@ public sealed partial class SongDocument
         if (!session.Spec.Templates.TryGetValue(node.Type, out TemplateSpec? template)) return null;
         Dictionary<string, string> written = node.Parameters.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal);
         string Current(string key) => written.TryGetValue(key, out string? v) ? v : template.ParameterSpecs.TryGetValue(key, out TemplateParameterSpec? p) ? p.Default : string.Empty;
-        double beats = Parsed?.Project?.BeatsPerBar ?? 4;
+        double beats = SongPlaces.BeatsOf(Parsed?.Project, node);
         bool drums = node.Type == "drums";
         StepEditorContext context = new(Path + "\n" + block, Current, StepPatterns.StepsOfBlock(Current("steps"), beats), beats, changes => SetParameters(block, changes))
         {
             Kit = drums ? DrumKitVoices.Of(ProjectRoot, Current("kit")) : null,
             Listen = ListenToSample,
+            ListenVoice = drums ? voice => ListenToVoice(block, voice) : null,
             Loop = () => RequestBlockLoop(block),
             Looping = LoopingBlock == block,
             Written = written,

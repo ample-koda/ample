@@ -46,6 +46,7 @@ public sealed class PulseMovingFaderTests(ITestOutputHelper output)
     [InlineData(PulseMode.Exact, "nectar")]
     [InlineData(PulseMode.Dynamic, "nectar")]
     [InlineData(PulseMode.Quick, "linear")]
+    [Trait("Speed", "Slow")]
     public async Task A_bus_whose_fader_moves_is_heard_as_Build_makes_it(PulseMode mode, string curve)
     {
         string song = Song(curve);

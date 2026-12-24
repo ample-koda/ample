@@ -1,0 +1,44 @@
+{
+  "about": "What kind of file a path is, which parameters take it and how a path is written.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/FileKinds.cs",
+      "js": "web/lib/file-kinds.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"kinds","name":"all","in":{},"out":[{"id":"midi","label":"MIDI file","ext":[".mid",".midi"],"block":"midi","param":"file"},{"id":"audio","label":"Audio file","ext":[".wav",".flac",".mp3",".ogg",".m4a",".aif",".aiff"],"block":"import-audio","param":"file"},{"id":"soundfont","label":"SoundFont","ext":[".sf2"],"block":"gm","param":"file"},{"id":"lyrics","label":"Lyrics file","ext":[".lyr",".lrc",".amplelrc",".txt"],"block":"lyrics","param":"file"},{"id":"sequence","label":"Sequence","ext":[".ampleseq",".seq"],"block":"sequencer","param":"file"},{"id":"tracker","label":"Tracker module","ext":[".mod",".nst",".m15",".stk",".wow",".s3m",".xm",".it",".mptm",".ampletracker"],"block":"tracker","param":"file"},{"id":"module","label":"Module","ext":[".module"]},{"id":"song","label":"Song","ext":[".amplet"],"block":"import-amplet","param":"file"},{"id":"folder","label":"Folder","ext":[],"block":"drums","param":"kit"}]},
+    {"fn":"kindOf","name":"a.mid","in":{"path":"a.mid","folder":false},"out":"midi"},
+    {"fn":"kindOf","name":"b/c.WAV","in":{"path":"b/c.WAV","folder":false},"out":"audio"},
+    {"fn":"kindOf","name":"x.sf2","in":{"path":"x.sf2","folder":false},"out":"soundfont"},
+    {"fn":"kindOf","name":"song.txt","in":{"path":"song.txt","folder":false},"out":"lyrics"},
+    {"fn":"kindOf","name":"q.ampleseq","in":{"path":"q.ampleseq","folder":false},"out":"sequence"},
+    {"fn":"kindOf","name":"m.module","in":{"path":"m.module","folder":false},"out":"module"},
+    {"fn":"kindOf","name":"s.amplet","in":{"path":"s.amplet","folder":false},"out":"song"},
+    {"fn":"kindOf","name":"noext","in":{"path":"noext","folder":false},"out":null},
+    {"fn":"kindOf","name":".wav","in":{"path":".wav","folder":false},"out":"audio"},
+    {"fn":"kindOf","name":"a.wav/b","in":{"path":"a.wav/b","folder":false},"out":null},
+    {"fn":"kindOf","name":"x.","in":{"path":"x.","folder":false},"out":null},
+    {"fn":"kindOf","name":"a.b.mp3","in":{"path":"a.b.mp3","folder":false},"out":"audio"},
+    {"fn":"kindOf","name":"x.wav ","in":{"path":"x.wav ","folder":false},"out":null},
+    {"fn":"kindOf","name":"a folder","in":{"path":"kits/x.wav","folder":true},"out":"folder"},
+    {"fn":"accepts","name":"1: audio for file","in":{"param":{"name":"file","kind":"file","accept":[".WAV",".flac"]},"kind":"audio"},"out":true},
+    {"fn":"accepts","name":"2: audio for file","in":{"param":{"name":"file","kind":"file","accept":[".mid"]},"kind":"audio"},"out":false},
+    {"fn":"accepts","name":"3: audio for file","in":{"param":{"name":"file","kind":"file"},"kind":"audio"},"out":false},
+    {"fn":"accepts","name":"4: folder for sampleset","in":{"param":{"name":"kit","kind":"sampleset"},"kind":"folder"},"out":true},
+    {"fn":"accepts","name":"5: folder for file","in":{"param":{"name":"file","kind":"file","accept":[".wav"]},"kind":"folder"},"out":false},
+    {"fn":"accepts","name":"6: audio for text","in":{"param":{"name":"t","kind":"text","accept":[".wav"]},"kind":"audio"},"out":false},
+    {"fn":"accepts","name":"7: nope for file","in":{"param":{"name":"t","kind":"file","accept":[".wav"]},"kind":"nope"},"out":false},
+    {"fn":"formatValue","name":"a/b.wav","in":{"path":"a/b.wav"},"out":"a/b.wav"},
+    {"fn":"formatValue","name":"my song.wav","in":{"path":"my song.wav"},"out":"\"my song.wav\""},
+    {"fn":"formatValue","name":"a\"b","in":{"path":"a\"b"},"out":"\"a\\\"b\""},
+    {"fn":"formatValue","name":"c\\d","in":{"path":"c\\d"},"out":"\"c\\\\d\""},
+    {"fn":"formatValue","name":"é.wav","in":{"path":"é.wav"},"out":"\"é.wav\""},
+    {"fn":"formatValue","name":"it's.wav","in":{"path":"it's.wav"},"out":"\"it's.wav\""},
+    {"fn":"formatValue","name":"a&b<c>.wav","in":{"path":"a&b<c>.wav"},"out":"\"a&b<c>.wav\""},
+    {"fn":"formatValue","name":"(empty)","in":{"path":""},"out":"\"\""},
+    {"fn":"formatValue","name":"x+y@z:1","in":{"path":"x+y@z:1"},"out":"x+y@z:1"},
+    {"fn":"formatValue","name":"tab\there","in":{"path":"tab\there"},"out":"\"tab\\there\""},
+    {"fn":"formatValue","name":"a line break","in":{"path":"a\nb\r\\"},"out":"\"a\\nb\\\\\""}
+  ]
+}

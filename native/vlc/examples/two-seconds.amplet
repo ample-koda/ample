@@ -1,0 +1,16 @@
+composition "VLC example, 2 seconds" { ample 3  tempo 240  master-seed 7 }
+
+midi-clip phrase {
+  chords Am F
+  bars 2
+}
+
+synth pad {
+  wave saw
+  gain -12 dB
+  from phrase.notes -> notes
+}
+
+master master {
+  from pad.audio -> audio
+}

@@ -73,6 +73,7 @@ public sealed partial class FuseChainHost
     private SegmentHandOver? segmentHandOver;
     private System.Windows.Threading.DispatcherTimer? segmentEditWait;
     private PulseOptions? segmentOptions;
+    private string segmentText = string.Empty;   // the text of the session that sounds
     private StudioSession? segmentStudio;
 
     /// <summary>Gets or sets how long the text must rest before a segment mode takes an edit.</summary>
@@ -128,9 +129,10 @@ public sealed partial class FuseChainHost
         System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         PulseSession? made = null;
         string? failed = null;
+        string opened = song.Text;
         try
         {
-            made = await studio.OpenPulseAsync(song.Text, options, line => ui.BeginInvoke(() => Log("info", line, null, "pulse", line)));
+            made = await studio.OpenPulseAsync(opened, options, line => ui.BeginInvoke(() => Log("info", line, null, "pulse", line)), racks: LiveRacksOf(song.Path));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -182,6 +184,7 @@ public sealed partial class FuseChainHost
         segmentHandOver = handOver;
         segmentVoice = sound;
         segmentSession = made;
+        segmentText = opened;
         WatchStarts(made.SampleRate);
         _ = LetGoAfterAsync(handOver, was);
         StatusChanged?.Invoke($"Pulse ({mode}): the edit is heard from {SegmentEdits.Place(at, made.SampleRate)} in {name}.");

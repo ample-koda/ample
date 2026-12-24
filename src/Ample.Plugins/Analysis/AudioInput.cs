@@ -19,6 +19,20 @@ public static class AudioInput
         FileInfo file = new(path);
         if (!file.Exists || file.Length is < 44 || file.Length > maximumBytes) throw new InvalidDataException("The audio file is missing or exceeds its size limit.");
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return ValidateWav(stream, maximumBytes, maximumSeconds);
+    }
+
+    /// <summary>Validates an untrusted WAV in a stream that can seek (its samples are not read).</summary>
+    /// <param name="stream">The WAV; it is left at an undefined place.</param>
+    /// <param name="maximumBytes">The most bytes it may have.</param>
+    /// <param name="maximumSeconds">The longest it may play.</param>
+    /// <returns>What it holds.</returns>
+    /// <exception cref="InvalidDataException">It is damaged, unsupported or over a limit.</exception>
+    public static AudioInputInfo ValidateWav(Stream stream, long maximumBytes, int maximumSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (stream.Length < 44 || stream.Length > maximumBytes) throw new InvalidDataException("The audio file is missing or exceeds its size limit.");
+        stream.Position = 0;
         Span<byte> header = stackalloc byte[12];
         stream.ReadExactly(header);
         if (!header[..4].SequenceEqual("RIFF"u8) || !header[8..].SequenceEqual("WAVE"u8)) throw new InvalidDataException("Only RIFF/WAVE audio is supported.");

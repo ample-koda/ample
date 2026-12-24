@@ -7,7 +7,7 @@ namespace Ample.Serendipity.Playback;
 /// Monitoring with low latency (W37): the sound of an input (a microphone, a line in) goes straight to the output, beside the graph and without its latency;
 /// a single-writer single-reader ring between the capture thread and the audio thread, with a small fixed delay so a late capture buffer does not click.
 /// </summary>
-public sealed class InputMonitor : IAudioVoice, IDisposable
+public sealed class InputMonitor : IAudioVoice, IDisposable, ISoundDevice
 {
     private readonly float[] ring;
     private readonly int channels;
@@ -26,7 +26,11 @@ public sealed class InputMonitor : IAudioVoice, IDisposable
         this.channels = Math.Max(1, channels);
         ring = new float[rate * this.channels];   // one second
         lead = Math.Max(1, leadMs) * rate / 1000;
+        StudioActivity.Shared.Add(this);
     }
+
+    /// <inheritdoc/>
+    bool ISoundDevice.Sounding => capture is not null;
 
     /// <inheritdoc/>
     public string Name => "input monitor";

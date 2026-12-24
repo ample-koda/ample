@@ -35,6 +35,24 @@ public sealed class BuildMemoryBudgetTests
         Assert.Equal(1, BuildParallelism.ByMemory(SevenMinutes, 1));
     }
 
+    // under a heap limit the runtime reports the limit as the total and the machine's load (measured 2026-12-22: 8.59 GB and 18.85 GB): the free part is
+    // the limit less the heap, not the limit less the machine, which left a tenth of it and one block at a time
+    [Fact]
+    public void Under_a_heap_limit_the_free_memory_is_the_limit_less_the_heap()
+    {
+        long limit = 8 * Gb, machineLoad = 19 * Gb, heap = Gb / 2;
+        Assert.Equal((long)((limit - heap) * BuildParallelism.MemoryShare), BuildParallelism.FreeBudget(limit, machineLoad, heap, limit));
+        Assert.True(BuildParallelism.ByMemory(SevenMinutes, BuildParallelism.FreeBudget(limit, machineLoad, heap, limit)) > 1);
+    }
+
+    [Fact]
+    public void Without_a_heap_limit_the_free_memory_is_the_machine_less_its_load()
+    {
+        Assert.Equal((long)(15 * Gb * BuildParallelism.MemoryShare), BuildParallelism.FreeBudget(34 * Gb, 19 * Gb, Gb, 0));
+        Assert.Equal((long)(34 * Gb / 10 * BuildParallelism.MemoryShare), BuildParallelism.FreeBudget(34 * Gb, 33 * Gb, Gb, 0));
+        Assert.Equal(0, BuildParallelism.FreeBudget(0, 0, 0, 0));
+    }
+
     [Theory]
     [InlineData(0L)]
     [InlineData(-5L)]

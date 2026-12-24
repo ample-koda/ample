@@ -1,0 +1,646 @@
+{
+ "about": "Made by tools/tracker-oracle/writes.py. any: the losses are not compared. has: these losses are among the others. The sentence about the rules of the old program is compared only where rules is given.",
+ "cases": [
+  {
+   "name": "it to mod keeps a note and a volume",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 v40\n}\nsequence 1 { 0 }\n",
+   "chosen": "pt",
+   "losses": [["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]],
+   "expect": {
+    "channels.length": 4,
+    "samples.length": 31,
+    "samples.0.volume": 64,
+    "samples.0.finetune": 0,
+    "sequences.0.orders": [0],
+    "patterns.0.cells.0": [61, 1, 0, 0, 13, 40]
+   },
+   "bytes": {"0438": "4D2E4B2E"}
+  },
+  {
+   "name": "a rate of 11025 is five half tones up",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 11025 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]],
+   "expect": {"samples.0.finetune": 0, "patterns.0.cells.0": [66, 1, 0, 0, 0, 0]}
+  },
+  {
+   "name": "16 bits become 8",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/ramp.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["Samples of 16 bits: MOD (pt) has 8 bits, so they get noisier.", 1, true, {"field": "sample 1"}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {"samples.0.data": [0, 4, 8, 12, -12, -8, -4, 0]}
+  },
+  {
+   "name": "a loop back and forth is written out",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/ramp.wav\" rate 8287 volume 64 loop 2..6 ping-pong\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["Samples of 16 bits: MOD (pt) has 8 bits, so they get noisier.", 1, true, {"field": "sample 1"}],
+    ["Loops that go back and forth: MOD does not have them, so the way back is written out.", 1, true, {"field": "sample 1"}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {
+    "samples.0.data": [0, 4, 8, 12, -12, -8, -8, -12, 12, 8],
+    "samples.0.loop.start": 2,
+    "samples.0.loop.end": 10,
+    "samples.0.loop.kind": 0
+   }
+  },
+  {
+   "name": "stereo is mixed",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/wide.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["Stereo samples: MOD (pt) has mono ones, so both sides are mixed.", 1, true, {"field": "sample 1"}],
+    ["Samples of 16 bits: MOD (pt) has 8 bits, so they get noisier.", 1, true, {"field": "sample 1"}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ]
+  },
+  {
+   "name": "the global volume of a sample goes into its volume",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64 global 32\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["The global volume of samples: MOD does not have it, so it goes into their volume.", 1, true, {}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {"samples.0.volume": 32}
+  },
+  {
+   "name": "the vibrato of a sample",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64 vibrato speed 5 depth 6 sweep 7 wave sine\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["The vibrato of samples: MOD does not have it.", 1, true, {"field": "sample 1"}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ]
+  },
+  {
+   "name": "the pan of a sample becomes an effect",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8287 volume 64 pan 128\npattern 0 rows 64 {\n  0  1 C-5 01 v20\n}\nsequence 1 { 0 }\n",
+   "losses": [],
+   "expect": {"patterns.0.cells.0": [61, 1, 1, 20, 9, 64]}
+  },
+  {
+   "name": "the pan of a sample has no place",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64 pan 32\npattern 0 rows 64 {\n  0  1 C-5 01 v40\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    [
+     "The pan of a sample or an instrument: MOD does not have it, and this cell has no place for an effect.", 1, true,
+     {"pattern": 0, "row": 0, "channel": 1}
+    ],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ]
+  },
+  {
+   "name": "an FM sample is silent",
+   "target": "mod",
+   "text": "tracker 1\nformat s3m\nchannel 1 pan 0\nsample 1 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["FM instruments (OPL): MOD does not have them, so they are silent.", 1, true, {"field": "sample 1"}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ]
+  },
+  {
+   "name": "a rate over 16 bits from it",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 176400 volume 64\nsample 2 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-3 01\n  1  1 D-3 ..\n  2  1 E-5 02\n  3  1 ... 01\n  4  1 F-4 .. ... G10\n}\nsequence 1 { 0 }\n",
+   "has": [
+    [
+     "Rates of samples over 65,535 Hz, which S3M does not have: they are halved until they fit, and the notes stand as many octaves higher.",
+     1, false, {"field": "sample 1"}
+    ]
+   ],
+   "expect": {
+    "samples.0.c5Rate": 44100,
+    "samples.1.c5Rate": 8363,
+    "patterns.0.cells.0": [61, 1, 0, 0, 0, 0],
+    "patterns.0.cells.1": [63, 0, 0, 0, 0, 0],
+    "patterns.0.cells.2": [65, 2, 0, 0, 0, 0],
+    "patterns.0.cells.3": [0, 1, 0, 0, 0, 0]
+   }
+  },
+  {
+   "name": "a rate over 16 bits from s3m",
+   "target": "s3m",
+   "text": "tracker 1\nformat s3m\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 176400 volume 64\nsample 2 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-3 01\n  1  1 D-3 ..\n  2  1 E-5 02\n  3  1 ... 01\n  4  1 F-4 .. ... G10\n}\nsequence 1 { 0 }\n",
+   "has": [
+    [
+     "Rates of samples over 65,535 Hz, which S3M does not have: they are halved until they fit, and the notes stand as many octaves higher.",
+     1, false, {"field": "sample 1"}
+    ]
+   ],
+   "expect": {
+    "samples.0.c5Rate": 44100,
+    "samples.1.c5Rate": 8363,
+    "patterns.0.cells.0": [61, 1, 0, 0, 0, 0],
+    "patterns.0.cells.1": [63, 0, 0, 0, 0, 0],
+    "patterns.0.cells.2": [65, 2, 0, 0, 0, 0],
+    "patterns.0.cells.3": [0, 1, 0, 0, 0, 0]
+   }
+  },
+  {
+   "name": "a rate that is no whole number after halving",
+   "target": "s3m",
+   "text": "tracker 1\nformat s3m\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 65537 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    [
+     "Rates of samples over 65,535 Hz, which S3M does not have: they are halved until they fit, and the notes stand as many octaves higher.",
+     1, true, {"field": "sample 1"}
+    ]
+   ],
+   "expect": {"samples.0.c5Rate": 32769, "patterns.0.cells.0": [73, 1, 0, 0, 0, 0]}
+  },
+  {
+   "name": "the highest rate that fits",
+   "target": "s3m",
+   "text": "tracker 1\nformat s3m\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 65535 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [],
+   "expect": {"samples.0.c5Rate": 65535, "patterns.0.cells.0": [61, 1, 0, 0, 0, 0]}
+  },
+  {
+   "name": "a note above the octaves with a rate over 16 bits",
+   "target": "s3m",
+   "text": "tracker 1\nformat s3m\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 176400 volume 64\nsample 2 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-7 01\n  1  1 B-6 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    [
+     "Rates of samples over 65,535 Hz, which S3M does not have: they are halved until they fit, and the notes stand as many octaves higher.",
+     1, false, {"field": "sample 1"}
+    ],
+    ["Notes that go above B-8 with the lower rate of their sample are left out.", 1, true, {"pattern": 0, "row": 0, "channel": 1}]
+   ],
+   "expect": {"patterns.0.cells.0": [0, 0, 0, 0, 0, 0], "patterns.0.cells.1": [108, 1, 0, 0, 0, 0]}
+  },
+  {
+   "name": "a note that plays two samples in turn",
+   "target": "s3m",
+   "text": "tracker 1\nformat s3m\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 176400 volume 64\nsample 2 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-3 ..\n  1  1 C-3 01\n}\nsequence 1 { 0 0 }\n",
+   "losses": [
+    [
+     "Rates of samples over 65,535 Hz, which S3M does not have: they are halved until they fit, and the notes stand as many octaves higher.",
+     1, false, {"field": "sample 1"}
+    ],
+    [
+     "Notes without a sample that play one with such a rate at one time and another one later: they are right the first time only.",
+     1, true, {"pattern": 0, "row": 0, "channel": 1}
+    ]
+   ],
+   "expect": {"patterns.0.cells.0": [37, 0, 0, 0, 0, 0], "patterns.0.cells.1": [61, 1, 0, 0, 0, 0]}
+  },
+  {
+   "name": "a transpose that a MOD does not have",
+   "target": "mod",
+   "text": "tracker 1\nformat mod\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64 transpose 12\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["The transpose of samples and a finetune outside -8 to 7: MOD does not have them.", 1, true, {"field": "sample 1"}],
+    ["The exact gain of the samples of the song: MOD (multi) does not have it.", 1, true, {}]
+   ],
+   "expect": {"samples.0.relativeNote": 0}
+  },
+  {
+   "name": "settings that another format does not have",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nmix-levels original\nresampling cubic\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "has": [
+    ["The mix law of the song: S3M does not have it.", 1, true, {}],
+    ["The resampling of the song: S3M does not have it.", 1, true, {}]
+   ]
+  },
+  {
+   "name": "letters outside ASCII in an IT with parts of OpenMPT",
+   "target": "it",
+   "text": "tracker 1\nformat it\ntitle \"Café\"\nchannel 1 \"Voixée\" pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "chosen": "mpt",
+   "losses": [],
+   "expect": {"title": "Café", "channels.0.name": "Voixée"}
+  },
+  {
+   "name": "one of two sequences",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\nsequence 2 { 0 0 }\n",
+   "losses": [
+    ["Other sequences: MOD holds one song. Each of them can be written to a file of its own.", 1, false, {"sequence": 1}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {"sequences.0.orders": [0]}
+  },
+  {
+   "name": "the second of two sequences",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\nsequence 2 \"B\" { 0 0 }\n",
+   "sequence": 1,
+   "losses": [
+    ["Other sequences: MOD holds one song. Each of them can be written to a file of its own.", 1, false, {"sequence": 0}],
+    ["The name of a sequence: MOD does not have it.", 1, false, {"sequence": 1}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {"sequences.0.orders": [0, 0]}
+  },
+  {
+   "name": "a sequence that is not there",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "sequence": 3,
+   "refusals": [["The song has no sequence 3.", {"sequence": 3}]]
+  },
+  {
+   "name": "a flavour that is not there",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "flavour": "tiny",
+   "refusals": [["MOD has no flavour tiny.", {}]]
+  },
+  {
+   "name": "a name that is too long",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\ntitle \"abcdefghijklmnopqrstuvwxyz\"\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    [
+     "Names that are too long or have letters that the format does not know are cut or get question marks.", 1, false,
+     {"field": "title"}
+    ],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {"title": "abcdefghijklmnopqrst"},
+   "bytes": {"0000": "6162636465666768696A6B6C6D6E6F7071727374"}
+  },
+  {
+   "name": "a message",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\nmessage {\n  |hello\n}\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["The message of the song: MOD (pt) does not have it.", 1, false, {}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ]
+  },
+  {
+   "name": "names of channels and patterns",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 \"Kick\" pan 51\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 \"Intro\" rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["The names of patterns: S3M (st3) does not have them.", 1, false, {"pattern": 0}],
+    ["The names of channels: S3M (st3) does not have them.", 1, false, {"channel": 1}]
+   ]
+  },
+  {
+   "name": "a speed over 31",
+   "target": "xm",
+   "text": "tracker 1\nformat it\nspeed 40\nchannel 1 pan 128\nsample 1 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [["The speed 40 becomes 31: XM has 1 to 31.", 1, true, {}]],
+   "expect": {"sequences.0.speed": 31}
+  },
+  {
+   "name": "a tempo with a fraction",
+   "target": "it",
+   "text": "tracker 1\nformat it\ntempo 125.5\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "flavour": "it214",
+   "losses": [
+    [
+     "The tempo 125.5000 becomes 126: IT (it214) has whole numbers from 31 to 255. The song gets 30 ms longer or shorter.", 1,
+     true, {}
+    ]
+   ],
+   "expect": {"sequences.0.tempo": 1260000}
+  },
+  {
+   "name": "swing",
+   "target": "it",
+   "text": "tracker 1\nformat it\nswing 25165824,8388608\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "flavour": "it214",
+   "losses": [["The swing of the rows: IT (it214) does not have it, so all rows are as long.", 1, true, {}]]
+  },
+  {
+   "name": "a note outside S3M",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-0 01\n  1  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [["Notes outside C-1 to B-8: S3M cannot write them, so they are left out.", 1, true, {"pattern": 0, "row": 0, "channel": 1}]],
+   "expect": {"patterns.0.cells.0": [0, 0, 0, 0, 0, 0]}
+  },
+  {
+   "name": "a note outside ProTracker",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-3 01\n  1  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "flavour": "pt",
+   "losses": [
+    ["Notes outside C-4 to B-6, which ProTracker does not have, are left out.", 1, true, {"pattern": 0, "row": 0, "channel": 1}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {"patterns.0.cells.0": [0, 0, 0, 0, 0, 0]}
+  },
+  {
+   "name": "a low note chooses the MOD of the PC",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-3 01\n}\nsequence 1 { 0 }\n",
+   "chosen": "multi",
+   "losses": [["The exact gain of the samples of the song: MOD (multi) does not have it.", 1, true, {}]]
+  },
+  {
+   "name": "a volume beside an effect",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 v40 D04\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["The volume column has v, which MOD has no place for in that cell.", 1, true, {"pattern": 0, "row": 0, "channel": 1}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {"patterns.0.cells.0": [61, 1, 0, 0, 11, 4]}
+  },
+  {
+   "name": "an effect that XM does not have",
+   "target": "xm",
+   "text": "tracker 1\nformat it\nchannel 1 pan 128\nsample 1 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 ... M20\n  1  1 ... .. ... M30\n}\nsequence 1 { 0 }\n",
+   "losses": [["Effect Mxx: XM has nothing like it, so it is left out.", 2, true, {"pattern": 0, "row": 0, "channel": 1}]]
+  },
+  {
+   "name": "a slide in periods",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 ... F04\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    [
+     "Effect Fxx: S3M counts this slide in periods and not in parts of a half tone: the nearest size for the note at that place is written.",
+     1, true, {"pattern": 0, "row": 0, "channel": 1}
+    ]
+   ],
+   "expect": {"patterns.0.cells.0": [61, 1, 0, 0, 2, 6]}
+  },
+  {
+   "name": "a glide keeps the rules of the old program in the list",
+   "target": "it",
+   "text": "tracker 1\nformat mod\nprofile protracker-2.3\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 ... 047\n}\nsequence 1 { 0 }\n",
+   "flavour": "it214",
+   "losses": [],
+   "rules": ["it-arpeggio", "pt-arpeggio-wrap"],
+   "expect": {"patterns.0.cells.0": [61, 1, 0, 0, 1, 71]}
+  },
+  {
+   "name": "effects of MOD in IT",
+   "target": "it",
+   "text": "tracker 1\nformat mod\nprofile protracker-2.3\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 ... 047\n  1  1 C-5 01 ... A05\n  2  1 C-5 01 ... A52\n  3  1 C-5 01 ... C20\n  4  1 C-5 01 ... D12\n  5  1 C-5 01 ... E12\n  6  1 C-5 01 ... E23\n  7  1 C-5 01 ... E31\n  8  1 C-5 01 ... E42\n  9  1 C-5 01 ... E61\n  10  1 C-5 01 ... E93\n  11  1 C-5 01 ... EA2\n  12  1 C-5 01 ... EB2\n  13  1 C-5 01 ... EC3\n  14  1 C-5 01 ... ED4\n  15  1 C-5 01 ... EE1\n  16  1 C-5 01 ... F05\n  17  1 C-5 01 ... F80\n  18  1 C-5 01 ... 912\n}\nsequence 1 { 0 }\n",
+   "any": true,
+   "expect": {
+    "patterns.0.cells.0": [61, 1, 0, 0, 1, 71],
+    "patterns.0.cells.1": [61, 1, 0, 0, 11, 5],
+    "patterns.0.cells.2": [61, 1, 0, 0, 11, 80],
+    "patterns.0.cells.3": [61, 1, 1, 32, 0, 0],
+    "patterns.0.cells.4": [61, 1, 0, 0, 14, 12],
+    "patterns.0.cells.5": [61, 1, 0, 0, 2, 242],
+    "patterns.0.cells.6": [61, 1, 0, 0, 3, 243],
+    "patterns.0.cells.7": [61, 1, 0, 0, 20, 17],
+    "patterns.0.cells.8": [61, 1, 0, 0, 20, 50],
+    "patterns.0.cells.9": [61, 1, 0, 0, 20, 177],
+    "patterns.0.cells.10": [61, 1, 0, 0, 15, 3],
+    "patterns.0.cells.11": [61, 1, 0, 0, 11, 47],
+    "patterns.0.cells.12": [61, 1, 0, 0, 11, 242],
+    "patterns.0.cells.13": [61, 1, 0, 0, 20, 195],
+    "patterns.0.cells.14": [61, 1, 0, 0, 20, 212],
+    "patterns.0.cells.15": [61, 1, 0, 0, 20, 225],
+    "patterns.0.cells.16": [61, 1, 0, 0, 16, 5],
+    "patterns.0.cells.17": [61, 1, 0, 0, 17, 128],
+    "patterns.0.cells.18": [61, 1, 0, 0, 10, 18]
+   },
+   "flavour": "it214"
+  },
+  {
+   "name": "effects of IT in XM",
+   "target": "xm",
+   "text": "tracker 1\nformat it\nchannel 1 pan 128\nsample 1 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 ... A05\n  1  1 C-5 01 ... C12\n  2  1 C-5 01 ... D2F\n  3  1 C-5 01 ... DF2\n  4  1 C-5 01 ... D30\n  5  1 C-5 01 ... EF3\n  6  1 C-5 01 ... FE3\n  7  1 C-5 01 ... T80\n  8  1 C-5 01 ... V40\n  9  1 C-5 01 ... SB1\n  10  1 C-5 01 ... SD4\n  11  1 C-5 01 ... SC3\n  12  1 C-5 01 ... S31\n  13  1 C-5 01 ... Q23\n  14  1 C-5 01 ... O12\n}\nsequence 1 { 0 }\n",
+   "any": true,
+   "expect": {
+    "patterns.0.cells.0": [61, 1, 0, 0, 16, 5],
+    "patterns.0.cells.2": [61, 1, 0, 0, 14, 24],
+    "patterns.0.cells.4": [61, 1, 0, 0, 19, 162],
+    "patterns.0.cells.6": [61, 1, 0, 0, 19, 178],
+    "patterns.0.cells.8": [61, 1, 0, 0, 11, 48],
+    "patterns.0.cells.10": [61, 1, 0, 0, 19, 35],
+    "patterns.0.cells.12": [61, 1, 0, 0, 28, 19],
+    "patterns.0.cells.14": [61, 1, 0, 0, 17, 128],
+    "patterns.0.cells.16": [61, 1, 0, 0, 23, 32],
+    "patterns.0.cells.18": [61, 1, 0, 0, 19, 97],
+    "patterns.0.cells.20": [61, 1, 0, 0, 19, 212],
+    "patterns.0.cells.22": [61, 1, 0, 0, 19, 195],
+    "patterns.0.cells.24": [61, 1, 0, 0, 19, 65],
+    "patterns.0.cells.26": [61, 1, 0, 0, 15, 35],
+    "patterns.0.cells.28": [61, 1, 0, 0, 10, 18]
+   },
+   "flavour": "ft2"
+  },
+  {
+   "name": "effects of S3M in IT",
+   "target": "it",
+   "text": "tracker 1\nformat s3m\nchannel 1 pan 128\nsample 1 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 ... C12\n  1  1 C-5 01 ... D25\n  2  1 C-5 01 ... X40\n  3  1 C-5 01 ... XA4\n  4  1 C-5 01 ... V20\n}\nsequence 1 { 0 }\n",
+   "any": true,
+   "expect": {
+    "patterns.0.cells.0": [61, 1, 0, 0, 14, 12],
+    "patterns.0.cells.1": [61, 1, 0, 0, 11, 5],
+    "patterns.0.cells.2": [61, 1, 0, 0, 9, 128],
+    "patterns.0.cells.3": [61, 1, 0, 0, 20, 145],
+    "patterns.0.cells.4": [61, 1, 0, 0, 23, 64]
+   },
+   "flavour": "it214"
+  },
+  {
+   "name": "effects of IT in S3M",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 ... C12\n  1  1 C-5 01 ... X80\n  2  1 C-5 01 ... V80\n  3  1 C-5 01 ... SC0\n  4  1 C-5 01 ... SD0\n}\nsequence 1 { 0 }\n",
+   "any": true,
+   "expect": {
+    "patterns.0.cells.0": [61, 1, 0, 0, 14, 24],
+    "patterns.0.cells.1": [61, 1, 0, 0, 9, 64],
+    "patterns.0.cells.2": [61, 1, 0, 0, 23, 64],
+    "patterns.0.cells.3": [61, 1, 0, 0, 20, 193],
+    "patterns.0.cells.4": [61, 1, 0, 0, 20, 209]
+   },
+   "flavour": "st3"
+  },
+  {
+   "name": "a pattern of 100 rows",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 100 {\n  0  1 C-5 01\n  99  1 D-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    [
+     "Patterns of another length: MOD (pt) has 64 rows, so they are cut in pieces or filled up with rows that are not played.", 1,
+     false, {"pattern": 0}
+    ],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "expect": {"patterns.length": 2, "sequences.0.orders": [0, 1], "patterns.1.cells.140": [63, 1, 0, 0, 14, 0]}
+  },
+  {
+   "name": "a short pattern without a free place",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 32 {\n  0  1 C-5 01\n  31  1 ... .. ... H11 | 2 ... .. ... H11 | 3 ... .. ... H11 | 4 ... .. ... H11\n}\nsequence 1 { 0 }\n",
+   "refusals": [
+    [
+     "Pattern 0 has no free effect in row 31, so it cannot be left there; MOD has only longer patterns.",
+     {"pattern": 0, "row": 31}
+    ]
+   ]
+  },
+  {
+   "name": "40 channels",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 | 40 C-5 01\n}\nsequence 1 { 0 }\n",
+   "refusals": [["40 channels are more than S3M (st3) holds: at most 32.", {"channel": 33}]]
+  },
+  {
+   "name": "40 channels of which 8 are empty",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 51\nchannel 40\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 | 32 C-5 01\n}\nsequence 1 { 0 }\n",
+   "flavour": "st3",
+   "any": true,
+   "expect": {"channels.length": 32}
+  },
+  {
+   "name": "131 patterns",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 { 0 1 C-5 01 }\npattern 1 rows 64 { 0 1 C-5 01 }\npattern 2 rows 64 { 0 1 C-5 01 }\npattern 3 rows 64 { 0 1 C-5 01 }\npattern 4 rows 64 { 0 1 C-5 01 }\npattern 5 rows 64 { 0 1 C-5 01 }\npattern 6 rows 64 { 0 1 C-5 01 }\npattern 7 rows 64 { 0 1 C-5 01 }\npattern 8 rows 64 { 0 1 C-5 01 }\npattern 9 rows 64 { 0 1 C-5 01 }\npattern 10 rows 64 { 0 1 C-5 01 }\npattern 11 rows 64 { 0 1 C-5 01 }\npattern 12 rows 64 { 0 1 C-5 01 }\npattern 13 rows 64 { 0 1 C-5 01 }\npattern 14 rows 64 { 0 1 C-5 01 }\npattern 15 rows 64 { 0 1 C-5 01 }\npattern 16 rows 64 { 0 1 C-5 01 }\npattern 17 rows 64 { 0 1 C-5 01 }\npattern 18 rows 64 { 0 1 C-5 01 }\npattern 19 rows 64 { 0 1 C-5 01 }\npattern 20 rows 64 { 0 1 C-5 01 }\npattern 21 rows 64 { 0 1 C-5 01 }\npattern 22 rows 64 { 0 1 C-5 01 }\npattern 23 rows 64 { 0 1 C-5 01 }\npattern 24 rows 64 { 0 1 C-5 01 }\npattern 25 rows 64 { 0 1 C-5 01 }\npattern 26 rows 64 { 0 1 C-5 01 }\npattern 27 rows 64 { 0 1 C-5 01 }\npattern 28 rows 64 { 0 1 C-5 01 }\npattern 29 rows 64 { 0 1 C-5 01 }\npattern 30 rows 64 { 0 1 C-5 01 }\npattern 31 rows 64 { 0 1 C-5 01 }\npattern 32 rows 64 { 0 1 C-5 01 }\npattern 33 rows 64 { 0 1 C-5 01 }\npattern 34 rows 64 { 0 1 C-5 01 }\npattern 35 rows 64 { 0 1 C-5 01 }\npattern 36 rows 64 { 0 1 C-5 01 }\npattern 37 rows 64 { 0 1 C-5 01 }\npattern 38 rows 64 { 0 1 C-5 01 }\npattern 39 rows 64 { 0 1 C-5 01 }\npattern 40 rows 64 { 0 1 C-5 01 }\npattern 41 rows 64 { 0 1 C-5 01 }\npattern 42 rows 64 { 0 1 C-5 01 }\npattern 43 rows 64 { 0 1 C-5 01 }\npattern 44 rows 64 { 0 1 C-5 01 }\npattern 45 rows 64 { 0 1 C-5 01 }\npattern 46 rows 64 { 0 1 C-5 01 }\npattern 47 rows 64 { 0 1 C-5 01 }\npattern 48 rows 64 { 0 1 C-5 01 }\npattern 49 rows 64 { 0 1 C-5 01 }\npattern 50 rows 64 { 0 1 C-5 01 }\npattern 51 rows 64 { 0 1 C-5 01 }\npattern 52 rows 64 { 0 1 C-5 01 }\npattern 53 rows 64 { 0 1 C-5 01 }\npattern 54 rows 64 { 0 1 C-5 01 }\npattern 55 rows 64 { 0 1 C-5 01 }\npattern 56 rows 64 { 0 1 C-5 01 }\npattern 57 rows 64 { 0 1 C-5 01 }\npattern 58 rows 64 { 0 1 C-5 01 }\npattern 59 rows 64 { 0 1 C-5 01 }\npattern 60 rows 64 { 0 1 C-5 01 }\npattern 61 rows 64 { 0 1 C-5 01 }\npattern 62 rows 64 { 0 1 C-5 01 }\npattern 63 rows 64 { 0 1 C-5 01 }\npattern 64 rows 64 { 0 1 C-5 01 }\npattern 65 rows 64 { 0 1 C-5 01 }\npattern 66 rows 64 { 0 1 C-5 01 }\npattern 67 rows 64 { 0 1 C-5 01 }\npattern 68 rows 64 { 0 1 C-5 01 }\npattern 69 rows 64 { 0 1 C-5 01 }\npattern 70 rows 64 { 0 1 C-5 01 }\npattern 71 rows 64 { 0 1 C-5 01 }\npattern 72 rows 64 { 0 1 C-5 01 }\npattern 73 rows 64 { 0 1 C-5 01 }\npattern 74 rows 64 { 0 1 C-5 01 }\npattern 75 rows 64 { 0 1 C-5 01 }\npattern 76 rows 64 { 0 1 C-5 01 }\npattern 77 rows 64 { 0 1 C-5 01 }\npattern 78 rows 64 { 0 1 C-5 01 }\npattern 79 rows 64 { 0 1 C-5 01 }\npattern 80 rows 64 { 0 1 C-5 01 }\npattern 81 rows 64 { 0 1 C-5 01 }\npattern 82 rows 64 { 0 1 C-5 01 }\npattern 83 rows 64 { 0 1 C-5 01 }\npattern 84 rows 64 { 0 1 C-5 01 }\npattern 85 rows 64 { 0 1 C-5 01 }\npattern 86 rows 64 { 0 1 C-5 01 }\npattern 87 rows 64 { 0 1 C-5 01 }\npattern 88 rows 64 { 0 1 C-5 01 }\npattern 89 rows 64 { 0 1 C-5 01 }\npattern 90 rows 64 { 0 1 C-5 01 }\npattern 91 rows 64 { 0 1 C-5 01 }\npattern 92 rows 64 { 0 1 C-5 01 }\npattern 93 rows 64 { 0 1 C-5 01 }\npattern 94 rows 64 { 0 1 C-5 01 }\npattern 95 rows 64 { 0 1 C-5 01 }\npattern 96 rows 64 { 0 1 C-5 01 }\npattern 97 rows 64 { 0 1 C-5 01 }\npattern 98 rows 64 { 0 1 C-5 01 }\npattern 99 rows 64 { 0 1 C-5 01 }\npattern 100 rows 64 { 0 1 C-5 01 }\npattern 101 rows 64 { 0 1 C-5 01 }\npattern 102 rows 64 { 0 1 C-5 01 }\npattern 103 rows 64 { 0 1 C-5 01 }\npattern 104 rows 64 { 0 1 C-5 01 }\npattern 105 rows 64 { 0 1 C-5 01 }\npattern 106 rows 64 { 0 1 C-5 01 }\npattern 107 rows 64 { 0 1 C-5 01 }\npattern 108 rows 64 { 0 1 C-5 01 }\npattern 109 rows 64 { 0 1 C-5 01 }\npattern 110 rows 64 { 0 1 C-5 01 }\npattern 111 rows 64 { 0 1 C-5 01 }\npattern 112 rows 64 { 0 1 C-5 01 }\npattern 113 rows 64 { 0 1 C-5 01 }\npattern 114 rows 64 { 0 1 C-5 01 }\npattern 115 rows 64 { 0 1 C-5 01 }\npattern 116 rows 64 { 0 1 C-5 01 }\npattern 117 rows 64 { 0 1 C-5 01 }\npattern 118 rows 64 { 0 1 C-5 01 }\npattern 119 rows 64 { 0 1 C-5 01 }\npattern 120 rows 64 { 0 1 C-5 01 }\npattern 121 rows 64 { 0 1 C-5 01 }\npattern 122 rows 64 { 0 1 C-5 01 }\npattern 123 rows 64 { 0 1 C-5 01 }\npattern 124 rows 64 { 0 1 C-5 01 }\npattern 125 rows 64 { 0 1 C-5 01 }\npattern 126 rows 64 { 0 1 C-5 01 }\npattern 127 rows 64 { 0 1 C-5 01 }\npattern 128 rows 64 { 0 1 C-5 01 }\npattern 129 rows 64 { 0 1 C-5 01 }\npattern 130 rows 64 { 0 1 C-5 01 }\nsequence 1 { 0 }\n",
+   "refusals": [["131 patterns are more than MOD (pt) holds: at most 128.", {"pattern": 128}]]
+  },
+  {
+   "name": "40 samples",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\nsample 2 file \"s/small.wav\" rate 8287 volume 64\nsample 3 file \"s/small.wav\" rate 8287 volume 64\nsample 4 file \"s/small.wav\" rate 8287 volume 64\nsample 5 file \"s/small.wav\" rate 8287 volume 64\nsample 6 file \"s/small.wav\" rate 8287 volume 64\nsample 7 file \"s/small.wav\" rate 8287 volume 64\nsample 8 file \"s/small.wav\" rate 8287 volume 64\nsample 9 file \"s/small.wav\" rate 8287 volume 64\nsample 10 file \"s/small.wav\" rate 8287 volume 64\nsample 11 file \"s/small.wav\" rate 8287 volume 64\nsample 12 file \"s/small.wav\" rate 8287 volume 64\nsample 13 file \"s/small.wav\" rate 8287 volume 64\nsample 14 file \"s/small.wav\" rate 8287 volume 64\nsample 15 file \"s/small.wav\" rate 8287 volume 64\nsample 16 file \"s/small.wav\" rate 8287 volume 64\nsample 17 file \"s/small.wav\" rate 8287 volume 64\nsample 18 file \"s/small.wav\" rate 8287 volume 64\nsample 19 file \"s/small.wav\" rate 8287 volume 64\nsample 20 file \"s/small.wav\" rate 8287 volume 64\nsample 21 file \"s/small.wav\" rate 8287 volume 64\nsample 22 file \"s/small.wav\" rate 8287 volume 64\nsample 23 file \"s/small.wav\" rate 8287 volume 64\nsample 24 file \"s/small.wav\" rate 8287 volume 64\nsample 25 file \"s/small.wav\" rate 8287 volume 64\nsample 26 file \"s/small.wav\" rate 8287 volume 64\nsample 27 file \"s/small.wav\" rate 8287 volume 64\nsample 28 file \"s/small.wav\" rate 8287 volume 64\nsample 29 file \"s/small.wav\" rate 8287 volume 64\nsample 30 file \"s/small.wav\" rate 8287 volume 64\nsample 31 file \"s/small.wav\" rate 8287 volume 64\nsample 32 file \"s/small.wav\" rate 8287 volume 64\nsample 33 file \"s/small.wav\" rate 8287 volume 64\nsample 34 file \"s/small.wav\" rate 8287 volume 64\nsample 35 file \"s/small.wav\" rate 8287 volume 64\nsample 36 file \"s/small.wav\" rate 8287 volume 64\nsample 37 file \"s/small.wav\" rate 8287 volume 64\nsample 38 file \"s/small.wav\" rate 8287 volume 64\nsample 39 file \"s/small.wav\" rate 8287 volume 64\nsample 40 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 { 0 1 C-5 01 }\nsequence 1 { 0 }\n",
+   "refusals": [["40 samples are more than MOD (pt) holds: at most 31.", {"field": "sample 32"}]]
+  },
+  {
+   "name": "an instrument in mod",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nflags instruments\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\ninstrument 1 \"one\" {\n  map C-0..B-9 = 1\n  volume-envelope on { 0:64 10:0 }\n  nna continue  volume 64\n  filter cutoff 60\n}\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["The envelopes of instruments: MOD has samples only.", 1, true, {"field": "instrument 1"}],
+    ["Notes that sound on behind the next one: MOD has one voice for each channel.", 1, true, {"field": "instrument 1"}],
+    ["The filters of instruments: MOD has none.", 1, true, {"field": "instrument 1"}],
+    ["The volume and the chance of instruments: MOD has samples only.", 1, true, {"field": "instrument 1"}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ]
+  },
+  {
+   "name": "an instrument in s3m",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nflags instruments\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8287 volume 64\ninstrument 1 \"one\" {\n  map C-0..B-9 = 1\n  volume-envelope on { 0:64 10:0 }\n  nna continue  volume 64\n  filter cutoff 60\n}\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["The envelopes of instruments: S3M has samples only.", 1, true, {"field": "instrument 1"}],
+    ["Notes that sound on behind the next one: S3M has one voice for each channel.", 1, true, {"field": "instrument 1"}],
+    ["The filters of instruments: S3M has none.", 1, true, {"field": "instrument 1"}],
+    ["The volume and the chance of instruments: S3M has samples only.", 1, true, {"field": "instrument 1"}]
+   ]
+  },
+  {
+   "name": "an instrument in xm",
+   "target": "xm",
+   "text": "tracker 1\nformat it\nflags instruments\nchannel 1 pan 128\nsample 1 file \"s/small.wav\" rate 8363 volume 64\ninstrument 1 \"one\" {\n  map C-0..B-9 = 1\n  volume-envelope on { 0:64 10:0 }\n  nna continue  volume 64\n  filter cutoff 60\n}\n\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [
+    ["Notes that sound on behind the next one (NNA): XM has one voice for each channel.", 1, true, {"field": "instrument 1"}],
+    ["The filters of instruments: XM has none.", 1, true, {"field": "instrument 1"}],
+    ["The global volume of instruments: XM does not have it.", 1, true, {"field": "instrument 1"}]
+   ],
+   "expect": {
+    "instruments.0.volumeEnvelope.on": true,
+    "instruments.0.volumeEnvelope.points.1.tick": 10,
+    "instruments.0.volumeEnvelope.points.1.value": 0
+   }
+  },
+  {
+   "name": "an envelope of 13 points",
+   "target": "xm",
+   "text": "tracker 1\nformat it\nflags instruments\nchannel 1 pan 128\nsample 1 file \"s/small.wav\" rate 8363 volume 64\ninstrument 1 {\n  map C-0..B-9 = 1\n  volume-envelope on { 0:0 10:64 20:0 30:64 40:32 50:0 60:64 70:0 80:64 90:0 100:64 110:0 120:64 }\n}\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [["Envelopes of more than 12 points: the points that change the line least are left out.", 1, true, {"field": "instrument 1"}]],
+   "expect": {
+    "instruments.0.volumeEnvelope.points.length": 12,
+    "instruments.0.volumeEnvelope.points.4.tick": 50,
+    "instruments.0.volumeEnvelope.points.3.tick": 30
+   }
+  },
+  {
+   "name": "parameter notes, plugins, tunings and cues",
+   "target": "it",
+   "text": "tracker 1\nformat mptm\nchannel 1 pan 128\nsample 1 file \"s/small.wav\" rate 8363 volume 64 cues 0 2 4\ninstrument 1 {\n  map C-0..B-9 = 1\n  tuning 1\n}\npattern 0 rows 64 {\n  0  1 C-5 01\n  1  1 PC 01 001 000\n}\nsequence 1 { 0 }\ntuning 1 \"half\" type group-geometric group 2 ratio 2 fine 4 {\n  1 1.5\n}\nplugin 1 \"gargle\" {\n  id 44584D4F DAFD8210\n}\n",
+   "flavour": "it214",
+   "has": [
+    ["Notes that move a parameter of a plugin (PC, PCs): IT does not have them.", 1, true, {"pattern": 0, "row": 1, "channel": 1}],
+    ["Plugins: IT (it214) does not have them.", 1, true, {"field": "plugin 1"}],
+    ["Tunings: IT does not have them.", 1, true, {"field": "tuning 1"}],
+    ["The cue points of samples: IT does not have them.", 1, true, {"field": "sample 1"}],
+    ["The tuning of instruments: IT does not have it, so they play in twelve equal steps.", 1, true, {"field": "instrument 1"}]
+   ]
+  },
+  {
+   "name": "a chunk that nobody knows",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\nchunk \"ZZZZ\" at end { AQID }\n",
+   "losses": [["Parts of the file that AMPLE does not know: S3M (st3) has no place for them.", 1, false, {"chunk": "ZZZZ"}]]
+  },
+  {
+   "name": "a period between two notes",
+   "target": "mod",
+   "text": "tracker 1\nformat mod\nprofile protracker-2.3\nchannel 1 pan 0\nchannel 2 pan 256\nchannel 3 pan 256\nchannel 4 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\nsample 2 empty rate 8287\nsample 3 empty rate 8287\nsample 4 empty rate 8287\nsample 5 empty rate 8287\nsample 6 empty rate 8287\nsample 7 empty rate 8287\nsample 8 empty rate 8287\nsample 9 empty rate 8287\nsample 10 empty rate 8287\nsample 11 empty rate 8287\nsample 12 empty rate 8287\nsample 13 empty rate 8287\nsample 14 empty rate 8287\nsample 15 empty rate 8287\nsample 16 empty rate 8287\nsample 17 empty rate 8287\nsample 18 empty rate 8287\nsample 19 empty rate 8287\nsample 20 empty rate 8287\nsample 21 empty rate 8287\nsample 22 empty rate 8287\nsample 23 empty rate 8287\nsample 24 empty rate 8287\nsample 25 empty rate 8287\nsample 26 empty rate 8287\nsample 27 empty rate 8287\nsample 28 empty rate 8287\nsample 29 empty rate 8287\nsample 30 empty rate 8287\nsample 31 empty rate 8287\npattern 0 rows 64 {\n  0  1 C-5 01 ... C20\n}\nsequence 1 { 0 }\nraw-periods 0 { 0:1=429 }\n",
+   "same": true,
+   "losses": [],
+   "bytes": {"043C": "01AD1C20", "0438": "4D2E4B2E"},
+   "expect": {"rawPeriods.0.value": 429}
+  },
+  {
+   "name": "all of a MOD",
+   "target": "mod",
+   "text": "tracker 1\nformat mod\ntitle \"All\"\nprofile protracker-2.3\nchannel 1 pan 0\nchannel 2 pan 256\nchannel 3 pan 256\nchannel 4 pan 0\nsample 1 \"bass\" file \"s/small.wav\" rate 8287 volume 33 finetune -3\nsample 2 empty rate 8287\nsample 3 empty rate 8287\nsample 4 empty rate 8287\nsample 5 empty rate 8287\nsample 6 empty rate 8287\nsample 7 empty rate 8287\nsample 8 empty rate 8287\nsample 9 empty rate 8287\nsample 10 empty rate 8287\nsample 11 empty rate 8287\nsample 12 empty rate 8287\nsample 13 empty rate 8287\nsample 14 empty rate 8287\nsample 15 empty rate 8287\nsample 16 empty rate 8287\nsample 17 empty rate 8287\nsample 18 empty rate 8287\nsample 19 empty rate 8287\nsample 20 empty rate 8287\nsample 21 empty rate 8287\nsample 22 empty rate 8287\nsample 23 empty rate 8287\nsample 24 empty rate 8287\nsample 25 empty rate 8287\nsample 26 empty rate 8287\nsample 27 empty rate 8287\nsample 28 empty rate 8287\nsample 29 empty rate 8287\nsample 30 empty rate 8287\nsample 31 empty rate 8287\npattern 0 rows 64 {\n  0  1 C-5 01 ... C20 | 4 B-6 01 ... 047\n  3  2 ... .. ... E93\n  63  3 C-4 01 ... D00\n}\nsequence 1 { 0 0 }\n",
+   "same": true,
+   "losses": []
+  },
+  {
+   "name": "all of an S3M",
+   "target": "s3m",
+   "text": "tracker 1\nformat s3m\ntitle \"All\"\nspeed 5  tempo 140\nchannel 1 pan 51 s3m-type 0\nchannel 2 pan 204 s3m-type 8\nsample 1 \"a\" file \"s/small.wav\" rate 11025 volume 60\nsample 2 \"fm\" opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01 v20 A05 | 2 ^^^ \n  5  2 C-1 02 ... .05\n  63  1 B-8 01 v64 C10\n}\nsequence 1 { 0 + 0 }\n",
+   "same": true,
+   "losses": [],
+   "bytes": {"0028": "2013", "002C": "5343524D", "001C": "1A10"}
+  },
+  {
+   "name": "all of an XM",
+   "target": "xm",
+   "text": "tracker 1\nformat xm\ntitle \"All\"\nspeed 5  tempo 140\nchannel 1\nchannel 2\nsample 1 \"a\" file \"s/ramp.wav\" rate 8363 volume 60 pan 128 loop 2..8\ninstrument 1 \"one\" {\n  map C-1..B-8 = 1\n  volume-envelope on sustain 1..1 { 0:64 10:32 30:0 }\n  fadeout 300\n}\npattern 0 rows 64 {\n  0  1 C-5 01 v20 A05 | 2 === .. ... ...\n  5  2 C-1 01 ... K05\n  63  1 B-8 01 p32 D10\n}\nsequence 1 { 0 0 } restart 1\n",
+   "same": true,
+   "losses": [],
+   "bytes": {"0000": "457874656E646564204D6F64756C653A20", "003A": "0401"}
+  },
+  {
+   "name": "all of an IT",
+   "target": "it",
+   "text": "tracker 1\nformat it\ntitle \"All\"\nspeed 5  tempo 140\nflags instruments\nchannel 1 pan 32 volume 50\nchannel 2 pan surround\nsample 1 \"a\" file \"s/ramp.wav\" rate 8000 volume 60 global 50 loop 2..8 sustain 0..4 ping-pong vibrato speed 5 depth 6 sweep 7 wave square\ninstrument 1 \"one\" {\n  map C-0..B-9 = 1\n  volume-envelope on sustain 1..1 { 0:64 10:32 30:0 }\n  nna fade  dct note  dca cut  fadeout 1024  midi bend 0\n  filter cutoff 60 resonance 40\n}\nmessage {\n  |two\n  |lines\n}\npattern 0 rows 64 {\n  0  1 C-5 01 v20 G04 | 2 ===\n  5  1 ^^^ | 2 C-0 01 ... SB1\n  63  1 B-9 01 g05 T80 | 2 ~~~\n}\nsequence 1 { 0 + 0 }\n",
+   "flavour": "it214",
+   "same": true,
+   "losses": [],
+   "bytes": {"0000": "494D504D", "0028": "14021402"}
+  },
+  {
+   "name": "all of an MPTM",
+   "target": "mptm",
+   "text": "tracker 1\nformat mptm\ntitle \"All\"\nartist \"Nobody\"\ntempo 125.5\nchannel 1 \"Kick\" pan 32 color #102030 plugin 1\nchannel 2\nsample 1 \"a\" file \"s/wide.wav\" rate 8000 volume 60 cues 0 1 2\ninstrument 1 \"one\" {\n  map C-0..B-9 = 1\n  plugin 1  tuning 1\n}\npattern 0 rows 64 {\n  0  1 C-5 01 v20 G04 | 2 PC 01 001 500\n  5  1 ... .. o02\n}\nsequence 1 \"Main\" { 0 }\nsequence 2 \"Other\" { 0 0 } restart 1 tempo 99.5 speed 3\ntuning 1 \"half\" type group-geometric first -64 group 2 ratio 2 fine 4 {\n  1 1.5\n}\nplugin 1 \"gargle\" {\n  id 44584D4F DAFD8210\n  values 0.5 1\n}\n",
+   "same": true,
+   "losses": [],
+   "bytes": {"0000": "74706D2E", "0028": "91088808"}
+  },
+  {
+   "name": "a tuning from C-5 is told from the lowest note",
+   "target": "mptm",
+   "text": "tracker 1\nformat mptm\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\ntuning 1 \"half\" type group-geometric group 2 ratio 2 {\n  1 1.5\n}\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "losses": [],
+   "expect": {
+    "tunings.0.kind": 1,
+    "tunings.0.firstNote": -64,
+    "tunings.0.groupSize": 2,
+    "tunings.0.ratios": [2.3283064365386963e-10, 3.4924596548080444e-10]
+   }
+  },
+  {
+   "name": "the gain of the FM chip has no place in an S3M",
+   "target": "s3m",
+   "text": "tracker 1\nformat s3m\nsynth-gain 24\nchannel 1 pan 128\nsample 1 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n",
+   "has": [["The gain of the plugins and the FM chip of the song: S3M (st3) does not have it.", 1, true, {}]]
+  }
+ ]
+}

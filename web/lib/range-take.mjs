@@ -30,11 +30,25 @@ export function blockOrigin(blocks, name, visited = new Set()) {
 }
 
 /**
- * The range of a take that is not arranged: { sampleRate, channels } of `bars` bars from `firstBar` of the song, cut from a take that starts at bar `origin`
- * (silence where the take has no frames). barSeconds: the length of one bar.
+ * How much later than its own time a block is heard, in bars (twin of CurveBars.Late). The Playlist lays the clip of a block that makes its own sound inside a bar with a shift block
+ * behind it that says `of clip` (clip-spots.mjs). The curves of the block count in its own time, so they are heard that much later too: what draws a curve, reads its value at a place
+ * of the song or writes the moves of a knob counts this in. beatsPerBar: evenBeats(), 0 in a song whose bars differ. blocks: the blocks of the
+ * document ({ name, type, parameters, froms }); 0 for every other block.
  */
-export function cutTakeToRange(audio, { firstBar, bars, origin = 1, barSeconds }) {
-  const rate = audio.sampleRate, from = Math.round((firstBar - origin) * barSeconds * rate), length = Math.round(bars * barSeconds * rate);
+export function blockLate(blocks, name, beatsPerBar = 4) {
+  const said = (block, key) => String((block?.parameters ?? []).findLast((p) => p.name === key)?.value ?? '').trim().replace(/^"|"$/g, '').trim();
+  const shift = blocks.find((b) => b.type === 'shift' && said(b, 'of') === 'clip' && (b.froms || []).some((f) => !f.disabled && f.block === name));
+  const beats = shift ? Number(said(shift, 'beats')) : 0;
+  return Number.isFinite(beats) && beatsPerBar > 0 ? beats / beatsPerBar : 0;
+}
+
+/**
+ * The range of a take that is not arranged: { sampleRate, channels } of `bars` bars from `firstBar` of the song, cut from a take that starts at bar `origin`
+ * (silence where the take has no frames). barSeconds: the length of one bar; secondsAt(bar): where a bar starts, in a song whose bars differ.
+ */
+export function cutTakeToRange(audio, { firstBar, bars, origin = 1, barSeconds, secondsAt = null }) {
+  const rate = audio.sampleRate, span = (first, count) => (secondsAt ? secondsAt(first + count) - secondsAt(first) : count * barSeconds);
+  const from = Math.round(span(origin, firstBar - origin) * rate), length = Math.round(span(firstBar, bars) * rate);
   const channels = audio.channels.map((channel) => {
     const out = new Float32Array(length);
     const start = Math.max(0, from), at = start - from;

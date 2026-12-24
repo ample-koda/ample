@@ -191,6 +191,7 @@ public sealed class BundleTests
     [InlineData("takes/../../outside.bin")]
     [InlineData("..\\outside.bin")]
     [InlineData("{0}")]
+    [Trait("Speed", "Slow")]
     public async Task A_path_in_bundle_json_that_leads_out_of_the_bundle_is_refused(string spelling)
     {
         (EngineRig rig, string home, BundleInfo info, _) = await SavedAsync();

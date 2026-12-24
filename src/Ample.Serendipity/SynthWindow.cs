@@ -69,6 +69,7 @@ public sealed partial class SynthWindow : Window
         list.Unchecked += (_, _) => { listView = false; Refresh(); };
         Button undo = Act("Undo", "Undo (Ctrl+Z)", song.Undo), redo = Act("Redo", "Redo (Ctrl+Y)", song.Redo);
         foreach (UIElement e in type == "sampler" ? new UIElement[] { add, undo, redo, list, advanced } : [display, apply, add, undo, redo, list, advanced]) bar.Children.Add(e);
+        sectionPresets.AddRange([display, apply]);
         DockPanel root = new();
         // the bar as a panel strip: a gradient with a dark edge under it, like the head of a rack
         Border strip = new()
@@ -170,6 +171,9 @@ public sealed partial class SynthWindow : Window
         body.Children.Clear();
         cards.Clear();
         if (type == "sampler") RefreshSamplerHeader();
+        bool plain = Node is { Sections.Count: 0 };
+        foreach (UIElement tool in sectionPresets) tool.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;   // those would replace a plain sound by sections
+        if (plain && AddPlainPanel(Node!)) return;
         if (Node is not { Sections.Count: > 0 } node)
         {
             body.Children.Add(new TextBlock { Text = $"{block} is not {Grammar.A(type)} block with sections.", TextWrapping = TextWrapping.Wrap });
@@ -315,10 +319,20 @@ public sealed partial class SynthWindow : Window
         AutomationProperties.SetName(shown, name + " fader of " + section);
         fader.Moving += pos => shown.Text = SectionRows.Written(Val(pos), unit);
         fader.Committed += pos => song.SetParameter(block, section + "." + name, SectionRows.Written(Val(pos), unit));
+        SongLearn.For(song, block)?.Invoke(fader, section + "." + name, (_, text) => (fader.Position, shown.Text) = (Pos(SectionRows.NumberIn(text, unit) ?? value), text));
         StackPanel cell = new() { Width = 64, Margin = new Thickness(0, 0, 6, 8), VerticalAlignment = VerticalAlignment.Bottom };
         cell.Children.Add(fader);
         cell.Children.Add(label);
         cell.Children.Add(shown);
+        // on the fader, where MIDI Learn is: one menu; the label and the value under it open the same one
+        ControlMenu.Attach(fader, () => new ControlFacts(section + " " + name, () => shown.Text, () => Val(fader.Position), v =>
+        {
+            fader.Position = Pos(v);
+            shown.Text = SectionRows.Written(v, unit);
+            song.SetParameter(block, section + "." + name, shown.Text);
+        })
+        { Unit = unit, Min = level ? 0 : 1, Max = level ? 100 : 10000, Song = song, Block = block, Parameter = section + "." + name });
+        cell.ContextMenu = fader.ContextMenu;
         return cell;
     }
 
@@ -341,18 +355,21 @@ public sealed partial class SynthWindow : Window
             ToggleControl toggle = new() { IsOn = current == "on", Accent = accent };
             toggle.Toggled += on => Write(on ? "on" : "off");
             control = toggle;
+            SongLearn.For(song, block)?.Invoke(toggle, path, (_, text) => toggle.IsOn = text == "on");
         }
         else if (r.Name is "wave" or "shape" && Shapes(choices) is { } shapes)
         {
             WaveSelectControl wave = new() { Shapes = shapes, Index = index, Accent = accent };
             wave.Changed += i => Write(choices[i]);
             control = wave;
+            SongLearn.For(song, block)?.Invoke(wave, path, (_, text) => wave.Index = Math.Max(0, choices.ToList().IndexOf(text)));
         }
         else if (choices.Count <= 8)
         {
             RotarySwitchControl rotary = new() { Labels = choices, Index = index, Accent = accent };
             rotary.Changed += i => Write(choices[i]);
             control = rotary;
+            SongLearn.For(song, block)?.Invoke(rotary, path, (_, text) => rotary.Index = Math.Max(0, choices.ToList().IndexOf(text)));
         }
         else
         {
@@ -575,7 +592,9 @@ public sealed partial class SynthWindow : Window
                 }
 
                 WrapPanel target = OptionCardLogic.KindOf(r) == OptionControlKind.Slider ? knobs : options;
-                FrameworkElement cell = OptionCard.Cell(r, (path, text) => song.SetParameter(block, path, text), Act2, false, accent, OptionCard.Hear(block, FuseChainHost.Preview));
+                FrameworkElement cell = OptionCard.Cell(
+                    r, (path, text) => song.SetParameter(block, path, text), Act2, false, accent, OptionCard.Hear(block, FuseChainHost.Preview),
+                    SongLearn.For(song, block), song, block);
                 if (ModOn(r.Path) is { } mod && FindKnob(cell) is { } knob)
                 {
                     knob.ModDepth = mod.Depth;

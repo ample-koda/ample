@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NAMED, STEPS, beatOf, cycleCell, formatDrums, formatStrum, full, missingVoices, nameOf, next, parseDrums, parseStrum, DRUM_CYCLE, STRUM_CYCLE } from '../stepseq-model.js';
+import { NAMED, STEPS, beatOf, cycleCell, formatDrums, formatStrum, full, gridWidth, missingVoices, nameOf, next, parseDrums, parseStrum, DRUM_CYCLE, STRUM_CYCLE } from '../stepseq-model.js';
 
 test('a named pattern reads as grids and writes back to its name', () => {
   const r = parseDrums('beat-A');
@@ -19,6 +19,25 @@ test('voice grids are read, widened to sixteen steps for the editor and written 
   assert.equal(formatDrums(r.voices), 'kick:x... snare:..X. hat:xo');
   assert.equal(full(''), '.'.repeat(STEPS));
   assert.equal(full('x.'), 'x.x.x.x.x.x.x.x.');
+});
+
+test('a pattern of several bars is shown whole, and a step in one bar leaves the others', () => {
+  const text = 'kick:x...x...x...x...x.......x..x.... snare:....x.......x... hat:x7..@l-3';
+  assert.equal(gridWidth(text, 16), 32);
+  assert.equal(gridWidth('beat-A', 16), 16);
+  const { voices } = parseDrums(text, 32);
+  assert.equal(formatDrums(voices, 32), text);   // read and written back: nothing is lost
+  const next = voices.map((v, i) => (i ? v : { ...v, steps: cycleCell(v.steps, 1, DRUM_CYCLE, 32) }));
+  assert.equal(formatDrums(next, 32), text.replace('kick:x...', 'kick:xx..'));
+  // a grid that is shown with one bar only keeps the steps behind it, whoever asks for that
+  const one = parseDrums(text, 16).voices.map((v, i) => (i ? v : { ...v, steps: cycleCell(v.steps, 1, DRUM_CYCLE, 16) }));
+  assert.equal(formatDrums(one, 16), text.replace('kick:x...', 'kick:xx..'));
+});
+
+test('the width of the grid is whole bars of the steps field: sixteen steps at eight a bar are two bars, eight steps are one', () => {
+  assert.equal(gridWidth('beat-A', 8), 16);   // a named pattern has sixteen steps: with steps 8 it is two bars, not one bar of the first eight
+  assert.equal(gridWidth('kick:x.x.x.x. hat:x...x...', 8), 8);
+  assert.equal(gridWidth('kick:x.x.x.x.x', 8), 16);
 });
 
 test('bad patterns give an error and no voices', () => {

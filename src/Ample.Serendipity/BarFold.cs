@@ -6,8 +6,9 @@ namespace Ample.Serendipity;
 /// <summary>
 /// The row of the transport bar (owner, 2026-12-08: fold, never overflow). The zones sit side by side at their own widths, the left ones from the left and
 /// the ones marked <see cref="DockRightProperty"/> from the right. When they do not fit, zones go into the » menu one by one by their
-/// <see cref="FoldOrderProperty"/> (1 first: the view buttons, then the toggles, then the audio meter, then the hint panel); a zone with order 0 (the
-/// transport, the position display, the master) never folds. The » button (<see cref="IsOverflowProperty"/>) shows only while something is folded. A folded
+/// <see cref="FoldOrderProperty"/> (1 first: the hint panel, then the view buttons, the toggles, the audio meter and the master; owner, 2026-12-24); a zone with order 0 (the
+/// transport, the position display, the master) never folds. The » button (<see cref="IsOverflowProperty"/>) shows only while something is folded that
+/// has lines in its menu (<see cref="NoMenuProperty"/>). A folded
 /// zone is laid out outside the row, which clips it, so nothing is cut or drawn past the edge. When the zones that never fold do not fit either (a narrow
 /// window at 150 %), the parts marked <see cref="CompactProperty"/> (the names on Play, Stop, Rec and the modes, the level meter of the master) are hidden
 /// until the row is wide again.
@@ -21,6 +22,10 @@ public sealed class BarFold : Panel
     /// <summary>Whether a zone sits at the right end.</summary>
     public static readonly DependencyProperty DockRightProperty =
         DependencyProperty.RegisterAttached("DockRight", typeof(bool), typeof(BarFold), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentArrange));
+
+    /// <summary>Whether a zone has nothing for the » menu (the hint panel): when only such zones are folded there is no » button.</summary>
+    public static readonly DependencyProperty NoMenuProperty =
+        DependencyProperty.RegisterAttached("NoMenu", typeof(bool), typeof(BarFold), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
 
     /// <summary>Whether a child is the » button.</summary>
     public static readonly DependencyProperty IsOverflowProperty =
@@ -82,6 +87,19 @@ public sealed class BarFold : Panel
     /// <param name="value">True when it may be hidden.</param>
     public static void SetCompact(DependencyObject element, bool value) => (element ?? throw new ArgumentNullException(nameof(element))).SetValue(CompactProperty, value);
 
+    /// <summary>Gets a value indicating whether the » button shows.</summary>
+    public bool HasMenu => folded.Any(z => !GetNoMenu(z));
+
+    /// <summary>Gets whether a zone has nothing for the » menu.</summary>
+    /// <param name="element">The zone.</param>
+    /// <returns>True when it has not.</returns>
+    public static bool GetNoMenu(DependencyObject element) => (bool)(element ?? throw new ArgumentNullException(nameof(element))).GetValue(NoMenuProperty);
+
+    /// <summary>Sets whether a zone has nothing for the » menu.</summary>
+    /// <param name="element">The zone.</param>
+    /// <param name="value">True when it has not.</param>
+    public static void SetNoMenu(DependencyObject element, bool value) => (element ?? throw new ArgumentNullException(nameof(element))).SetValue(NoMenuProperty, value);
+
     /// <summary>Gets whether a child is the » button.</summary>
     /// <param name="element">The child.</param>
     /// <returns>True for the » button.</returns>
@@ -100,8 +118,10 @@ public sealed class BarFold : Panel
     /// <param name="overflowWidth">The width of the » button.</param>
     /// <param name="gap">The room between two zones.</param>
     /// <param name="room">The width of the row.</param>
+    /// <param name="noMenu">Which zones need no » button when they fold, or null for none.</param>
     /// <returns>The indexes of the zones that fold, in the order they fold.</returns>
-    public static IReadOnlyList<int> Choose(IReadOnlyList<double> widths, IReadOnlyList<int> orders, double overflowWidth, double gap, double room)
+    public static IReadOnlyList<int> Choose(IReadOnlyList<double> widths, IReadOnlyList<int> orders, double overflowWidth, double gap, double room,
+        IReadOnlyList<bool>? noMenu = null)
     {
         ArgumentNullException.ThrowIfNull(widths);
         ArgumentNullException.ThrowIfNull(orders);
@@ -110,7 +130,7 @@ public sealed class BarFold : Panel
         foreach (int next in candidates.Prepend(-1))
         {
             if (next >= 0) fold.Add(next);
-            double used = Used(widths, fold, gap) + (fold.Count > 0 ? overflowWidth + gap : 0);
+            double used = Used(widths, fold, gap) + (fold.Any(i => noMenu?[i] != true) ? overflowWidth + gap : 0);
             if (used <= room + 0.5) break;
         }
 
@@ -154,6 +174,7 @@ public sealed class BarFold : Panel
             Dirty(part);
         }
 
+        Squeeze(squeezed.Count > 0);
         return squeezed.Count == 0 ? size : MeasureRow(availableSize, out _);
     }
 
@@ -178,6 +199,12 @@ public sealed class BarFold : Panel
         }
 
         squeezed.Clear();
+        Squeeze(false);
+    }
+
+    private void Squeeze(bool on)
+    {
+        foreach (IBarCompact zone in InternalChildren.OfType<IBarCompact>()) zone.Compact = on;
     }
 
     // a zone measured again with the same room keeps its old size unless every element between the part and the row is marked to be measured again
@@ -216,7 +243,8 @@ public sealed class BarFold : Panel
 
         double[] widths = [.. zones.Select(z => z.Visibility == Visibility.Collapsed ? 0 : z.DesiredSize.Width)];
         int[] orders = [.. zones.Select(GetFoldOrder)];
-        IReadOnlyList<int> fold = Choose(widths, orders, more?.DesiredSize.Width ?? 0, GapNow, availableSize.Width);
+        bool[] noMenu = [.. zones.Select(GetNoMenu)];
+        IReadOnlyList<int> fold = Choose(widths, orders, more?.DesiredSize.Width ?? 0, GapNow, availableSize.Width, noMenu);
         List<UIElement> now = [.. fold.Select(i => zones[i])];
         if (!now.SequenceEqual(folded))
         {
@@ -225,7 +253,7 @@ public sealed class BarFold : Panel
             Dispatcher.BeginInvoke(() => FoldChanged?.Invoke());
         }
 
-        double used = Used(widths, fold, GapNow) + (fold.Count > 0 ? (more?.DesiredSize.Width ?? 0) + GapNow : 0);
+        double used = Used(widths, fold, GapNow) + (fold.Any(i => !noMenu[i]) ? (more?.DesiredSize.Width ?? 0) + GapNow : 0);
         fits = used <= availableSize.Width + 0.5;
         lastUsed = used;
         return new Size(double.IsInfinity(availableSize.Width) ? used : Math.Min(used, availableSize.Width), height);
@@ -239,7 +267,7 @@ public sealed class BarFold : Panel
         if (more is not null)
         {
             // the » button sits at the right end of the row while something is folded (the mock: after the views)
-            if (folded.Count > 0)
+            if (HasMenu)
             {
                 right -= more.DesiredSize.Width;
                 more.Arrange(new Rect(right, 0, more.DesiredSize.Width, finalSize.Height));
@@ -286,7 +314,7 @@ public sealed class BarFold : Panel
         foreach (UIElement child in InternalChildren)
         {
             if (child.Visibility == Visibility.Collapsed || folded.Contains(child)) continue;
-            if (GetIsOverflow(child) && folded.Count == 0) continue;
+            if (GetIsOverflow(child) && !HasMenu) continue;
             Point at = child.TranslatePoint(new Point(child.RenderSize.Width, 0), this);
             edge = Math.Max(edge, at.X);
         }

@@ -46,8 +46,8 @@ public sealed partial class TimelineView
     /// <summary>A block is played on its own (the play button of its lane, Ctrl+Enter on a clip, the clip menu).</summary>
     public event Action<string>? ClipPlayRequested;
 
-    /// <summary>The sections of the song change (a new one, a rename, a move, a removal): the whole new list.</summary>
-    public event Action<IReadOnlyList<SongSection>>? SectionsChanged;
+    /// <summary>The sections of the song change (a new one, a rename, a move, a removal): the edit of the text.</summary>
+    public event Action<Func<string, SongEditResult>>? SectionsEdited;
 
     /// <summary>Gets the sections the view shows (for a test).</summary>
     public IReadOnlyList<SongSection> Sections => sections;
@@ -196,7 +196,7 @@ public sealed partial class TimelineView
                 ClipPlayRequested?.Invoke(block);   // the player of the clip: the block on its own
                 return true;
             case "arr-show-source":
-                BlockOpened?.Invoke(block);   // the block in the source editor
+                SourceRequested?.Invoke(block);   // the block in the source editor
                 return true;
             case "arr-timing":
                 TimingRequested?.Invoke(block, selectedPart);
@@ -214,6 +214,10 @@ public sealed partial class TimelineView
                 return true;
             case "arr-copy":
                 ClipCopyRequested?.Invoke(block, selectedPart);
+                return true;
+            case "arr-deselect":
+                Select(null, -1);
+                InvalidateVisual();
                 return true;
             default:
                 return false;
@@ -305,7 +309,7 @@ public sealed partial class TimelineView
         ),
             ("Copy after it", Keys("arr-copy"), true, () => ClipCopyRequested?.Invoke(block, partIndex)),
             (soloBlock == block ? "Stop playing this block" : "Play this block on its own", Keys("arr-play-block"), true, () => ClipPlayRequested?.Invoke(block)),
-            ("Show in the source editor", Keys("arr-show-source"), true, () => BlockOpened?.Invoke(block)),
+            ("Show in the source editor", Keys("arr-show-source"), true, () => SourceRequested?.Invoke(block)),
             ("Delete clip", "Del", lanes[lane].Parts.Count > 1, () => PartRemoveRequested?.Invoke(block, partIndex)));
     }
 
@@ -318,10 +322,10 @@ public sealed partial class TimelineView
             if (loop is { } r && (r.Start != s.At || r.End != s.Last))
             {
                 items.Add(($"Set to bars {r.Start.ToString(CultureInfo.InvariantCulture)} to {r.End.ToString(CultureInfo.InvariantCulture)}", string.Empty, true,
-                    () => SectionsChanged?.Invoke([.. sections.Select((x, i) => i == index ? x with { At = r.Start, Length = r.End - r.Start + 1 } : x)])));
+                    () => SectionsEdited?.Invoke(t => ViewEdits.SectionChange(t, index, null, r.Start, r.End - r.Start + 1))));
             }
 
-            items.Add(("Remove section", string.Empty, true, () => SectionsChanged?.Invoke([.. sections.Where((_, i) => i != index)])));
+            items.Add(("Remove section", string.Empty, true, () => SectionsEdited?.Invoke(t => ViewEdits.SectionRemove(t, index))));
             ShowMenu([.. items]);
             return;
         }
@@ -331,7 +335,7 @@ public sealed partial class TimelineView
         {
             if (ArrangementDialogs.AskName(Window.GetWindow(this), "New section", SongSections.FreshName(sections)) is { Length: > 0 } name)
             {
-                SectionsChanged?.Invoke([.. sections, new SongSection(name, at, length)]);
+                SectionsEdited?.Invoke(t => ViewEdits.SectionAdd(t, new SongSection(name, at, length)));
             }
         }
         ));
@@ -342,7 +346,7 @@ public sealed partial class TimelineView
         if (index < 0 || index >= sections.Count) return;
         if (ArrangementDialogs.AskName(Window.GetWindow(this), "Rename section", sections[index].Name) is { Length: > 0 } name && name != sections[index].Name)
         {
-            SectionsChanged?.Invoke([.. sections.Select((x, i) => i == index ? x with { Name = name } : x)]);
+            SectionsEdited?.Invoke(t => ViewEdits.SectionChange(t, index, name, null, null));
         }
     }
 

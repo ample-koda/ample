@@ -51,9 +51,18 @@ public static class StructuredMidiNotes
 
     /// <summary>Parses the legacy decimal form or exact integer ticks when the scale differs from the legacy million-unit scale.</summary>
     public static bool TryParse(string value, int ticksPerQuarter, out IReadOnlyList<StructuredMidiNote> notes, double beatsPerBar = 4.0)
+        => TryParse(value, ticksPerQuarter, out notes, ClipBars.Of(beatsPerBar));
+
+    /// <summary>The same with the bars of the clip: in a song that changes its meter every note ends inside its own bar.</summary>
+    /// <param name="value">Space-separated note entries.</param>
+    /// <param name="ticksPerQuarter">The ticks of a quarter note.</param>
+    /// <param name="notes">The notes, empty when an entry is invalid.</param>
+    /// <param name="meter">The bars of the clip.</param>
+    /// <returns>True when all entries are valid.</returns>
+    public static bool TryParse(string value, int ticksPerQuarter, out IReadOnlyList<StructuredMidiNote> notes, ClipBars meter)
     {
+        ArgumentNullException.ThrowIfNull(meter);
         notes = [];
-        long barMicrobeats = (long)Math.Round(beatsPerBar * MicrobeatsPerBeat), barTicks = (long)Math.Round(beatsPerBar * ticksPerQuarter);   // one bar of the song's meter: 4 beats in 4/4
         value = value.Trim().Trim('"');
         if (value.Length > MaximumTextLength || ticksPerQuarter is < 1 or > 1_000_000) return false;
         string[] entries = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -68,6 +77,8 @@ public static class StructuredMidiNotes
                 !int.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out int pitch) || pitch is < 0 or > 127 ||
                 !int.TryParse(fields[4], NumberStyles.None, CultureInfo.InvariantCulture, out int velocity) || velocity is < 1 or > 127)
                 return false;
+            double beatsPerBar = meter.Beats(bar);
+            long barMicrobeats = (long)Math.Round(beatsPerBar * MicrobeatsPerBeat), barTicks = (long)Math.Round(beatsPerBar * ticksPerQuarter);   // the bar of the note: 4 beats in 4/4
             int channel = -1, bank = -1, program = -1;
             if (fields.Length >= 8 && (!int.TryParse(fields[5], NumberStyles.None, CultureInfo.InvariantCulture, out channel) || channel is < 0 or > 15 ||
                 !int.TryParse(fields[6], NumberStyles.None, CultureInfo.InvariantCulture, out bank) || bank is < 0 or > 16383 ||
@@ -150,6 +161,9 @@ public static class StructuredMidiNotes
         return true;
     }
 
+    // the beats of the longest bar a meter can have (16/2)
+    private const int LongestBar = 32;
+
     private static bool TryMicrobeats(string value, out int microbeats)
     {
         microbeats = 0;
@@ -166,7 +180,7 @@ public static class StructuredMidiNotes
             fraction = (fraction * 10) + (digit - '0');
         }
         for (int i = fractionText.Length; i < 6; i++) fraction *= 10;
-        if (whole > 4 || (whole == 4 && fraction != 0)) return false;
+        if (whole > LongestBar || (whole == LongestBar && fraction != 0)) return false;   // the caller checks the bar of the song
         microbeats = (whole * MicrobeatsPerBeat) + fraction;
         return true;
     }

@@ -36,8 +36,10 @@ public sealed class CodexIdentityTests : IAsyncLifetime
           if (m.method === 'account/login/start') {
             if (mode() === 'login-fails') return fail('login refused');
             if (mode() === 'no-code') return send({ id: m.id, result: {} });
-            return send({ id: m.id, result: { userCode: 'ABCD-1234', verificationUrl: 'https://example.invalid/device', loginId: '1' } });
+            return send({ id: m.id, result: { userCode: 'ABCD-1234', verificationUrl: 'https://auth.openai.com/codex/device', loginId: '1' } });
           }
+          if (m.method === 'config/read') return send({ id: m.id, result: { config: {}, origins: {}, layers: [] } });
+          if (m.method === 'experimentalFeature/list' || m.method === 'mcpServerStatus/list') return send({ id: m.id, result: { data: [] } });
           send({ id: m.id, result: {} });
         });
         """;
@@ -124,6 +126,41 @@ public sealed class CodexIdentityTests : IAsyncLifetime
     private IEnumerable<int> Pids() => Log()
         .Where(l => l.StartsWith("spawn ", StringComparison.Ordinal))
         .Select(l => int.Parse(l.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Speed", "Slow")]
+    public async Task A_task_waits_for_the_account_only_when_the_policy_says_wait(bool together)
+    {
+        string policy = Path.Combine(Home, "ai-policy.json");
+        JsonObject chosen = JsonNode.Parse(File.ReadAllText(policy))!.AsObject();
+        chosen["sessionsTogether"] = together;
+        File.WriteAllText(policy, chosen.ToJsonString());
+        string file = Path.Combine(projectFolder, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
+        JsonObject project = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        project["settings"]!["ai"]!["assistant"] = "codex-server";
+        project["settings"]!["ai"]!["acknowledged"] = DateTimeOffset.UtcNow.ToString("O");
+        File.WriteAllText(file, project.ToJsonString());
+
+        IDisposable other = await CodexGate.AcquireAsync(Home, CodexGate.KeyOf(null), CancellationToken.None);   // another task on the same account
+        AiTask task = await session.Ai.StartTaskAsync(
+            new AiTaskRequest("explain", "file", "What is this?", "song.amplet", "song.amplet", null, null, null, null),
+            "http://127.0.0.1:1",
+            session.Ai.CreateAssistantSession("wait", false).Id,
+            CancellationToken.None);
+        if (!together)
+        {
+            await Task.Delay(1000);   // two rounds of the wait
+            Assert.Equal("queued", task.Status);
+            other.Dispose();
+        }
+
+        for (int i = 0; i < 300 && task.Status == "queued"; i++) await Task.Delay(100);
+        Assert.NotEqual("queued", task.Status);
+        other.Dispose();
+        task.Cancel.Cancel();
+    }
 
     [Fact]
     public async Task Models_come_from_the_identity_that_runs_the_task_and_are_forgotten_on_unlink()

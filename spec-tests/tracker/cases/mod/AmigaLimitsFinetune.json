@@ -1,0 +1,16 @@
+{
+ "name": "AmigaLimitsFinetune",
+ "says": "the range of a slide depends on the fine tune of the sample",
+ "id": [],
+ "text": [
+  "tracker 1", "format mod", "profile protracker-2.3", "channel 1", "channel 2",
+  "sample 1 file \"s/long.wav\" rate 8363 volume 64", "sample 2 file \"s/long.wav\" rate 8363 volume 32 finetune 2",
+  "sample 3 file \"s/loop.wav\" rate 8363 volume 48 loop 0..64", "sample 4 file \"s/short.wav\" rate 8363 volume 64",
+  "sample 5 empty", "sample 6 file \"s/long.wav\" rate 8363 volume 64 finetune 1",
+  "sample 7 file \"s/loop.wav\" rate 8363 volume 32 loop 0..64", "pattern 0 rows 2 {", "  0 1 B-6 01 ... 17F | 2 B-6 02 ... 17F",
+  "  1 1 ... .. ... 17F | 2 ... .. ... 17F", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 6,
+ "expect": [{"channel": 1, "field": "hertz", "from": 3, "values": [31388.4375, 31388.4375, 31388.4375], "near": 100}],
+ "differs": [{"channels": [1, 2], "fields": ["hertz"], "from": 3, "to": 1000000}]
+}

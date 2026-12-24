@@ -27,12 +27,14 @@ public class FliteSentenceSplitTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_text_gives_the_samples_of_flite_file_to_speech()
     {
         Compare(Texts.Value, FileReferences.Value, (text) => FliteEngine.Default.RenderText(text));
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Render_stays_the_one_utterance_of_flite_synth_text()
     {
         Compare(Texts.Value, TextReferences.Value, (text) => FliteEngine.Default.Render(text));

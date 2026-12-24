@@ -413,7 +413,8 @@ public sealed class AutoFormatGroupTests
     private static readonly string[] Outside = ["layout z 600 0", "layout out 600 400"];
 
     private static string Song((double X, double Y)? outputs = null) =>
-        BlockGroups.Write(Blocks, [new BoardGroup("g", "Lead", ["a", "lp", "t"]) { ProxyOut = outputs }]);
+        Blocks + "\nview {\n  group g {\n    title \"Lead\"\n    member a\n    member lp\n    member t\n"
+        + (outputs is { } o ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"    proxyPos {{\"out\":{{\"x\":{o.X},\"y\":{o.Y}}}}}\n") : string.Empty) + "  }\n}\n";
 
     private static (double X, double Y) Place(SongDocument doc, string name) =>
         doc.BoardNodes.First(n => n.Id == name) is var n ? (n.X, n.Y) : default;

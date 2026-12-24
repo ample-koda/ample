@@ -1,0 +1,1242 @@
+{
+ "about": "Every command and panel value of the tracker editor: name|label|kind|range|start|choices. Read by TrackerEditorCorpusTests.cs and tracker-ui.test.mjs.",
+ "commands": [
+  {
+   "op": "set",
+   "menu": "Cell",
+   "title": "Set a cell",
+   "help": "Writes the note, instrument, volume or effect that you type.",
+   "fields": [
+    "pattern||context|||",
+    "row||context|||",
+    "channel||context|||",
+    "note|Note|text?|||",
+    "instrument|Instrument|text?|||",
+    "volume|Volume|text?|||",
+    "effect|Effect|text?|||"
+   ]
+  },
+  {
+   "op": "set-many",
+   "menu": "Cell",
+   "title": "Set many cells",
+   "help": "Writes several cells in one step, as a chord does.",
+   "fields": []
+  },
+  {
+   "op": "type-note",
+   "menu": "Cell",
+   "title": "Type a note",
+   "help": "Writes a note and moves on by the edit step.",
+   "fields": [
+    "pattern||context|||",
+    "row||context|||",
+    "channel||context|||",
+    "note|Note|note||C-5|",
+    "instrument||context|||",
+    "jump|Rows down|int|0..64|1|"
+   ]
+  },
+  {
+   "op": "clear",
+   "menu": "Selection",
+   "title": "Clear",
+   "help": "Empties the selected columns.",
+   "fields": [
+    "sel||context|||"
+   ]
+  },
+  {
+   "op": "paste",
+   "menu": "Selection",
+   "title": "Paste",
+   "help": "Writes the copied cells at the cursor.",
+   "fields": [
+    "pattern||context|||",
+    "row||context|||",
+    "channel||context|||",
+    "block|Cells|lines|||",
+    "mode|How|choice||overwrite|overwrite,mix,mix-it,flood,insert",
+    "fields|Columns (n i v e p)|text||nivep|"
+   ]
+  },
+  {
+   "op": "transpose",
+   "menu": "Selection",
+   "title": "Transpose...",
+   "help": "Moves the notes by semitones, or by the steps of their tuning.",
+   "fields": [
+    "sel||context|||",
+    "steps|Semitones|int|-120..120|1|"
+   ]
+  },
+  {
+   "op": "change-instrument",
+   "menu": "Selection",
+   "title": "Change instrument...",
+   "help": "Sets the instrument of the cells that have one, or adds to it.",
+   "fields": [
+    "sel||context|||",
+    "to|Instrument (empty: add)|int?|1..255||",
+    "delta|Add|int|-255..255|0|"
+   ]
+  },
+  {
+   "op": "interpolate",
+   "menu": "Selection",
+   "title": "Interpolate...",
+   "help": "Fills a column in even steps between the first and the last selected row.",
+   "fields": [
+    "sel||context|||",
+    "column|Column|choice||volume|note,volume,effect"
+   ]
+  },
+  {
+   "op": "amplify",
+   "menu": "Selection",
+   "title": "Amplify or fade...",
+   "help": "Scales volumes, evenly or from the first row to the last.",
+   "fields": [
+    "sel||context|||",
+    "percent|Percent|number|0..1000|100|",
+    "fadeIn|Percent at the first row|number?|0..1000||",
+    "fadeOut|Percent at the last row|number?|0..1000||",
+    "shape|Shape|choice||linear|linear,exponential",
+    "keep|Leave notes without a volume alone|bool||false|"
+   ]
+  },
+  {
+   "op": "randomize",
+   "menu": "Selection",
+   "title": "Humanize...",
+   "help": "Adds a random number to a column, the same for the same seed.",
+   "fields": [
+    "sel||context|||",
+    "column|Column|choice||volume|note,instrument,volume,effect",
+    "amount|At most|int|1..255|4|",
+    "seed|Seed|int|0..2147483647|1|"
+   ]
+  },
+  {
+   "op": "reverse-rows",
+   "menu": "Selection",
+   "title": "Reverse",
+   "help": "Turns the selected rows around.",
+   "fields": [
+    "sel||context|||"
+   ]
+  },
+  {
+   "op": "swap-channels",
+   "menu": "Selection",
+   "title": "Swap two channels...",
+   "help": "Swaps two channels in the selected rows.",
+   "fields": [
+    "sel||context|||",
+    "a|Channel|int|1..127|1|",
+    "b|With channel|int|1..127|2|"
+   ]
+  },
+  {
+   "op": "grow",
+   "menu": "Selection",
+   "title": "Expand to double length",
+   "help": "Puts an empty row behind every row; the last half is lost.",
+   "fields": [
+    "sel||context|||"
+   ]
+  },
+  {
+   "op": "shrink",
+   "menu": "Selection",
+   "title": "Shrink to half length",
+   "help": "Keeps every second row.",
+   "fields": [
+    "sel||context|||"
+   ]
+  },
+  {
+   "op": "spread",
+   "menu": "Selection",
+   "title": "Spread...",
+   "help": "Puts empty rows behind every row.",
+   "fields": [
+    "sel||context|||",
+    "factor|Times as long|int|2..16|3|"
+   ]
+  },
+  {
+   "op": "find-replace",
+   "menu": "Selection",
+   "title": "Find and replace...",
+   "help": "Changes every cell that matches, in the selection, the pattern or the song.",
+   "fields": []
+  },
+  {
+   "op": "insert-row",
+   "menu": "Rows",
+   "title": "Insert rows",
+   "help": "Pushes the rows from the cursor on down.",
+   "fields": [
+    "pattern||context|||",
+    "row||context|||",
+    "channels||context|||",
+    "mode|What happens to the end|choice||shift|shift,resize",
+    "count|Rows|int|1..1024|1|"
+   ]
+  },
+  {
+   "op": "delete-row",
+   "menu": "Rows",
+   "title": "Delete rows",
+   "help": "Pulls the rows under the cursor up.",
+   "fields": [
+    "pattern||context|||",
+    "row||context|||",
+    "channels||context|||",
+    "mode|What happens at the end|choice||shift|shift,resize",
+    "count|Rows|int|1..1024|1|"
+   ]
+  },
+  {
+   "op": "rotate",
+   "menu": "Rows",
+   "title": "Rotate...",
+   "help": "Turns the selected rows down; what leaves the end comes in at the start.",
+   "fields": [
+    "sel||context|||",
+    "rows|Rows down|int|-1023..1023|1|"
+   ]
+  },
+  {
+   "op": "order-set",
+   "menu": "Orders",
+   "title": "Set the pattern...",
+   "help": "Lets an order play another pattern; -1 is skip, -2 is end.",
+   "fields": [
+    "order||context|||",
+    "sequence||context|||",
+    "pattern|Pattern (-1 skip, -2 end)|int|-2..3999|0|"
+   ]
+  },
+  {
+   "op": "order-insert",
+   "menu": "Orders",
+   "title": "Insert an order...",
+   "help": "Puts an order in; -1 is skip, -2 is end.",
+   "fields": [
+    "order||context|||",
+    "sequence||context|||",
+    "pattern|Pattern (-1 skip, -2 end)|int|-2..3999|0|"
+   ]
+  },
+  {
+   "op": "order-delete",
+   "menu": "Orders",
+   "title": "Delete orders",
+   "help": "Takes orders out of the list; their patterns stay.",
+   "fields": [
+    "order||context|||",
+    "sequence||context|||",
+    "count|Orders|int|1..4000|1|"
+   ]
+  },
+  {
+   "op": "order-move",
+   "menu": "Orders",
+   "title": "Move orders...",
+   "help": "Moves orders to another place in the list.",
+   "fields": [
+    "order||context|||",
+    "sequence||context|||",
+    "to|New place|int|0..3999|0|",
+    "count|Orders|int|1..4000|1|"
+   ]
+  },
+  {
+   "op": "order-duplicate",
+   "menu": "Orders",
+   "title": "Repeat orders",
+   "help": "Repeats orders behind themselves.",
+   "fields": [
+    "order||context|||",
+    "sequence||context|||",
+    "count|Orders|int|1..4000|1|"
+   ]
+  },
+  {
+   "op": "make-unique",
+   "menu": "Orders",
+   "title": "Make unique",
+   "help": "Gives this order its own copy of the pattern.",
+   "fields": [
+    "order||context|||",
+    "sequence||context|||"
+   ]
+  },
+  {
+   "op": "sequence-add",
+   "menu": "Orders",
+   "title": "Add a sequence...",
+   "help": "Adds an order list: a subsong.",
+   "fields": [
+    "name|Name|text|||",
+    "copyOf|Copy of sequence (-1: empty)|int|-1..255|-1|"
+   ]
+  },
+  {
+   "op": "sequence-delete",
+   "menu": "Orders",
+   "title": "Delete the sequence",
+   "help": "Deletes this order list; its patterns stay.",
+   "fields": [
+    "sequence||context|||"
+   ]
+  },
+  {
+   "op": "sequence-set",
+   "menu": "Orders",
+   "title": "Sequence settings...",
+   "help": "Sets the name, first tempo and speed, and where it starts again.",
+   "fields": [
+    "sequence||context|||",
+    "name|Name|text?|||",
+    "restart|Restart order (-1: none)|int?|-1..3999||",
+    "tempo|Tempo|number?|1..1000||",
+    "speed|Speed|int?|1..255||"
+   ]
+  },
+  {
+   "op": "pattern-add",
+   "menu": "Pattern",
+   "title": "Add a pattern...",
+   "help": "Adds an empty pattern.",
+   "fields": [
+    "rows|Rows|int|1..1024|64|",
+    "name|Name|text|||",
+    "at|Number (empty: behind the last)|int?|0..3999||"
+   ]
+  },
+  {
+   "op": "pattern-delete",
+   "menu": "Pattern",
+   "title": "Delete the pattern",
+   "help": "Deletes this pattern; its number stays free.",
+   "fields": [
+    "pattern||context|||"
+   ]
+  },
+  {
+   "op": "pattern-duplicate",
+   "menu": "Pattern",
+   "title": "Duplicate the pattern",
+   "help": "Adds a copy behind the last pattern.",
+   "fields": [
+    "pattern||context|||"
+   ]
+  },
+  {
+   "op": "pattern-split",
+   "menu": "Pattern",
+   "title": "Split here",
+   "help": "Cuts the pattern in two at the cursor; every order of it is followed by the new one.",
+   "fields": [
+    "pattern||context|||",
+    "row||context|||"
+   ]
+  },
+  {
+   "op": "pattern-join",
+   "menu": "Pattern",
+   "title": "Join with...",
+   "help": "Puts another pattern under this one.",
+   "fields": [
+    "pattern||context|||",
+    "with|Pattern|int|0..3999|1|"
+   ]
+  },
+  {
+   "op": "pattern-resize",
+   "menu": "Pattern",
+   "title": "Change the length...",
+   "help": "Sets the number of rows. It asks first when notes would be lost.",
+   "fields": [
+    "pattern||context|||",
+    "rows|Rows|int|1..1024|64|",
+    "where|Where|choice||end|end,start"
+   ]
+  },
+  {
+   "op": "pattern-set",
+   "menu": "Pattern",
+   "title": "Pattern settings...",
+   "help": "Sets the name, colour, rows per beat and measure, and swing.",
+   "fields": [
+    "pattern||context|||",
+    "name|Name|text?|||",
+    "color|Colour|color?|||",
+    "rowsPerBeat|Rows per beat (0: the song's)|int?|0..1024||",
+    "rowsPerMeasure|Rows per measure (0: the song's)|int?|0..1024||",
+    "swing|Swing, a weight per row|numbers?|1..100000000||"
+   ]
+  },
+  {
+   "op": "patterns-renumber",
+   "menu": "Pattern",
+   "title": "Renumber",
+   "help": "Numbers the patterns in the order in which the song first plays them.",
+   "fields": []
+  },
+  {
+   "op": "patterns-remove-unused",
+   "menu": "Pattern",
+   "title": "Remove unused patterns",
+   "help": "Deletes the patterns that no order names, and numbers the rest again.",
+   "fields": []
+  },
+  {
+   "op": "channel-add",
+   "menu": "Channel",
+   "title": "Add a channel...",
+   "help": "Adds a channel.",
+   "fields": [
+    "at|Number (empty: behind the last)|int?|1..127||",
+    "name|Name|text|||"
+   ]
+  },
+  {
+   "op": "channel-delete",
+   "menu": "Channel",
+   "title": "Delete the channel",
+   "help": "Deletes the channel and its cells.",
+   "fields": [
+    "channel||context|||"
+   ]
+  },
+  {
+   "op": "channel-move",
+   "menu": "Channel",
+   "title": "Move the channel...",
+   "help": "Moves the channel; the lists of the block follow.",
+   "fields": [
+    "channel||context|||",
+    "to|New number|int|1..127|1|"
+   ]
+  },
+  {
+   "op": "channel-duplicate",
+   "menu": "Channel",
+   "title": "Duplicate the channel",
+   "help": "Adds a copy right behind it.",
+   "fields": [
+    "channel||context|||"
+   ]
+  },
+  {
+   "op": "channel-set",
+   "menu": "Channel",
+   "title": "Channel settings...",
+   "help": "Sets the name, volume, pan, plugin and colour of the channel.",
+   "fields": [
+    "channel||context|||",
+    "name|Name|text?|||",
+    "pan|Pan (128 is the middle)|int?|0..256||",
+    "volume|Volume|int?|0..64||",
+    "surround|Surround|bool?|||",
+    "muted|Muted|bool?|||",
+    "plugin|Plugin slot (0: none)|int?|0..250||",
+    "color|Colour|color?|||"
+   ]
+  },
+  {
+   "op": "instrument-add",
+   "menu": "Instrument",
+   "title": "Add an instrument...",
+   "help": "Adds an instrument that plays one sample on every key.",
+   "fields": [
+    "name|Name|text|||",
+    "sample|Sample (0: none)|int|0..3999|0|",
+    "at|Number (empty: behind the last)|int?|1..255||"
+   ]
+  },
+  {
+   "op": "instrument-delete",
+   "menu": "Instrument",
+   "title": "Delete the instrument...",
+   "help": "Empties the instrument.",
+   "fields": [
+    "instrument||context|||",
+    "withSamples|Also the samples that only it uses|bool||false|"
+   ]
+  },
+  {
+   "op": "instrument-duplicate",
+   "menu": "Instrument",
+   "title": "Duplicate the instrument",
+   "help": "Adds a copy behind the last instrument.",
+   "fields": [
+    "instrument||context|||"
+   ]
+  },
+  {
+   "op": "instrument-move",
+   "menu": "Instrument",
+   "title": "Swap with number...",
+   "help": "Swaps two instrument numbers, in the cells too.",
+   "fields": [
+    "instrument||context|||",
+    "to|Number|int|1..255|1|"
+   ]
+  },
+  {
+   "op": "instrument-set",
+   "menu": "Instrument",
+   "title": "Instrument settings",
+   "help": "Sets one value of the instrument; the panel shows them all.",
+   "fields": [
+    "instrument||context|||",
+    "field|Value|text||fadeout|",
+    "value|New value|text|||"
+   ]
+  },
+  {
+   "op": "map-set",
+   "menu": "Instrument",
+   "title": "Map keys to a sample...",
+   "help": "Sets what a range of keys plays.",
+   "fields": [
+    "instrument||context|||",
+    "from|From key|note||C-0|",
+    "to|To key|note||B-9|",
+    "sample|Sample (empty: as it is)|int?|0..3999||",
+    "note|Plays note (empty: the key itself)|text|||"
+   ]
+  },
+  {
+   "op": "map-transpose",
+   "menu": "Instrument",
+   "title": "Transpose the map...",
+   "help": "Moves the notes that the keys play.",
+   "fields": [
+    "instrument||context|||",
+    "steps|Semitones|int|-119..119|12|",
+    "from|From key|note||C-0|",
+    "to|To key|note||B-9|"
+   ]
+  },
+  {
+   "op": "envelope-set",
+   "menu": "Envelope",
+   "title": "Write an envelope...",
+   "help": "Sets a whole envelope as text.",
+   "fields": [
+    "instrument||context|||",
+    "envelope|Envelope|choice||volume|volume,pan,pitch,filter",
+    "value|Text|lines||on (0:64 10:48 30:0)|"
+   ]
+  },
+  {
+   "op": "envelope-point",
+   "menu": "Envelope",
+   "title": "Change a point",
+   "help": "Adds, moves or deletes a point; loop and sustain points follow.",
+   "fields": [
+    "instrument||context|||",
+    "envelope|Envelope|choice||volume|volume,pan,pitch,filter",
+    "action|What|choice||add|add,move,delete",
+    "point|Point|int|0..239|0|",
+    "tick|Tick|int|0..65535|0|",
+    "value|Value|int|-32..64|0|"
+   ]
+  },
+  {
+   "op": "envelope-shape",
+   "menu": "Envelope",
+   "title": "Attack, decay, sustain, release...",
+   "help": "Makes an envelope of a rise, a fall to a level, and a release.",
+   "fields": [
+    "instrument||context|||",
+    "envelope|Envelope|choice||volume|volume,pan,pitch,filter",
+    "attack|Attack in ticks|int|0..5000|2|",
+    "decay|Decay in ticks|int|0..5000|20|",
+    "sustain|Level|int|-32..64|40|",
+    "release|Release in ticks|int|0..5000|40|"
+   ]
+  },
+  {
+   "op": "modulate-to-instruments",
+   "menu": "Instrument",
+   "title": "Use instruments",
+   "help": "Turns a module that plays samples into one with an instrument per sample.",
+   "fields": []
+  },
+  {
+   "op": "instrument-tuning",
+   "menu": "Tuning",
+   "title": "Give the instrument a tuning...",
+   "help": "Gives an instrument a tuning; 0 takes it away.",
+   "fields": [
+    "instrument||context|||",
+    "tuning|Tuning|int|0..255|1|"
+   ]
+  },
+  {
+   "op": "sample-add",
+   "menu": "Sample",
+   "title": "Load a sample...",
+   "help": "Adds a sample file of the project.",
+   "fields": [
+    "path|File|path|||",
+    "name|Name|text|||",
+    "at|Number (empty: behind the last)|int?|1..3999||"
+   ]
+  },
+  {
+   "op": "sample-replace",
+   "menu": "Sample",
+   "title": "Replace the file...",
+   "help": "Puts another file behind this sample and keeps its settings.",
+   "fields": [
+    "sample||context|||",
+    "path|File|path|||"
+   ]
+  },
+  {
+   "op": "sample-delete",
+   "menu": "Sample",
+   "title": "Delete the sample",
+   "help": "Empties this sample number.",
+   "fields": [
+    "sample||context|||"
+   ]
+  },
+  {
+   "op": "sample-duplicate",
+   "menu": "Sample",
+   "title": "Duplicate the sample",
+   "help": "Adds a copy behind the last sample; the file is shared.",
+   "fields": [
+    "sample||context|||"
+   ]
+  },
+  {
+   "op": "sample-move",
+   "menu": "Sample",
+   "title": "Swap with number...",
+   "help": "Swaps two sample numbers, in maps and cells too.",
+   "fields": [
+    "sample||context|||",
+    "to|Number|int|1..3999|1|"
+   ]
+  },
+  {
+   "op": "sample-set",
+   "menu": "Sample",
+   "title": "Sample settings",
+   "help": "Sets one value of the sample; the panel shows them all.",
+   "fields": [
+    "sample||context|||",
+    "field|Value|text||volume|",
+    "value|New value|text|||"
+   ]
+  },
+  {
+   "op": "loop-set",
+   "menu": "Sample",
+   "title": "Set a loop...",
+   "help": "Sets the loop or the sustain loop; an end of 0 takes it away.",
+   "fields": [
+    "sample||context|||",
+    "start|First frame|int|0..2147483647|0|",
+    "end|Frame behind the last|int|0..2147483647|0|",
+    "pingPong|Forth and back|bool||false|",
+    "sustain|While the key is down|bool||false|",
+    "firstWhole|The whole sample once first|bool||false|"
+   ]
+  },
+  {
+   "op": "loop-find",
+   "menu": "Sample",
+   "title": "Find a loop point...",
+   "help": "Moves both ends of the loop to a place where they fit.",
+   "fields": [
+    "sample||context|||",
+    "within|Frames to search|int|1..2048|512|",
+    "method|How|choice||match|match,zero",
+    "sustain|The sustain loop|bool||false|"
+   ]
+  },
+  {
+   "op": "cues-set",
+   "menu": "Sample",
+   "title": "Cue points...",
+   "help": "Sets up to nine places where a note can start.",
+   "fields": [
+    "sample||context|||",
+    "cues|Frames|ints|0..2147483647||"
+   ]
+  },
+  {
+   "op": "slice",
+   "menu": "Sample",
+   "title": "Slice...",
+   "help": "Cuts the sample in parts.",
+   "fields": [
+    "sample||context|||",
+    "at|At frames|ints|1..2147483647||",
+    "parts|Or in equal parts|int|2..256|8|",
+    "to|Into|choice||samples|samples,instruments,cues"
+   ]
+  },
+  {
+   "op": "opl-set",
+   "menu": "Sample",
+   "title": "FM sound",
+   "help": "Sets a value of an FM sound; the panel shows its operators.",
+   "fields": [
+    "sample||context|||",
+    "field|Value|text||feedback|",
+    "value|New value|text|||"
+   ]
+  },
+  {
+   "op": "crop",
+   "menu": "Sound",
+   "title": "Crop",
+   "help": "Keeps only the selected part.",
+   "fields": [
+    "sample||context|||",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame|int|1..2147483647|1|"
+   ]
+  },
+  {
+   "op": "cut-range",
+   "menu": "Sound",
+   "title": "Cut out",
+   "help": "Takes the selected part out.",
+   "fields": [
+    "sample||context|||",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame|int|1..2147483647|1|"
+   ]
+  },
+  {
+   "op": "silence",
+   "menu": "Sound",
+   "title": "Silence",
+   "help": "Makes the selected part silent.",
+   "fields": [
+    "sample||context|||",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame|int|1..2147483647|1|"
+   ]
+  },
+  {
+   "op": "fade",
+   "menu": "Sound",
+   "title": "Fade...",
+   "help": "Scales the selected part from one percentage to another.",
+   "fields": [
+    "sample||context|||",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame|int|1..2147483647|1|",
+    "start|Percent at the start|number|0..1000|100|",
+    "end|Percent at the end|number|0..1000|0|"
+   ]
+  },
+  {
+   "op": "amplify-sample",
+   "menu": "Sound",
+   "title": "Amplify...",
+   "help": "Scales a part, or the whole sample.",
+   "fields": [
+    "sample||context|||",
+    "percent|Percent|number|0..1000|100|",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame (-1 is the end)|int|-1..2147483647|-1|"
+   ]
+  },
+  {
+   "op": "normalize-sample",
+   "menu": "Sound",
+   "title": "Normalize",
+   "help": "Makes the loudest value full scale.",
+   "fields": [
+    "sample||context|||",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame (-1 is the end)|int|-1..2147483647|-1|"
+   ]
+  },
+  {
+   "op": "reverse-sample",
+   "menu": "Sound",
+   "title": "Reverse",
+   "help": "Turns a part, or the whole sample, around.",
+   "fields": [
+    "sample||context|||",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame (-1 is the end)|int|-1..2147483647|-1|"
+   ]
+  },
+  {
+   "op": "invert",
+   "menu": "Sound",
+   "title": "Invert",
+   "help": "Turns the sign of the values around.",
+   "fields": [
+    "sample||context|||",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame (-1 is the end)|int|-1..2147483647|-1|"
+   ]
+  },
+  {
+   "op": "remove-dc",
+   "menu": "Sound",
+   "title": "Remove the offset",
+   "help": "Takes the mean of each side out.",
+   "fields": [
+    "sample||context|||",
+    "from|From frame|int|0..2147483647|0|",
+    "to|To frame (-1 is the end)|int|-1..2147483647|-1|"
+   ]
+  },
+  {
+   "op": "mix-paste",
+   "menu": "Sound",
+   "title": "Mix a file in...",
+   "help": "Adds the sound of a file.",
+   "fields": [
+    "sample||context|||",
+    "at|At frame|int|0..2147483647|0|",
+    "path|File|path|||",
+    "percent|Percent|number|0..1000|100|"
+   ]
+  },
+  {
+   "op": "insert",
+   "menu": "Sound",
+   "title": "Insert a file...",
+   "help": "Puts the sound of a file in.",
+   "fields": [
+    "sample||context|||",
+    "at|At frame|int|0..2147483647|0|",
+    "path|File|path|||"
+   ]
+  },
+  {
+   "op": "to-mono",
+   "menu": "Sound",
+   "title": "Make mono...",
+   "help": "Makes one channel.",
+   "fields": [
+    "sample||context|||",
+    "use|From|choice||mix|mix,left,right"
+   ]
+  },
+  {
+   "op": "to-stereo",
+   "menu": "Sound",
+   "title": "Make stereo",
+   "help": "Makes two equal channels.",
+   "fields": [
+    "sample||context|||"
+   ]
+  },
+  {
+   "op": "to-8-bit",
+   "menu": "Sound",
+   "title": "Make 8 bits...",
+   "help": "Makes 8 bits of 16.",
+   "fields": [
+    "sample||context|||",
+    "dither|With dither|bool||false|",
+    "seed|Seed|int|0..2147483647|1|"
+   ]
+  },
+  {
+   "op": "to-16-bit",
+   "menu": "Sound",
+   "title": "Make 16 bits",
+   "help": "Makes 16 bits of 8.",
+   "fields": [
+    "sample||context|||"
+   ]
+  },
+  {
+   "op": "resample",
+   "menu": "Sound",
+   "title": "Resample...",
+   "help": "Gives the sample another rate and the same pitch.",
+   "fields": [
+    "sample||context|||",
+    "rate|Rate in Hz|int|1..768000|44100|"
+   ]
+  },
+  {
+   "op": "crossfade-loop",
+   "menu": "Sound",
+   "title": "Crossfade the loop...",
+   "help": "Blends the end of the loop into what stands before its start.",
+   "fields": [
+    "sample||context|||",
+    "frames|Frames|int|1..2147483647|256|",
+    "equalPower|Equal power|bool||true|",
+    "sustain|The sustain loop|bool||false|"
+   ]
+  },
+  {
+   "op": "unroll-ping-pong",
+   "menu": "Sound",
+   "title": "Unroll the ping-pong loop",
+   "help": "Writes the way back out and makes the loop a forward one.",
+   "fields": [
+    "sample||context|||",
+    "sustain|The sustain loop|bool||false|"
+   ]
+  },
+  {
+   "op": "draw",
+   "menu": "Sound",
+   "title": "Draw",
+   "help": "Writes the values that you draw in the wave.",
+   "fields": [
+    "sample||context|||",
+    "at|At frame|int|0..2147483647|0|",
+    "values|Values|ints|-32768..32767||",
+    "side|Side (0 both, 1 left, 2 right)|int|0..2|0|"
+   ]
+  },
+  {
+   "op": "tuning-add",
+   "menu": "Tuning",
+   "title": "Add a tuning...",
+   "help": "Adds a scale: equal steps, ratios, or the text of a Scala file.",
+   "fields": [
+    "name|Name|text|||",
+    "type|Kind|choice||equal|equal,scala,ratios",
+    "value|Scala text or ratios|lines|||",
+    "notes|Notes in a group|int|1..1024|12|",
+    "ratio|Ratio of a group|number|1.0001..1024|2|"
+   ]
+  },
+  {
+   "op": "tuning-set",
+   "menu": "Tuning",
+   "title": "Change the tuning...",
+   "help": "Sets the name, first note, fine steps or ratios.",
+   "fields": [
+    "tuning||context|||",
+    "name|Name|text?|||",
+    "firstNote|First note (0 is C-5)|int?|-32768..32767||",
+    "fineSteps|Fine steps|int?|0..1000||",
+    "ratios|Ratios|text?|||"
+   ]
+  },
+  {
+   "op": "tuning-delete",
+   "menu": "Tuning",
+   "title": "Delete the tuning",
+   "help": "Deletes a tuning; instruments with a higher one follow.",
+   "fields": [
+    "tuning||context|||"
+   ]
+  },
+  {
+   "op": "plugin-set",
+   "menu": "Plugins",
+   "title": "Plugin slot...",
+   "help": "Sets what a slot holds and where its sound goes.",
+   "fields": [
+    "slot||context|||",
+    "id|Id (8 and 8 hex digits)|text?|||",
+    "name|Name|text?|||",
+    "library|Library|text?|||",
+    "mix|Mix mode|int?|0..255||",
+    "gain|Gain times ten|int?|0..255||",
+    "dry|Dry part|number?|0..1||",
+    "to|To slot (0: the master)|int?|0..250||",
+    "routing|Switches|text?|||",
+    "program|Preset|int?|0..999999999||"
+   ]
+  },
+  {
+   "op": "plugin-parameter",
+   "menu": "Plugins",
+   "title": "Set a parameter...",
+   "help": "Sets a parameter of the plugin.",
+   "fields": [
+    "slot||context|||",
+    "index|Parameter|int|0..255|0|",
+    "value|Value (0 to 1)|number|0..1|0|"
+   ]
+  },
+  {
+   "op": "plugin-state",
+   "menu": "Plugins",
+   "title": "Set the plugin's data...",
+   "help": "Sets the plugin's own data, as base64.",
+   "fields": [
+    "slot||context|||",
+    "base64|Data|lines|||"
+   ]
+  },
+  {
+   "op": "plugin-delete",
+   "menu": "Plugins",
+   "title": "Empty the slot",
+   "help": "Empties the slot; what names it lets go.",
+   "fields": [
+    "slot||context|||"
+   ]
+  },
+  {
+   "op": "plugin-move",
+   "menu": "Plugins",
+   "title": "Swap with slot...",
+   "help": "Swaps two slots, and what names them.",
+   "fields": [
+    "slot||context|||",
+    "to|Slot|int|1..250|1|"
+   ]
+  },
+  {
+   "op": "song-set",
+   "menu": "Song",
+   "title": "Song settings",
+   "help": "Sets one value of the song; the panel shows them all.",
+   "fields": [
+    "key|Value|text||tempo|",
+    "value|New value|text|||"
+   ]
+  },
+  {
+   "op": "profile-set",
+   "menu": "Song",
+   "title": "Play as another program...",
+   "help": "Gives the module the rules of another program.",
+   "fields": [
+    "profile|Program|text||openmpt|"
+   ]
+  },
+  {
+   "op": "quirk-set",
+   "menu": "Song",
+   "title": "Switch a behaviour...",
+   "help": "Switches one behaviour on or off.",
+   "fields": [
+    "quirk|Behaviour|text|||",
+    "on|On|bool||true|"
+   ]
+  },
+  {
+   "op": "message-set",
+   "menu": "Song",
+   "title": "Edit the message...",
+   "help": "Sets the song message.",
+   "fields": [
+    "text|Message|lines|0..65535||"
+   ]
+  },
+  {
+   "op": "macro-set",
+   "menu": "Song",
+   "title": "Set a MIDI macro...",
+   "help": "Sets a macro of the Z effects; an empty value puts the usual one back.",
+   "fields": [
+    "macro|Macro (sfx 0, zxx 80, start)|text||sfx 0|",
+    "value|Text|text|||"
+   ]
+  },
+  {
+   "op": "convert-format",
+   "menu": "Song",
+   "title": "Change the format...",
+   "help": "Makes the module one of another format, and says first what is lost.",
+   "fields": [
+    "to|Format|choice||it|mod,s3m,xm,it,mptm"
+   ]
+  },
+  {
+   "op": "clean-up",
+   "menu": "Song",
+   "title": "Clean up...",
+   "help": "Takes out what the song does not use, and shows it first.",
+   "fields": [
+    "samples|Samples|bool||true|",
+    "instruments|Instruments|bool||true|",
+    "patterns|Patterns|bool||true|",
+    "orders|Orders behind the end|bool||true|"
+   ]
+  },
+  {
+   "op": "fix",
+   "menu": "Song",
+   "title": "Repair this",
+   "help": "Repairs the problem that a message names.",
+   "fields": [
+    "code|Message|text||AMP7000|",
+    "line|Line (-1: all)|int|-1..2147483647|-1|"
+   ]
+  }
+ ],
+ "panels": [
+  {
+   "place": "song",
+   "op": "song-set",
+   "key": "",
+   "byWord": true,
+   "fields": [
+    "title|Title|text|||",
+    "artist|Artist|text|||",
+    "tempo|Tempo|number|1..1000|125|",
+    "speed|Speed (ticks per row)|int|1..255|6|",
+    "volume|Global volume|int|0..256|256|",
+    "sample-gain|Gain of the samples|int|0..2000|48|",
+    "synth-gain|Gain of the plugins|int|0..2000|48|",
+    "separation|Stereo width|int|0..128|128|",
+    "rows-per-beat|Rows per beat|int|0..1024|4|",
+    "rows-per-measure|Rows per measure|int|0..1024|16|",
+    "tempo-mode|How a tick is made|choice||classic|classic,alternative,modern",
+    "mix-levels|Mix levels|choice||compatible|original,rc1,rc2,rc3,compatible,compatible-ft2",
+    "resampling|How samples are read|choice||default|default,nearest,linear,cubic,sinc8,sinc8-low-pass,amiga",
+    "swing|Swing, a weight per row|text|||",
+    "pitch-wheel|Bend range|int|0..255|0|",
+    "linear-slides|Slides in equal steps|bool||true|",
+    "pitch-law|What a pitch is|choice||it-linear|amiga,ft2-amiga,ft2-linear,st3,it-linear,it-amiga,hertz",
+    "ramp|How volumes glide|choice||standard|standard,ft2,none",
+    "amiga-limits|Pitch as on an Amiga|bool||false|",
+    "fast-volume-slides|Volume slides on the first tick|bool||false|",
+    "old-effects|First effects of Impulse Tracker|bool||false|",
+    "compatible-gxx|G has its own memory|bool||false|",
+    "extended-filter|Filter up to 20 kHz|bool||false|",
+    "vblank|F sets only the speed|bool||false|",
+    "instruments|Cells name instruments|bool||false|",
+    "silent-notes|Silent notes keep playing|bool||false|",
+    "stereo|Stereo|bool||true|"
+   ]
+  },
+  {
+   "place": "channel",
+   "op": "channel-set",
+   "key": "channel",
+   "byWord": false,
+   "fields": [
+    "name|Name|text|||",
+    "volume|Volume|int|0..64|64|",
+    "pan|Pan|int|0..256|128|",
+    "surround|Surround|bool||false|",
+    "muted|Muted|bool||false|",
+    "plugin|Plugin slot|int|0..250|0|",
+    "color|Colour|color|||"
+   ]
+  },
+  {
+   "place": "pattern",
+   "op": "pattern-set",
+   "key": "pattern",
+   "byWord": false,
+   "fields": [
+    "name|Name|text|||",
+    "color|Colour|color|||",
+    "rowsPerBeat|Rows per beat (0: the song's)|int|0..1024|0|",
+    "rowsPerMeasure|Rows per measure (0: the song's)|int|0..1024|0|",
+    "swing|Swing, a weight per row|numbers|1..100000000||"
+   ]
+  },
+  {
+   "place": "sequence",
+   "op": "sequence-set",
+   "key": "sequence",
+   "byWord": false,
+   "fields": [
+    "name|Name|text|||",
+    "tempo|First tempo|number|1..1000|125|",
+    "speed|First speed|int|1..255|6|",
+    "restart|Restart order (-1: none)|int|-1..3999|-1|"
+   ]
+  },
+  {
+   "place": "instrument",
+   "op": "instrument-set",
+   "key": "instrument",
+   "byWord": true,
+   "fields": [
+    "name|Name|text|||",
+    "nna|The next note|choice||cut|cut,continue,off,fade",
+    "dct|The same note is|choice||none|none,note,sample,instrument,plugin",
+    "dca|Then the older one|choice||cut|cut,off,fade",
+    "fadeout|Fade-out|int|0..65535|0|",
+    "volume|Volume|int|0..128|128|",
+    "pan|Pan (empty: the sample's)|int?|0..256||",
+    "cutoff|Filter cutoff (empty: none)|int?|0..127||",
+    "resonance|Filter resonance (empty: none)|int?|0..127||",
+    "filter|Filter|choice||unchanged|unchanged,low-pass,high-pass",
+    "random-volume|Random volume|int|0..100|0|",
+    "random-pan|Random pan|int|0..64|0|",
+    "random-cutoff|Random cutoff|int|0..64|0|",
+    "random-resonance|Random resonance|int|0..64|0|",
+    "pitch-pan|Pan follows the key|int|-32..32|0|",
+    "center|From key|note||C-5|",
+    "ramp|Attack in 1/100000 s|int|0..65535|0|",
+    "resampling|How samples are read|choice||default|default,nearest,linear,cubic,sinc8,sinc8-low-pass,amiga",
+    "tuning|Tuning (empty: none)|int?|1..255||",
+    "lock-tempo|Pitch right at tempo (0: off)|number|0..1000|0|",
+    "plugin|Plugin slot (0: none)|int|0..250|0|",
+    "velocity|Plugin velocity from|choice||channel-volume|channel-volume,note-volume",
+    "plugin-volume|Volume of the plugin|choice||midi|midi,dry-wet,ignore,custom",
+    "midi-channel|MIDI channel (0: none, 17: the pattern's)|int|0..17|0|",
+    "midi-program|MIDI program (0: none)|int|0..128|0|",
+    "midi-bank|MIDI bank (0: none)|int|0..16384|0|",
+    "midi-bend|Bend range|int|-128..127|2|"
+   ]
+  },
+  {
+   "place": "sample",
+   "op": "sample-set",
+   "key": "sample",
+   "byWord": true,
+   "fields": [
+    "name|Name|text|||",
+    "rate|Rate of C-5 in Hz|int|1..768000|8363|",
+    "transpose|Semitones up|int|-128..127|0|",
+    "finetune|Fine tune|int|-128..127|0|",
+    "volume|Volume|int|0..64|64|",
+    "global|Volume on top|int|0..64|64|",
+    "pan|Pan (empty: the channel's)|int?|0..256||",
+    "vibrato-speed|Vibrato speed|int|0..255|0|",
+    "vibrato-depth|Vibrato depth|int|0..255|0|",
+    "vibrato-sweep|Vibrato sweep|int|0..255|0|",
+    "vibrato-wave|Vibrato wave|choice||sine|sine,ramp-down,square,random,ramp-up",
+    "stored|Packed in a file as|choice||raw|raw,delta,it214,it215,adpcm,vorbis"
+   ]
+  },
+  {
+   "place": "plugin",
+   "op": "plugin-set",
+   "key": "slot",
+   "byWord": false,
+   "fields": [
+    "name|Name|text|||",
+    "library|Library|text|||",
+    "mix|Mix mode|int|0..255|0|",
+    "gain|Gain times ten|int|0..255|10|",
+    "dry|Dry part|number|0..1|0|",
+    "to|To slot (0: the master)|int|0..250|0|",
+    "program|Preset|int|0..999999999|0|"
+   ]
+  },
+  {
+   "place": "tuning",
+   "op": "tuning-set",
+   "key": "tuning",
+   "byWord": false,
+   "fields": [
+    "name|Name|text|||",
+    "firstNote|First note (0 is C-5)|int|-32768..32767|0|",
+    "fineSteps|Fine steps|int|0..1000|0|",
+    "ratios|Ratios|text|||"
+   ]
+  }
+ ]
+}

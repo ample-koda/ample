@@ -1,0 +1,97 @@
+# Signal Lamp, B side: the same module, taken apart in AMPLE.
+# The drums, the bass and the rest have an output of their own (lanes). The bass goes through a compressor that listens to the drums.
+# The lead of the module is silent here ("outside"): its notes go to a synth. The block "answer" plays a clip of AMPLE with the lamp of the module.
+# After the module the song slows down: in the four bars of the last clip the tempo goes from 125 to 60.
+composition "Signal Lamp, B side" { ample 4  tempo 125  tempo 60 at 53 over 4  master-seed 1 }
+
+tracker lamp {
+  file "trackers/signal-lamp.ampletracker"
+  lanes lane1=1+2+3 lane2=4 lane3=5+7 lane4=rest
+  note-lanes notes1=ins:6
+  outside ins:6
+  channel 5 { gain auto(1: -9, 9: 0, 25: 0, 33: -4) }
+}
+
+# --- the bass makes room for the drums
+compressor bass_duck {
+  from lamp.lane2 -> audio
+  from lamp.lane1 -> key
+  threshold -26 dB
+  ratio 5
+  attack 4 ms
+  release 140 ms
+  makeup 2 dB
+}
+
+# --- the lead on a synth of AMPLE
+synth lead {
+  from lamp.notes1 -> notes
+  wave saw
+  attack 12 ms
+  decay 260 ms
+  sustain 60
+  release 220 ms
+  cutoff 2600 Hz
+  gain -13 dB
+}
+
+# --- a clip of AMPLE on an instrument of the module
+midi-clip answer_notes at 17 for 8 {
+  melody "e6:2 a6:2 c7:3 a6:1 g6:4 d7:2 b6:2 a6:2 e6:2 f6:3 a6:1 c7:4 b6:4"
+  bars 8
+}
+
+tracker answer {
+  file "trackers/signal-lamp.ampletracker"
+  play notes
+  instrument 8
+  from answer_notes.notes -> notes
+  gain -8 dB
+}
+
+# --- the end, slower and slower
+midi-clip coda_notes at 53 for 4 {
+  melody "e6:2 c7:2 b6:2 g6:2 a6:2 e6:2 a5:4"
+  bars 4
+}
+
+tracker coda {
+  file "trackers/signal-lamp.ampletracker"
+  play notes
+  instrument 8
+  from coda_notes.notes -> notes
+  gain -8 dB
+}
+
+# --- one room for the soft parts
+reverb room {
+  from lamp.lane3 -> audio
+  size 70%
+  decay 68%
+  mix 34%
+}
+
+reverb hall {
+  from lead.audio -> audio
+  size 80%
+  decay 72%
+  mix 26%
+}
+
+mixer desk {
+  inputs 7
+  from lamp.lane1 -> audio1
+  from bass_duck.audio -> audio2
+  from room.audio -> audio3
+  from lamp.lane4 -> audio4
+  from hall.audio -> audio5
+  from answer.audio -> audio6
+  from coda.audio -> audio7
+  gains 0 0 -1 -2 0 -3 -3
+  pan c c c c c r c
+}
+
+master out {
+  from desk.audio -> audio
+  limiter -1 dB
+}

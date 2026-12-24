@@ -269,6 +269,25 @@ test('hostile input through the page: a path out of the project builds nothing a
   await expect(page.locator('#lite-toasts .error').last()).toBeVisible();
 });
 
+test('the suggestions follow the text: Enter after a finished word is a new line, and a list asked for right after a change stays open', async ({ page }) => {
+  await fresh(page);
+  await useDemo(page, 'hello-melody');
+  await typeAtEnd(page, '\n\ngm');
+  await expect(page.locator('.lite-complete')).toBeVisible();
+  // a word, a brace and Enter at the speed of a fast typist: the list of "gm" is still open and takes no key
+  await page.keyboard.type(' evil {');
+  await page.keyboard.press('Enter');
+  const lines = () => page.locator('#lite-editor .cm-line').allTextContents();
+  await expect.poll(async () => (await lines()).some((line) => line.trim() === 'gm evil {')).toBe(true);
+  await expect(page.locator('.lite-complete')).toBeHidden();
+  // a change and Ctrl+Space in one go: the list is still open after the page has seen the change
+  await page.keyboard.type('g');
+  await page.keyboard.press('Control+Space');
+  await expect(page.locator('.lite-complete')).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(page.locator('.lite-complete')).toBeVisible();
+});
+
 test('a build shows its log step by step with a progress bar, and it can be cancelled', async ({ page }) => {
   await fresh(page);
   await useDemo(page, 'house');
@@ -357,6 +376,7 @@ test('ctrl+click on the type of a component instance opens the file of that comp
   await page.locator('#lite-editor .cm-content').click();
   await page.keyboard.press('Control+End');
   const line = page.locator('#lite-editor .cm-line', { hasText: /^koda[.]house[.]/ }).first();
+  await line.scrollIntoViewIfNeeded();   // the editor also draws lines just outside what is seen
   await expect(line).toBeVisible();
   const box = (await line.boundingBox())!;
   await page.keyboard.down('Control');

@@ -104,7 +104,7 @@ The sequencer sends everything to the output called **audio**, but we want to tr
 
 ![[shot:tut-lanes|Five lanes: the kick alone, the snare and toms, the hats, the bass, the guitar.]]
 
-Press **Apply and back**. Each lane is now a port of the block that you can connect to effects.
+Press **← To the song**. Each lane is now a port of the block that you can connect to effects.
 
 ![[shot:tut-graph-band|The band in the graph: the sequencer on the left with its five lanes, and the first effects of the drums.]]
 

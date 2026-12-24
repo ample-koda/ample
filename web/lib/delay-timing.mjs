@@ -3,7 +3,7 @@
 
 /** The length of a note value in quarter notes: 1/4 is one, 1/8 half of one, 1/1 four; a t is a triplet (two thirds of it). null for off or a text that is no value. */
 export function syncQuarters(sync) {
-  const m = /^\s*"?1\/(\d+)(t?)"?\s*$/i.exec(String(sync ?? ''));
+  const m = /^\s*"?1\/(\d+)(t?)(?: step)?"?\s*$/i.exec(String(sync ?? ''));
   if (!m || Number(m[1]) < 1) return null;
   return (4 / Number(m[1])) * (m[2] ? 2 / 3 : 1);
 }

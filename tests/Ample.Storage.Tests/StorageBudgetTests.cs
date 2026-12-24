@@ -26,6 +26,31 @@ public sealed class StorageBudgetTests
     private static StorageService Service(string root, Takebank bank) =>
         new(bank, root, Path.Combine(root, ".ample", "history.db"), new FakeClock(Start.AddDays(1)));
 
+    [Fact]
+    public async Task The_overview_stops_when_asked_and_counts_the_ai_files_once_for_its_line_and_its_limit()
+    {
+        (string root, Takebank bank, _) = await BankAsync();
+        try
+        {
+            await MakeAsync(bank, "a", "{}", "one");
+            string ai = Path.Combine(root, ".ample", "ai");
+            Directory.CreateDirectory(ai);
+            await File.WriteAllBytesAsync(Path.Combine(ai, "model.bin"), new byte[1234]);
+            await File.WriteAllBytesAsync(Path.Combine(root, ".ample", "tmp", "left.bin"), new byte[5]);
+            using CancellationTokenSource stop = new();
+            int asked = 0;
+            Assert.Equal(1234, Service(root, bank).Overview(null, stop.Token).AiBytes);
+            Assert.Equal(7, Service(root, bank).Overview(() => { asked++; return 7; }, stop.Token).AiBytes);
+            Assert.Equal(1, asked);
+            Assert.ThrowsAny<OperationCanceledException>(() => Service(root, bank).Overview(() => { stop.Cancel(); return 0; }, stop.Token));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(root, true);
+        }
+    }
+
     private static async Task<string> MakeAsync(Takebank bank, string block, string settings, string sound)
     {
         TakeTicket ticket = await bank.BeginAsync(TakeFixtures.Plan(block, settings));

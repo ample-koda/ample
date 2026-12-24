@@ -6,6 +6,7 @@ import { flat } from './store.js';
 import { createRollPreview } from './roll-preview.js';
 import { liveAudioContext, playSketchEvent, audioLatencyInfo } from './live-play.js';
 import { playbackOutput } from './playback-volume.js';
+import { liveDestination } from './keys-chain.js';
 import { eventsInWindow } from '../lib/live-synth.mjs';
 import { PLAYBACK_LEVEL, auditionSeconds, createLatencyProbe, createVoicePool, previewBadge, previewLevel, warmOrder } from '../lib/clientside-note-preview.mjs';
 
@@ -26,13 +27,22 @@ export function createNoteAudition({ clipId, ppq, bpm, onBadge = () => {} }) {
     }
     return master;
   };
+  // a key that is played now is heard through the effects behind its instrument (keys-chain.js); it has a level of its own
+  let wet = null;
+  const liveOut = (ctx) => {
+    if (!wet) { wet = { sum: ctx.createDynamicsCompressor(), level: ctx.createGain(), to: null }; wet.level.gain.value = previewLevel(PLAYBACK_LEVEL); wet.sum.connect(wet.level); }
+    const to = liveDestination(ctx, preview.chosen());
+    if (wet.to !== to) { wet.level.disconnect(); wet.level.connect(to); wet.to = to; }
+    return wet.sum;
+  };
   const refresh = () => {
     const now = performance.now();
     if (preparing || now - readyAt < 400) return;
     preparing = preview.prepare().catch(() => {}).finally(() => { preparing = null; readyAt = performance.now(); });
   };
   const badge = (choice, real) => { const b = previewBadge(choice, real); if (b.label !== lastBadge) { lastBadge = b.label; onBadge(b); } };
-  function trigger(note, { mono = false, startedAt = performance.now(), heldMs = 0 } = {}) {
+  // live: a key that is played now, so the note follows the wheel and the vibrato (live-expression.js)
+  function trigger(note, { mono = false, startedAt = performance.now(), heldMs = 0, live = false } = {}) {
     if (disposed || !note) return 0;
     const ctx = liveAudioContext();
     refresh();
@@ -41,10 +51,11 @@ export function createNoteAudition({ clipId, ppq, bpm, onBadge = () => {} }) {
     const events = eventsInWindow(preview.transform([row]), { ppq, bpm: bpm(), from: 0, to: 1e9, program: note.program ?? 0, channel: note.channel ?? 0 });
     if (!events.length) return 0;
     const at = ctx.currentTime + 0.005, voiceOut = ctx.createGain();
-    voiceOut.connect(out(ctx));
+    voiceOut.connect(live ? liveOut(ctx) : out(ctx));
     let real = true;
     for (const event of events) {
       event.duration = Math.max(event.duration, auditionSeconds(heldMs));
+      event.live = live;
       if (!preview.schedule(ctx, voiceOut, event, at, bpm())) { real = false; playSketchEvent(ctx, voiceOut, event, at); }
     }
     const duration = events[0].duration;
@@ -94,6 +105,6 @@ export function createNoteAudition({ clipId, ppq, bpm, onBadge = () => {} }) {
     cut: () => pool.cutAll(),
     latency: () => ({ real: probe.summary(true), fallback: probe.summary(false), device: audioLatencyInfo() }),
     get voices() { return pool.size; },
-    dispose() { disposed = true; pool.cutAll(); preview.dispose(); },
+    dispose() { disposed = true; wet?.level.disconnect(); pool.cutAll(); preview.dispose(); },
   };
 }

@@ -157,6 +157,12 @@ public sealed partial class MarkdownRenderer
     private void RewriteLink(LinkInline link, string filePath)
     {
         string? url = link.Url;
+        if (url is { Length: > 1 } && url[0] == '#' && pagesByFile.TryGetValue(Path.GetFullPath(filePath), out string? ownId))
+        {
+            link.Url = $"#{ownId}--{url[1..]}";   // a heading of the same page: the ids of the help begin with the page
+            return;
+        }
+
         if (string.IsNullOrEmpty(url) || url.StartsWith('#') || url.StartsWith("http://", StringComparison.Ordinal) || url.StartsWith("https://", StringComparison.Ordinal) || url.StartsWith("mailto:", StringComparison.Ordinal))
         {
             return;

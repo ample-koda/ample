@@ -57,6 +57,7 @@ public sealed class PlacedEffectInputTests
     [Theory]
     [InlineData("")]
     [InlineData("limiter")]
+    [Trait("Speed", "Slow")]
     public async Task Pulse_plays_a_placed_effect_and_what_follows_it_as_Build_made_them(string other)
     {
         string song = other.Length == 0 ? Late

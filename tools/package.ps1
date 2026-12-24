@@ -111,6 +111,9 @@ foreach ($rid in $Runtimes) {
   # the licence of the program and the notices of what it contains (the CMU Pronouncing Dictionary and the Humanico voice are inside the program: their licence texts travel with it)
   foreach ($notice in 'LICENSE', 'THIRD-PARTY-NOTICES.md') { Copy-Item -LiteralPath (Join-Path $ample $notice) -Destination $root }
   Copy-Item -LiteralPath (Join-Path $ample 'LICENSES') -Destination $root -Recurse
+  # the list of the parts of others (CycloneDX), with the packages behind the packages as this publish restored them
+  $assets = Join-Path $ample 'src/Ample.Cli/obj/project.assets.json'
+  Step "sbom $rid" { node (Join-Path $ample 'tools/gen-sbom.mjs') --out (Join-Path $root 'sbom.cdx.json') --assets $assets }
   Step "zip $rid" { New-ZipTree $root (Join-Path $dist "ample-$version-$rid.zip") ($rid -like 'linux-*') }
   Remove-Item -LiteralPath $stage -Recurse -Force
 }

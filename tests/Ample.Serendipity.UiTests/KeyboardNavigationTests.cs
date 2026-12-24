@@ -87,7 +87,7 @@ public sealed class KeyboardNavigationTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        studio.WaitFor("Arrangement").AsTabItem().Select();
+        studio.ViewTab("Arrangement").Select();
         AutomationElement timeline = studio.Main.FindFirstDescendant(studio.By.ByClassName("TimelineView"))
             ?? throw new InvalidOperationException("no arrangement view");
         studio.FocusForKeys(timeline);

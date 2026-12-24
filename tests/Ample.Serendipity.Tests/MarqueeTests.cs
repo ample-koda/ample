@@ -78,16 +78,17 @@ public sealed class MarqueeTests
     }
 
     [Fact]
-    public void The_display_shows_the_tempo_of_the_song_it_is_given_and_a_repeat_changes_nothing()
+    public void The_display_shows_the_meter_of_the_song_it_is_given_and_leaves_the_tempo_to_its_own_box()
     {
         WpfThread.Run(() =>
         {
-            TransportLcd lcd = new();
-            Assert.Contains("120 BPM", lcd.SubText, StringComparison.Ordinal);
+            TransportLcd lcd = new() { TempoBeside = true };   // the bar of the main window has a box for the tempo
+            Assert.DoesNotContain("BPM", lcd.SubText, StringComparison.Ordinal);
             lcd.SetSong(104, 4, 4);
-            Assert.Contains("104 BPM", lcd.SubText, StringComparison.Ordinal);
-            lcd.SetSong(104, 4, 4);
-            Assert.Contains("104 BPM · 4/4", lcd.SubText, StringComparison.Ordinal);
+            Assert.EndsWith(" · 4/4", lcd.SubText, StringComparison.Ordinal);
+            lcd.SetSong(104, 3, 4);
+            Assert.EndsWith(" · 3/4", lcd.SubText, StringComparison.Ordinal);
+            Assert.DoesNotContain("BPM", lcd.SubText, StringComparison.Ordinal);
         });
     }
 }

@@ -1,4 +1,5 @@
 using Ample.Serendipity.Playback;
+using Ample.Testing;
 
 namespace Ample.Serendipity.Tests;
 
@@ -189,17 +190,14 @@ public sealed class CueBusTests
             bus.Read(phones, 441, 2, 44100);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int k = 0; k < 500; k++)
+        Assert.Null(AudioThreadBytes.Steady(500, k =>
         {
             a.Fader = (k % 10) / 10f;
             a.Cue = k % 3 != 0;
             mix.Render(master, 480);
             bus.Commit(master, 480, 2);
             bus.Read(phones, 441, 2, 44100);
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }));
     }
 
     [Fact]

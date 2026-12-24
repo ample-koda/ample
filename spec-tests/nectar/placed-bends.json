@@ -1,0 +1,47 @@
+{
+  "about": "Where two rules meet: placements restart (a clip begins again at every placement) and the one glide of a bent note over a bar line (bends joined). parts: the placements of the clip as [at, bars]; placements: the word of the clip, or null for a clip that goes on; notes: the notes of the clip in its own time; bend: the bend curve of the clip, or not there. joined and legacy: the bend in cents at places in beats from bar 1 of the song, in 4/4, for the reading of ample 4 and for bends ample-legacy-v0.3.1. Worked out by hand. A piece keeps the part of the glide that it has in the pattern, so a glide that is still on its way where a placement ends stops there, and the next placement begins it again at 0. Read by web/lib/test/placed-bends.test.mjs and tests/Ample.Engine.Tests/PlacedBendTests.cs.",
+  "cases": [
+    {
+      "name": "a glide that the end of a placement cuts ends there and begins again in the next",
+      "parts": [[1, 2], [3, 1], [4, 2]],
+      "placements": "restart",
+      "notes": "1:2:2:60:96;bend=200;tie=0 2:0:2:60:96;bend=200;tie=0",
+      "joined": [[2, 0], [3, 50], [4, 100], [5, 150], [6, 0], [10, 0], [11, 50], [12, 0], [13, 0], [14, 0], [15, 50], [16, 100], [17, 150], [18, 0]],
+      "legacy": [[2, 0], [3, 100], [4, 0], [5, 100], [10, 0], [11, 100], [12, 0], [13, 0], [15, 100], [16, 0], [17, 100]]
+    },
+    {
+      "name": "without the word the later placements go on in the clip, where it has no notes",
+      "parts": [[1, 2], [3, 1], [4, 2]],
+      "placements": null,
+      "notes": "1:2:2:60:96;bend=200;tie=0 2:0:2:60:96;bend=200;tie=0",
+      "joined": [[3, 50], [4, 100], [5, 150], [10, 0], [11, 0], [15, 0], [16, 0], [17, 0]],
+      "legacy": [[3, 100], [4, 0], [5, 100], [11, 0], [15, 0], [17, 0]]
+    },
+    {
+      "name": "a bent note in a bar that a shorter placement does not reach is not heard there",
+      "parts": [[1, 2], [3, 1]],
+      "placements": "restart",
+      "notes": "2:3:1:60:96;bend=100",
+      "joined": [[7, 0], [7.5, 50], [11, 0], [11.5, 0]],
+      "legacy": [[7, 0], [7.5, 50], [11, 0], [11.5, 0]]
+    },
+    {
+      "name": "a curve of the clip keeps its decimals in every placement",
+      "parts": [[1, 2], [3, 1]],
+      "placements": "restart",
+      "notes": "1:0:4:60:96",
+      "bend": "auto(1:12.5, 3:37.5)",
+      "joined": [[0, 25], [4, 50], [8, 25], [10, 37.5], [13, 50]],
+      "legacy": [[0, 25], [4, 50], [8, 25], [10, 37.5], [13, 50]]
+    },
+    {
+      "name": "a curve that is written with decimals and has whole values is read in hundredths of a cent",
+      "parts": [[1, 1], [2, 1]],
+      "placements": "restart",
+      "notes": "1:0:4:60:96",
+      "bend": "auto(1:10.0, 2:13.0)",
+      "joined": [[0, 20], [1, 21.5], [3, 24.5], [4, 20], [5, 21.5], [7, 24.5]],
+      "legacy": [[0, 20], [1, 21.5], [3, 24.5], [4, 20], [5, 21.5], [7, 24.5]]
+    }
+  ]
+}

@@ -126,6 +126,7 @@ public sealed class RangeArrangedStateTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_volume_after_the_mixer_is_already_the_same_bars()
     {
         (int worst, int at, int length) = await RangeAgainstFullAsync("volume fx {\n  gain -6 dB\n  from mix.audio -> audio\n}\n", 3, 2);

@@ -1,4 +1,3 @@
-using Ample.Audio.Engine;
 using Ample.Language;
 
 namespace Ample.Serendipity;
@@ -14,6 +13,12 @@ public enum PlaylistDetailKind
 
     /// <summary>One channel of a sequencer's file.</summary>
     Channel,
+
+    /// <summary>The patterns of a tracker, where they play.</summary>
+    Patterns,
+
+    /// <summary>The notes of one channel of a tracker.</summary>
+    Notes,
 }
 
 /// <summary>A stretch of a detail row: a drum section or a sequencer clip, in song bars.</summary>
@@ -44,8 +49,20 @@ public sealed record PlaylistDetail(PlaylistDetailKind Kind, string Block, strin
     /// <summary>Gets the patterns a section can play.</summary>
     public IReadOnlyList<string> Patterns { get; init; } = [];
 
+    /// <summary>Gets the patterns of a tracker on the bars of the song. They are looked at here and changed in the tracker.</summary>
+    public IReadOnlyList<Ample.Engine.Tracker.TrackerSpan> Spans { get; init; } = [];
+
+    /// <summary>Gets the notes of a channel of a tracker.</summary>
+    public IReadOnlyList<Ample.Engine.Tracker.TrackerSpanNote> Notes { get; init; } = [];
+
     /// <summary>Gets the bar of the song the block starts at.</summary>
     public int Start { get; init; } = 1;
+
+    /// <summary>Gets how much later than the bars of <see cref="Start"/> a curve is heard, in bars: the block is a clip that lies inside its bar (<see cref="CurveBars.Late"/>).</summary>
+    public double Late { get; init; }
+
+    /// <summary>Gets the bars of every clip of a drum song that begins again in each (<see cref="ClipPlaces"/>): its first bar and its bars; null when the song goes on.</summary>
+    public IReadOnlyList<ClipPlace>? Again { get; init; }
 
     /// <summary>Gets the clips of a channel (each piece's index is its place among the clips of the sequence).</summary>
     public IReadOnlyList<PlaylistPiece> Clips { get; init; } = [];
@@ -70,13 +87,19 @@ public static class PlaylistDetailRows
     /// <param name="doc">The song.</param>
     /// <param name="block">The block.</param>
     /// <param name="sequenceText">Reads the file a sequencer names (resolved inside the project by the caller), or null.</param>
+    /// <param name="tracker">Gives what a tracker block plays, or null while that is worked out.</param>
+    /// <param name="spec">The language data when the song carries none: it says which parameters follow a curve. Without it only the first ones get a row.</param>
     /// <returns>The rows.</returns>
-    public static IReadOnlyList<PlaylistDetail> For(AmpleDocument doc, string block, Func<string, string?>? sequenceText)
+    public static IReadOnlyList<PlaylistDetail> For(
+        AmpleDocument doc, string block, Func<string, string?>? sequenceText, Func<string, Ample.Engine.Tracker.TrackerArrangement?>? tracker = null, SpecData? spec = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return [];
+        if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } written) return [];
+        BlockNode node = CurveCalls.Seen(written, doc);   // from ample 4 a spaced curve is a curve
         Dictionary<string, string> values = node.Parameters.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal);
         int start = node.Parts.Count > 0 ? Math.Max(1, node.Parts.Min(p => p.At)) : 1;
+        // the bars of a curve count from the start of the block, or of what feeds it; behind a mixer they are those of the song
+        int curves = Ample.Engine.Engine.BuildEngine.TakeStartBar(doc, node);
         List<PlaylistDetail> rows = [];
         if (node.Type == "drums" && values.TryGetValue("song", out string? song))
         {
@@ -91,15 +114,19 @@ public static class PlaylistDetailRows
                     Sections = sections,
                     Patterns = DrumPatternSet.SectionNames(patterns),
                     Start = start,
+                    Again = ClipPlaces.Of(node),
                 });
             }
         }
 
-        foreach ((string name, string value) in values)
+        // the options inside the sections stand under their path (filter1.cutoff)
+        IEnumerable<(string Name, string Value)> inSections = node.Sections.SelectMany(s => s.Parameters.GroupBy(p => p.Name).Select(g => (s.Path + "." + g.Key, g.Last().Value)));
+        foreach ((string name, string value) in values.Select(v => (v.Key, v.Value)).Concat(inSections))
         {
-            if (!AutomationModel.IsAutomation(value) || AutomationModel.Parse(value) is not { } points) continue;
-            if (AutomationModel.RangeOf(node.Type, name, values) is not { } range) continue;
-            rows.Add(new(PlaylistDetailKind.Curve, block, block + " " + name) { Parameter = name, Points = points, Range = range });
+            if (!AutomationModel.IsAutomation(value) || AutomationModel.RangeOf(node.Type, name, values, (doc.Spec ?? spec) is { } shapes
+                ? BlockTemplates.Of(doc, node, shapes) : null) is not { } range) continue;
+            if (AutomationModel.Parse(value, range.Decimals) is not { } points) continue;
+            rows.Add(new(PlaylistDetailKind.Curve, block, block + " " + name) { Parameter = name, Points = points, Range = range, Start = curves, Late = CurveBars.Late(doc, node) });
         }
 
         if (node.Type == "sequencer")
@@ -109,6 +136,12 @@ public static class PlaylistDetailRows
                 : PlaylistEditors.FileOf(node) is { Length: > 0 } file ? sequenceText?.Invoke(file) : null;
             bool embedded = values.GetValueOrDefault("sequence") is { } inSong && !string.IsNullOrWhiteSpace(inSong);
             if (text is not null) rows.AddRange(Channels(block, text, start, embedded));
+        }
+
+        if (node.Type == "tracker" && tracker?.Invoke(block) is { } played)
+        {
+            rows.Add(new(PlaylistDetailKind.Patterns, block, block + " patterns") { Start = start, Spans = played.Spans });
+            rows.AddRange(played.Channels.Take(MostChannels).Select(c => new PlaylistDetail(PlaylistDetailKind.Notes, block, block + " · " + c.Name) { Start = start, Notes = c.Notes }));
         }
 
         return rows;

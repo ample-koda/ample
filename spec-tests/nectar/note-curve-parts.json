@@ -1,0 +1,11 @@
+{
+  "about": "A stretch of a curve inside a note, worked out by hand: a straight line between two points, held before the first and after the last. Positions in beats. Read by web/lib/test/note-curve-parts.test.mjs and tests/Ample.Language.Tests/NoteCurvePartsTests.cs.",
+  "cases": [
+    { "name": "the first beat of a line of four", "curve": "auto(0:0,4:100)", "from": 0, "length": 1, "out": "auto(0:0,1:25)" },
+    { "name": "the other three beats", "curve": "auto(0:0,4:100)", "from": 1, "length": 3, "out": "auto(0:25,3:100)" },
+    { "name": "a point inside stays", "curve": "auto(0:0,1:80,3:20)", "from": 0.5, "length": 1.5, "out": "auto(0:40,0.5:80,1.5:50)" },
+    { "name": "after the last point it is held", "curve": "auto(0:0,1:80)", "from": 2, "length": 1, "out": "auto(0:80)" },
+    { "name": "before the first point it is held", "curve": "auto(2:30,3:60)", "from": 0, "length": 1, "out": "auto(1:30)" },
+    { "name": "below zero", "curve": "auto(0:0,2:-101)", "from": 1, "length": 1, "out": "auto(0:-50,1:-101)" }
+  ]
+}

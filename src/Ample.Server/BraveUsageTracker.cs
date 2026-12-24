@@ -49,7 +49,7 @@ internal static class BraveUsageTracker
             used++;
             string temporaryPath = Path.Combine(directory, fingerprint + "." + Guid.NewGuid().ToString("N") + ".tmp");
             await File.WriteAllTextAsync(temporaryPath, JsonSerializer.Serialize(new UsageState(month, used)), ct).ConfigureAwait(false);
-            File.Move(temporaryPath, statePath, true);
+            Ample.Audio.IO.AtomicFile.MoveOver(temporaryPath, statePath);
             return new BraveUsageEstimate(limit, used, Math.Max(0, limit - used), month);
         }
         finally { ProcessGate.Release(); }

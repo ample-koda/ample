@@ -16,7 +16,7 @@ public static class BlockFiles
 
     /// <summary>Gets the existing files a block reads, as full paths in a stable order.</summary>
     public static IReadOnlyList<string> Of(string projectRoot, string? ampleRoot, AmpleDocument doc, BlockNode block,
-        ISet<string>? setFiles = null, SpecData? spec = null)
+        ISet<string>? setFiles = null, SpecData? spec = null, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(projectRoot);
         ArgumentNullException.ThrowIfNull(doc);
@@ -39,6 +39,7 @@ public static class BlockFiles
         }
 
         if (block.Type == "sequencer") foreach (string sequenceFile in SequencerFiles.Of(projectRoot, ampleRoot, block, setFiles)) files.Add(sequenceFile);
+        if (block.Type == "tracker") foreach (string trackerFile in Ample.Audio.Tracker.TrackerFiles.Of(projectRoot, ampleRoot, block, token)) files.Add(trackerFile);
 
         if (SampleSet.FolderOf(projectRoot, ampleRoot, block) is { } sampleFolder && !sampleFolder.EndsWith(".ampledrum", StringComparison.OrdinalIgnoreCase))
         {
@@ -86,7 +87,8 @@ public static class BlockFiles
         // a module's MIDI performance: the blocks it makes are named after its instance
         if (block.Type == "gm")
         {
-            foreach (UseNode use in doc.Uses.Where(u => block.Name.StartsWith(u.Instance + "/", StringComparison.Ordinal))) Add(Path.Combine(projectRoot, "modules", use.Module + ".module"));
+            string modules = Path.Combine(EngineFiles.ReadRootOf(projectRoot), "modules");   // a build that reads in place (the VLC player) reads them there
+            foreach (UseNode use in doc.Uses.Where(u => block.Name.StartsWith(u.Instance + "/", StringComparison.Ordinal))) Add(Path.Combine(modules, use.Module + ".module"));
         }
 
         return [.. files];

@@ -4,17 +4,17 @@ using FlaUI.Core.Tools;
 
 namespace Ample.Serendipity.UiTests;
 
-/// <summary>The Fuse controls of the transport (W38, W63, W65), through UI Automation only: Rec is greyed until Fuse plays, Loop and Live are kept, Fuse play logs its run.</summary>
+/// <summary>The Fuse controls of the transport (W38, W63, W65), through UI Automation only: Rec needs no Fuse playback, Loop and Live are kept, Fuse play logs its run.</summary>
 public sealed class FuseTransportUiTests
 {
     [UiFact]
-    public void Rec_is_greyed_with_its_reason_while_fuse_does_not_play()
+    public void Rec_is_ready_also_while_fuse_does_not_play()
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
         AutomationElement rec = Retry.WhileNull(() => studio.Main.FindFirstDescendant(c => c.ByAutomationId("RecordButton")), TimeSpan.FromSeconds(10)).Result!;
-        Assert.False(rec.IsEnabled);
-        Assert.Contains("Fuse", rec.HelpText, StringComparison.Ordinal);   // the tooltip, which UI Automation gives as the help text
+        Assert.True(rec.IsEnabled);
+        Assert.Contains("take", rec.HelpText, StringComparison.Ordinal);   // the tooltip, which UI Automation gives as the help text
         Assert.Equal(ToggleState.Off, rec.Patterns.Toggle.Pattern.ToggleState.Value);
     }
 

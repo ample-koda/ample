@@ -2,7 +2,7 @@
 // a .zip to keep a copy, and the little (i) buttons with their short texts. The page (lite.js) gives this module what it needs; nothing here touches the stores of the page.
 
 import { buildForm, checkBuild, neededFiles, pickEntry, sendSummary, sizeText, withHashes } from './lite-build.mjs';
-import { zipOfSnapshot } from './lite-zip.mjs';
+import { zipOfSnapshot } from '../lib/zip.mjs';
 import { postWithProgress } from './lite-upload.mjs';
 import { storeName } from './lite-kv.mjs';
 

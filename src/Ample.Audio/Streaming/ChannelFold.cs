@@ -49,15 +49,34 @@ public static class ChannelFold
         return instrument is ISeekableInstrument seekable ? new MonoSeekableInstrument(seekable) : new MonoInstrument(instrument);
     }
 
+    /// <summary>The twin of the block itself: inside a fold, the bend of its notes and the levels of its clip.</summary>
+    /// <param name="instrument">What <see cref="Wrap(IStreamingInstrument, string)"/> or the factory of the twins gave.</param>
+    /// <returns>The twin.</returns>
+    internal static IStreamingInstrument Inside(IStreamingInstrument instrument) => instrument switch
+    {
+        MonoSeekableInstrument fold => Inside(fold.Inner),
+        BentInstrument bent => Inside(bent.Inner),
+        _ => ClipLevelStream.Inside(instrument),
+    };
+
     private sealed class MonoSeekableInstrument(ISeekableInstrument inner) : MonoInstrument(inner), IRetunableInstrument
     {
-        private ISeekableInstrument Inner => inner;
+        internal ISeekableInstrument Inner => inner;
 
         // plan/pulse-live P2: the fold has no state, so the twin inside takes over from the twin inside the other fold
         public bool TakeOver(IStreamingInstrument playing) =>
             inner is IRetunableInstrument twin && playing is MonoSeekableInstrument other && twin.TakeOver(other.Inner);
 
+        public bool CanTakeOver(IStreamingInstrument playing) =>
+            inner is not IRetunableInstrument twin || (playing is MonoSeekableInstrument other && twin.CanTakeOver(other.Inner));
+
         public bool SkipTo(long frame) => inner.SkipTo(frame);
+
+        public bool StartNear(long frame) => inner.StartNear(frame);
+
+        public bool WalkTo(long frame) => inner.WalkTo(frame);
+
+        public void LetGo() => inner.LetGo();
 
         public bool HasNoState => inner.HasNoState;
 

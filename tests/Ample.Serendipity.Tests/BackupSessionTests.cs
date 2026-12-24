@@ -54,18 +54,20 @@ public sealed class BackupSessionTests
             Assert.Equal(2, session.ListBackups(target).Count);
 
             string oldest = session.ListBackups(target)[^1].Id;
-            BackupDanger restore = await session.PlanRestoreInPlaceAsync(target, oldest);
-            Assert.Contains(restore.Lines, l => l.Contains("replaced", StringComparison.Ordinal));
+            session.WithSourceControl(Path.Combine(folder, "home"));   // after the oldest backup
+            DangerPlan restore = await session.PlanRestoreInPlaceAsync(target, oldest);
+            Assert.Contains(restore.Impact, l => l.Contains("replaced", StringComparison.Ordinal));
             Assert.Contains("changed after", File.ReadAllText(song));   // a dry run changes nothing
-            await Assert.ThrowsAnyAsync<Exception>(() => session.RestoreInPlaceAsync(target, oldest, "restore something-else"));
-            await session.RestoreInPlaceAsync(target, oldest, restore.Acceptance);
+            await Assert.ThrowsAnyAsync<Exception>(() => session.RestoreInPlaceAsync(target, oldest, restore, "restore something-else", "a test"));
+            await session.RestoreInPlaceAsync(target, oldest, restore, restore.Acceptance, "a test");
             Assert.Equal(original, File.ReadAllText(song));
+            Assert.False(session.SourceControl.IsOn);   // on or off comes back with the project
 
             Ample.Storage.Backup.PruneRules rules = BackupRules.Prune("1", "0").Rules!;
-            BackupDanger prune = await session.PlanPruneAsync(target, rules);
+            DangerPlan prune = await session.PlanPruneAsync(target, rules);
             Assert.Equal("prune 1 backups", prune.Acceptance);
             Assert.Equal(2, session.ListBackups(target).Count);
-            await session.PruneBackupsAsync(target, rules, prune.Acceptance);
+            await session.PruneBackupsAsync(target, rules, prune, prune.Acceptance, "a test");
             Assert.Single(session.ListBackups(target));
         }
         finally
@@ -88,11 +90,11 @@ public sealed class BackupSessionTests
             session.SetAutoBackup(chosen, true);
             await Task.Delay(1100);
             Ample.Storage.Backup.PruneRules rules = new(1, 0);
-            BackupDanger prune = await session.PlanPruneAsync(other, rules);
-            await session.PruneBackupsAsync(other, rules, prune.Acceptance);
+            DangerPlan prune = await session.PlanPruneAsync(other, rules);
+            await session.PruneBackupsAsync(other, rules, prune, prune.Acceptance, "a test");
             Assert.Single(session.ListBackups(chosen));   // the note names chosen, the window used other: no automatic backup
-            BackupDanger again = await session.PlanPruneAsync(chosen, new Ample.Storage.Backup.PruneRules(5, 0));
-            await session.PruneBackupsAsync(chosen, new Ample.Storage.Backup.PruneRules(5, 0), again.Acceptance);
+            DangerPlan again = await session.PlanPruneAsync(chosen, new Ample.Storage.Backup.PruneRules(5, 0));
+            await session.PruneBackupsAsync(chosen, new Ample.Storage.Backup.PruneRules(5, 0), again, again.Acceptance, "a test");
             Assert.Equal(2, session.ListBackups(chosen).Count);   // the same folder: a backup first
         }
         finally

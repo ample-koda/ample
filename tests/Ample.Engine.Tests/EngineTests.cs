@@ -67,7 +67,14 @@ internal sealed class EngineRig : IDisposable
         return ms.ToArray();
     }
 
-    public void Dispose() => Directory.Delete(folder, recursive: true);
+    /// <summary>Gives this project the small General MIDI pack of the tests, whatever pack the machine has.</summary>
+    public void UseMiniGmPack() => MiniGmPack.Install(ProjectRoot);
+
+    public void Dispose()
+    {
+        MiniGmPack.Remove(ProjectRoot);
+        Directory.Delete(folder, recursive: true);
+    }
 }
 
 [Trait("Category", "Engine")]
@@ -177,6 +184,7 @@ public sealed class EngineTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_hello_song_plays_the_old_drums_in_ample_1_and_ample_circuit_in_ample_2()
     {
         // the golden of the ample 1 hello song is the hash before the default kit changed (1ae8ebef4); as ample 2 it was the hash that change recorded
@@ -338,6 +346,7 @@ public sealed class EngineTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_preview_is_cheaper_covers_only_the_range_and_is_a_different_plan_from_the_bake()
     {
         using EngineRig r = await EngineRig.CreateAsync();
@@ -382,6 +391,7 @@ public sealed class EngineTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_hundred_blocks_build_and_a_rebuild_is_fully_cached()
     {
         using EngineRig r = await EngineRig.CreateAsync();

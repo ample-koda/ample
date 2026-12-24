@@ -43,6 +43,7 @@ public sealed class DrumVoiceTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_preset_and_changed_voice_of_the_corpus_gives_the_same_samples()
     {
         using JsonDocument doc = Read();

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Ample.Audio.Engine;
+using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
 
@@ -158,8 +159,8 @@ internal sealed partial class SegmentPlanner
         }
 
         if (block.ControlRefs.Count > 0) throw new NotSupportedException($"{block.Name}: the planner takes no control on a mixer");
-        if (block.Type == "bus" && Automation.Is(block.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value.Trim().Trim('"') ?? string.Empty))
-            throw new NotSupportedException($"{block.Name}: the planner takes no curve on the gain of a bus");
+        if (block.Type == "bus" && Text(block, "gain") is { } gain
+            && ControlBinding.Is(gain.Trim().Trim('"'))) throw new NotSupportedException($"{block.Name}: the planner takes no control on the gain of a bus");
         // a fader curve (auto, lfo, env) is read per song frame as Build reads it (MovingFader); a control on the fader is not
         if (MixFader.Fixed(Text(block, "fader"), Text(block, "fader-curve")) is null && !FaderMoves(block))
             throw new NotSupportedException($"{block.Name}: the planner takes no control on the fader");
@@ -214,7 +215,20 @@ internal sealed partial class SegmentPlanner
     /// Q15 factor; muted, or not soloed while another is), added as <c>sample * gain / 32768</c> in 64 bits, and the sum is limited to 16 bits.
     /// </summary>
     // what a mixer or bus reads its inputs with, one rule for the 16-bit sum and the float one: per input its gain (Q15), its pan scales (Q15), its shift, and the bus values
-    private sealed record MixSetup(bool Mono, bool Scaled, int BusGain, Fader? Moving, FromLine[] Lines, int[] Gains, int[][] Scales, long[] Shifts);
+    private sealed record MixSetup(bool Mono, bool Scaled, int BusGain, Fader? Moving, FromLine[] Lines, int[] Lanes, int[] Gains, int[][] Scales, long[] Shifts,
+        ChannelCurves? Channels, LiveCurve? BusCurve)
+    {
+        /// <summary>The gain of the whole mix at a frame of the song: the gain of the bus (a number or its curve) times the fader, as Build multiplies them.</summary>
+        public int Whole(long frame) => Moving is null && BusCurve is null ? BusGain
+            : (int)((long)(BusCurve is null ? BusGain : (int)((long)BusCurve.At(frame) * BusGain / 32768)) * (Moving?.At(frame) ?? 32768) / 32768);
+
+        /// <summary>The gain and the two scales of an input at a frame of the song: its curves (gain2, pan2) where it has them.</summary>
+        public (int Gain, int Left, int Right) At(int index, long frame) => Channels is not { } moving ? (Gains[index], Scales[index][0], Scales[index][1])
+            : (moving.Gain(Lanes[index], frame, Gains[index]), moving.Left(Lanes[index], frame, Scales[index][0]), moving.Right(Lanes[index], frame, Scales[index][1]));
+
+        /// <summary>Whether an input follows a curve.</summary>
+        public bool Moves(int index) => Channels?.Moves(Lanes[index]) == true;
+    }
 
     private MixSetup MixSetupOf(BlockNode block)
     {
@@ -226,6 +240,12 @@ internal sealed partial class SegmentPlanner
         // a fixed fader (Fader, as Build) times the bus gain; a mixer has no gain, so the fader alone; a moving one is read per frame of the song below
         Fader? moving = MovingFader(block);
         int fader = moving is null ? MixFader.Fixed(Text("fader"), Text("fader-curve")) ?? 32768 : 32768;
+        // a curve on the gain of a bus (a fade too): its number at every frame of the song in the place of the fixed one; the fixed fader is folded in after it, as Build does
+        LiveCurve? busCurve = bus && busGain != 0 && ChannelCurves.IsCurve(Text("gain"))
+            ? LiveCurve.Of(Text("gain")!.Trim().Trim('"'), new StreamTiming(1, Bar, Rate, Rate, 4, 1, false, false), FixedAudio.GainFromCentiDb, fades: true, scale: 100)
+                ?? throw new NotSupportedException($"{block.Name}: the gain cannot be read")
+            : null;
+        if (busCurve is not null) busGain = 32768;
         bool scaled = bus || fader != 32768 || moving is not null;
         if (scaled) busGain = (int)((long)(bus ? busGain : 32768) * fader / 32768);
         string[] gains = (Text("gains") ?? "0 0 0 0").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -234,8 +254,12 @@ internal sealed partial class SegmentPlanner
         string[] solos = (Text("solos") ?? string.Empty).Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
         bool On(string[] list, int k) => k - 1 < list.Length && list[k - 1].Equals("on", StringComparison.OrdinalIgnoreCase);
         bool anySolo = Enumerable.Range(1, 16).Any(k => On(solos, k));
-        int PanOf(int k) => k - 1 < pans.Length
-            ? pans[k - 1].ToLowerInvariant() switch
+        // gain2 and pan2 go before the item of the list, as in Build's mixer
+        string? Level(int k) => MixChannels.Own(Text, "gain", k) is { } own ? ChannelCurves.IsCurve(own) ? "0" : own : k - 1 < gains.Length ? gains[k - 1] : null;
+        string? Place(int k) => MixChannels.Own(Text, "pan", k) is { } own ? ChannelCurves.IsCurve(own) ? "c" : own : k - 1 < pans.Length ? pans[k - 1] : null;
+        ChannelCurves? channels = ChannelCurves.Of(Text, Bar, Rate, k => On(mutes, k) || (anySolo && !On(solos, k)));
+        int PanOf(int k) => Place(k) is { } place
+            ? place.ToLowerInvariant() switch
             {
                 "l" or "left" => -(PanTable.Range * 100),
                 "r" or "right" => PanTable.Range * 100,
@@ -244,6 +268,7 @@ internal sealed partial class SegmentPlanner
             }
             : 0;
         FromLine[] lines = [.. block.Froms.Where(f => !f.Disabled)];
+        int[] laneOf = new int[lines.Length];
         int[] gainOf = new int[lines.Length];
         int[][] scaleOf = new int[lines.Length][];
         long[] shiftOf = new long[lines.Length];
@@ -251,7 +276,8 @@ internal sealed partial class SegmentPlanner
         {
             FromLine f = lines[index];
             int k = MixLane(block, f);
-            int db = k - 1 < gains.Length ? Decibels.Hundredths(gains[k - 1], 0) : 0;
+            laneOf[index] = k;
+            int db = Level(k) is { } level ? Decibels.Hundredths(level, 0) : 0;
             gainOf[index] = On(mutes, k) || (anySolo && !On(solos, k)) ? 0 : FixedAudio.GainFromCentiDb(db);
             int pan = PanOf(k);
             scaleOf[index] =
@@ -262,7 +288,7 @@ internal sealed partial class SegmentPlanner
             shiftOf[index] = ReadShift(block, f);
         }
 
-        return new MixSetup(mono, scaled, busGain, moving, lines, gainOf, scaleOf, shiftOf);
+        return new MixSetup(mono, scaled, busGain, moving, lines, laneOf, gainOf, scaleOf, shiftOf, channels, busCurve);
     }
 
     /// <summary>
@@ -276,14 +302,26 @@ internal sealed partial class SegmentPlanner
         int count = (int)(b - a);
         long[][] sum = [new long[count], new long[count]];
         FromLine[] lines = m.Lines;
-        short[][][]? ahead = ctx.Adaptive is { Parallelism: > 1 } run && lines.Length > 1 ? AdaptiveInputs(ctx, run, block, lines, a, b) : null;   // the inputs are independent chains
+        // the inputs are independent chains: side by side (the sum is in whole numbers, so their order does not change it)
+        short[][][] heard = ctx.Adaptive is { Parallelism: > 1 } run && lines.Length > 1 ? AdaptiveInputs(ctx, run, block, lines, a, b)
+            : EachInput(ctx, lines, (front, sub, i) => front.Range(sub, lines[i].Block, a - m.Shifts[i], b - m.Shifts[i]));
         for (int index = 0; index < lines.Length; index++)
         {
-            FromLine f = lines[index];
             int gain = m.Gains[index];
             int[] scale = m.Scales[index];
-            long shift = m.Shifts[index];
-            short[][] x = ahead is not null ? ahead[index] : Range(ctx, f.Block, a - shift, b - shift);
+            short[][] x = heard[index];
+            if (m.Moves(index))
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    (int level, int left, int right) = m.At(index, a + i);
+                    sum[0][i] += (long)PanTable.Apply(x[0][i], left) * level / 32768;
+                    sum[1][i] += (long)PanTable.Apply(x[1][i], right) * level / 32768;
+                }
+
+                continue;
+            }
+
             for (int c = 0; c < 2; c++)
             {
                 for (int i = 0; i < count; i++) sum[c][i] += (long)PanTable.Apply(x[c][i], scale[c]) * gain / 32768;
@@ -295,7 +333,7 @@ internal sealed partial class SegmentPlanner
             // after the sum, before the mean and the limiter, as Build; a moving fader is a gain per frame: the bus gain times the knob at that frame of the song
             for (int i = 0; i < count; i++)
             {
-                long g = m.Moving is null ? m.BusGain : (int)((long)m.BusGain * m.Moving.At(a + i) / 32768);
+                long g = m.Whole(a + i);
                 sum[0][i] = sum[0][i] * g / 32768;
                 sum[1][i] = sum[1][i] * g / 32768;
             }
@@ -320,7 +358,7 @@ internal sealed partial class SegmentPlanner
     }
 
     // the length Build gives a crossfade (it is no timeline block): BuildEngine.EffectiveBars, the one definition
-    private int CrossfadeBars(BlockNode block) => BuildEngine.EffectiveBars(block, doc, _ => null, spec);
+    private int CrossfadeBars(BlockNode block) => BuiltBars(block);
 
     private long CrossfadeInputLength(BlockNode block, string port) =>
         block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == port) is { } from ? Length(from.Block) : 0;

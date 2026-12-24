@@ -23,6 +23,7 @@ internal sealed partial class SegmentPlanner : IConcurrentPlanner
     {
         ArgumentNullException.ThrowIfNull(pool);
         if (ledger is null) return 0;   // without a ledger the keys are whole-block identities: there is no chain to bring forward
+        if (priority == PlanPriority.Foreground) _ = AheadBesideFollows(block, start, limit);   // the frames that wait for no follow, while the key waits
         int ticket = priority == PlanPriority.Foreground ? shared.Walk.NextTicket() : 0;   // the seek's generation, before the plan is worked out
         List<WarmBranch> plan;
         try
@@ -89,7 +90,8 @@ internal sealed partial class SegmentPlanner : IConcurrentPlanner
     /// <summary>
     /// The branches of a cold key, in the order they should start. Walks the blocks under <paramref name="name"/> with the spans the key reads (the same rules as
     /// <see cref="LocalKey"/>, without the look-ahead, so a bar is never advanced that the key would not need) and keeps, per block, the latest bar any reader needs.
-    /// A mixer or bus has no chain and a reverse is read mirrored (its input is needed up to the end of the span it mirrors); every other block is one branch.
+    /// A mixer or bus has no chain and a reverse is read mirrored (its input is needed up to the end of the span it mirrors); a block that plays its take ends the
+    /// way down; every other block is one branch.
     /// </summary>
     internal List<WarmBranch> WarmPlan(string name, long a, long b)
     {
@@ -105,9 +107,9 @@ internal sealed partial class SegmentPlanner : IConcurrentPlanner
             bars[block] = Math.Max(bars.GetValueOrDefault(block, 0), first);
             BlockNode node = Block(block);
             int level = 0;
-            if (IsInstrument(block))
+            if (IsInstrument(block) || PlaysTake(block))
             {
-                // reads no audio
+                // reads no audio (a block that plays its take reads none of its inputs: with the pool on, an ample 3 song was rendered again under its takes)
             }
             else if (node.Type == "reverse")
             {
@@ -141,7 +143,7 @@ internal sealed partial class SegmentPlanner : IConcurrentPlanner
         foreach ((string block, int bar) in bars)
         {
             BlockNode node = Block(block);
-            if (node.Type == "reverse" || IsSumming(node)) continue;   // a reverse is keyed through its input; a mixer keeps no chain
+            if (node.Type == "reverse" || IsSumming(node) || PlaysTake(block)) continue;   // a reverse is keyed through its input; a mixer and a take keep no chain
             int held = Math.Max(shared.BarStates.TryGetValue(block, out HashChain? states) ? states.Count : 0, shared.ChainKeys.TryGetValue(block, out HashChain? keys) ? keys.Count : 0);
             if (held > bar) continue;   // already worked out
             plan.Add(new WarmBranch(block, bar, levels.GetValueOrDefault(block, 0), bar + 1 - held));

@@ -13,7 +13,7 @@ namespace Ample.Serendipity;
 public sealed record ProjectMove(string Source, string Destination, bool IsFolder, RefactorPlan Plan);
 
 /// <summary>
-/// The file actions of the Solution Explorer (plan/native-studio-gaps.md, "Project tree"): new folder, new file of a kind, duplicate, rename and move (with the
+/// The file actions of the Project panel (plan/native-studio-gaps.md, "Project tree"): new folder, new file of a kind, duplicate, rename and move (with the
 /// references in songs and modules following, as the server's <c>/api/project/rename</c>), delete. Every change goes through the command path of the project
 /// (the black box journal keeps a pre-image, so a delete can be brought back), the same commands the server uses, and every path goes through
 /// <see cref="ProjectPathRules"/>. The person is asked first by the window; this class only checks and does.
@@ -323,28 +323,6 @@ public sealed partial class StudioSession
         }
 
         steps.Add((relative, true));
-    }
-
-    /// <summary>
-    /// Makes a checkpoint of the project's sources in its history (todo N2: Save all), the same <c>history.db</c> and the same <see cref="HistoryService"/> the server
-    /// and the web use; nothing happens when nothing changed since the last checkpoint. A mirror of a server's project makes none (the server keeps its history).
-    /// </summary>
-    /// <param name="message">The name of the checkpoint.</param>
-    /// <param name="cancellationToken">Cancels the work.</param>
-    /// <returns>True when a checkpoint was made.</returns>
-    public async Task<bool> CheckpointAsync(string message, CancellationToken cancellationToken = default)
-    {
-        if (Upstream is not null) return false;
-        bool made = false;
-        await RunCommandsAsync(
-            async bus =>
-            {
-                Ample.Storage.History.HistoryService history = await Ample.Storage.History.HistoryService.OpenAsync(
-                    Fs, Clock, ProjectRoot, Ample.Storage.Takes.Takebank.Open(Fs, Clock, ProjectRoot), bus, cancellationToken).ConfigureAwait(false);
-                made = await history.CheckpointAsync(message, cancellationToken).ConfigureAwait(false) is not null;
-            },
-            cancellationToken).ConfigureAwait(false);
-        return made;
     }
 
     // runs commands through the journal of this project, one after the other, while the project slot is held (a build waits)

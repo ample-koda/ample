@@ -31,9 +31,11 @@ test('the distance measure is zero-ish for the same signal and large for silence
   assert.ok(!(deviationDb(silence, input.channels, input.sampleRate) <= 0));
 });
 
-test('the vectors were made with the current engine sources (else: node tools/vectors-sync.mjs)', async () => {
-  const { engineHash } = await import('../../../tools/vectors-sync.mjs');
-  assert.equal(vectors.engineHash, engineHash());
+test('the vectors were made with the current engine sources (else: node tools/vectors-sync.mjs)', async (t) => {
+  const { engineHash, isPrivateTree, staleness } = await import('../../../tools/vectors-sync.mjs');
+  const stale = staleness(vectors.engineHash, engineHash(), { pendingOk: true, privateTree: isPrivateTree() });
+  if (stale && !stale.fails) { t.skip(stale.text); return; }
+  assert.equal(stale, null, stale?.text);
 });
 
 test('every reference gets the take the build hands over: the signal and silence to the end of the bar, cut back to the vector', async () => {

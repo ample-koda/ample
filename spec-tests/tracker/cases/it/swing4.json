@@ -1,0 +1,24 @@
+{
+ "name": "swing4",
+ "says": "a slide of the volume keeps the random part",
+ "id": [],
+ "text": [
+  "tracker 1", "format it", "flags instruments", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 empty",
+  "sample 4 file \"s/loop.wav\" rate 44100 volume 64 loop 0..64 ping-pong",
+  "sample 5 file \"s/long.wav\" rate 8363 volume 64 sustain 0..64", "sample 6 file \"s/long.wav\" rate 16726 volume 64",
+  "sample 7 file \"s/tiny.wav\" rate 8363 volume 64", "sample 8 file \"s/long.wav\" rate 8363 volume 64 pan 32",
+  "sample 9 file \"s/long.wav\" rate 8363 volume 32 sustain 0..64", "sample 10 file \"s/long.wav\" rate 8363 volume 64 global 32",
+  "sample 11 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 32 depth 32 sweep 16",
+  "sample 12 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 0 depth 32 sweep 16",
+  "sample 13 file \"s/long.wav\" rate 8363 volume 64 loop 0..32 sustain 0..40", "instrument 1 \"\" {", "  map C-0..B-9 = 1",
+  "  random volume 100 pan 0", "}", "pattern 0 rows 1 {", "  0 1 C-5 01 ... D04", "}", "sequence 1 { 0 } speed 4"
+ ],
+ "ticks": 4,
+ "expect": [{"channel": 1, "field": "volume", "from": 0, "values": [64, 60, 56, 52]}],
+ "judge": {
+  "by": "source",
+  "why": "a random number: OpenMPT draws from another stream, so only the shape can be compared",
+  "free": ["volume"]
+ }
+}

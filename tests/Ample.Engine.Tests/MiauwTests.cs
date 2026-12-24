@@ -43,6 +43,7 @@ public sealed class MiauwTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Names_are_the_numbers_of_the_plugin_and_off_is_silence()
     {
         Assert.Equal(await RenderAsync(new() { ["voice"] = "1" }), await RenderAsync(new() { ["voice"] = "Milo" }));

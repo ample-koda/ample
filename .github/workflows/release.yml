@@ -16,6 +16,11 @@ on:
           (for example "Test (server) red on QuantityRequest; re-run locally 5/5 green; ok by the owner"). Recorded in the run summary.
         required: false
         default: ''
+      serendipity_deb:
+        description: 'Also build, test and add the Debian package ample-serendipity (the native Studio on Ubuntu, through Wine; beta).'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -163,12 +168,36 @@ jobs:
           # framework dependent, the LAME dll next to it; the folder does not exist yet (the script refuses a folder with something in it)
           ./install/msi/build-studio.ps1 -Out (Join-Path $env:RUNNER_TEMP 'serendipity')
           if ($LASTEXITCODE -ne 0) { throw 'the Windows studio (Serendipity) did not build' }
+      - name: Fetch VLC 3.0.24 (64 and 32 bit) for the headers and libvlccore of the VLC plugin
+        # the packages of VideoLAN, checked against pinned SHA-256 values; the plugin links libvlccore dynamically and ships no VLC code (VLC 4 is a nightly: left out)
+        shell: pwsh
+        run: |
+          $vlc = Join-Path $env:RUNNER_TEMP 'vlc'
+          New-Item -ItemType Directory -Path $vlc | Out-Null
+          $packages = @(
+            @{ Name = 'vlc-3.0.24-win64.7z'; Arch = 'win64'; Sha = '1ed59c09152e78aff84663fa76efab26057716576db74332858810e5ef54ae1f' },
+            @{ Name = 'vlc-3.0.24-win32.7z'; Arch = 'win32'; Sha = '80b61c03a5c7c4d4b44a79a2db34eda244ad6b09f1e0f44fcf6183f4c10e9966' }
+          )
+          foreach ($p in $packages) {
+            $file = Join-Path $vlc $p.Name
+            Invoke-WebRequest -Uri "https://download.videolan.org/pub/videolan/vlc/3.0.24/$($p.Arch)/$($p.Name)" -OutFile $file
+            $sha = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($sha -ne $p.Sha) { throw "$($p.Name): SHA-256 $sha, expected $($p.Sha)" }
+            & 7z x $file "-o$(Join-Path $vlc $p.Arch)" -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "$($p.Name) did not unpack" }
+          }
+      - name: Build the VLC plugin (alpha) for the MSI
+        shell: pwsh
+        run: |
+          $vlc = Join-Path $env:RUNNER_TEMP 'vlc'
+          ./install/msi/build-vlc.ps1 -Out (Join-Path $env:RUNNER_TEMP 'vlc-plugin') -Vlc3 (Join-Path $vlc 'win64\vlc-3.0.24') -Vlc3x86 (Join-Path $vlc 'win32\vlc-3.0.24')
+          if ($LASTEXITCODE -ne 0) { throw 'the VLC plugin did not build' }
       - name: Build the MSI from the Windows zip
         shell: pwsh
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          ./install/msi/build-msi.ps1 -Zip "dist/ample-$env:VERSION-win-x64.zip" -Out "dist/ample-$env:VERSION-win-x64.msi" -Wix (Join-Path $env:RUNNER_TEMP 'wix\wix.exe') -HubDir (Join-Path $env:RUNNER_TEMP 'hub') -StudioDir (Join-Path $env:RUNNER_TEMP 'serendipity')
+          ./install/msi/build-msi.ps1 -Zip "dist/ample-$env:VERSION-win-x64.zip" -Out "dist/ample-$env:VERSION-win-x64.msi" -Wix (Join-Path $env:RUNNER_TEMP 'wix\wix.exe') -HubDir (Join-Path $env:RUNNER_TEMP 'hub') -StudioDir (Join-Path $env:RUNNER_TEMP 'serendipity') -VlcDir (Join-Path $env:RUNNER_TEMP 'vlc-plugin')
       - name: Test the MSI (silent install without extras, run, uninstall, nothing left)
         shell: pwsh
         env:
@@ -240,6 +269,16 @@ jobs:
           gh release download audio-packs-2 --repo ample-koda/ample --pattern '*.zip' --dir packs
           cp audio-packs/packs-index.json packs/packs-index.json
           sh tools/build-sample-packs-deb.sh --zips packs --out debs --version 2.1
+      # Serendipity for Ubuntu (through Wine) goes into a release only when the owner ticks it; the Studio is cross-compiled here, on Linux
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        if: ${{ inputs.serendipity_deb }}
+        with:
+          global-json-file: global.json
+      - name: Build the Serendipity package (every download in it is checked by SHA-256)
+        if: ${{ inputs.serendipity_deb }}
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: sh tools/build-serendipity-deb.sh --version "$VERSION" --out debs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: debs
@@ -313,6 +352,8 @@ jobs:
       - name: Install the Debian packages and look at the result
         run: |
           set -eu
+          mkdir -p serendipity
+          find extras/debs -name 'ample-serendipity_*.deb' -exec mv {} serendipity/ \;
           sudo apt-get install -y ./extras/debs/*.deb
           ample --version
           ample doctor --env
@@ -320,6 +361,19 @@ jobs:
           test -d /usr/share/ample/packs/free/meatbass
           sudo apt-get remove -y ample-koda ample-soundfont ample-sample-packs
           test ! -e /usr/lib/ample && test ! -e /usr/bin/ample
+      - name: Install Serendipity, build a song with it through Wine and remove it (Ubuntu 24.04; the Wine of 22.04 is too old and apt refuses it)
+        if: ${{ inputs.serendipity_deb && matrix.os == 'ubuntu-24.04' }}
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./serendipity/*.deb
+          dpkg --verify ample-serendipity
+          xvfb-run -a timeout 300 ample-serendipity --selftest "$RUNNER_TEMP/serendipity-song" "$RUNNER_TEMP/song.wav"
+          test "$(stat -c %s "$RUNNER_TEMP/song.wav")" -gt 1000000
+          xvfb-run -a timeout 300 ample-serendipity --shot "$RUNNER_TEMP/window.png"
+          test "$(stat -c %s "$RUNNER_TEMP/window.png")" -gt 50000
+          sudo apt-get purge -y ample-serendipity
+          test ! -e /usr/lib/ample-serendipity && test ! -e /usr/bin/ample-serendipity
 
   draft:
     name: Draft the release

@@ -12,6 +12,9 @@ namespace Ample.Engine.Segments;
 /// </summary>
 internal sealed class FloatSegmentStore
 {
+    // the folder is measured again after this share of its limit was written, so several sessions together go over it by at most that share each
+    private const int MeasureShare = 16;
+
     private readonly ConcurrentDictionary<(string Key, long Start, long End), float[][]> held = new();
     private readonly string? directory;
     private readonly long maxBytes;
@@ -19,6 +22,7 @@ internal sealed class FloatSegmentStore
     private readonly object gate = new();
     private long bytes;
     private long diskBytes = -1;   // -1: the folder is not measured yet
+    private long written;   // since the folder was measured
 
     public FloatSegmentStore(string? directory, long maxBytes = 1L << 30, long maxDiskBytes = 4L << 30)
     {
@@ -34,7 +38,21 @@ internal sealed class FloatSegmentStore
     }
 
     /// <summary>Gets how many segments were read back from the folder.</summary>
-    public long DiskHits { get; private set; }
+    public long DiskHits => Interlocked.Read(ref diskHits);
+
+    private long diskHits, hits, misses, duplicates, clears;
+
+    /// <summary>Gets how many reads found their segment, in memory or in the folder.</summary>
+    public long Hits => Interlocked.Read(ref hits);
+
+    /// <summary>Gets how many reads found nothing: the caller makes the segment.</summary>
+    public long Misses => Interlocked.Read(ref misses);
+
+    /// <summary>Gets how many segments were made while another caller had made the same one (its floats are the same; the first stays).</summary>
+    public long Duplicates => Interlocked.Read(ref duplicates);
+
+    /// <summary>Gets how often the memory went over its budget and was emptied.</summary>
+    public long Clears => Interlocked.Read(ref clears);
 
     /// <summary>Gets how many segments are held in memory.</summary>
     public int Count => held.Count;
@@ -49,19 +67,22 @@ internal sealed class FloatSegmentStore
     {
         if (held.TryGetValue((key, start, end), out float[][]? found))
         {
+            Interlocked.Increment(ref hits);
             samples = found;
             return true;
         }
 
         if (directory is not null && FloatSegmentFile.TryRead(PathOf(key, start, end), start, end, out float[][] loaded))
         {
-            DiskHits++;
+            Interlocked.Increment(ref diskHits);
+            Interlocked.Increment(ref hits);
             Touch(PathOf(key, start, end));
             Hold(key, start, end, loaded);
             samples = loaded;
             return true;
         }
 
+        Interlocked.Increment(ref misses);
         samples = [];
         return false;
     }
@@ -73,7 +94,7 @@ internal sealed class FloatSegmentStore
     /// <param name="samples">The channels (kept as they are: do not write into them afterwards).</param>
     public void Put(string key, long start, long end, float[][] samples)
     {
-        Hold(key, start, end, samples);
+        if (!Hold(key, start, end, samples)) Interlocked.Increment(ref duplicates);
         if (directory is null) return;
         try
         {
@@ -87,6 +108,13 @@ internal sealed class FloatSegmentStore
                 long old = File.Exists(path) ? new FileInfo(path).Length : 0;
                 FloatSegmentFile.Write(path, start, end, samples);
                 diskBytes += size - old;
+                written += size;
+                if (written > maxDiskBytes / MeasureShare)
+                {
+                    diskBytes = Measure();   // another session of the project may write into the same folder: count its files too
+                    written = 0;
+                }
+
                 if (diskBytes > maxDiskBytes) Trim(path);
             }
         }
@@ -105,10 +133,11 @@ internal sealed class FloatSegmentStore
         {
             if (total <= maxDiskBytes) break;
             if (f.FullName == keep) continue;
+            long length = f.Length;   // read before the delete: a deleted file has no length, and the loop would then empty the whole folder
             try
             {
                 f.Delete();
-                total -= f.Length;
+                total -= length;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -133,15 +162,18 @@ internal sealed class FloatSegmentStore
         }
     }
 
-    private void Hold(string key, long start, long end, float[][] samples)
+    // false: it was held already
+    private bool Hold(string key, long start, long end, float[][] samples)
     {
         lock (gate)
         {
-            if (!held.TryAdd((key, start, end), samples)) return;
+            if (!held.TryAdd((key, start, end), samples)) return false;
             bytes += 4L * (end - start) * samples.Length;
-            if (bytes <= maxBytes) return;
+            if (bytes <= maxBytes) return true;
             held.Clear();   // over the budget: start again (the folder still has them); under the lock, so no segment is added between the clear and the reset
             bytes = 0;
+            Interlocked.Increment(ref clears);
+            return true;
         }
     }
 
@@ -201,9 +233,9 @@ internal static class FloatSegmentFile
             if (!File.Exists(path)) return false;
             data = File.ReadAllBytes(path);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return false;   // Windows refuses a file that another session is just deleting with UnauthorizedAccessException
         }
 
         if (data.Length < 28 + 32 || !data.AsSpan(0, 4).SequenceEqual("AMFS"u8)) return false;

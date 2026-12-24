@@ -1,0 +1,19 @@
+{
+ "name": "SusAfterLoop",
+ "says": "a voice that leaves its held loop behind the end of its loop comes back into it",
+ "id": [],
+ "text": [
+  "tracker 1", "format it", "channel 1 pan 128", "channel 2 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 empty",
+  "sample 4 file \"s/loop.wav\" rate 44100 volume 64 loop 0..64 ping-pong",
+  "sample 5 file \"s/long.wav\" rate 8363 volume 64 sustain 0..64", "sample 6 file \"s/long.wav\" rate 16726 volume 64",
+  "sample 7 file \"s/tiny.wav\" rate 8363 volume 64", "sample 8 file \"s/long.wav\" rate 8363 volume 64 pan 32",
+  "sample 9 file \"s/long.wav\" rate 8363 volume 32 sustain 0..64", "sample 10 file \"s/long.wav\" rate 8363 volume 64 global 32",
+  "sample 11 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 32 depth 32 sweep 16",
+  "sample 12 file \"s/long.wav\" rate 8363 volume 64 vibrato speed 0 depth 32 sweep 16",
+  "sample 13 file \"s/long.wav\" rate 8363 volume 64 loop 0..32 sustain 0..40", "pattern 0 rows 2 {", "  0 1 C-5 13 | 2 C-5 13",
+  "  1 1 === | 2 ... ..", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 6,
+ "differs": [{"channels": [1, 2], "fields": ["position"], "from": 4, "to": 1000000}]
+}

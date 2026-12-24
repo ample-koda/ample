@@ -65,10 +65,19 @@ chmod -R go-w,a+rX "$ROOT/usr"
 chmod 755 "$ROOT/usr/lib/ample/ample"
 printf '{ "how": "apt", "scope": "system", "channel": "%s", "version": "%s" }\n' "$(case "$VERSION" in *-*) echo unstable ;; *) echo stable ;; esac)" "$VERSION" > "$ROOT/usr/lib/ample/install.json"
 ln -s /usr/lib/ample/ample "$ROOT/usr/bin/ample"
+# the type of a .ampletracker file, so a file manager shows it as text of a music program; the modules (MOD, S3M, XM, IT) are known to Linux already.
+# The studio runs in a browser here, so no program is named to open them. shared-mime-info reads the folder by itself (a trigger of its own package).
+mkdir -p "$ROOT/usr/share/mime/packages"
+cp "$(dirname "$0")/ample-koda-mime.xml" "$ROOT/usr/share/mime/packages/ample-koda.xml"
+chmod 644 "$ROOT/usr/share/mime/packages/ample-koda.xml"
 if [ -n "$LICENCE" ]; then
   cp "$LICENCE" "$ROOT/usr/share/doc/ample-koda/copyright"
 else
   printf 'AMPLE is released under the MIT licence. See https://github.com/ample-koda/ample\n' > "$ROOT/usr/share/doc/ample-koda/copyright"
+fi
+# the list of the parts of others (tools/gen-sbom.mjs makes it for the zip) stands with the licence, where Debian looks for it
+if [ -f "$PROGRAM/sbom.cdx.json" ]; then
+  cp "$PROGRAM/sbom.cdx.json" "$ROOT/usr/share/doc/ample-koda/sbom.cdx.json"; chmod 644 "$ROOT/usr/share/doc/ample-koda/sbom.cdx.json"
 fi
 SIZE="$(deb_installed_size "$ROOT/usr")"
 cat > "$ROOT/DEBIAN/control" <<EOF

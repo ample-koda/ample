@@ -28,6 +28,59 @@ internal static class McpCommands
         ["additionalProperties"] = false,
     };
 
+    // tools that change something or ask the person; the others only read
+    private static readonly HashSet<string> Acting =
+    [
+        "ample_request_asset", "ample_fetch_url", "ample_fetch_sample", "ample_install_pack", "ample_browser_open", "ample_browser_show",
+        "ample_browser_read", "ample_browser_click", "ample_web_search", "ample_browser_type", "ample_browser_mouse_move",
+        "ample_browser_media_mute", "ample_browser_screenshot", "ample_browser_network_stats", "ample_browser_js", "ample_edit", "ample_move_file",
+        "ample_copy_file", "ample_sample_set_add", "ample_move", "ample_skip_build", "ample_memory_write", "ample_import_tracker",
+    ];
+
+    private static readonly HashSet<string> OpenWorld =
+    [
+        "ample_fetch_url", "ample_web_search", "ample_web_read", "ample_browser_open", "ample_browser_show", "ample_browser_read",
+        "ample_browser_click", "ample_browser_type", "ample_browser_mouse_move", "ample_browser_media_mute", "ample_browser_screenshot",
+        "ample_browser_network_stats", "ample_browser_js",
+    ];
+
+    private static readonly HashSet<string> NotInABatch =
+    [
+        "ample_batch", "ample_request_asset", "ample_fetch_url", "ample_install_pack", "ample_browser_open", "ample_browser_show",
+        "ample_browser_read", "ample_browser_click", "ample_web_search", "ample_web_read", "ample_browser_type", "ample_browser_mouse_move",
+        "ample_browser_media_mute", "ample_browser_screenshot", "ample_browser_network_stats", "ample_browser_js", "ample_edit", "ample_move_file",
+        "ample_copy_file", "ample_move", "ample_present", "ample_obsolete_sample", "ample_skip_build", "ample_memory_write", "ample_write_outside",
+        "ample_findings", "ample_request_access", "ample_import_score", "ample_import_tracker",
+    ];
+
+    // the tools whose arguments go as a body, with their routes
+    private static readonly Dictionary<string, string> Posted = new(StringComparer.Ordinal)
+    {
+        ["ample_edit"] = "/api/ai/context/edit",
+        ["ample_present"] = "/api/ai/context/present",
+        ["ample_obsolete_sample"] = "/api/ai/context/obsolete",
+        ["ample_move"] = "/api/ai/context/move",
+        ["ample_memory_write"] = "/api/ai/context/memory",
+        ["ample_write_outside"] = "/api/ai/context/write-outside",
+        ["ample_findings"] = "/api/ai/context/findings",
+        ["ample_resolve_notes"] = "/api/ai/context/resolve-notes",
+        ["ample_find_patterns"] = "/api/ai/context/find-patterns",
+        ["ample_import_score"] = "/api/ai/context/import-score",
+        ["ample_browser_js"] = "/api/ai/context/browser-js",
+        ["ample_copy_file"] = "/api/ai/context/copy-file",
+        ["ample_sample_set_add"] = "/api/ai/context/sample-set-add",
+        ["ample_move_file"] = "/api/ai/context/move-file",
+        ["ample_import_tracker"] = "/api/ai/context/import-tracker",
+    };
+
+    private static JsonObject Listed(string name, string description, JsonObject schema) => new()
+    {
+        ["name"] = name,
+        ["description"] = description,
+        ["annotations"] = new JsonObject { ["readOnlyHint"] = !Acting.Contains(name), ["openWorldHint"] = OpenWorld.Contains(name) },
+        ["inputSchema"] = WithThinking(schema),
+    };
+
     private static async Task ShowThoughtAsync(HttpClient http, string text, CancellationToken ct)
     {
         try { using HttpResponseMessage _ = await http.GetAsync("/api/ai/context/thought?text=" + Uri.EscapeDataString(text), ct).ConfigureAwait(false); }
@@ -60,6 +113,8 @@ internal static class McpCommands
 
     private static readonly JsonObject BeatsSchema = WithQueries(Schema(("id", "One entry id for the full entry (optional)", false), ("parts", "With id: only these parts, comma separated: say, tempo, feel, tips, howToBringIn, fast, slow, drums, bass, chords, sections, pairsWith, avoid, genres, tags, mood (optional)", false), ("overview", "true: counts per family, genre, mood, form and novelty, to aim a search (optional)", false), ("similar", "An entry id: the entries most like it (optional)", false), ("genre", "Genre or tag, for example house, funk, lofi, singer-songwriter, rap, country (optional)", false), ("family", "Instrument/style family: house, hiphop, lofi, trap, rock, funk, disco, reggae, dnb, latin, afro, jazz, blues, ambient, techno, country, ballad, reggaeton (optional)", false), ("mood", "Mood word, for example dark, relaxed, tender (optional)", false), ("form", "loop (one bar), phrase (2-4 bars with a fill) or arrangement (8-32 bars with sections: a LONG entry); omit for all (optional)", false), ("kind", "drum-groove or groove-set (optional)", false), ("bpm", "Your tempo; also matches half and double time (optional)", false), ("maxNovelty", "1-5: at most this rare; use 2 for a background bed (optional)", false), ("minNovelty", "1-5: at least this rare (optional)", false), ("energy", "1-5, matches within one step (optional)", false), ("text", "Words that must all occur somewhere in the entry (optional)", false), ("sort", "tempo, novelty, energy or name (default: closest to bpm) (optional)", false), ("limit", "How many summaries, 1-40 (default 12) (optional)", false), ("offset", "Skip this many, to page on (optional)", false)));
 
+    private static readonly string[] TrackerKeys = ["path", "block", "what", "pattern", "row", "channel", "number", "letter", "page", "target"];
+
     private static readonly string[] GenerateKeys = ["kind", "style", "steps", "hits", "rotate", "variation", "swing", "chord", "progression", "pattern", "octave", "octaves", "rate", "barsPerChord", "rhythm", "voices", "seed"];
 
     private static readonly string[] BeatsKeys = ["id", "parts", "overview", "similar", "genre", "family", "mood", "form", "kind", "bpm", "maxNovelty", "minNovelty", "energy", "text", "sort", "limit", "offset"];
@@ -90,12 +145,12 @@ internal static class McpCommands
         {
             JsonArray ops = new(
                 "replace", "insert", "delete_lines", "set_param", "set_form", "note_transform", "note_add", "note_remove",
-                "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "create");
+                "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "tracker", "create");
             JsonObject properties = new() { ["op"] = new JsonObject { ["type"] = "string", ["enum"] = ops } };
             string[] texts =
             [
                 "old", "new", "after", "before", "text", "block", "name", "after_block", "from_block", "from_output", "to_block", "to_input",
-                "action", "note", "flag", "pattern", "channel", "form",
+                "action", "note", "flag", "pattern", "channel", "form", "file",
             ];
             foreach (string name in texts)
             {
@@ -110,6 +165,12 @@ internal static class McpCommands
             properties["all"] = new JsonObject { ["type"] = "boolean", ["description"] = "replace/note_remove: change every match." };
             properties["on"] = new JsonObject { ["type"] = "boolean", ["description"] = "set_flag: true (default) puts the flag on, false takes it off." };
             properties["value"] = new JsonObject { ["description"] = "set_param: the new value (text or number)." };
+            properties["commands"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["description"] = "op tracker: the commands, each with op, in order and all or none.",
+                ["items"] = new JsonObject { ["type"] = "object" },
+            };
             properties["pitch"] = new JsonObject { ["description"] = "note_remove: the pitch to match (number or name)." };
             return new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = new JsonArray("op"), ["additionalProperties"] = true };
         }
@@ -189,7 +250,8 @@ internal static class McpCommands
             + "filters can select bar and pitch. Notes and drum patterns are on one line (notes 1:0:1:45:100 ..., pattern kick:x...) or "
             + "expanded one to a line (notes { note A2  at 1:0  len 1  vel 100 }, pattern { kick x... }, ample 2): set_param and the "
             + "note ops keep the form the block has; give form:expanded|compact only when the user asks for the other form, or use "
-            + "{op:set_form, block, name:notes|pattern, form}. note { } blocks are not changed by the note ops. Other edits: "
+            + "{op:set_form, block, name:notes|pattern, form}. note { } blocks are not changed by the note ops. "
+            + Ample.Engine.Tracker.TrackerAssist.EditHelp + " Other edits: "
             + "{op:add_block, text, after_block?}; {op:remove_block, block}; {op:set_flag, block, flag:disabled|lock|bake|refresh, "
             + "on?:true|false} (to DISABLE a block use flag disabled: the block stays visible but returns no take; on:false enables it "
             + "again; this is the block header flag, not the enabled parameter of effects); {op:connect|disconnect, from_block, "
@@ -244,9 +306,42 @@ internal static class McpCommands
         ("ample_copy_file", "Copy a text file in the staged proposal to a new path, without overwriting; unlike ample_move_file the source stays in place. Use this to duplicate a sequence or module before changing the copy, so other songs that still use the original are unaffected. source and destination are project-relative; source workspace/<path under your working folder> stages a file ample_fetch_url downloaded (an image, PDF, fetched score or MP3) into the project instead. No live project changes until Accept. Run ample_check afterwards.", Schema(("source", "Existing text file, or workspace/<path> for a fetched image/PDF/text/MP3 asset", true), ("destination", "New project-relative path that must not exist", true))),
         ("ample_move", "Move or rename a project file or folder (audio, a module, a song, a folder); every path in the songs and modules that points at it follows. It is NOT made in your working copy: it is made when the owner accepts. confirm \"ask\": the owner is asked now and you wait for the answer (use it when your work depends on the move); confirm \"propose\" (default): it is listed with your proposal and the owner ticks it. The destination must not exist. Keep using the old path in your own edits.", Schema(("source", "Project-relative path of the file or folder", true), ("destination", "Project-relative new path; it must not exist", true), ("confirm", "ask or propose (default propose)", false), ("reason", "Why the move is needed, in one short sentence", false))),
         ("ample_file", "The text of a file. Choose location=project (default) or work to select which folder the path is relative to; work reads are read-only and the result names its source. A long file comes back in a window with totalLength, offset and truncated: true; call again with offset at the end of what you got to read on. When something is missing that the file needs, the answer has a hint: tell the person and recommend it.", Schema(("path", "Relative path of the file, without a folder prefix", true), ("location", "project (default) or work, the separate assistant work folder", false), ("offset", "Character offset to continue a truncated read from (default 0)", false))),
-        ("ample_resolve_notes", "The notes of a midi-clip, of one channel of a sequencer or of a note pipeline, in one form (how many, how many bars, a signature, the first notes), and with a second one to compare: whether they are EXACTLY the same (every note, length, velocity and setting). Use it before replacing notes by a formula: replace only when compare.same is true. block (a midi-clip, or a sequencer with channel) or expression (a pipeline such as 1:0:0.5:60:100 |> repeat(4) |> set(pitch=\"38 50\")); compare_block / compare_channel / compare_expression is the other side. Read-only; path defaults to the song you changed.", Schema(("path", "The song in the proposal (default: the song you changed)", false), ("block", "A midi-clip or a sequencer block", false), ("channel", "The channel of a sequencer", false), ("expression", "A note pipeline to work out instead of a block", false), ("compare_block", "The block to compare with", false), ("compare_channel", "Its channel when it is a sequencer", false), ("compare_expression", "A pipeline to compare with", false))),
-        ("ample_find_patterns", "Finds the mathematical shape of notes so they can be written much shorter: a rhythm that repeats every bar (or every few bars) with pitches, velocities and every other setting that cycle over it, as a note pipeline (rhythm |> bars(1..=p) |> repeat(m) |> set(pitch=\"...\", velocity=\"...\")). Every candidate was worked out and compared with the original, so verified=true means every note, length and setting is the same. For a midi-clip it gives the expression to put in its notes; for a sequencer channel it gives a formula row per pattern (a row that starts with =) and the channels that play exactly the same notes. Read-only.", Schema(("path", "The song in the proposal (default: the song you changed)", false), ("block", "A midi-clip or a sequencer block", true), ("channel", "The channel of a sequencer (without it: every channel)", false))),
+        ("ample_resolve_notes",
+            "The notes of a midi-clip, of one channel of a sequencer or a tracker, or of a note pipeline, in one form (how many, how many bars, a signature, the "
+            + "first notes), and with a second one to compare: whether they are EXACTLY the same (every note, length, velocity and setting). Use it before replacing "
+            + "notes by a formula: replace only when compare.same is true. block (a midi-clip, or a sequencer or a tracker with channel) or expression (a pipeline "
+            + "such as 1:0:0.5:60:100 |> repeat(4) |> set(pitch=\"38 50\")); compare_block / compare_channel / compare_expression is the other side. Read-only; path "
+            + "defaults to the song you changed.",
+            Schema(
+                ("path", "The song in the proposal (default: the song you changed)", false),
+                ("block", "A midi-clip, a sequencer or a tracker block", false),
+                ("channel", "The channel of a sequencer or a tracker (from 1)", false),
+                ("expression", "A note pipeline to work out instead of a block", false),
+                ("compare_block", "The block to compare with", false),
+                ("compare_channel", "Its channel when it is a sequencer", false),
+                ("compare_expression", "A pipeline to compare with", false))),
+        ("ample_find_patterns",
+            "Finds the mathematical shape of notes so they can be written much shorter: a rhythm that repeats every bar (or every few bars) with pitches, "
+            + "velocities and every other setting that cycle over it, as a note pipeline (rhythm |> bars(1..=p) |> repeat(m) |> set(pitch=\"...\", "
+            + "velocity=\"...\")). Every candidate was worked out and compared with the original, so verified=true means every note, length and setting is the same. "
+            + "For a midi-clip it gives the expression to put in its notes; for a sequencer channel it gives a formula row per pattern (a row that starts with =) "
+            + "and the channels that play exactly the same notes. Read-only.",
+            Schema(
+                ("path", "The song in the proposal (default: the song you changed)", false),
+                ("block", "A midi-clip, a sequencer or a tracker block", true),
+                ("channel", "The channel of a sequencer or a tracker (from 1) (without it: every channel)", false))),
         ("ample_import_score", "Turn a score file of the project into a sequence you can edit and play: a MIDI file (.mid), MusicXML (.musicxml, .xml, .mxl), a MuseScore/Guitar Pro/Capella/Overture file (.mscz, .mscx, .gp, .gp3-5, .gpx, .ptb, .ove, .cap, .capx, .bww - converted with MuseScore when it is installed), or a PDF/image (.pdf, .png, .jpg, .jpeg, .webp, .tif, .tiff) of printed music, recognized with Audiveris when it is installed (optical music recognition: check the returned note count and warnings, it can be wrong on a messy source - a machine-readable score is always more reliable). Every part becomes a channel (GM program kept) with its notes as bar:beat:length:pitch:velocity rows in one pattern per N bars, plus a playlist. path is the score, out the project path of the new .ampleseq (default next to the score), bars_per_pattern defaults to 8. Read docs: ample_docs name=score-import.", Schema(("path", "The score file of the project", true), ("out", "The new sequence, for example sequences/mozart.ampleseq", false), ("bars_per_pattern", "Bars in one pattern (default 8)", false), ("compress", "true: write a row as a formula (a rhythm that repeats with pitches and velocities that cycle) when that is much shorter and was checked to give the very same notes. Identical patterns are always played again from the first one and similar ones are variations, with or without this", false))),
+        ("ample_tracker", Ample.Engine.Tracker.TrackerAssist.ReadHelp, Schema(
+            ("path", "The song or the tracker file (default: the song of the task)", false), ("block", "The tracker block of the song", false),
+            ("what", "info, pattern, instrument, sample, orders, timeline, effects, dependencies or losses", false),
+            ("pattern", "The pattern, from 0", false), ("row", "The first row of the part, from 0", false), ("channel", "The first channel of the part, from 1", false),
+            ("number", "The instrument or the sample, from 1", false), ("letter", "Only this effect, as a cell writes it", false),
+            ("page", "The page of the timeline, from 0", false), ("target", "For losses: mod, s3m, xm, it or mptm", false))),
+        ("ample_import_tracker", Ample.Engine.Tracker.TrackerAssist.ImportHelp, Schema(
+            ("source", "The module, a file of the project", true), ("path", "The song that gets the block (default: the song of the task); a new name makes a new song", false),
+            ("mode", "original (default), edit, tracks or inspect", false), ("subsong", "The order list, from 1, or all", false),
+            ("lanes", "none (default), channels or instruments", false), ("take_tempo", "true gives the song the tempo of the module", false),
+            ("inline", "With mode=edit: true puts the text in the song instead of in a file", false))),
         ("ample_request_access", "Ask the person for permission to write somewhere outside the project (a full path, for example C:\\temp\\findings.txt). Give why (shown to them) and minutes (1 to 120). They can allow it for that long, for the project, or deny it. After an allow use ample_write_outside; never write there another way. Remarks about AMPLE itself go to ample_findings, which needs no permission.", Schema(("path", "A full path, or a folder", true), ("why", "Why you need it, in a sentence", true), ("minutes", "How long, 1 to 120 (default 15)", false), ("kind", "write (default) or passthrough (only through ample_write_outside)", false))),
         ("ample_write_outside", "Write a text file outside the project, only where the person gave a permission (ample_request_access). It does not write anywhere else.", Schema(("path", "The full path", true), ("text", "The content", true))),
         ("ample_findings", "Write your remarks about AMPLE (what is missing, what could be better, how to fix) to notes/ai-findings/ inside the project. No permission is needed. Say where it is in your last message.", Schema(("text", "The remarks, as markdown", true), ("name", "A short name for the file", false))),
@@ -295,7 +390,7 @@ internal static class McpCommands
                 result = method switch
                 {
                     "initialize" => new JsonObject { ["protocolVersion"] = message["params"]?["protocolVersion"]?.GetValue<string>() ?? "2024-11-05", ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() }, ["serverInfo"] = new JsonObject { ["name"] = "ample", ["version"] = "0.1.0" }, ["instructions"] = "Task-scoped AMPLE context and actions for the project you are working on. Start with ample_project and ample_faer_status, read ample_docs before writing AMPLE text, and use ample_song and ample_block to see how the song is built. When the owner asks to inspect a live site, use the ample_browser_* tools; the first call asks for task or project permission and opens a visible window. Credentials remain manual. Page JavaScript can submit forms and bypass numbered-click purchase blocking; never expose credentials, tokens or cookies. ample_project lists project files and task-work files separately; on ample_file/song/block, set the separate location argument to project or work and keep path as a plain relative filename. For ACE model choices read the ACE model catalog; combine AMPLE's hardcoded model families with the live Faer model inventory, and use the exact-file field as a free-form option only for a server-offered file. Faer can remotely generate songs (ACE-Step), generate voices (ACE voice or XTTS/Qwen3/Chatterbox cloning), and separate stems; consult live readiness and the independent project routes before recommending or building remote work." },
-                    "tools/list" => new JsonObject { ["tools"] = new JsonArray([.. Tools.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["description"] = x.Description, ["annotations"] = new JsonObject { ["readOnlyHint"] = x.Name is not ("ample_request_asset" or "ample_fetch_url" or "ample_fetch_sample" or "ample_install_pack" or "ample_browser_open" or "ample_browser_show" or "ample_browser_read" or "ample_browser_click" or "ample_web_search" or "ample_browser_type" or "ample_browser_mouse_move" or "ample_browser_media_mute" or "ample_browser_screenshot" or "ample_browser_network_stats" or "ample_browser_js" or "ample_edit" or "ample_move_file" or "ample_copy_file" or "ample_sample_set_add" or "ample_move" or "ample_skip_build" or "ample_memory_write"), ["openWorldHint"] = x.Name is "ample_fetch_url" or "ample_web_search" or "ample_web_read" or "ample_browser_open" or "ample_browser_show" or "ample_browser_read" or "ample_browser_click" or "ample_browser_type" or "ample_browser_mouse_move" or "ample_browser_media_mute" or "ample_browser_screenshot" or "ample_browser_network_stats" or "ample_browser_js" }, ["inputSchema"] = WithThinking(x.Schema) })]) },
+                    "tools/list" => new JsonObject { ["tools"] = new JsonArray([.. Tools.Select(x => (JsonNode)Listed(x.Name, x.Description, x.Schema))]) },
                     "tools/call" => await CallAsync(http, message["params"] as JsonObject ?? [], ct).ConfigureAwait(false),
                     "ping" => new JsonObject(),
                     _ => throw new InvalidOperationException("Unknown method " + method),
@@ -371,7 +466,7 @@ internal static class McpCommands
                     if (node?[key] is JsonValue hintValue && hintValue.ToString().Length > 0) { hint = hintValue.ToString(); break; }
                 }
 
-                if (tool is "ample_batch" or "ample_request_asset" or "ample_fetch_url" or "ample_install_pack" or "ample_browser_open" or "ample_browser_show" or "ample_browser_read" or "ample_browser_click" or "ample_web_search" or "ample_web_read" or "ample_browser_type" or "ample_browser_mouse_move" or "ample_browser_media_mute" or "ample_browser_screenshot" or "ample_browser_network_stats" or "ample_browser_js" or "ample_edit" or "ample_move_file" or "ample_copy_file" or "ample_move" or "ample_present" or "ample_obsolete_sample" or "ample_skip_build" or "ample_memory_write" or "ample_write_outside" or "ample_findings" or "ample_request_access" or "ample_import_score" or "")
+                if (tool.Length == 0 || NotInABatch.Contains(tool))
                 {
                     all.Append("### ").Append(index + 1).Append(". ").Append(tool).Append("\nnot allowed in a batch: a batch is for reading. Call this tool by itself\n\n");
                     anyError = true;
@@ -408,12 +503,12 @@ internal static class McpCommands
             }
         }
 
-        if (name is "ample_edit" or "ample_move_file" or "ample_copy_file" or "ample_sample_set_add" or "ample_move" or "ample_present" or "ample_obsolete_sample" or "ample_memory_write" or "ample_write_outside" or "ample_findings" or "ample_import_score" or "ample_browser_js" or "ample_resolve_notes" or "ample_find_patterns")
+        if (Posted.TryGetValue(name, out string? posted))
         {
             try
             {
                 using StringContent content = new(args.ToJsonString(), Encoding.UTF8, "application/json");
-                using HttpResponseMessage response = await http.PostAsync(name == "ample_edit" ? "/api/ai/context/edit" : name == "ample_present" ? "/api/ai/context/present" : name == "ample_obsolete_sample" ? "/api/ai/context/obsolete" : name == "ample_move" ? "/api/ai/context/move" : name == "ample_memory_write" ? "/api/ai/context/memory" : name == "ample_write_outside" ? "/api/ai/context/write-outside" : name == "ample_findings" ? "/api/ai/context/findings" : name == "ample_resolve_notes" ? "/api/ai/context/resolve-notes" : name == "ample_find_patterns" ? "/api/ai/context/find-patterns" : name == "ample_import_score" ? "/api/ai/context/import-score" : name == "ample_browser_js" ? "/api/ai/context/browser-js" : name == "ample_copy_file" ? "/api/ai/context/copy-file" : name == "ample_sample_set_add" ? "/api/ai/context/sample-set-add" : "/api/ai/context/move-file", content, ct).ConfigureAwait(false);
+                using HttpResponseMessage response = await http.PostAsync(posted, content, ct).ConfigureAwait(false);
                 string answer = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 return new JsonObject { ["isError"] = !response.IsSuccessStatusCode, ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = Visible(answer, response) }) };
             }
@@ -441,6 +536,7 @@ internal static class McpCommands
         {
             "ample_project" => $"project?filesQuery={Arg("filesQuery")}&filesKind={Arg("filesKind")}&filesExt={Arg("filesExt")}&filesOffset={Arg("filesOffset")}&filesLimit={Arg("filesLimit")}",
             "ample_faer_status" => "faer",
+            "ample_tracker" => "tracker?" + string.Join('&', TrackerKeys.Select(k => $"{k}={Arg(k)}")),
             "ample_docs" => $"docs?name={Arg("name")}&query={Arg("query")}",
             "ample_block_types" => $"blocktypes?type={Arg("type")}",
             "ample_song" => $"song?path={Arg("path")}&location={Arg("location")}",

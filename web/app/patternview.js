@@ -4,14 +4,15 @@
 
 import { $, el, toast } from './ui.js';
 import { S, edit, flat, readOnly, subscribe } from './store.js';
-import { V, registerView, setView } from './views.js';
+import { V, homeView, registerView, setView } from './views.js';
+import { keepFocus } from './keep-focus.js';
 import { renderDrumGrid } from './stepseq.js';
 import { fieldFor } from './fields.js';
 import { createSaveControl } from './savecontrol.js';
 import { draggedFile } from './dragfile.js';
 import { kindOf } from '../lib/file-kinds.mjs';
 
-const PV = { id: null, token: 0 };
+const PV = { id: null, token: 0, giveBack: null };
 
 /** Opens the view for a drums block. */
 export function openPatternView(blockId) {
@@ -42,11 +43,16 @@ async function render() {
   if (!root) return;
   const token = ++PV.token;
   const n = flat().nodes.find((x) => x.id === PV.id);
+  // the grid comes a moment later: when the view is drawn again before that, the control is still the one of the first time
+  PV.giveBack ??= keepFocus(root);
   root.innerHTML = '';
   const bar = el('div', { className: 'bmbar' });
-  bar.append(el('button', { id: 'pt-back', textContent: '← Back to the blocks', title: 'The patterns are written in the song as you make them', onclick: () => setView('blocks') }), el('b', { textContent: n ? `Patterns: ${n.title}` : 'Patterns' }), el('span', { className: 'sp' }), createSaveControl());
+  bar.append(el('button', { id: 'pt-back',
+    textContent: homeView() === 'nectar' ? '← To the song' : '← Back to the blocks', title: 'The patterns are written in the song as you make them', onclick: () => setView(homeView()) }),
+    el('b', { textContent: n ? `Patterns: ${n.title}` : 'Patterns' }), el('span', { className: 'sp' }), createSaveControl());
   root.append(bar);
   if (!n || n.tpl !== 'drums') {
+    PV.giveBack = null;
     root.append(el('p', { className: 'note', style: 'padding:12px', textContent: 'Choose a drums block and open its Patterns view from the properties.' }));
     return;
   }
@@ -78,4 +84,7 @@ async function render() {
     const field = fieldFor('map', meta, (n.params.map ?? '').replace(/^"|"$/g, ''), { disabled: locked, title: meta.documentation || '', params: n.params, save: (text) => edit([{ type: 'setParameter', block: n.id, name: 'map', value: text }]) });
     if (field) body.append(el('h4', { textContent: 'Samples per lane', style: 'padding-left:0' }), field);
   }
+  const giveBack = PV.giveBack;
+  PV.giveBack = null;
+  giveBack();
 }

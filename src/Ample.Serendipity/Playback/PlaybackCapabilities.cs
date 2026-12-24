@@ -108,6 +108,7 @@ public static class PlaybackCapabilities
             + "A knob while it plays (P2): the next notes; the synth also glides gain and cutoff into the sounding notes."));
         Add(2, "drum-voice", Stream(true, "Voices from compiled notes, exact."));
         Add(2, "sequencer", Stream(true, FuseCapabilities.SequencerNote));
+        Add(2, "tracker", Stream(true, FuseCapabilities.TrackerNote));
         Add(2, "modal", Stream(true, "Elements stepped a module block at a time from compiled notes, machine-exact as Build; an audio input plays its take."));
         Add(2, "macro", Stream(true, "The Plaits voices of the sequence and the build's resampler, exact; an audio or CV input or a user data file plays its take."));
         Add(2, "mda-piano", Stream(true, "The mda Piano stepped a frame at a time from compiled notes, exact as Build; a knob reaches the next notes."));
@@ -118,6 +119,7 @@ public static class PlaybackCapabilities
         Add(2, "delay-llama", Stream(true, "The streaming FOF voice of the sequence, exact."));
         Add(2, "physical", Stream(true, "The player of the take (PhysicalPlayer), sample for sample; a jump restores its walked state."));
         Add(2, "mda-dx10", Stream(true, "The engine of the build plays the notes of the sequence, exact; a saved state starts it inside the take; live notes."));
+        Add(2, "opl", Stream(true, "The FM chip of the build plays the notes of the sequence, exact; a saved state starts it inside the take; live notes."));
         Add(2, "mda-epiano", Stream(true, "The engine of the build plays the notes of the sequence, exact; a saved state starts it inside the take; live notes."));
         Add(1, "midi-clip transpose chord quantize midi-humanize arpeggiator strum marbles fire curve map",
             new PlaybackStrategy(StrategyKind.CompiledData, StrategyAccuracy.Exact, 0, true, "Notes and curves are compiled, never rendered."));

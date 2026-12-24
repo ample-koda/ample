@@ -29,6 +29,10 @@ function handle(m) {
       { const text = String(m.params?.input?.[0]?.text || ''); setTimeout(() => { work(text).catch((e) => { send({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'fake Codex failed: ' + e.message } } }); send({ method: 'turn/completed', params: { turn: { id: 'turn-fake', status: 'completed' } } }); }); }, text.includes('SLOW') ? 5000 : 200); }
       return undefined;
     }
+    // what AMPLE asks before it starts a conversation: which tool servers and features are on (none but its own)
+    case 'config/read': return reply({ config: {}, origins: {}, layers: [] });
+    case 'experimentalFeature/list':
+    case 'mcpServerStatus/list': return reply({ data: [], nextCursor: null });
     default: return reply({});
   }
 }
@@ -52,6 +56,10 @@ async function work(prompt) {
     if (g >= 0 && !keepBuildFailure) lines.splice(g, 3);
   } else {
     lines.splice(at, 0, '# a comment from the fake Codex');
+    if (prompt.includes('TRACKER_ROW')) {   // changes row 4 of the first pattern of a tracker source in the song
+      const row = lines.findIndex((l) => /^\s*4\s+1 C-5 01/.test(l));
+      if (row >= 0) lines[row] = lines[row].replace('C-5 01', 'G-5 01');
+    }
     if (prompt.includes('BREAK')) lines.splice(at, 0, 'THIS IS NOT AMPLE');
     const offered = /samples\/offered\/[\w.-]+\.wav/.exec(prompt);
     if (prompt.includes('USE_OFFERED') && offered) lines.push('import-audio offeredsound at 1 for 1 {', '  file ' + offered[0], '}');   // uses the first offered sound

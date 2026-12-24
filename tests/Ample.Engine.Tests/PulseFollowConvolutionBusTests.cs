@@ -84,6 +84,7 @@ public sealed class PulseFollowConvolutionBusTests(ITestOutputHelper output)
     [InlineData("  mix 70\n  predelay 500 ms\n  length 1 s\n")]
     [InlineData("  mix 100\n  normalize off\n  predelay 20 ms\n  length 0.2 s\n")]
     [InlineData("  enabled off\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_convolution_is_Builds_for_the_whole_take_and_for_ranges_inside_its_tails(string extra)
     {
         const int Bars = 6;
@@ -101,6 +102,7 @@ public sealed class PulseFollowConvolutionBusTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_convolution_through_the_local_keys_and_the_store_is_Builds_and_its_key_follows_the_response_file()
     {
         const int Bars = 8;
@@ -153,6 +155,7 @@ public sealed class PulseFollowConvolutionBusTests(ITestOutputHelper output)
         + "master master {\n  from echo.audio -> audio\n}\n";
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_bus_that_feeds_an_effect_is_keyed_per_bar_and_its_sound_is_Builds()
     {
         const int Bars = 8;
@@ -222,7 +225,187 @@ public sealed class PulseFollowConvolutionBusTests(ITestOutputHelper output)
         Assert.Equal(1, planner.FollowRuns);   // worked out once, whoever asks and however often
     }
 
+    // the start of an exact open asked for a follow through the planner that plays, and the input's whole take went through its segment store: 14.5 s before the
+    // first sound of Transcendence against about 0.6 s on a planner that keeps nothing (2026-12-21)
     [Fact]
+    public async Task A_follow_asked_by_a_planner_with_a_store_is_measured_without_it()
+    {
+        const int Bars = 6;
+        using EngineRig rig = await EngineRig.CreateAsync();
+        Built built = await BuildAsync(rig, FollowSong(Bars, "  band low\n  attack 20 ms\n"));
+        SegmentStore store = new(1L << 29, P.Bar, maxSegmentBars: 1);
+        Planner planner = new(EngineRig.Spec, built.Doc, built.Notes, Bars, P.FromStart, Start.Checkpoint, new Checkpoints(), store, new StateLedger());
+        Assert.Equal(ControlBytes(rig, built.Report, "env", "level"), planner.FollowControl("env", "level"));
+        Assert.Equal(0, store.Stats().Segments);
+        Assert.Equal(1, planner.FollowRuns);
+    }
+
+    // a follow on a mixer measures the mixer's whole take; from ample 2 that take runs on with the master's tail bars, and one input is placed at bar 3 and one
+    // has an effect, so the length, the order of the sum and the shift of each input must all be the build's
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [Trait("Speed", "Slow")]
+    public async Task A_follow_on_a_mixer_with_a_late_input_is_Builds_to_the_byte(int ample)
+    {
+        const int Bars = 6;
+        string song = $"composition \"mix\" {{ ample {ample}  tempo 120  master-seed 7 }}\n"
+            + $"midi-clip chords at 1 for {Bars} {{\n  chords Am F C G Am F\n}}\n"
+            + $"midi-clip late at 3 for 3 {{\n  chords C G Am\n}}\n"
+            + $"synth saw at 1 for {Bars} {{\n  wave saw\n  from chords.notes -> notes\n}}\n"
+            + $"synth tri at 1 for {Bars} {{\n  wave triangle\n  from chords.notes -> notes\n}}\n"
+            + "filter dark {\n  type lowpass\n  cutoff 900 Hz\n  from tri.audio -> audio\n}\n"
+            + "synth sq at 3 for 3 {\n  wave square\n  from late.notes -> notes\n}\n"
+            + "mixer layers {\n  gains -3 0 -6\n  from saw.audio -> audio1\n  from dark.audio -> audio2\n  from sq.audio -> audio3\n}\n"
+            + "follow env {\n  band full\n  attack 5 ms\n  release 120 ms\n  from layers.audio -> audio\n}\n"
+            + "filter lp {\n  type lowpass\n  cutoff 110 Hz + 1100 * env.level\n  from layers.audio -> audio\n}\n"
+            + "master master {\n  from lp.audio -> audio\n}\n";
+        using EngineRig rig = await EngineRig.CreateAsync();
+        Built built = await BuildAsync(rig, song);
+        built.Notes["late"] = P.NotesOf(rig, built.Report, "late");
+        // the bars of the planner as the session counts them: from ample 2 the master has its tail, and the mixer runs on with it (the follow measures it all)
+        int bars = Bars + (PulseSession.TailMaster(AmpleVersions.ForBuild(built.Doc)) is null ? 0 : Ample.Audio.Engine.MasterTail.Bars(P.Rate, P.Bar));
+        Planner planner = new(EngineRig.Spec, built.Doc, built.Notes, bars, P.FromStart);
+        Assert.Equal(ControlBytes(rig, built.Report, "env", "level"), planner.FollowControl("env", "level"));
+        Assert.Equal(ControlBytes(rig, built.Report, "env", "gate"), planner.FollowControl("env", "gate"));
+    }
+
+    // the chain of sun_presence of Transcendence (a mixer with a late, panned input, a resonant filter on a curve, an eq with a low cut, a normalizing follow), with
+    // a limiter that looks ahead (its frames come out after its latency):
+    // streamed, every block runs on its own thread and hands its frames on in chunks (SegmentPlanner.FollowStream.cs); the follow is the build's either way
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    [Trait("Speed", "Slow")]
+    public async Task A_streamed_follow_input_is_Builds_to_the_byte(int ample, bool stream)
+    {
+        const int Bars = 8;
+        string song = $"composition \"stream\" {{ ample {ample}  tempo 120  master-seed 7 }}\n"
+            + $"midi-clip chords at 1 for {Bars} {{\n  chords Am F C G Am F C G\n}}\n"
+            + "midi-clip late at 3 for 5 {\n  chords C G Am F C\n}\n"
+            + $"synth saw at 1 for {Bars} {{\n  wave saw\n  from chords.notes -> notes\n}}\n"
+            + $"synth tri at 1 for {Bars} {{\n  wave triangle\n  from chords.notes -> notes\n}}\n"
+            + "synth sq at 3 for 5 {\n  wave square\n  from late.notes -> notes\n}\n"
+            + "mixer layers {\n  gains -3 0 -6\n  pan l r c\n  from saw.audio -> audio1\n  from tri.audio -> audio2\n  from sq.audio -> audio3\n}\n"
+            + "filter vcf {\n  type lowpass\n  slope 24\n  resonance 16 %\n  cutoff auto(1:5200, 3:7000, 5:3000, 8:9500)\n  from layers.audio -> audio\n}\n"
+            + "peq eq {\n  band1_type lowcut\n  band1_hz 220 Hz\n  band2_hz 520 Hz\n  band2_gain -2 dB\n  band2_q 1.0\n  band4_hz 3200 Hz\n  band4_gain 1 dB\n"
+            + "  band4_q 0.8\n  from vcf.audio -> audio\n}\n"
+            + "limiter safe {\n  ceiling -6 dB\n  lookahead 5 ms\n  release 100 ms\n  from eq.audio -> audio\n}\n"   // a look-ahead: its output comes later
+            + "follow env {\n  band full\n  baseline off\n  attack 8 ms\n  release 240 ms\n  normalize on\n  from safe.audio -> audio\n}\n"
+            + "filter lp {\n  type lowpass\n  cutoff 110 Hz + 1100 * env.level\n  from eq.audio -> audio\n}\n"
+            + "master master {\n  from lp.audio -> audio\n}\n";
+        using EngineRig rig = await EngineRig.CreateAsync();
+        Built built = await BuildAsync(rig, song);
+        built.Notes["late"] = P.NotesOf(rig, built.Report, "late");
+        int bars = Bars + (PulseSession.TailMaster(AmpleVersions.ForBuild(built.Doc)) is null ? 0 : Ample.Audio.Engine.MasterTail.Bars(P.Rate, P.Bar));
+        int[] streamed = [0];
+        Planner planner = new(EngineRig.Spec, built.Doc, built.Notes, bars, P.FromStart)
+        {
+            StreamFollowInputs = stream,
+            Probe = point =>
+            {
+                if (point == "streamed") Interlocked.Increment(ref streamed[0]);
+            },
+        };
+        Assert.Equal(ControlBytes(rig, built.Report, "env", "level"), planner.FollowControl("env", "level"));
+        Assert.Equal(ControlBytes(rig, built.Report, "env", "gate"), planner.FollowControl("env", "gate"));
+        Assert.Equal(stream ? 1 : 0, streamed[0]);   // the way asked for is the way taken
+    }
+
+    // the session gives the planner the takes it built (PulseSession: a float take of ample 3, a block that plays from its take in exact), decoded as Build's follow
+    // reads its input; a follow on one of them must read that take. A loud float mixer goes past full scale: the planner's own 16-bit sum clipped it, which moved
+    // the loudest moment and 11973 of 42001 values (2026-12-21). The macro case passes with or without its take (its twin gives the take's samples here):
+    // it only keeps that so
+    [Theory]
+    [InlineData("float mixer")]
+    [InlineData("macro")]
+    [Trait("Speed", "Slow")]
+    public async Task A_follow_on_a_block_the_session_plays_from_its_take_reads_that_take(string input)
+    {
+        const int Bars = 6;
+        string song = "composition \"taken\" { ample 3  tempo 120  master-seed 7 }\n"
+            + $"midi-clip chords at 1 for {Bars} {{\n  chords Am F C G Am F\n}}\n"
+            + $"synth saw at 1 for {Bars} {{\n  wave saw\n  from chords.notes -> notes\n}}\n"
+            + $"synth tri at 1 for {Bars} {{\n  wave triangle\n  from chords.notes -> notes\n}}\n"
+            + "mixer layers {\n  gains -3 0\n  from saw.audio -> audio1\n  from tri.audio -> audio2\n}\n"
+            + $"macro voice at 1 for {Bars} {{\n  engine string\n  from chords.notes -> notes\n}}\n"
+            + $"follow env {{\n  band full\n  attack 5 ms\n  release 120 ms\n  from {(input == "macro" ? "voice" : "layers")}.audio -> audio\n}}\n"
+            + "filter lp {\n  type lowpass\n  cutoff 110 Hz + 1100 * env.level\n  from layers.audio -> audio\n}\n"
+            + "mixer out {\n  from lp.audio -> audio1\n  from voice.audio -> audio2\n}\n"
+            + "master master {\n  from out.audio -> audio\n}\n";
+        using EngineRig rig = await EngineRig.CreateAsync();
+        Built built = await BuildAsync(rig, song);
+        int bars = Bars + (PulseSession.TailMaster(AmpleVersions.ForBuild(built.Doc)) is null ? 0 : Ample.Audio.Engine.MasterTail.Bars(P.Rate, P.Bar));
+        Dictionary<string, short[][]> takes = new(StringComparer.Ordinal);
+        foreach (string block in new[] { "layers", "voice" })
+        {
+            // as PulseSession keeps a take it built
+            Ample.Storage.Takes.TakeRecord take = rig.Bank.GetTake(built.Report.Blocks.Single(b => b.Block == block).TakeId!);
+            using MemoryStream ms = new();
+            using (Stream data = rig.Bank.OpenData(take.Data.First(d => d.Role is "audio" or "mix" or "out").DataId)) data.CopyTo(ms);
+            byte[] wav = ms.ToArray();
+            (Ample.Audio.Engine.StereoBuffer both, _) = Ample.Audio.Engine.ChannelAudio.Decode(wav);
+            takes[block] = Ample.Audio.Engine.ChannelAudio.IsStereo(wav) ? [both.Left, both.Right] : [both.Left];
+        }
+
+        Planner planner = new(EngineRig.Spec, built.Doc, built.Notes, bars, P.FromStart) { Takes = takes };
+        Assert.Equal(ControlBytes(rig, built.Report, "env", "level"), planner.FollowControl("env", "level"));
+        Assert.Equal(ControlBytes(rig, built.Report, "env", "gate"), planner.FollowControl("env", "gate"));
+    }
+
+    // exact: the bake makes the notes first and the takes after them; a follow with no take under it is measured meanwhile, and the session's planner takes that
+    // measure (PulseSession.EarlyFollows). A follow over a block that plays its take is not measured early: the planner's frames of that block are not what plays.
+    // Dynamic plays the macro with its twin: no take to wait for, one bake, nothing early
+    [Theory]
+    [InlineData(PulseMode.Exact)]
+    [InlineData(PulseMode.Dynamic)]
+    [Trait("Speed", "Slow")]
+    public async Task A_follow_measured_during_the_bake_is_the_builds(PulseMode mode)
+    {
+        const int Bars = 6;
+        string song = P.Header2()
+            + $"midi-clip chords at 1 for {Bars} {{\n  chords Am F C G Am F\n}}\n"
+            + $"synth saw at 1 for {Bars} {{\n  wave saw\n  from chords.notes -> notes\n}}\n"
+            + "limiter safe {\n  ceiling -6 dB\n  lookahead 5 ms\n  release 100 ms\n  from saw.audio -> audio\n}\n"
+            + "follow env {\n  band full\n  attack 5 ms\n  release 120 ms\n  normalize on\n  from safe.audio -> audio\n}\n"
+            + $"macro voice at 1 for {Bars} {{\n  engine string\n  from chords.notes -> notes\n}}\n"
+            + "follow vox {\n  band full\n  attack 5 ms\n  release 120 ms\n  from voice.audio -> audio\n}\n"
+            + "filter lp {\n  type lowpass\n  cutoff 110 Hz + 1100 * env.level\n  from saw.audio -> audio\n}\n"
+            + "filter hp {\n  type highpass\n  cutoff 80 Hz + 400 * vox.level\n  from voice.audio -> audio\n}\n"
+            + "mixer out {\n  from lp.audio -> audio1\n  from hp.audio -> audio2\n}\n"
+            + "master master {\n  from out.audio -> audio\n}\n";
+        using EngineRig rig = await EngineRig.CreateAsync();
+        BuildReport report = await rig.Engine.BuildAsync(EngineRig.Parse(song));
+        List<string> told = [];
+        using (PulseSession session = await PulseSession.OpenAsync(
+            rig.Engine, rig.Bank, EngineRig.Spec, EngineRig.Parse(song), rig.ProjectRoot, PulseOptions.Default with { Mode = mode }, null,
+            line => { lock (told) told.Add(line); }, CancellationToken.None))
+        {
+            foreach (string follow in new[] { "env", "vox" })
+            {
+                Assert.Equal(ControlBytes(rig, report, follow, "level"), session.CheckpointPlanner.FollowControl(follow, "level"));
+                Assert.Equal(ControlBytes(rig, report, follow, "gate"), session.CheckpointPlanner.FollowControl(follow, "gate"));
+            }
+        }
+
+        lock (told)
+        {
+            foreach (string line in told.Where(l => l.Contains("follow", StringComparison.Ordinal))) output.WriteLine(line);
+            if (mode == PulseMode.Dynamic)
+            {
+                Assert.DoesNotContain(told, l => l.Contains("during the bake", StringComparison.Ordinal));
+                return;
+            }
+
+            Assert.Contains("Pulse: 1 follows measured during the bake (env)", told);   // not vox: the macro plays its take
+            Assert.Contains("Pulse: follow env: measured during the bake", told);   // the session's planner took it
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_follows_key_moves_with_its_values_and_with_any_frame_of_its_input()
     {
         const int Bars = 6;

@@ -1,0 +1,20 @@
+composition "Old song sequencer-bend a3" { ample 3  tempo 100  meter 3/4  master-seed 2515 }
+
+# A bent note over a bar line in a row of a sequencer (TiedBends) and a bend inside a bar (SequencerMeter outside 4/4).
+
+sequencer band at 1 for 2 {
+  gain -9 dB
+  sequence {
+    sequencer 1
+    channel lead notes wave=square
+    pattern a bars=2
+      lead 1:0:1:57:100;bend=200 1:2:1:60:100;bend=300;tie=0 2:0:1:60:100;bend=300;tie=0
+    playlist
+      clip a track=1 at=1 for=2
+  }
+}
+
+master master {
+  tail off
+  from band.audio -> audio
+}

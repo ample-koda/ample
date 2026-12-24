@@ -139,7 +139,7 @@ public sealed class FuseImportAmpletTests
             FusePolicy policy = new(Pulse: true)
             {
                 Imports = (BlockNode node, AmpleDocument importing, out string why) =>
-                    ImportAmpletRecipes.ForPlay(root, Spec, node, importing.Project?.Tempo, Parse, out why),
+                    ImportAmpletRecipes.ForPlay(root, Spec, node, importing.Project?.Tempo, Parse, out why, importing.Project?.Timeline),
             };
             string a = Outer.Replace("file songs/inner", "file songs/b", StringComparison.Ordinal);
             ImportedPlan b = FusePlan.For(Parse(a), Spec, "top", policy: policy)!.Inputs!.Values.Single().Imported!;

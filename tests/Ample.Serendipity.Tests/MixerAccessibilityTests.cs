@@ -93,11 +93,11 @@ public sealed class MixerAccessibilityTests
         Slider gain = ((StackPanel)access.Children[0]).Children.OfType<Slider>().First(s => (string)s.Tag == "gain");
         Assert.Equal(-12, gain.Value);
         Assert.Same(firstGroup, access.Children[0]);   // not rebuilt
-        mixer.SetStripValue(0, "gain", 999);   // held between -60 and 12
-        Assert.Equal(12, mixer.StripStates[0].Gain);
+        mixer.SetStripValue(0, "gain", 999);   // held between -60 and +48, what the language allows
+        Assert.Equal(48, mixer.StripStates[0].Gain);
         mixer.SetStripValue(99, "gain", 0);   // a strip that is not there: nothing happens
         mixer.SetStripValue(0, "nonsense", 1);
-        Assert.Equal(12, mixer.StripStates[0].Gain);
+        Assert.Equal(48, mixer.StripStates[0].Gain);
     });
 
     [Fact]

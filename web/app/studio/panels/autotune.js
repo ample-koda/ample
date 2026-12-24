@@ -9,7 +9,7 @@
 import { getContext } from '../../../lib/audio-engine.mjs';
 import { el, showMenu } from '../../ui.js';
 import { S, flat } from '../../store.js';
-import { barMilliseconds } from '../../../lib/meter.mjs';
+import { barTimes } from '../../song-time.js';
 import { registerStudioPanel } from './registry.js';
 import { auditionLabel } from './helpers.js';
 import { onPlayer, stop as stopSong } from '../../player.js';
@@ -52,7 +52,6 @@ function autotunePanel(context) {
   let view = views.get(context.block) || null;
   // the maths of this block as the build plays it (#2707): its math line, else the word of its song's version
   const M = sampleMath(mathIsExact(playedParams(flat().nodes.find((n) => n.id === context.block) || { tpl: 'autotune' }, context.params, songVersion(S.doc?.project))));
-  const tempo = Number(context.tempo) || Number(S.doc?.project?.tempo) || 120;
 
   const here = () => {
     if (!(live.source && live.ctx)) return live.offset;
@@ -158,7 +157,7 @@ function autotunePanel(context) {
   // the fixes in seconds (read at a "rate" of 1000: every sample is a millisecond)
   const read = () => {
     try {
-      return parseFixes(clean(context.params.fixes), 1000, barMilliseconds(tempo)).map((f) => {
+      return parseFixes(clean(context.params.fixes), 1000, barTimes(context.block, 1000)).map((f) => {
         const fix = { ...f, from: f.from / 1000, to: f.to / 1000, raw: f.raw };
         fix.orig = { from: fix.from, to: fix.to, note: fix.note, vibrato: fix.vibrato };   // untouched fixes are written back as they were (issue 190)
         return fix;

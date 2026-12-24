@@ -1,6 +1,7 @@
 using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Language;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -109,6 +110,7 @@ public sealed class MiauwTwinTests
 
     [Theory]
     [MemberData(nameof(Shapes))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_is_the_16_bit_take_in_every_chunk_size(string shape)
     {
         // pins: main has no miauw twin (Create gives null)
@@ -211,19 +213,36 @@ public sealed class MiauwTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_audio_thread_allocates_nothing_through_note_starts_and_releases()
     {
         // pins: the cat takes its voices from a pool and makes no closure or list per note
         BlockNode block = Block("poly on\n");
+        // invariant: a comma for a decimal point (nl-BE) breaks the JSON
         string notes = "{\"notes\":[" + string.Join(',', Enumerable.Range(0, 60).Select(i =>
-            $"{{\"bar\":{1 + (i / 15)},\"beat\":{(i % 15) * 0.25},\"beats\":0.6,\"pitch\":{50 + ((i * 7) % 30)},\"velocity\":{60 + (i % 60)}}}")) + "]}";
+            FormattableString.Invariant($"{{\"bar\":{1 + (i / 15)},\"beat\":{(i % 15) * 0.25},")
+            + FormattableString.Invariant($"\"beats\":0.6,\"pitch\":{50 + ((i * 7) % 30)},\"velocity\":{60 + (i % 60)}}}"))) + "]}";
         IStreamingInstrument twin = Twin(block, floats: false, notes) ?? throw new InvalidOperationException("no twin");
         int[] chunk = new int[2 * 256];
         while (twin.Position < 2L * Bar) twin.Render(chunk, 256, 2);   // warm up: the first notes, the JIT
-        twin.Restart();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        while (twin.Position < 2L * Bar) twin.Render(chunk, 256, 2);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Measure(() =>
+        {
+            twin.Restart();
+            return () =>
+            {
+                List<(long Frame, long Bytes)> counted = [];
+                while (twin.Position < 2L * Bar)
+                {
+                    long at = twin.Position;
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    twin.Render(chunk, 256, 2);
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (bytes != 0) counted.Add((at, bytes));
+                }
+
+                return new AudioThreadBytes.Pass(counted, string.Empty);
+            };
+        }));
     }
 
     [Fact]

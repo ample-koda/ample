@@ -62,3 +62,34 @@ public static class PlayModes
     /// <returns>The next mode.</returns>
     public static PlayMode Next(PlayMode now) => now switch { PlayMode.Build => PlayMode.Fuse, PlayMode.Fuse => PlayMode.Pulse, _ => PlayMode.Build };
 }
+
+/// <summary>The words the settings keep for a play mode, and which mode the Studio starts in.</summary>
+public static class PlayModeChoice
+{
+    /// <summary>The word for the mode that was used last.</summary>
+    public const string Last = "last";
+
+    /// <summary>A word that is known, else empty.</summary>
+    /// <param name="word">The word from the settings.</param>
+    /// <param name="also">One more word that is known here.</param>
+    /// <returns>The word, or empty.</returns>
+    public static string Known(string? word, string? also = null) => word is "build" or "fuse" or "pulse" || (word is not null && word == also) ? word : string.Empty;
+
+    /// <summary>The word of a mode.</summary>
+    /// <param name="mode">The mode.</param>
+    /// <returns>The word.</returns>
+    public static string Of(PlayMode mode) => mode switch { PlayMode.Pulse => "pulse", PlayMode.Fuse => "fuse", _ => "build" };
+
+    /// <summary>
+    /// The mode at the start: what the person set, else what the workflow says. "The mode I used last" is Build before the first choice. An unknown word is Build.
+    /// </summary>
+    /// <param name="setting">The person's own setting, or empty.</param>
+    /// <param name="last">The mode the person chose last, or empty.</param>
+    /// <param name="workflow">The value of <c>transport.start</c> in the workflow.</param>
+    /// <returns>The mode.</returns>
+    public static PlayMode AtStart(string? setting, string? last, string? workflow)
+    {
+        string wanted = Known(setting, Last) is { Length: > 0 } own ? own : workflow ?? string.Empty;
+        return PlayModes.OfTag(wanted == Last ? last : wanted);
+    }
+}

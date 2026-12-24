@@ -33,9 +33,10 @@ public sealed partial class AssistantTools
                 + " {op:remove_block,block}, {op:connect,from,output,to,input}, {op:disconnect,to,input}, {op:set_parts,block,parts:[{at,length,name}]},"
                 + " {op:set_form,block,name,form}. Notes and drum patterns have two forms: one line (notes 1:0:1:45:100 ..., pattern kick:x...) or expanded"
                 + " (notes { note A2  at 1:0  len 1  vel 100 }, pattern { kick x... }, ample 2). An edit keeps the form the block has; give form expanded or"
-                + " compact only when the user asks for the other form."
+                + " compact only when the user asks for the other form. "
+                + Ample.Engine.Tracker.TrackerAssist.EditHelp
                 + " Answers with the check of the changed song.",
-            ("path", "string", "The song, relative to the project.", true),
+            ("path", "string", "The song, or a .ampletracker file for op tracker, relative to the project.", true),
             ("ops", "array", "The operations, applied in order.", true))),
     ];
 
@@ -56,14 +57,15 @@ public sealed partial class AssistantTools
     };
 
     // a song of the copy: refused when it is private, outside, not a song, missing or too big
-    private (string Full, string Text) Song(string path)
+    private (string Full, string Text) Song(string path, bool orTracker = false)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Give the path of a song, for example song.amplet.");
         if (ProjectPath.IsPrivate(path)) throw new ArgumentException("That is the private folder of the project.");
         string full = ProjectPath.Resolve(new PhysicalFileSystem(), root, path);
-        if (!string.Equals(Path.GetExtension(full), ".amplet", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The song tools take a song (.amplet).");
+        bool tracker = orTracker && Ample.Engine.Tracker.TrackerAssist.IsText(full);
+        if (!tracker && !string.Equals(Path.GetExtension(full), ".amplet", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The song tools take a song (.amplet).");
         if (!File.Exists(full)) throw new ArgumentException($"There is no song '{path}' in the project.");
-        if (new FileInfo(full).Length > MaxSongBytes) throw new ArgumentException("That song is too big for this tool (over 2 MB).");
+        if (new FileInfo(full).Length > (tracker ? AssistantWorkspace.MaxTrackerBytes : MaxSongBytes)) throw new ArgumentException("That song is too big for this tool (over 2 MB).");
         return (full, File.ReadAllText(full));
     }
 
@@ -93,7 +95,7 @@ public sealed partial class AssistantTools
         HashSet<string> read = [.. doc.Blocks.SelectMany(b => b.Froms).Select(f => f.Block)];
         string[] unread = [.. doc.Blocks.Where(b => !read.Contains(b.Name) && b.Type != "master").Select(b => b.Name)];
         string[] unplaced = [.. doc.Blocks.Where(b => b.Parts.Count == 0 && b.Type != "master").Select(b => b.Name)];
-        double seconds = doc.Project is { Tempo: > 0 } p ? lastBar * p.BeatsPerBar * 60 / p.Tempo : 0;
+        double seconds = doc.Project is { Tempo: > 0 } p ? SongPlaces.SecondsAt(p, lastBar + 1) : 0;
         StringBuilder answer = new();
         answer.AppendLine(Timing(doc));
         answer.AppendLine($"{doc.Blocks.Count} blocks; " + string.Join(", ", doc.Blocks.GroupBy(b => b.Type).OrderByDescending(g => g.Count()).Take(20).Select(g => $"{g.Count()} {g.Key}")));
@@ -107,15 +109,34 @@ public sealed partial class AssistantTools
 
     private string Edit(string path, JsonNode? ops)
     {
-        (string full, string text) = Song(path);
+        (string full, string text) = Song(path, orTracker: true);
         if (ops is not JsonArray list || list.Count == 0) throw new ArgumentException("Give ops: a list of operations.");
         if (list.Count > MaxOperations) throw new ArgumentException($"At most {MaxOperations} operations in one call.");
         string now = text;
         int index = 0;
+        bool trackerFile = Ample.Engine.Tracker.TrackerAssist.IsText(full);
+        using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(root, new SystemClock(), assetRoot);
+        Ample.Engine.Tracker.TrackerAssistEdit trackers = new(TrackerFiles(), path.Replace('\\', '/'), song => modules.ParseExpanded(song, spec), CancellationToken.None);
+        List<string> said = [];
         foreach (JsonNode? node in list)
         {
             index++;
             if (node is not JsonObject op) throw new ArgumentException($"Operation {index} is not an object; nothing was changed.");
+            if (op["op"]?.ToString() == "tracker")
+            {
+                try
+                {
+                    now = TrackerOperation(trackers, now, op, said);
+                }
+                catch (Exception refused) when (refused is Ample.Core.Abstractions.AmpleException or ArgumentException or System.Text.Json.JsonException)
+                {
+                    throw new ArgumentException($"Operation {index} (tracker) was refused: {refused.Message} Nothing was changed.", refused);
+                }
+
+                continue;
+            }
+
+            if (trackerFile) throw new ArgumentException($"Operation {index}: a .ampletracker file only takes op tracker. Nothing was changed.");
             EditResult result = Operation(Parse(now), op);
             if (!result.Ok) throw new ArgumentException($"Operation {index} ({op["op"]}) was refused: {result.Error}. Nothing was changed.");
             now = Edits.Apply(now, result.Edits);
@@ -131,8 +152,11 @@ public sealed partial class AssistantTools
         // written again through the resolve right before the write (the place cannot have turned into a link in between)
         string target = ProjectPath.Resolve(new PhysicalFileSystem(), root, path);
         if (!string.Equals(target, full, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The song moved while it was edited; nothing was changed.");
+        // the samples and the tracker files that a block plays first, the text that the call names last
+        WriteTracker(trackers.Sounds, trackers.Texts);
         File.WriteAllText(target, now, new UTF8Encoding(false));
-        return $"Applied {list.Count} operation(s) to {path}.\n" + Check(path);
+        string done = $"Applied {list.Count} operation(s) to {path}.\n" + (said.Count > 0 ? string.Join('\n', said) + "\n" : string.Empty) + Check(path);
+        return trackers.Texts.Keys.Aggregate(done, (answer, changed) => answer + "\n" + Check(changed));
     }
 
     private EditResult Operation(AmpleDocument doc, JsonObject op)
@@ -142,7 +166,7 @@ public sealed partial class AssistantTools
         {
             "set_parameter" => Edits.SetParameter(doc, Arg("block"), Arg("name"), Arg("value")),
             "set_form" => BlockForms.To(doc, Arg("block"), Arg("name"), Arg("form")),
-            "add_block" => Edits.AddBlock(doc, spec, Arg("type"), Arg("name")),
+            "add_block" => Edits.AddBlock(doc, spec, Arg("type"), Arg("name"), starter: true),
             "remove_block" => Edits.RemoveBlock(doc, Arg("block")),
             "connect" => Edits.Connect(doc, spec, Arg("from"), Arg("output"), Arg("to"), Arg("input")),
             "disconnect" => Edits.Disconnect(doc, Arg("to"), Arg("input")),
@@ -174,6 +198,7 @@ public sealed partial class AssistantTools
 
     private static string Timing(AmpleDocument doc) => doc.Project is { } p
         ? $"Tempo {p.Tempo.ToString("0.##", CultureInfo.InvariantCulture)} BPM, meter {p.MeterNumerator}/{p.MeterDenominator}."
+            + (SongPlaces.Changes(p) ? " Later: " + string.Join("; ", p.Timeline!.Entries) + "." : string.Empty)
         : "The song has no composition line.";
 
     private static string PartText(Part p) => $"bar {p.At} for {p.Length}" + (p.Name.Length > 0 ? $" as {p.Name}" : string.Empty);

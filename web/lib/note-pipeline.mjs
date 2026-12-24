@@ -1,5 +1,6 @@
 // The JavaScript evaluator of the note pipelines (docs/language/12-note-pipelines.md): `melody.notes |> bars(2..3) |> transpose(+12)` as a pure function from sources and a tempo to compact notes text.
-// It must agree byte for byte with the C# evaluator (src/Ample.Core/Notes/NotePipeline.cs); both run spec-tests/note-pipelines/*.json. Exact maths only: decimals are BigInt rationals, time is an integer
+// It must agree byte for byte with the C# evaluator (src/Ample.Language/NotePipeline.cs); both run spec-tests/note-pipelines/*.json.
+// Exact maths only: decimals are BigInt rationals, time is an integer
 // number of micro-beats (1 beat = 1_000_000, 1 bar = 4 beats), seconds convert with the song tempo and round half to even. @ample:note-pipeline
 
 import { typed } from './note-typed.mjs';
@@ -1066,10 +1067,17 @@ function evaluateCore(text, {
   let streamStates = null;
   const quant = (value, unit, at) => ({ kind: 'quantity', value, unit, start: at.start, end: at.end, text: '' });
   const ratText = (v) => (v.d === 1n ? String(v.n) : `${v.n}/${v.d}`);
+  // a chain of forks is walked in a loop: it can be longer than the stack is deep
   const seedText = (n) => {
+    const forks = [];
+    for (; n.kind === 'method' && n.written === undefined; n = n.target) {
+      forks.push(`.${n.name}(${n.args.map((a) => (a.kind === 'string' ? `"${a.value}"` : a.kind === 'quantity' ? ratText(a.value) : '?')).join(', ')})`);
+    }
+    return (n.written ?? seedStart(n)) + forks.reverse().join('');
+  };
+  const seedStart = (n) => {
     if (n.kind === 'quantity') return ratText(n.value);
     if (n.kind === 'call') return n.name === 'stable' && n.args.length === 1 && n.args[0].kind === 'string' ? `stable("${n.args[0].value}")` : `${n.name}()`;
-    if (n.kind === 'method') return `${seedText(n.target)}.${n.name}(${n.args.map((a) => (a.kind === 'string' ? `"${a.value}"` : a.kind === 'quantity' ? ratText(a.value) : '?')).join(', ')})`;
     if (n.kind === 'word') return n.text;
     return '?';
   };
@@ -1084,27 +1092,31 @@ function evaluateCore(text, {
     return streamStates;
   };
   const tryKey = (node) => {
+    const text = seedText(node), labels = [];
+    for (; node.kind === 'method' && node.name === 'fork'; node = node.target) {
+      if (node.args.length !== 1) { problem(errors, 'seed-error', 'fork(...) takes one label, like .fork("chords") or .fork(3)', node); return null; }
+      const a = node.args[0];
+      const label = a.kind === 'string' && a.value.length > 0 ? a.value : a.kind === 'quantity' && !a.unit && isInt(a.value) && a.value.n >= 0n ? `#${a.value.n}` : null;
+      if (label === null) { problem(errors, 'seed-error', 'A fork label is a name in quotes or a whole number', a); return null; }
+      labels.push(label);
+    }
+    let key = rootKey(node);
+    if (key === null) return null;
+    for (let i = labels.length - 1; i >= 0; i--) key = forkKey(key, labels[i]);
+    return { key, text };
+  };
+  const rootKey = (node) => {
     switch (node.kind) {
       case 'quantity':
-        if (!node.unit && isInt(node.value) && node.value.n >= 0n && node.value.n <= (1n << 64n) - 1n) return { key: explicitKey(node.value.n), text: seedText(node) };
+        if (!node.unit && isInt(node.value) && node.value.n >= 0n && node.value.n <= (1n << 64n) - 1n) return explicitKey(node.value.n);
         break;
       case 'call':
         if (node.name === 'stable') {
-          if (node.args.length === 1 && node.args[0].kind === 'string' && node.args[0].value.length > 0) return { key: stableKey(masterSeed, node.args[0].value), text: seedText(node) };
+          if (node.args.length === 1 && node.args[0].kind === 'string' && node.args[0].value.length > 0) return stableKey(masterSeed, node.args[0].value);
           problem(errors, 'seed-error', 'stable(...) takes one name in quotes, like stable("verse")', node);
           return null;
         }
         if (node.name === 'random-seed') { problem(errors, 'unresolved-random-seed', 'randomSeed() is not a number yet: pick one (the fix writes it into the song) so that the result can be reproduced', node); return null; }
-        break;
-      case 'method':
-        if (node.name === 'fork') {
-          if (node.args.length !== 1) { problem(errors, 'seed-error', 'fork(...) takes one label, like .fork("chords") or .fork(3)', node); return null; }
-          const a = node.args[0];
-          const label = a.kind === 'string' && a.value.length > 0 ? a.value : a.kind === 'quantity' && !a.unit && isInt(a.value) && a.value.n >= 0n ? `#${a.value.n}` : null;
-          if (label === null) { problem(errors, 'seed-error', 'A fork label is a name in quotes or a whole number', a); return null; }
-          const parent = tryKey(node.target);
-          return parent ? { key: forkKey(parent.key, label), text: seedText(node) } : null;
-        }
         break;
       case 'word':
         if (streams().has(node.text)) { problem(errors, 'stream-error', `"${node.text}" is a random-stream, not a seed: read it with ${node.text}.next()`, node); return null; }
@@ -1742,9 +1754,15 @@ function evaluateCore(text, {
       return { events: voiceChords(value.events, (p) => chordVoicing(p, a.text)), span: value.span };
     }
     if (name === 'shift') {
-      if (!arity(node, 1)) return null;
-      const a = node.args[0];
+      const m = argMap(node, ['by', 'of'], 1);
+      if (!m) return null;
+      const a = m.by;
       if (a.kind !== 'quantity') { problem(errors, 'bad-argument', 'shift takes a length like +250ms', a); return null; }
+      // of=clip: the shift is the place of a clip of the Playlist (clip-spots.mjs); it moves the notes as any shift does
+      if (m.of && (m.of.kind !== 'word' || !['notes', 'clip'].includes(m.of.text))) {
+        problem(errors, 'bad-argument', 'of is notes (a shift of the music) or clip (the place of a clip in the Playlist)', m.of);
+        return null;
+      }
       if (!a.unit) { problem(errors, 'missing-unit', 'A length needs a unit (bars, beats, s, ms or ticks)', a); return null; }
       const by = micro(a.value, a.unit, a);
       if (by === null) return null;

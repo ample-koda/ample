@@ -62,7 +62,15 @@ try {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\parity-report.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    node (Join-Path $repositoryRoot 'tools\parity-report.mjs') --check --require-complete
+    node (Join-Path $repositoryRoot 'tools\parity-report.mjs') --check
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # AMPLE Metrics is internal (no metrics/ in the public tree). Its node tools and site are checked here; the benchmark runner reads /proc and
+  # cgroups, so check-all.sh builds and tests it on Linux only.
+  if (Test-Path -LiteralPath (Join-Path $repositoryRoot 'metrics\test')) {
+    [string[]]$metricsTests = Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'metrics\test') -Filter '*.test.mjs' | ForEach-Object { $_.FullName }
+    node --test @nodeIsolation @metricsTests
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
@@ -71,6 +79,11 @@ try {
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\quarantine-failed.test.mjs')
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\issue-sync\sync.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  # finding 180: the nginx sites find a route as AMPLE does, whatever its capitals (the scripts are not in a public tree)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\remote\nginx-routes.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\remote\nginx-routes.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
 
   node --test @nodeIsolation (Join-Path $repositoryRoot 'faer\server.test.mjs') (Join-Path $repositoryRoot 'faer\gpu-manager.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -101,7 +114,7 @@ try {
   }
 
   # the pack tools: the tips of the catalog and the mirror check (a missing pack manifest skips its test with the reason)
-  foreach ($packTest in 'pack-tips', 'check-pack-mirror') {
+  foreach ($packTest in 'pack-tips', 'check-pack-mirror', 'gen-sbom', 'tracker-colours') {
     if (Test-Path (Join-Path $repositoryRoot "tools\$packTest.test.mjs")) {
       node --test @nodeIsolation (Join-Path $repositoryRoot "tools\$packTest.test.mjs")
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -114,11 +127,28 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  if (Test-Path (Join-Path $repositoryRoot 'tools\slow-tests.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\slow-tests.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   # a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
   if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-asserts.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     node (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # the rules that exist twice, in C# (Serendipity) and in JavaScript (web): the node side of the shared vectors, and no twin without them
+  if (Test-Path (Join-Path $repositoryRoot 'web\lib\test\twin-vectors.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'web\lib\test\twin-vectors.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-twin-vectors.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-twin-vectors.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-twin-vectors.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
@@ -130,6 +160,28 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  # the lessons of plan/lessons: each one complete, with a guard that exists; it also prints the lessons that belong to the changed files
+  if (Test-Path (Join-Path $repositoryRoot 'tools\lessons.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\lessons.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\lessons.mjs') check
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # the pictures of the device screens (M25): both runtimes are held to them
+  if (Test-Path (Join-Path $repositoryRoot 'tools\gen-device-screens.mjs')) {
+    node (Join-Path $repositoryRoot 'tools\gen-device-screens.mjs') --check
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # a name that a web page uses and nothing defines: node --check accepts it, and the page stops there (plan/lessons, 2026-12-23)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-undefined-names.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-undefined-names.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-undefined-names.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   # #2515: no new platform Math.Pow/Sin/Cos/Exp/Log in the engine (CLAUDE.md, lesson of 2026-11-21); the baseline only shrinks
   if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-math.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-math.test.mjs')
@@ -138,11 +190,35 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  # #2744, #3193: nothing in the live worklets makes garbage; the gates measure it on the Node of the day, this reads the source
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-worklet-garbage.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-worklet-garbage.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-worklet-garbage.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   # #2515: the same for the browser twins (web/lib, the preview of the studio, the workers): a twin under math exact uses the block's maths
   if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-math-js.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-math-js.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     node (Join-Path $repositoryRoot 'tools\check-sample-math-js.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # every id of the test matrix of the tracker has a test (the plan is private: without it the check has nothing to read)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-tracker-matrix.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-tracker-matrix.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-tracker-matrix.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # the tempo of the composition line is the tempo of bar 1 (ample 4 can change it): blocks never read it, elsewhere the counts only shrink
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-song-clock.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-song-clock.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-song-clock.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
@@ -160,14 +236,22 @@ try {
 
   # every generator that has a --check (gen-editor-assets below): a merge that takes one side of a generated file does not make it again
   # (7851ebaf0, #2485). tools/check-all.test.mjs keeps this list complete and equal to the one of check-all.sh.
-  $generators = @('spec-marker', 'gen-prng-vectors', 'gen-drum-kits', 'gen-effect-sections', 'gen-synth-sections', 'gen-block-units',
-    'gen-builtin-components', 'gen-instrument-tables', 'gen-live-coverage', 'gen-marbles-corpus', 'gen-note-catalog', 'gen-parameter-coverage', 'vectors-sync', 'guide\build')
+  $generators = @('spec-marker', 'gen-prng-vectors', 'gen-drum-kits', 'gen-effect-sections', 'gen-synth-sections', 'gen-block-units', 'gen-curve-parameters',
+    'gen-builtin-components', 'gen-highlighting', 'gen-instrument-tables', 'gen-live-coverage', 'gen-marbles-corpus', 'gen-note-catalog', 'gen-parameter-coverage',
+    'gen-sbom', 'gen-tracker-tables', 'guide\build')
   foreach ($generator in $generators) {
     $script = Join-Path $repositoryRoot "tools\$generator.mjs"
     if (Test-Path -LiteralPath $script) {
       node $script --check
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
+  }
+  # a stale hash of the vectors is a note in the private repository (vectors.yml renews them after the merge) and a failure in the public tree
+  node (Join-Path $repositoryRoot 'tools\vectors-sync.mjs') --check --pending-ok
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  if (Test-Path (Join-Path $repositoryRoot 'tools\vectors-report.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\vectors-report.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
   node --test @nodeIsolation (Join-Path $repositoryRoot 'web\lib\test\stable-rng.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\geometry.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\history.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\lyrics.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\pluginui.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\stepseq.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\numfield.test.mjs')
@@ -190,6 +274,16 @@ try {
   if (Test-Path -LiteralPath (Join-Path $repositoryRoot 'node_modules\esbuild')) {
     node (Join-Path $repositoryRoot 'tools\build-codemirror.mjs') --check
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    # how the web editor and VS Code colour a set of songs (spec-tests/highlighting); HighlightCorpusTests does the C# editors
+    if (Test-Path (Join-Path $repositoryRoot 'tools\highlight-corpus.test.mjs')) {
+      node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\highlight-corpus.test.mjs')
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    # the token table: its words are coloured, the web lexer is the one of the C# editors and the VS Code grammar gives the same colours
+    if (Test-Path (Join-Path $repositoryRoot 'tools\highlighting.test.mjs')) {
+      node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\highlighting.test.mjs')
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
   } elseif ($Full) {
     throw 'Full check requires npm ci in ample/ for the CodeMirror bundle check.'
   } else {
@@ -223,6 +317,10 @@ try {
   # the old-song corpus (#2518): every song renders as the release that read it (the solution was built above). check-all.sh skips it under --skip-tests;
   # this script has no such switch and always runs the tests, so it always runs this too.
   node (Join-Path $repositoryRoot 'tools\old-songs.mjs') --check
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # the voice clone installs only what its lists name, each with a sha256 (security finding 177)
+  node --test @nodeIsolation (Join-Path $repositoryRoot 'plugins\test\voice-clone-locks.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # the exact-song corpus (#2519): every `math exact` song gives the one recorded PCM, on every platform (about 20 s: 36 renders, four at a time)

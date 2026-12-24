@@ -160,7 +160,10 @@ public static partial class NotePipeline
     [ThreadStatic]
     private static long meterBar;
 
-    /// <summary>Micro-beats in one bar: 4 beats (4/4), or the beats of the song's meter inside a <see cref="UseMeter"/> scope (3/4: 3 beats, 7/8: 3.5 beats).</summary>
+    [ThreadStatic]
+    private static ClipBars? meterBars;   // only when the bars of the clip differ
+
+    /// <summary>Micro-beats in one bar: 4 beats (4/4), or the beats of the song's meter inside a <see cref="UseMeter(decimal)"/> scope (3/4: 3 beats, 7/8: 3.5 beats).</summary>
     public static long Bar => meterBar == 0 ? 4 * Beat : meterBar;
 
     /// <summary>Makes a bar this many quarter-note beats long on the current thread until the scope is disposed (the song's meter); 4 is the default of 4/4.</summary>
@@ -170,14 +173,59 @@ public static partial class NotePipeline
     {
         long previous = meterBar;
         long micro = (long)(beatsPerBar * Beat);
+        ClipBars? bars = meterBars;
         meterBar = micro == 4 * Beat || micro <= 0 ? 0 : micro;
-        return new MeterScope(previous);
+        meterBars = null;
+        return new MeterScope(previous, bars);
     }
 
-    private sealed class MeterScope(long previous) : IDisposable
+    /// <summary>
+    /// Makes the bars those of a clip on the current thread until the scope is disposed. A length in bars counts bars as long as the first one; notes are read and
+    /// written with the bars as they are, so a pipeline that goes on over a change of the meter keeps every note where it sounds.
+    /// </summary>
+    /// <param name="bars">The bars of the clip.</param>
+    /// <returns>The scope to dispose.</returns>
+    public static IDisposable UseMeter(ClipBars bars)
     {
-        public void Dispose() => meterBar = previous;
+        ArgumentNullException.ThrowIfNull(bars);
+        IDisposable scope = UseMeter(bars.First / (decimal)Beat);
+        meterBars = bars.Same ? null : bars;
+        return scope;
     }
+
+    private sealed class MeterScope(long previous, ClipBars? bars) : IDisposable
+    {
+        public void Dispose()
+        {
+            meterBar = previous;
+            meterBars = bars;
+        }
+    }
+
+    /// <summary>Where a bar starts in the meter of the current scope.</summary>
+    /// <param name="bar">From 1.</param>
+    /// <returns>In micro-beats.</returns>
+    public static long BarStart(int bar) => meterBars?.Start(bar) ?? (bar - 1L) * Bar;
+
+    /// <summary>The bar and the place in it of a time, in the meter of the current scope.</summary>
+    /// <param name="at">In micro-beats, from 0.</param>
+    /// <returns>The bar from 1, the place in it and the length of the bar.</returns>
+    public static (int Bar, long In, long Length) PlaceOf(long at)
+    {
+        if (meterBars is not { } bars) return ((int)(at / Bar) + 1, at % Bar, Bar);
+        (int bar, long rest) = bars.Place(at);
+        return (bar, rest, bars.Length(bar));
+    }
+
+    /// <summary>The number of whole bars a span covers (at least one), in the meter of the current scope.</summary>
+    /// <param name="span">In micro-beats.</param>
+    /// <returns>The bars.</returns>
+    public static int BarsOf(long span) => meterBars?.Count(span) ?? (int)Math.Max(1, (span + Bar - 1) / Bar);
+
+    /// <summary>A span made as long as the whole bars it needs (at least one), in the meter of the current scope.</summary>
+    /// <param name="end">In micro-beats.</param>
+    /// <returns>The span.</returns>
+    public static long WholeBars(long end) => meterBars is { } bars ? bars.Start(bars.Count(end) + 1) : Math.Max(1, (end + Bar - 1) / Bar) * Bar;
 
     /// <summary>The largest number of notes a pipeline value may hold while it is evaluated.</summary>
     public const int MaxEvents = 1_000_000;
@@ -473,7 +521,11 @@ public static partial class NotePipeline
 
     private sealed record WordNode(string Text, int Start, int End, bool Escaped = false) : Node(Start, End);
 
-    private sealed record MethodNode(Node Target, string Name, List<Node> Args, int Start, int End) : Node(Start, End);
+    private sealed record MethodNode(Node Target, string Name, List<Node> Args, int Start, int End) : Node(Start, End)
+    {
+        /// <summary>Gets the whole seed as text for a fork that the evaluator made, so that the next fork does not walk the chain again; null for a node of the source.</summary>
+        internal string? Written { get; init; }
+    }
 
     private sealed record PipelineNode(Node Source, List<Node> Steps, int Start, int End) : Node(Start, End);
 
@@ -894,7 +946,7 @@ public static partial class NotePipeline
 
             if (bar < 1) { issues.Add(new PipeIssue("bad-notes", $"Bar must be 1 or more: {word}", start, end)); continue; }
             Rat beat = ParseDecimal(m.Beat)!.Value, len = ParseDecimal(m.Length)!.Value;
-            BigInteger atTicks = ((bar - 1) * (BigInteger)Bar) + RoundHalfEven(beat * Rat.Of(Beat));
+            BigInteger atTicks = (meterBars?.Start(bar) ?? (bar - 1) * (BigInteger)Bar) + RoundHalfEven(beat * Rat.Of(Beat));
             BigInteger lengthTicks = BigInteger.Max(1, RoundHalfEven(len * Rat.Of(Beat)));
             if (atTicks > MaxNoteTicks || lengthTicks > MaxNoteTicks)
             {
@@ -919,13 +971,13 @@ public static partial class NotePipeline
         return m.Success ? new NoteEntry(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value, m.Groups[5].Value, m.Groups[6].Value, m.Groups[7].Value) : null;
     }
 
-    private static long SpanOf(List<PipeNote> events) => Math.Max(1, (events.Count == 0 ? 0 : (events.Max(e => e.At + e.Len) + Bar - 1) / Bar)) * Bar;
+    private static long SpanOf(List<PipeNote> events) => WholeBars(events.Count == 0 ? 0 : events.Max(e => e.At + e.Len));
 
     /// <summary>A value is never shorter than its notes: the span grows (in whole bars) to cover the furthest note end.</summary>
     private static PipeValue Grown(PipeValue v)
     {
         long end = v.Events.Count == 0 ? 0 : v.Events.Max(e => e.At + e.Len);
-        v.Span = Math.Max(v.Span, (end + Bar - 1) / Bar * Bar);
+        if (end > 0) v.Span = Math.Max(v.Span, WholeBars(end));
         return v;
     }
 
@@ -952,12 +1004,14 @@ public static partial class NotePipeline
         {
             long start = e.At, left = e.Len;
             // a note over a bar line gets a tie id of its own (unless it has one), so that its pieces play as one note
-            string tied = left > Bar - (start % Bar) && !HasTie(e) && TieBase + tie <= MaxTie ? ";tie=" + (TieBase + tie++).ToString(CultureInfo.InvariantCulture) : string.Empty;
+            (int bar, long inBar, long barLength) = PlaceOf(start);
+            string tied = left > barLength - inBar && !HasTie(e) && TieBase + tie <= MaxTie ? ";tie=" + (TieBase + tie++).ToString(CultureInfo.InvariantCulture) : string.Empty;
             while (left > 0)
             {
-                long take = Math.Min(left, Bar - (start % Bar));
+                (bar, inBar, barLength) = PlaceOf(start);
+                long take = Math.Min(left, barLength - inBar);
                 steps?.Add(e.Step ?? string.Empty);
-                output.Add($"{(start / Bar) + 1}:{FormatMicro(start % Bar)}:{FormatMicro(take)}:{e.Pitch.ToString(CultureInfo.InvariantCulture)}:{e.Vel.ToString(CultureInfo.InvariantCulture)}{e.Tail}{e.Ext}{tied}");
+                output.Add($"{bar}:{FormatMicro(inBar)}:{FormatMicro(take)}:{e.Pitch.ToString(CultureInfo.InvariantCulture)}:{e.Vel.ToString(CultureInfo.InvariantCulture)}{e.Tail}{e.Ext}{tied}");
                 start += take;
                 left -= take;
             }
@@ -1084,6 +1138,15 @@ public static partial class NotePipeline
 
         /// <summary>Gets or sets the length of a bar in quarter notes (4 in 4/4, 3 in 3/4 or 6/8).</summary>
         public decimal BeatsPerBar { get; set; } = 4m;
+
+        /// <summary>Gets or sets the bars of the clip in a song that changes its meter, or null: every bar has <see cref="BeatsPerBar"/>.</summary>
+        public ClipBars? Bars { get; set; }
+
+        /// <summary>
+        /// Gets or sets how the clock of a song with later tempos or meters is made at a sample rate, from the bar where the block starts, or null in a song with one tempo
+        /// and one meter.
+        /// </summary>
+        public Func<int, SongClock>? ClockAt { get; set; }
 
         /// <summary>
         /// Gets or sets the AMPLE version the expression is read as (the version of its block, <see cref="AmpleVersions.OfBlock"/>): from 2, <c>strum</c> and
@@ -1410,7 +1473,7 @@ public static partial class NotePipeline
     /// <returns>The notes, or the problems.</returns>
     public static PipeResult Evaluate(string text, Context context)
     {
-        using IDisposable meterScope = UseMeter(context.BeatsPerBar);
+        using IDisposable meterScope = context.Bars is { } clipBars ? UseMeter(clipBars) : UseMeter(context.BeatsPerBar);
         List<PipeIssue> errors = [], warnings = [];
         string clean = StripComments(text);
         Node ast;
@@ -1472,6 +1535,7 @@ public static partial class NotePipeline
     private sealed class Evaluation(Context context, Rat tempo, List<PipeIssue> errors, List<PipeIssue> warnings, string text)
     {
         private readonly EvaluationClock clock = new(context.TimeSource);
+        private readonly EvaluationAllowance? allowance = EvaluationAllowance.Current;
 
         internal void PauseClock() => clock.Pause();
 
@@ -1490,6 +1554,7 @@ public static partial class NotePipeline
         {
             context.Cancellation.ThrowIfCancellationRequested();
             recipe = null;
+            if (!Allowed(1, node)) return null;
             PipeValue? value = null;
             switch (node)
             {
@@ -1835,12 +1900,26 @@ public static partial class NotePipeline
             return streamStates;
         }
 
-        internal static string SeedText(Node n) => n switch
+        /// <summary>A seed as text. A chain of forks is walked in a loop: it can be longer than the stack is deep, and joining it link by link took the square of its length.</summary>
+        internal static string SeedText(Node n)
+        {
+            List<string> forks = [];
+            while (n is MethodNode { Written: null } m)
+            {
+                forks.Add("." + m.Name + "(" + string.Join(", ", m.Args.Select(a => a is StringNode s ? "\"" + s.Value + "\"" : a is QuantityNode q ? q.Value.ToString() : "?")) + ")");
+                n = m.Target;
+            }
+
+            forks.Add(n is MethodNode { Written: { } known } ? known : SeedStart(n));
+            forks.Reverse();
+            return string.Concat(forks);
+        }
+
+        private static string SeedStart(Node n) => n switch
         {
             QuantityNode q => q.Value.ToString(),
             CallNode { Name: "stable", Args: [StringNode s] } => "stable(\"" + s.Value + "\")",
             CallNode c => c.Name + "()",
-            MethodNode m => SeedText(m.Target) + "." + m.Name + "(" + string.Join(", ", m.Args.Select(a => a is StringNode sa ? "\"" + sa.Value + "\"" : a is QuantityNode qa ? qa.Value.ToString() : "?")) + ")",
             WordNode w => w.Text,
             _ => "?",
         };
@@ -1849,6 +1928,29 @@ public static partial class NotePipeline
         {
             key = 0;
             seedText = SeedText(node);
+            List<string> labels = [];
+            while (node is MethodNode { Name: "fork" } m)   // a loop: a chain of forks can be longer than the stack is deep
+            {
+                if (m.Args.Count != 1) { Problem(errors, "seed-error", "fork(...) takes one label, like .fork(\"chords\") or .fork(3)", node); return false; }
+                string? label = m.Args[0] switch
+                {
+                    StringNode { Value.Length: > 0 } ls => ls.Value,
+                    QuantityNode { Unit: null } ln when ln.Value.IsInt && ln.Value.N.Sign >= 0 => "#" + ln.Value.N.ToString(CultureInfo.InvariantCulture),
+                    _ => null,
+                };
+                if (label is null) { Problem(errors, "seed-error", "A fork label is a name in quotes or a whole number", m.Args[0]); return false; }
+                labels.Add(label);
+                node = m.Target;
+            }
+
+            if (!TryRootKey(node, out key)) return false;
+            for (int i = labels.Count - 1; i >= 0; i--) key = NoteRandom.Fork(key, labels[i]);
+            return true;
+        }
+
+        private bool TryRootKey(Node node, out ulong key)
+        {
+            key = 0;
             switch (node)
             {
                 case QuantityNode { Unit: null } q when q.Value.IsInt && q.Value.N.Sign >= 0 && q.Value.N <= ulong.MaxValue:
@@ -1861,21 +1963,6 @@ public static partial class NotePipeline
                 case CallNode { Name: "random-seed" }:
                     Problem(errors, "unresolved-random-seed", "randomSeed() is not a number yet: pick one (the fix writes it into the song) so that the result can be reproduced", node);
                     return false;
-                case MethodNode { Name: "fork" } m:
-                    {
-                        if (m.Args.Count != 1) { Problem(errors, "seed-error", "fork(...) takes one label, like .fork(\"chords\") or .fork(3)", node); return false; }
-                        string? label = m.Args[0] switch
-                        {
-                            StringNode { Value.Length: > 0 } ls => ls.Value,
-                            QuantityNode { Unit: null } ln when ln.Value.IsInt && ln.Value.N.Sign >= 0 => "#" + ln.Value.N.ToString(CultureInfo.InvariantCulture),
-                            _ => null,
-                        };
-                        if (label is null) { Problem(errors, "seed-error", "A fork label is a name in quotes or a whole number", m.Args[0]); return false; }
-                        if (!TryKey(m.Target, out ulong parent, out _)) return false;
-                        key = NoteRandom.Fork(parent, label);
-                        return true;
-                    }
-
                 case WordNode w when Streams().ContainsKey(w.Text):
                     Problem(errors, "stream-error", $"\"{w.Text}\" is a random-stream, not a seed: read it with {w.Text}.next()", node);
                     return false;
@@ -2127,7 +2214,7 @@ public static partial class NotePipeline
             List<PipeNote> kept = [];
             for (int i = 0; i < value.Events.Count; i++)
             {
-                string address = per == "bar" ? "bar:" + (value.Events[i].At / NotePipeline.Bar).ToString(CultureInfo.InvariantCulture) : addresses[i];
+                string address = per == "bar" ? "bar:" + (NotePipeline.PlaceOf(value.Events[i].At).Bar - 1).ToString(CultureInfo.InvariantCulture) : addresses[i];
                 use.Draws++;
                 bool drop = NoteRandom.ChanceHit(use.Key, "thin", address, p.Value.N, p.Value.D);
                 if (!drop) kept.Add(value.Events[i]);
@@ -2762,9 +2849,18 @@ public static partial class NotePipeline
             return new PipeValue { Events = events, Span = rebase ? w.To - w.From : value.Span };
         }
 
+        // whether the host gives this task more work; a step costs what it reads
+        private bool Allowed(long steps, Node node)
+        {
+            if (allowance is null || allowance.Take(steps, look: true)) return true;
+            Problem(errors, "cap-time", allowance.Message, node);
+            return false;
+        }
+
         internal PipeValue? Step(PipeValue value, CallNode node)
         {
             string name = node.Name;
+            if (!Allowed(1 + value.Events.Count, node)) return null;
             if (clock.Elapsed > context.Budget) { Problem(errors, "cap-time", $"The pipeline took longer than {context.Budget.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} seconds", node); return null; }
             if (!OperatorNames.Contains(name) && context.Helpers?.IsBroken(name) == true) { Problem(errors, "helper-broken", $"The helper \"{name}\" is not available: its declaration has an error (fix that first)", node); return null; }
             if (!OperatorNames.Contains(name)) { Problem(errors, "unknown-operator", $"Unknown operator \"{name}\"", new CallNode(name, [], node.Start, node.NameEnd, node.NameEnd), Nearest(name)); return null; }
@@ -2844,8 +2940,15 @@ public static partial class NotePipeline
 
                 case "shift":
                     {
-                        if (!Arity(node, 1)) return null;
-                        if (node.Args[0] is not QuantityNode a) { Problem(errors, "bad-argument", "shift takes a length like +250ms", node.Args[0]); return null; }
+                        if (ArgMap(node, ["by", PlacedClips.Mark], 1) is not { } m) return null;
+                        if (m["by"] is not QuantityNode a) { Problem(errors, "bad-argument", "shift takes a length like +250ms", m["by"]); return null; }
+                        // of=clip: the shift is the place of a clip of the Playlist (PlacedClips); it moves the notes as any shift does
+                        if (m.TryGetValue(PlacedClips.Mark, out Node? of) && of is not WordNode { Text: "notes" or PlacedClips.Clip })
+                        {
+                            Problem(errors, "bad-argument", "of is notes (a shift of the music) or clip (the place of a clip in the Playlist)", of);
+                            return null;
+                        }
+
                         if (a.Unit is null) { Problem(errors, "missing-unit", "A length needs a unit (bars, beats, s, ms or ticks)", a); return null; }
                         long? by = Micro(a.Value, a.Unit, a);
                         if (by is null) return null;

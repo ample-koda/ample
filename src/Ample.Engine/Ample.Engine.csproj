@@ -9,5 +9,8 @@
     <InternalsVisibleTo Include="Ample.Audio" />
     <InternalsVisibleTo Include="Ample.Storage" />
     <InternalsVisibleTo Include="Ample.Engine" />
+    <!-- the downloader of the sample packs (Library/SamplePacks.cs) moved here from the command line, so that the Studio uses the same one -->
+    <InternalsVisibleTo Include="Ample.Cli" />
+    <InternalsVisibleTo Include="Ample.Cli.Tests" />
   </ItemGroup>
 </Project>

@@ -232,8 +232,10 @@ public sealed class RemoteFuseTests : IAsyncLifetime, IDisposable
             int at = 0;
             while (at < all.Length)
             {
-                Assert.True(SpinWait.SpinUntil(voice.Ready, 10000), "the takes of the tree did not read ahead");
-                int n = voice.Pull(all.AsSpan(at), Math.Min(480, (all.Length - at) / 2));
+                int ask = Math.Min(480, (all.Length - at) / 2);
+                // Ready says that one frame is there; a pull of more than the rings hold is filled up with silence
+                Assert.True(SpinWait.SpinUntil(() => ChainWait.Holds(voice, ask), 10000), "the takes of the tree did not read ahead");
+                int n = voice.Pull(all.AsSpan(at), ask);
                 Assert.True(n > 0);
                 at += n * 2;
             }

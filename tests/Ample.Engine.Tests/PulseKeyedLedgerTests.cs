@@ -43,6 +43,7 @@ public sealed class PulseKeyedLedgerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_key_of_a_bar_of_a_keyed_compressor_changes_when_its_sidechain_changes_the_sound()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

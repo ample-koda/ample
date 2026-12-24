@@ -1,0 +1,29 @@
+1  keyword:ample number:1
+2  comment:/** Cleans up a voice recording:~103
+3  decorator:DisplayName string:"Voice clean"
+4  decorator:Category string:"Audio effects"
+5  decorator:Tags string:"voice" string:"recording" string:"noise" string:"cleanup" string:"gate" string:"deesser"
+6  keyword:component type:ample.voice.clean keyword:version enumMember:1.0.0 keyword:current
+7  keyword:id string:"ample.builtin.voice-clean"
+9  keyword:input variable+declaration:audio type:Audio
+11  decorator:MinValue number:0 number:% decorator:MaxValue number:100 number:%
+12  keyword:property variable+declaration:noise type:Percent operator:= number:50 number:%
+14  decorator:MinValue number:-70 number:dB decorator:MaxValue number:-20 number:dB
+15  keyword:property variable+declaration:gate type:Gain operator:= number:-50 number:dB
+17  decorator:MinValue number:-50 number:dB decorator:MaxValue number:-10 number:dB
+18  keyword:property variable+declaration:sibilance type:Gain operator:= number:-30 number:dB
+20  keyword:output variable+declaration:audio type:Audio
+22  keyword:ui
+23  property:row
+24  property:knob string:"Noise"
+25  property:knob string:"Gate"
+26  property:knob string:"S sounds"
+28  property:meter
+29  property:card
+30 x2  property:knob
+35  keyword:process
+36  keyword:emit variable:audio
+37  operator:|> function:filter property:type operator:= variable:highpass property:cutoff operator:= number:80 number:Hz
+38  operator:|> function:denoise property:sensitivity operator:= variable:noise
+39  operator:|> function:gate property:threshold operator:= variable:gate
+40  operator:|> function:deesser property:threshold operator:= variable:sibilance

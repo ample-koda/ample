@@ -112,6 +112,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Shapes))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_plays_the_take_of_the_voice_bit_for_bit_in_any_buffer_size(string llama)
     {
         Built built = await BuildAsync(Song(llama));
@@ -141,6 +142,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_seed_is_the_blocks_own_and_a_changed_master_seed_is_followed()
     {
         Built a = await BuildAsync(Song("  vibrato 60%\n"));
@@ -156,6 +158,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     [InlineData("  unison 3\n  echo 40%\n  vowel auto(1:10, 4:90)\n  vibrato_rate 7 Hz\n")]
     [InlineData("  gain 6 dB\n  mouth 100\n  leveler 0%\n  limit clean\n")]
     [InlineData("  unison 5\n  detune 33\n  echo auto(1:20, 5:70)\n  gain auto(1:-20, 5:-8)\n  glide auto(1:10, 5:500)\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_start_in_the_middle_from_the_saved_state_is_the_take(string llama)
     {
         Built built = await BuildAsync(Song(llama));
@@ -216,6 +219,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     [InlineData("  unison 3\n  echo 40%\n  mouth auto(1:20, 5:90)\n  spread 90%\n")]
     // loud: the planner hands the twin the song's version, so the knee of the ample 1 header is the one Build bent with
     [InlineData("  gain 6 dB\n  mouth 100\n  leveler 0%\n")]
+    [Trait("Speed", "Slow")]
     public async Task The_planner_gives_any_range_exactly_from_the_start_a_checkpoint_and_through_the_master(string llama)
     {
         Built built = await BuildAsync(Song(llama));
@@ -235,6 +239,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_segments_the_jobs_make_play_as_Builds_take()
     {
         Built built = await BuildAsync(Song("  unison 2\n  echo 30%\n  vowel auto(1:10, 5:90)\n", bars: 8));
@@ -290,6 +295,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     [InlineData(1)]
     [InlineData(3)]
     [InlineData(5)]
+    [Trait("Speed", "Slow")]
     public async Task A_note_edit_changes_the_keys_from_its_bar_and_never_leaves_a_changed_sound_with_its_old_key(int editBar)
     {
         const string Llama = "  unison 2\n  echo 35%\n  vibrato 40%\n";
@@ -305,6 +311,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     [InlineData("  echo 20%\n", "  echo 25%\n")]
     [InlineData("  vowel auto(1:20, 5:80)\n", "  vowel auto(1:20, 5:81)\n")]
     [InlineData("  unison 2\n", "  unison 3\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_changed_value_changes_every_key(string before, string after)
     {
         Built a = await BuildAsync(Song(before)), b = await BuildAsync(Song(after));
@@ -315,6 +322,7 @@ public sealed class PulseLlamaTwinTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_new_master_seed_changes_every_key()
     {
         Built a = await BuildAsync(Song("  vibrato 60%\n")), b = await BuildAsync(Song("  vibrato 60%\n", header: "composition \"plan\" { ample 1  tempo 120  master-seed 8 }\n"));

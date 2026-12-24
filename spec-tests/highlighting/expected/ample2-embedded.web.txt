@@ -1,0 +1,30 @@
+1  keyword:composition string:"components-basic" punctuation:{ ample-word:ample number:2 keyword:tempo number:100 keyword:master-seed number:1 punctuation:}
+3  comment:# The same song as 01, with the ~116
+5  typeName:midi-clip variableName:intro keyword:at number:1 keyword:for number:1 punctuation:{
+6  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:60 punctuation:: number:100 number:1 punctuation:: number:1 punctuation:: number:1 punctuation:: number:62 punctuation:: number:100
+7 x8  punctuation:}
+9  typeName:koda.notes.tripleNotes variableName:introTriple keyword:at number:2 keyword:for number:3 punctuation:{
+10  propertyName:copies number:3
+11  propertyName:spacing number:1 unit:bar
+12  keyword:from variableName:intro punctuation:. propertyName:notes operator:-> labelName:source
+15  typeName:piano variableName:lead keyword:at number:2 keyword:for number:3 punctuation:{
+16  propertyName:ties
+17  keyword:from variableName:introTriple punctuation:. propertyName:notes operator:-> labelName:notes
+20  keyword:embedded keyword:module typeName:triple-notes punctuation:{
+21  meta:#[ annotation:DisplayName punctuation:( string:"Triple notes" punctuation:) meta:]
+22  meta:#[ annotation:Category punctuation:( string:"Notes" punctuation:) meta:]
+23  keyword:component typeName:koda.notes.tripleNotes keyword:version atom:1.0.0 keyword:current punctuation:{
+24  keyword:id string:"demo.koda.notes.triple-notes"
+26  keyword:input variableName.definition:source punctuation:: typeName:Notes punctuation:{
+27  keyword:optional bool:true
+28  keyword:fallback variableName:localNotes
+31  meta:#[ annotation:Editor punctuation:( atom:jam punctuation:) meta:]
+32  keyword:property variableName.definition:localNotes punctuation:: typeName:Notes
+34  meta:#[ annotation:MinValue punctuation:( number:1 punctuation:), annotation:MaxValue punctuation:( number:16 punctuation:), annotation:Step punctuation:( number:1 punctuation:) meta:]
+35  keyword:property variableName.definition:copies punctuation:: typeName:Int operator:= number:3
+37  keyword:property variableName.definition:spacing punctuation:: typeName:Duration operator:= number:1 unit:bar
+39  keyword:output variableName.definition:notes punctuation:: typeName:Notes
+41  keyword:process punctuation:{
+42  definitionKeyword:let variableName.definition:n operator:= variableName.function:connected punctuation:( variableName:source punctuation:) operator:? variableName:source punctuation:: variableName:localNotes
+43  controlKeyword:for variableName:i controlKeyword:in number:0 operator:.. variableName:copies punctuation:{
+44  controlKeyword:emit variableName:n operator:|> variableName.function.standard:shift punctuation:( variableName:i operator:* variableName:spacing punctuation:)

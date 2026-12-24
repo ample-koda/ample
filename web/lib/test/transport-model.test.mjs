@@ -40,6 +40,10 @@ test('Play plays the built song and builds first when something is out of date',
   assert.equal(p.action, 'build-play');
   assert.match(p.title, /Out of date: drums, bass/);
   assert.equal(playButton(ok, fresh, null).action, 'build-play');   // nothing to play yet
+  const live = playButton({ ...ok, live: true }, stale, 'm');   // the live way: the button names the preview, but a song that is built plays its build
+  assert.deepEqual([live.label, live.action], ['▶ Play preview', 'preview']);
+  assert.match(live.title, /can sound different/);
+  assert.equal(playButton({ ...ok, live: true }, fresh, 'm').label, '▶ Play');
   assert.match(playButton(ok, { ...fresh, upToDate: false, failed: [{ name: 'x' }] }, 'm').title, /failed last time: x/);
   assert.equal(playButton({ ...ok, errors: 1 }, fresh, 'm').disabled, true);
 });
@@ -56,6 +60,7 @@ test('what plays is named: the song, a block, a project file', () => {
   assert.equal(playingLabel({ playing: false }, takes, 't-master'), '');
   assert.equal(playingLabel({ playing: true, take: 't-master' }, takes, 't-master'), '▶ the song');
   assert.equal(playingLabel({ playing: true, take: 't-drums' }, takes, 't-master'), '▶ drums');
+  assert.equal(playingLabel({ playing: true, take: 'audition', songPreview: true }, takes, 't-master'), '▶ preview of the song');
   assert.equal(playingLabel({ playing: true, source: 'samples/kit/kick.wav' }, takes, null), '▶ kick.wav');
   assert.equal(playingLabel({ playing: true, take: 'other' }, takes, null), '▶ audio');
 });

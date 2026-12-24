@@ -64,7 +64,7 @@ public static class CliApplication
             .Append(PackCommands.Create(output)).Concat(LspCommands.Create()).Append(VsCommands.Create(output)).Append(DapCommands.Create())
             .Concat(McpCommands.Create()).Concat(LibraryCommands.Create(output)).Concat(BackupCommands.Create(output))
             .Concat(SecurityCommands.Create(output)).Concat(ModuleCommands.Create(output)).Concat(ComponentCommands.Create(output))
-            .Append(MidiCommands.Create(output)).Concat(QualityCreditsCommands.Create(output)).Concat(AnalyzeCommands.Create(output))
+            .Append(MidiCommands.Create(output)).Append(TrackerCommands.Create(output)).Concat(QualityCreditsCommands.Create(output)).Concat(AnalyzeCommands.Create(output))
             .Append(InstanceCommands.Create(output)).Append(StorageCommands.Create(output)).Concat(NoteBakeCommands.Create(output))
             .Concat(DrumVoiceCommands.Create(output)).Concat(SynthCommands.Create(output))
             .Concat(ReleaseCommands.Create(output)))

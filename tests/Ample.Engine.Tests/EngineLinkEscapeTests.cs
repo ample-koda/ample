@@ -2,6 +2,7 @@ using System.Text;
 using Ample.Audio.Engine;
 using Ample.Audio.Instruments;
 using Ample.Audio.IO;
+using Ample.Audio.Tracker;
 using Ample.Core.Abstractions;
 using Ample.Language;
 
@@ -57,6 +58,13 @@ public sealed class EngineLinkEscapeTests : IDisposable
         Assert.DoesNotContain(BlockFiles.Of(project, null, new AmpleDocument(), Block("import-audio", "file", P("a.wav"))), Through);
         Assert.Equal("AMP5203", Code(() => Render("midi", "file", P("a.mid"))));
         Assert.Equal("AMP5203", Code(() => Render("sequencer", "file", P("beat.ampleseq"))));
+
+        // a tracker: its file, and a sample that its text names (a spelling that is no clean path is refused before the link is looked at)
+        Assert.Empty(TrackerFiles.Of(project, null, Block("tracker", "file", P("tune.ampletracker"))));
+        Assert.Matches("^AMP520[13]$", Code(() => Render("tracker", "file", P("tune.ampletracker"))));
+        BlockNode text = Block("tracker", "source", $"tracker 1\nformat it\nsample 1 \"a\" file \"{P("a.wav").Replace("\\", "\\\\", StringComparison.Ordinal)}\" rate 44100\n");
+        Assert.DoesNotContain(BlockFiles.Of(project, null, new AmpleDocument(), text), Through);
+        Assert.Null(TrackerFiles.SampleSource(project, string.Empty)(P("a.wav")));
     }
 
     [Fact]
@@ -113,6 +121,7 @@ public sealed class EngineLinkEscapeTests : IDisposable
         File.WriteAllBytes(Path.Combine(folder, "font.sf2"), Encoding.ASCII.GetBytes("RIFF not a real font"));
         File.WriteAllText(Path.Combine(folder, "words.txt"), "secret words");
         File.WriteAllText(Path.Combine(folder, "beat.ampleseq"), "not a sequence");
+        File.WriteAllText(Path.Combine(folder, "tune.ampletracker"), "tracker 1\nformat it\n");
     }
 
     private static bool Link(string link, string target)

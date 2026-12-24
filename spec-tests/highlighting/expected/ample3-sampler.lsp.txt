@@ -1,0 +1,22 @@
+1  keyword:composition string:"Old song sampler-nectar a2" keyword:ample number:3 keyword:takes number:16 keyword:tempo number:100 keyword:master-seed number:2515
+3  comment:# exact-songs (#2519): sampler-n~204
+5  comment:# sampler 2.0 with the nectar Fa~230
+6  comment:# Sound file: files/hits.wav, a ~173
+8  type:midi-clip variable+declaration:phrase keyword:at number:1 keyword:for number:2
+9  property:bars number:2
+10  property:notes number:1 number:0 number:1 number:60 number:100 number:1 number:2 number:1 number:64 number:90 number:2 number:0 number:1 number:67 number:100 number:2 number:2 number:2 number:72 number:96
+13  type:sampler variable+declaration:hits keyword:at number:1 keyword:for number:2
+14  property:math
+15  property:file operator:/
+16  property:root number:60
+17  property:mode
+18  property:gain number:-6 number:dB
+19  property:filter number:1
+20  property:type
+21  property:model
+22  property:cutoff number:2400 number:Hz
+23  property:resonance number:40
+25  keyword:from variable:phrase property:notes operator:-> property:notes
+28  type:master variable+declaration:master
+29  property:tail keyword:off
+30  keyword:from variable:hits property:audio operator:-> property:audio

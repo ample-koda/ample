@@ -61,26 +61,47 @@ public sealed class HistoryService
         ".json",
         ".seq",
         ".ampleseq",
+        ".ampletracker",
     ];
     private readonly IFileSystem fs;
     private readonly IClock clock;
     private readonly string root;
     private readonly Takebank bank;
-    private readonly CommandBus bus;
+    private readonly CommandBus? journaled;   // null in a history that was opened to read
     private readonly string dbPath;
 
-    internal HistoryService(IFileSystem fs, IClock clock, string root, Takebank bank, CommandBus bus)
+    internal HistoryService(IFileSystem fs, IClock clock, string root, Takebank bank, CommandBus? bus)
     {
         this.fs = fs;
         this.clock = clock;
         this.root = root;
         this.bank = bank;
-        this.bus = bus;
+        journaled = bus;
         dbPath = Path.Combine(root, ProjectLayout.AmpleFolder, "history.db");
     }
 
     /// <summary>Opens the history of a project; the first time it takes the first snapshot and creates the lines <c>studio</c> and <c>garage</c> (work happens on garage).</summary>
-    public static async ValueTask<HistoryService> OpenAsync(IFileSystem fs, IClock clock, string root, Takebank bank, CommandBus bus, CancellationToken cancellationToken = default)
+    /// <param name="fs">The file system.</param>
+    /// <param name="clock">The clock.</param>
+    /// <param name="root">The project folder.</param>
+    /// <param name="bank">The takebank, which holds the content.</param>
+    /// <param name="bus">The journal the changes go through.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>The history.</returns>
+    public static ValueTask<HistoryService> OpenAsync(IFileSystem fs, IClock clock, string root, Takebank bank, CommandBus bus, CancellationToken cancellationToken = default) =>
+        OpenAsync(fs, clock, root, bank, bus, "first snapshot", cancellationToken);
+
+    /// <summary>Opens the history of a project as the other <c>OpenAsync</c> does, with a name for the first snapshot when one is taken.</summary>
+    /// <param name="fs">The file system.</param>
+    /// <param name="clock">The clock.</param>
+    /// <param name="root">The project folder.</param>
+    /// <param name="bank">The takebank, which holds the content.</param>
+    /// <param name="bus">The journal the changes go through.</param>
+    /// <param name="firstMessage">The name of the first snapshot.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>The history.</returns>
+    public static async ValueTask<HistoryService> OpenAsync(
+        IFileSystem fs, IClock clock, string root, Takebank bank, CommandBus bus, string firstMessage, CancellationToken cancellationToken)
     {
         HistoryService h = new(fs, clock, root, bank, bus);
         using (SqliteConnection c = h.Connect())
@@ -98,7 +119,7 @@ public sealed class HistoryService
 
         if (h.Lines().Count == 0)
         {
-            NodeInfo start = await h.SnapshotAsync("start", "first snapshot", null, cancellationToken).ConfigureAwait(false);
+            NodeInfo start = await h.SnapshotAsync("start", firstMessage, null, cancellationToken).ConfigureAwait(false);
             h.Run(c =>
             {
                 Exec(c, "INSERT INTO h_nodes (node_id, parent_id, kind, message, at, files_json) VALUES ($id, NULL, $k, $m, $at, $f)", ("$id", start.NodeId), ("$k", start.Kind), ("$m", start.Message), ("$at", h.Now()), ("$f", JsonSerializer.Serialize(start.Files)));
@@ -108,6 +129,56 @@ public sealed class HistoryService
         }
 
         return h;
+    }
+
+    /// <summary>
+    /// Opens the history of a project to read it: nothing is written, no writer lock is needed (another program may hold the project), and only the reads and the
+    /// dry runs work. Null when there is no history yet, or one from before the present tables: <c>OpenAsync</c> makes or completes it.
+    /// </summary>
+    /// <param name="fs">The file system.</param>
+    /// <param name="clock">The clock.</param>
+    /// <param name="root">The project folder.</param>
+    /// <returns>The history, or null.</returns>
+    public static HistoryService? OpenForReading(IFileSystem fs, IClock clock, string root)
+    {
+        ArgumentNullException.ThrowIfNull(fs);
+        string file = Path.Combine(root, ProjectLayout.AmpleFolder, "history.db");
+        if (!fs.FileExists(file)) return null;
+        try
+        {
+            using SqliteConnection c = TakeDatabase.OpenReadOnly(file);
+            string tables = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('h_nodes', 'h_node_redux', 'h_lines', 'h_tags', 'h_state', 'h_tombstones')";
+            if ((long)Scalar(c, tables)! < 6 || (long)Scalar(c, "SELECT COUNT(*) FROM h_lines")! == 0) return null;
+        }
+        catch (SqliteException)
+        {
+            return null;   // left behind by a crash (a rollback that needs a writer): the caller opens it for writing, which repairs it
+        }
+
+        return new HistoryService(fs, clock, root, Takebank.OpenReadOnly(fs, clock, root), null);
+    }
+
+    /// <summary>
+    /// Says why there is nothing to read when <see cref="OpenForReading"/> gives null: true when the project has no history, false when there is one that only
+    /// <c>OpenAsync</c> can complete or repair. Writes nothing.
+    /// </summary>
+    /// <param name="fs">The file system.</param>
+    /// <param name="root">The project folder.</param>
+    /// <returns>True when there is no history.</returns>
+    public static bool HasNone(IFileSystem fs, string root)
+    {
+        ArgumentNullException.ThrowIfNull(fs);
+        string file = Path.Combine(root, ProjectLayout.AmpleFolder, "history.db");
+        if (!fs.FileExists(file)) return true;
+        try
+        {
+            using SqliteConnection c = TakeDatabase.OpenReadOnly(file);
+            return (long)Scalar(c, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'h_lines'")! == 0 || (long)Scalar(c, "SELECT COUNT(*) FROM h_lines")! == 0;
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Gets the name of the line the working files belong to.</summary>
@@ -190,6 +261,39 @@ public sealed class HistoryService
         return (await WorkingFileIdsAsync(cancellationToken).ConfigureAwait(false)).Select(f => (f.Key, f.Value)).Order().SequenceEqual(head.Select(f => (f.Key, f.Value)).Order()) is false;
     }
 
+    /// <summary>Lists the source files on the disk that differ from the newest revision of the current line. Nothing is stored.</summary>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    /// <returns>The files by path: "added" is on the disk only, "removed" in the revision only.</returns>
+    public async ValueTask<IReadOnlyList<FileChange>> WorkingChangesAsync(CancellationToken cancellationToken = default)
+    {
+        IReadOnlyDictionary<string, string> head = Node(LineOf(CurrentLine).Head).Files;
+        return Differences(head, await WorkingFileIdsAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Lists the files of the project that a revision would keep, by project path.</summary>
+    /// <param name="fs">The file system.</param>
+    /// <param name="root">The project folder.</param>
+    /// <returns>The paths.</returns>
+    public static IReadOnlyList<string> SourcesOf(IFileSystem fs, string root)
+    {
+        ArgumentNullException.ThrowIfNull(fs);
+        return [.. ListSources(fs, root).Select(f => Path.GetRelativePath(root, f).Replace('\\', '/')).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Reads one file as it is in a line, tag or node, or null when that state does not hold it.</summary>
+    /// <param name="reference">The line, tag or node.</param>
+    /// <param name="path">The project path.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    /// <returns>The text, or null.</returns>
+    public async ValueTask<string?> ReadFileAsync(string reference, string path, CancellationToken cancellationToken = default)
+    {
+        if (!Resolve(reference).Files.TryGetValue(path, out string? id)) return null;
+        if (!bank.DataExists(id)) throw new AmpleException("AMP5247", $"The saved content of {path} is not in the history now: a clean-up moved it to the history archive, or it is gone.");
+        await using Stream s = bank.OpenData(id);
+        using StreamReader reader = new(s, Encoding.UTF8);
+        return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Takes a snapshot of the sources on the current line; returns null when nothing changed.</summary>
     public async ValueTask<NodeInfo?> CheckpointAsync(string message, CancellationToken cancellationToken = default)
     {
@@ -199,7 +303,11 @@ public sealed class HistoryService
         }
 
         NodeInfo? made = null;
-        await bus.RunWithStartRecordAsync("history.checkpoint", Json(new { message, line = CurrentLine }), async start => made = await AdvanceAsync(CurrentLine, "checkpoint", message, null, start.Seq, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        await Bus.RunWithStartRecordAsync(
+            "history.checkpoint",
+            Json(new { message, line = CurrentLine }),
+            async start => made = await AdvanceAsync(CurrentLine, "checkpoint", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
         return made;
     }
 
@@ -212,7 +320,7 @@ public sealed class HistoryService
         }
 
         NodeInfo at = Resolve(from ?? CurrentLine);
-        await bus.RunAsync("history.fork", Json(new { name, from = at.NodeId }), () =>
+        await Bus.RunAsync("history.fork", Json(new { name, from = at.NodeId }), () =>
         {
             Run(c => Exec(c, "INSERT INTO h_lines (name, kind, head, created_at) VALUES ($n, 'work', $h, $at)", ("$n", name), ("$h", at.NodeId), ("$at", Now())));
             return ValueTask.CompletedTask;
@@ -231,11 +339,16 @@ public sealed class HistoryService
 
         if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
         {
-            await bus.RunWithStartRecordAsync("history.checkpoint", Json(new { message = "automatic checkpoint before go " + line, line = CurrentLine, auto = true }), async start => await AdvanceAsync(CurrentLine, "auto", "automatic checkpoint before go " + line, null, start.Seq, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            string message = "automatic checkpoint before go " + line;
+            await Bus.RunWithStartRecordAsync(
+                "history.checkpoint",
+                Json(new { message, line = CurrentLine, auto = true }),
+                async start => await AdvanceAsync(CurrentLine, "auto", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
+                cancellationToken).ConfigureAwait(false);
         }
 
         string head = LineOf(line).Head;
-        await bus.RunAsync("history.go", Json(new { line, head }), async () =>
+        await Bus.RunAsync("history.go", Json(new { line, head }), async () =>
         {
             await RestoreAsync(Node(head).Files, cancellationToken).ConfigureAwait(false);
             Run(c => Exec(c, "INSERT OR REPLACE INTO h_state (key, value) VALUES ('current', $l)", ("$l", line)));
@@ -270,10 +383,15 @@ public sealed class HistoryService
     /// <summary>Lists the file differences from one state to another.</summary>
     public IReadOnlyList<FileChange> Diff(string from, string to)
     {
-        IReadOnlyDictionary<string, string> a = Resolve(from).Files;
-        IReadOnlyDictionary<string, string> b = Resolve(to).Files;
-        return [.. a.Keys.Union(b.Keys).Order(StringComparer.Ordinal).Select(p => !a.TryGetValue(p, out string? x) ? new FileChange(p, "added") : !b.TryGetValue(p, out string? y) ? new FileChange(p, "removed") : x == y ? null : new FileChange(p, "changed")).OfType<FileChange>()];
+        return Differences(Resolve(from).Files, Resolve(to).Files);
     }
+
+    private static IReadOnlyList<FileChange> Differences(IReadOnlyDictionary<string, string> a, IReadOnlyDictionary<string, string> b) =>
+    [
+        .. a.Keys.Union(b.Keys).Order(StringComparer.Ordinal).Select(p =>
+            !a.TryGetValue(p, out string? x) ? new FileChange(p, "added") : !b.TryGetValue(p, out string? y) ? new FileChange(p, "removed") : x == y ? null : new FileChange(p, "changed"))
+            .OfType<FileChange>(),
+    ];
 
     /// <summary>Creates a locked tag. Moving or removing a tag is a dangerous act (see <see cref="RetagAct"/>).</summary>
     public async ValueTask TagAsync(string name, string reference, string reason, CancellationToken cancellationToken = default)
@@ -285,7 +403,7 @@ public sealed class HistoryService
 
         Quality.QualityService.Enforce(root, bank, clock, "tag");
         NodeInfo n = Resolve(reference);
-        await bus.RunAsync("history.tag", Json(new { name, node = n.NodeId, reason }), () =>
+        await Bus.RunAsync("history.tag", Json(new { name, node = n.NodeId, reason }), () =>
         {
             Run(c => Exec(c, "INSERT INTO h_tags (name, node_id, reason, created_at) VALUES ($n, $id, $r, $at)", ("$n", name), ("$id", n.NodeId), ("$r", reason), ("$at", Now())));
             return ValueTask.CompletedTask;
@@ -312,7 +430,7 @@ public sealed class HistoryService
             // the line that is replaced is the one that is open: its files are overwritten below,
             // so what is not saved yet goes into its history first
             string message = "automatic checkpoint before promote " + from;
-            await bus.RunWithStartRecordAsync(
+            await Bus.RunWithStartRecordAsync(
                 "history.checkpoint",
                 Json(new { message, line = CurrentLine, auto = true }),
                 async start => await AdvanceAsync(CurrentLine, "auto", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
@@ -320,7 +438,7 @@ public sealed class HistoryService
         }
 
         NodeInfo? made = null;
-        await bus.RunWithStartRecordAsync("history.promote", Json(new { from, to, changes = PreviewPromote(from, to).Count }), async start =>
+        await Bus.RunWithStartRecordAsync("history.promote", Json(new { from, to, changes = PreviewPromote(from, to).Count }), async start =>
         {
             made = await AdvanceAsync(to, "promote", $"promote {from}", Node(source.Head).Files, start.Seq, cancellationToken).ConfigureAwait(false);
             if (CurrentLine == to)
@@ -342,7 +460,7 @@ public sealed class HistoryService
     public async ValueTask RestoreLineAsync(string name, string reason, CancellationToken cancellationToken = default)
     {
         LineInfo line = LineOf(name);
-        await bus.RunAsync("history.line.restore", Json(new { name, reason }), async () =>
+        await Bus.RunAsync("history.line.restore", Json(new { name, reason }), async () =>
         {
             await BringBackContentAsync(line, cancellationToken).ConfigureAwait(false);
             Archive(name, false, reason);
@@ -544,7 +662,7 @@ public sealed class HistoryService
     private async ValueTask<Dictionary<string, string>> WorkingFileIdsAsync(CancellationToken cancellationToken)
     {
         Dictionary<string, string> result = [];
-        foreach (string file in ListSources(root))
+        foreach (string file in ListSources(fs, root))
         {
             string text = await fs.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
             result[Path.GetRelativePath(root, file).Replace('\\', '/')] = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
@@ -556,7 +674,7 @@ public sealed class HistoryService
     private async ValueTask<Dictionary<string, (string Id, string Text)>> WorkingFilesAsync(CancellationToken cancellationToken)
     {
         Dictionary<string, (string, string)> result = [];
-        foreach (string file in ListSources(root))
+        foreach (string file in ListSources(fs, root))
         {
             string text = await fs.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
             string id = await bank.PutDataAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), cancellationToken).ConfigureAwait(false);
@@ -566,7 +684,7 @@ public sealed class HistoryService
         return result;
     }
 
-    private IEnumerable<string> ListSources(string folder)
+    private static IEnumerable<string> ListSources(IFileSystem fs, string folder)
     {
         foreach (string file in fs.GetFiles(folder).Where(f => SourcePatterns.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
         {
@@ -575,7 +693,7 @@ public sealed class HistoryService
 
         foreach (string dir in fs.GetDirectories(folder).Where(d => !string.Equals(Path.GetFileName(d), ProjectLayout.AmpleFolder, StringComparison.Ordinal)))
         {
-            foreach (string file in ListSources(dir))
+            foreach (string file in ListSources(fs, dir))
             {
                 yield return file;
             }
@@ -609,7 +727,7 @@ public sealed class HistoryService
                     using StreamReader reader = new(s, Encoding.UTF8);
                     changed.Add((path, working.TryGetValue(path, out (string Id, string Text) before) ? before.Text : null));
                     string text = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-                    await bus.ExecuteAsync(new WriteFileCommand(path, text), cancellationToken).ConfigureAwait(false);
+                    await Bus.ExecuteAsync(new WriteFileCommand(path, text), cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -620,7 +738,7 @@ public sealed class HistoryService
             foreach (string path in gone)
             {
                 changed.Add((path, working[path].Text));
-                await bus.ExecuteAsync(new DeleteFileCommand(path), cancellationToken).ConfigureAwait(false);
+                await Bus.ExecuteAsync(new DeleteFileCommand(path), cancellationToken).ConfigureAwait(false);
             }
         }
         catch
@@ -644,11 +762,11 @@ public sealed class HistoryService
             {
                 if (before is null)
                 {
-                    await bus.ExecuteAsync(new DeleteFileCommand(path), CancellationToken.None).ConfigureAwait(false);
+                    await Bus.ExecuteAsync(new DeleteFileCommand(path), CancellationToken.None).ConfigureAwait(false);
                 }
                 else
                 {
-                    await bus.ExecuteAsync(new WriteFileCommand(path, before), CancellationToken.None).ConfigureAwait(false);
+                    await Bus.ExecuteAsync(new WriteFileCommand(path, before), CancellationToken.None).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
@@ -658,7 +776,9 @@ public sealed class HistoryService
         }
     }
 
-    private SqliteConnection Connect() => TakeDatabase.Open(dbPath);
+    private CommandBus Bus => journaled ?? throw new InvalidOperationException("This history was opened to read.");
+
+    private SqliteConnection Connect() => journaled is null ? TakeDatabase.OpenReadOnly(dbPath) : TakeDatabase.Open(dbPath);
 
     private T Run<T>(Func<SqliteConnection, T> action)
     {

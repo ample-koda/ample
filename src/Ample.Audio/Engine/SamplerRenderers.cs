@@ -16,7 +16,7 @@ namespace Ample.Audio.Engine;
 internal static partial class SampledInstruments
 {
     /// <summary>The steps in a bar of a drums or guitar block: its <c>steps</c> parameter (1 to 64), else four for every beat (16 in 4/4, 12 in 3/4).</summary>
-    internal static int DrumSteps(RenderRequest r) => DrumPatternBlock.StepsPerBar(r.Block, r.BeatsPerBar);   // one reader (the check and the editors use it too)
+    internal static int DrumSteps(RenderRequest r) => DrumPatternBlock.StepsPerBar(r.Block, r.BaseBeats);   // one reader (the check and the editors use it too)
 
     private static readonly Dictionary<string, string> NamedPatterns = new(StringComparer.Ordinal)
     {
@@ -166,9 +166,16 @@ internal static partial class SampledInstruments
         public string Determinism => "exact";
         public string ToolprintJson => JsonSerializer.Serialize(new { engine = "ample-sf2", dsp = "integer" });
 
-        public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
+        public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Render(r, PlanOf(r, cancellationToken), cancellationToken));
+
+        /// <summary>Renders a plan: every note added up, then the level, the end fade and the limiter.</summary>
+        /// <param name="r">The request.</param>
+        /// <param name="plan">Its plan (<see cref="PlanOf"/>).</param>
+        /// <param name="cancellationToken">Stops the render, also within a note.</param>
+        /// <returns>The outputs.</returns>
+        internal static IReadOnlyList<RenderOutput> Render(RenderRequest r, Sf2Plan plan, CancellationToken cancellationToken)
         {
-            Sf2Plan plan = PlanOf(r, cancellationToken);
             bool stereo = plan.Stereo;
             int gainQ15 = plan.GainQ15;
             List<string> warnings = plan.Warnings;
@@ -183,50 +190,26 @@ internal static partial class SampledInstruments
                 long[]? rightBuffer = stereo ? Scratch() : null;
                 // the reverb send: every note at its reverb send (generator 16 and controller 91, SF2 8.1.3 and 8.4.9), after its pan, so a song can put its own reverb on it
                 // (the sends and the reference are only made when a note really sends, or level auto asks for the reference: an array of zeros is never made)
-                long[]? sendBuffer = null;
-                long[]? sendRight = null;
+                long[]? sendBuffer, sendRight;
                 // the chorus send the same way (generator 15 and controller 93)
-                long[]? chorusBuffer = null;
-                long[]? chorusRight = null;
+                long[]? chorusBuffer, chorusRight;
                 // the level reference: the same notes without volume, expression and the soft pedal, so level auto evens out the preset and keeps the dynamics the song asks for
                 long[]? referenceLeft = plan.LevelAuto ? Scratch() : null;
                 long[]? referenceRight = plan.LevelAuto && stereo ? Scratch() : null;
-                foreach (Sf2Note note in plan.Notes)
+                Sf2Adder adder = new(plan, length, stereo, Scratch)
                 {
-                    Sf2Voice voice = new(plan, note, length);
-                    Sf2Frame f = default;
-                    while (voice.Next(ref f))
-                    {
-                        if (!f.Heard) continue;
-                        int target = voice.Start + voice.Frame - 1;
-                        buffer[target] += f.Left;
-                        if (f.SendLeft != 0 || f.SendRight != 0)
-                        {
-                            sendBuffer ??= Scratch();
-                            if (stereo) sendRight ??= Scratch();
-                            sendBuffer[target] += f.SendLeft;
-                            if (sendRight is not null) sendRight[target] += f.SendRight;
-                        }
-
-                        if (f.ChorusLeft != 0 || f.ChorusRight != 0)
-                        {
-                            chorusBuffer ??= Scratch();
-                            if (stereo) chorusRight ??= Scratch();
-                            chorusBuffer[target] += f.ChorusLeft;
-                            if (chorusRight is not null) chorusRight[target] += f.ChorusRight;
-                        }
-
-                        if (referenceLeft is not null) referenceLeft[target] += f.ReferenceLeft;
-                        if (rightBuffer is null) continue;
-                        rightBuffer[target] += f.Right;
-                        if (referenceRight is not null) referenceRight[target] += f.ReferenceRight;
-                    }
-                }
+                    Left = buffer,
+                    Right = rightBuffer,
+                    ReferenceLeft = referenceLeft,
+                    ReferenceRight = referenceRight,
+                };
+                adder.AddAll(r.Threads, cancellationToken);
+                (sendBuffer, sendRight, chorusBuffer, chorusRight) = (adder.SendLeft, adder.SendRight, adder.ChorusLeft, adder.ChorusRight);
 
                 if (InstrumentOut.Floats(r.Block.Type, r))
                 {
                     // ample 3: the same sums, the level auto and the end fade in double, no limiter, no clip, a float take
-                    return ValueTask.FromResult(FloatOut(r, plan, length, [buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight, referenceLeft, referenceRight], warnings));
+                    return FloatOut(r, plan, length, [buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight, referenceLeft, referenceRight], warnings);
                 }
 
                 if (plan.LevelAuto)
@@ -279,12 +262,13 @@ internal static partial class SampledInstruments
                         : StereoWav.Encode(new StereoBuffer(Limited(left!), Limited(right)), r.SampleRate);
                 }
 
-                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([
+                return
+                [
                     new RenderOutput("audio", audio),
-                new RenderOutput("send", Send(sendBuffer, sendRight)),
-                new RenderOutput("chorus", Send(chorusBuffer, chorusRight)),
-                new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings))),
-            ]);
+                    new RenderOutput("send", Send(sendBuffer, sendRight)),
+                    new RenderOutput("chorus", Send(chorusBuffer, chorusRight)),
+                    new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings))),
+                ];
             }
             finally
             {
@@ -412,7 +396,7 @@ internal static partial class SampledInstruments
                     foreach (JsonElement entry in clipControls.EnumerateArray())
                     {
                         int number = entry.GetProperty("cc").GetInt32();
-                        foreach ((int sample, int value) in ClipControls.Events(entry.GetProperty("value").GetString() ?? string.Empty, entry.GetProperty("unit").GetString() ?? "raw", r.FirstBar, r.SamplesPerBar, r.SampleRate, r.BarCount * r.SamplesPerBar))
+                        foreach ((int sample, int value) in ClipControls.EventsOf(entry, r.FirstBar, r.SamplesPerBar, r.SampleRate, r.BarCount * r.SamplesPerBar))
                             foreach (int noteChannel in noteChannels) performance.Add(new MidiPerformanceEvent(sample, SmfEventKind.ControlChange, noteChannel, number, value));
                     }
 
@@ -440,7 +424,7 @@ internal static partial class SampledInstruments
             {
                 using JsonDocument doc = JsonDocument.Parse(noteData);
                 // a note's beat is counted in bars of the song's meter from ample 3 on, of four quarters before (MidiMeter): quarters over `over` per bar
-                (long barQuarters, long over) = MidiMeter.BarOf(r.Block, r.AmpleVersion, r.BeatsPerBar);
+                (long barQuarters, long over) = r.Span is null ? MidiMeter.BarOf(r.Block, r.AmpleVersion, r.BeatsPerBar) : ((long)r.BeatsPerBar, 1);
                 foreach (JsonElement note in doc.RootElement.GetProperty("notes").EnumerateArray())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -461,14 +445,16 @@ internal static partial class SampledInstruments
                     if (note.TryGetProperty("tick", out JsonElement tick) && note.TryGetProperty("ticks", out JsonElement ticks) && note.TryGetProperty("ppq", out JsonElement notePpq))
                     {
                         beat = tick.GetInt64(); beats = ticks.GetInt64(); ppq = notePpq.GetInt32();
-                        if (ppq is < 1 or > 1_000_000 || beat < 0 || beat * over >= barQuarters * ppq || beats < 1 || (beat + beats) * over > barQuarters * ppq)
+                        if (ppq < 1 || (ppq > 1_000_000 && r.Span is null) || beat < 0 || beat * over >= barQuarters * ppq || beats < 1 || (beat + beats) * over > barQuarters * ppq)
                         {
                             throw new AmpleException("AMP5502", "The note input has invalid exact MIDI ticks.");
                         }
                     }
                     else
                     {
-                        beat = note.TryGetProperty("beat", out JsonElement beatValue) ? Microbeats(beatValue) : 0; beats = Microbeats(note.GetProperty("beats")); ppq = StructuredMidiNotes.MicrobeatsPerBeat;
+                        beat = note.TryGetProperty("beat", out JsonElement beatValue) ? Microbeats(beatValue, r) : 0;
+                        beats = Microbeats(note.GetProperty("beats"), r);
+                        ppq = StructuredMidiNotes.MicrobeatsPerBeat;
                     }
                     // ticks counted in 1/over of a tick, so a bar of 3.5 quarters is a whole number of them
                     long barTicks = checked(barQuarters * ppq), tickStart = checked(((long)(bar - 1) * barTicks) + (beat * over)), tickEnd = checked(tickStart + (beats * over));
@@ -552,10 +538,12 @@ internal static partial class SampledInstruments
                 SampleMath.Of(r));
         }
 
-        private static long Microbeats(JsonElement value)
+        // the whole block is one bar in a song with later tempos (RenderClock), so a place may be far
+        private static long Microbeats(JsonElement value, RenderRequest r)
         {
             decimal scaled = value.GetDecimal() * StructuredMidiNotes.MicrobeatsPerBeat;
-            if (scaled != decimal.Truncate(scaled) || scaled < 0 || scaled > int.MaxValue) throw new AmpleException("AMP5502", "The note input is not in exact structured MIDI time.");
+            decimal most = r.Span is null ? int.MaxValue : 1_000_000_000_000m;
+            if (scaled != decimal.Truncate(scaled) || scaled < 0 || scaled > most) throw new AmpleException("AMP5502", "The note input is not in exact structured MIDI time.");
             return (long)scaled;
         }
 
@@ -711,18 +699,18 @@ internal static partial class SampledInstruments
         if (InstrumentOut.Floats(r.Block.Type, r))
         {
             // ample 3: the hits added without a clip, a float take
-            byte[] floated = InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, made.Left, made.Right, 0, r.SampleRate);
+            byte[] floated = InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, made.Left, made.Right, 0, r.SampleRate, r.Stop);
             RenderOutput floatWarnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", floated), floatWarnings, .. made.Chokes]);
         }
 
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
-        ToneHit.AddInto(buf, made.Left);
+        ToneHit.AddInto(buf, made.Left, r.Stop);
         RenderOutput warnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
         if (made.Right is { } hits)
         {
             short[] right = new short[buf.Length];
-            ToneHit.AddInto(right, hits);
+            ToneHit.AddInto(right, hits, r.Stop);
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(
                 [new RenderOutput("audio", StereoWav.Encode(new StereoBuffer(buf, right), r.SampleRate)), warnings, .. made.Chokes]);
         }
@@ -745,7 +733,7 @@ internal static partial class SampledInstruments
     internal static KitHits KitHitsOf(RenderRequest r, string folder, SampleSet? given = null)
     {
         SampleSet kit = given ?? Set(r, folder, asDrumKit: true);   // given: a set made in memory (the voices of drum-voice, NT9)
-        string pattern = DrumHelpers.PatternOf(r.Block, Param(r, "pattern", "beat-A"), DrumSteps(r), r.BeatsPerBar);   // NT12: voice lines become grids
+        string pattern = DrumHelpers.PatternOf(r.Block, Param(r, "pattern", "beat-A"), DrumSteps(r), r.BaseBeats);   // NT12: voice lines become grids
         // the named patterns and the section sequence of the block (plan patterns P01); without a song the block plays its pattern on every bar
         DrumSong song = DrumSong.Parse(Param(r, "patterns", string.Empty), Param(r, "song", string.Empty), NamedPatterns.Keys);
         List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> ParseVoices(string text)
@@ -828,7 +816,7 @@ internal static partial class SampledInstruments
         StableRng rng = new(r.Seed);
         RoundRobins robins = new(r.Seed);
         int stepsPerBar = DrumSteps(r);
-        int stepLength = r.SamplesPerBar / stepsPerBar;
+        BarGrid grid = new(r, stepsPerBar);
         // The block's own choke parameter is voice-name text, independent of any .sfz kit. An .sfz kit's own
         // group/off_by chokes through each hit's resolved Region (SFZ12: region precision, not kit.ChokeRules'
         // coarser voice-name text, which SfzReader still derives for its own documented wire format but which the
@@ -952,12 +940,15 @@ internal static partial class SampledInstruments
         }
 
         Dictionary<string, int> barsPlayed = new(StringComparer.Ordinal);
+        IReadOnlyList<Ample.Language.ClipPlace>? places = Ample.Language.ClipPlaces.Of(r.Block);
         // a range build goes through the bars of the block before the range too (see the built-in drums): the round robin, the humanize and the place in a long grid are the full build's
-        int firstSample = (1 - r.FirstBar) * r.SamplesPerBar;
-        foreach (int bar in r.ActiveBars.Where(b => b <= r.FirstBar + r.BarCount).Order())   // one bar after the range as well: a hit of it may start early (humanize, nudge)
+        int firstSample = grid.First, longest = 0;
+        foreach (int bar in grid.Bars(before: true))   // one bar after the range as well: a hit of it may start early (humanize, nudge)
         {
-            int barStart = (bar - r.FirstBar) * r.SamplesPerBar;
-            string barName = DrumSong.NameAtBar(sequence, bar - 1);
+            int inBar = grid.Count(bar);   // as many as stepsPerBar, but for a bar of another meter
+            int own = Ample.Language.ClipPlaces.SourceBar(places, bar);   // placements restart: the song and a long grid begin again at every placement
+            if (places is not null && own == 1) barsPlayed.Clear();
+            string barName = DrumSong.NameAtBar(sequence, (own == 0 ? bar : own) - 1);
             List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> barVoices = VoicesOf(barName);
             // a grid longer than a bar goes on over the next bars (32 steps are two bars): the bars this pattern has played so far say where it is
             int played = barsPlayed.GetValueOrDefault(barName);
@@ -975,12 +966,14 @@ internal static partial class SampledInstruments
                 }
 
                 (SampleSet source, string sourceName) = found;
+                longest = Math.Max(longest, steps.Count);
                 ulong? chanceKey = null;
                 overrides.TryGetValue(voice, out VoiceOverride? section);
                 int hitLevel = levelDb + (section?.GainCentiDb ?? 0), hitPan = pan != 0 ? pan : section?.Pan ?? 0;
 
-                for (int s = 0; s < stepsPerBar; s++)
+                for (int s = 0; s < inBar; s++)
                 {
+                    int stepLength = grid.Length(bar, s);
                     DrumStep cell = steps[(steps.Count <= stepsPerBar ? s : (played * stepsPerBar) + s) % steps.Count];
                     if (cell.IsRest || cell.Level == '0')
                     {
@@ -993,7 +986,7 @@ internal static partial class SampledInstruments
                         continue;
                     }
 
-                    int at = barStart + (s * stepLength) + (int)Swing.Offset(stepLength, s, ownSwing >= 0 ? ownSwing : swing)
+                    int at = grid.At(bar, s) + (int)Swing.Offset(stepLength, s, ownSwing >= 0 ? ownSwing : swing)
                         + DrumGrid.NudgeOffset(stepLength, cell.Nudge, nudge);
                     int velocity = Velocity(cell.Level);
                     if (human > 0)
@@ -1145,6 +1138,7 @@ internal static partial class SampledInstruments
             }
         }
 
+        if (grid.Cut(longest) is { } gridCut) warnings.Add(gridCut);
         return new KitHits(left, right, warnings, ChokeTimes.Outputs(r, byTime.Where(h => !polyphonySkip.Contains(h.Id)).Select(h => (h.At, h.Voice))));
     }
 
@@ -1230,6 +1224,20 @@ internal static partial class SampledInstruments
         };
     }
 
+    /// <summary>The choke groups of the regions a kit plays its voices with, and the choke fade of the kit (an SFZ kit has both).</summary>
+    /// <param name="r">The request.</param>
+    /// <param name="folder">The kit.</param>
+    /// <returns>The group a voice at a velocity (1 to 127) is in and the one it closes; the fade in ms or null; the voices of the kit.</returns>
+    internal static (Func<string, int, (int Group, int OffBy)> Of, int? FadeMs, IReadOnlyList<string> Voices) KitGroups(RenderRequest r, string folder)
+    {
+        SampleSet kit = Set(r, folder, asDrumKit: true);
+        string[] voices = [.. kit.Instrument.Regions.Where(x => x.Root < 0 && !x.IsRelease).Select(x => x.Name).Distinct(StringComparer.Ordinal)];
+        return (Of, kit.ChokeFadeMs, voices);
+
+        (int Group, int OffBy) Of(string voice, int velocity) =>
+            RegionResolver.PickVoice(kit.Instrument, voice, velocity * 32768 / 127, 0) is { } region ? (region.Group, region.OffBy) : (0, 0);
+    }
+
     internal static Instrument Pitched(SampleSet set, string folder) => set.Instrument.HasPitched ? set.Instrument : throw new AmpleException("AMP5350", $"The sample folder '{folder}' has no files named by note (like c4.wav, f#3.wav, eb2.wav).");
 
     internal static void PlayNote(
@@ -1243,7 +1251,8 @@ internal static partial class SampledInstruments
     /// </summary>
     /// <param name="buffer">The take, or null to keep the hits.</param>
     /// <param name="sum">A float-mode sum (ample 3): the hits are added without a clip, at the 16-bit scale; the take is then null.</param>
-    internal sealed class HitSink(short[]? buffer, double[]? sum = null)
+    /// <param name="stop">Stops the render: looked at before a hit and within a long one.</param>
+    internal sealed class HitSink(short[]? buffer, double[]? sum = null, CancellationToken stop = default)
     {
         /// <summary>Gets the hits kept (only without a take).</summary>
         public List<ToneHit> Hits { get; } = [];
@@ -1252,9 +1261,10 @@ internal static partial class SampledInstruments
         /// <param name="hit">The hit.</param>
         public void Add(ToneHit hit)
         {
-            if (sum is not null) ToneHit.AddInto(sum, hit);
+            stop.ThrowIfCancellationRequested();
+            if (sum is not null) ToneHit.AddInto(sum, hit, stop);
             else if (buffer is null) Hits.Add(hit);
-            else ToneHit.AddInto(buffer, hit);
+            else ToneHit.AddInto(buffer, hit, stop);
         }
     }
 
@@ -1585,12 +1595,12 @@ internal static partial class SampledInstruments
         if (InstrumentOut.Floats(r.Block.Type, r))
         {
             double[] sum = new double[r.BarCount * r.SamplesPerBar];
-            KeysInto(r, folder, new HitSink(null, sum));
+            KeysInto(r, folder, new HitSink(null, sum, r.Stop));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
         }
 
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
-        KeysInto(r, folder, new HitSink(buf));
+        KeysInto(r, folder, new HitSink(buf, stop: r.Stop));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
     }
 
@@ -1687,12 +1697,12 @@ internal static partial class SampledInstruments
         if (InstrumentOut.Floats(r.Block.Type, r))
         {
             double[] sum = new double[r.BarCount * r.SamplesPerBar];
-            BassInto(r, folder, new HitSink(null, sum));
+            BassInto(r, folder, new HitSink(null, sum, r.Stop));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
         }
 
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
-        BassInto(r, folder, new HitSink(buf));
+        BassInto(r, folder, new HitSink(buf, stop: r.Stop));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
     }
 
@@ -1701,9 +1711,10 @@ internal static partial class SampledInstruments
     /// so in 3/4 the fourth strike fell on the next bar.
     /// </summary>
     /// <param name="r">The request.</param>
-    /// <returns>The strikes per bar.</returns>
-    internal static int BassStrikes(RenderRequest r) =>
-        AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= 3 ? Math.Max(1, (int)Math.Ceiling(r.BeatsPerBar - 1e-9)) : 4;
+    /// <param name="bar">The bar of the block, from 1.</param>
+    /// <returns>The strikes in that bar.</returns>
+    internal static int BassStrikes(RenderRequest r, int bar) =>
+        AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= 3 ? Math.Max(1, (int)Math.Ceiling(r.BeatsOf(bar) - 1e-9)) : 4;
 
     /// <summary>The notes of a bass from a sample folder as their hits, in the order Build adds them (W21).</summary>
     /// <param name="r">The request (one channel of the files).</param>
@@ -1715,8 +1726,8 @@ internal static partial class SampledInstruments
         int gain = FixedAudio.GainFromCentiDb(Math.Max(-2400, Ample.Language.Decibels.Hundredths(Param(r, "gain", string.Empty), 0)));
         Dictionary<(string, int), short[]> shifted = [];
         RoundRobins robins = new(r.Seed);
-        int beat = (int)(r.SamplesPerBar / r.BeatsPerBar);
-        int strikes = BassStrikes(r);
+        BarGrid grid = new(r, 1);
+        RenderRequest inBars = BarGrid.InBars(r);
         Humanizer human = new(r.Seed, Humanize(r), r.SampleRate);
         var expressionPlan = SampleNoteExpression.Plan(SampleNoteExpression.Read(r), r.SampleRate);
         // with slides every note is played as written: in ample 2 a tied piece goes on with the note before it (ample 1 or ties restrike struck it again);
@@ -1735,20 +1746,22 @@ internal static partial class SampledInstruments
             }
             return;
         }
-        foreach (int bar in r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount).Order())
+        foreach (int bar in grid.Bars(before: false))
         {
-            (int Pitch, double Beat, double Beats, int Velocity)[] events = [.. BuiltInRenderers.NoteEventsOf(r, bar)];
+            (int Pitch, double Beat, double Beats, int Velocity)[] events = [.. BuiltInRenderers.NoteEventsOf(inBars, bar)];
             if (events.Length == 0)
             {
                 continue;
             }
 
             (int Pitch, double Beat, double Beats, int Velocity) low = events.OrderBy(e => e.Pitch).First();
-            SampleNoteExpression? expression = expressive ? expressionPlan.Voices.Where(n => n.Start / r.SamplesPerBar == bar - r.FirstBar).OrderBy(n => n.Pitch).FirstOrDefault() : null;
+            SampleNoteExpression? expression = expressive ? expressionPlan.Voices.Where(n => grid.BarOf(n.Start) == bar).OrderBy(n => n.Pitch).FirstOrDefault() : null;
+            int strikes = BassStrikes(r, bar);
             for (int b = 0; b < strikes; b++)
             {
                 (int offset, int loud) = human.Next();
-                int at = ((bar - r.FirstBar) * r.SamplesPerBar) + (b * beat) + offset;
+                int on = BarGrid.Beat(r, bar, b), beat = r.Span is null ? (int)(r.SamplesPerBar / r.BeatsPerBar) : Math.Max(1, BarGrid.Beat(r, bar, b + 1) - on);
+                int at = on + offset;
                 int amp = (int)((long)gain * 20000 / 32768 * low.Velocity / 96 * loud >> 15);
                 int pitch = low.Pitch - 12, velocity = MidiVelocity(low.Velocity);
                 if (expression is null && !notes.NeedsPerFrameModulation)
@@ -1789,23 +1802,35 @@ internal static partial class SampledInstruments
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(r);
+            r = r with { Stop = cancellationToken };
             string folder = Param(r, "set", string.Empty);
             if (!folder.Contains('/', StringComparison.Ordinal))
             {
                 throw new AmpleException("AMP5350", "The guitar needs a sample folder: set samples/<folder> (a folder of WAV files named by note: e2.wav, a2.wav, c3.wav, eb3.wav...).");
             }
 
-            if (r.Probe is null && r.SampleChannel == 0) return Stereo(r, pass => RenderAsync(pass, cancellationToken));
+            if (r.Probe is null && r.SampleChannel == 0) return Warned(r, Stereo(r, pass => RenderAsync(pass, cancellationToken)));
             if (InstrumentOut.Floats("guitar", r))
             {
                 double[] sum = new double[r.BarCount * r.SamplesPerBar];
-                Into(r, folder, new HitSink(null, sum));
+                Into(r, folder, new HitSink(null, sum, r.Stop));
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
             }
 
             short[] buf = new short[r.BarCount * r.SamplesPerBar];
-            Into(r, folder, new HitSink(buf));
+            Into(r, folder, new HitSink(buf, stop: r.Stop));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate, cancellationToken))]);
+        }
+
+        // a strum that is longer than a bar of another meter is cut there (AMP7133), said once for both channels
+        private static async ValueTask<IReadOnlyList<RenderOutput>> Warned(RenderRequest r, ValueTask<IReadOnlyList<RenderOutput>> made)
+        {
+            IReadOnlyList<RenderOutput> outputs = await made.ConfigureAwait(false);
+            if (r.Span is null) return outputs;
+            DrumSong song = DrumSong.Parse(Param(r, "patterns", string.Empty), Param(r, "song", string.Empty), []);
+            int longest = song.Patterns.Values.Append(Param(r, "strum", "D...D...D.u.D.u.")).SelectMany(s => s.Split(['|', ' '], StringSplitOptions.RemoveEmptyEntries))
+                .Select(s => s.Length).DefaultIfEmpty(0).Max();
+            return new BarGrid(r, DrumSteps(r)).Warned(outputs, longest);
         }
 
         /// <summary>The strums of the guitar as their hits, in the order Build adds them (W21).</summary>
@@ -1854,23 +1879,25 @@ internal static partial class SampledInstruments
             int staggerSamples = Ample.Language.Fine.Samples(Math.Clamp(Ample.Language.Decibels.Hundredths(Param(r, "stagger", string.Empty), 2200), 0, 8000), r.SampleRate);
             int gainQ15 = FixedAudio.GainFromCentiDb(Math.Max(-2400, Ample.Language.Decibels.Hundredths(Param(r, "gain", string.Empty), 0)));
             int stepsPerBar = DrumSteps(r);   // the steps parameter, else four for every beat
-            int stepLength = r.SamplesPerBar / stepsPerBar;
+            BarGrid grid = new(r, stepsPerBar);
+            RenderRequest inBars = BarGrid.InBars(r);
+            int first = r.Span is null ? r.FirstBar : 1;
             int total = r.BarCount * r.SamplesPerBar;
             List<(int At, int[] Chord, bool Down, int Velocity, bool Mute)> events = [];
-            foreach (int bar in r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount).Order())
+            foreach (int bar in grid.Bars(before: false))
             {
-                int[] chord = Voice(Pitches(r, bar), voicing);
+                int[] chord = Voice(Pitches(inBars, bar), voicing);
                 if (chord.Length == 0)
                 {
                     continue;
                 }
 
-                string[] of = strumBars[DrumSong.NameAtBar(sequence, bar - r.FirstBar)];
-                string pattern = sequence.Count == 0 ? bars[(bar - 1) % bars.Length] : of[(bar - r.FirstBar) % of.Length];
-                for (int s = 0; s < stepsPerBar; s++)
+                string[] of = strumBars[DrumSong.NameAtBar(sequence, bar - first)];
+                string pattern = sequence.Count == 0 ? bars[(bar - 1) % bars.Length] : of[(bar - first) % of.Length];
+                for (int s = 0, inBar = grid.Count(bar); s < inBar; s++)
                 {
                     char c = pattern[s % pattern.Length];
-                    int at = ((bar - r.FirstBar) * r.SamplesPerBar) + (s * stepLength);
+                    int at = grid.At(bar, s);
                     if (c == 'x')
                     {
                         events.Add((at, [], true, 0, true));
@@ -1903,10 +1930,14 @@ internal static partial class SampledInstruments
                     int start = at + (i * staggerSamples) + offset;
                     int length = Math.Max(1, until - start + (r.SampleRate / 8));
                     int amp = (int)((long)velocity * gainQ15 / 32768 * 11 / 25 * loud >> 15);
-                    int barIndex = Math.Clamp(at / r.SamplesPerBar, 0, r.BarCount - 1);
-                    int sourceIndex = Enumerable.Range(0, expressionPlan.Voices.Count).Where(j => expressionPlan.Voices[j].Start / r.SamplesPerBar == barIndex).OrderBy(j => Math.Abs(expressionPlan.Voices[j].Pitch % 12 - midi % 12)).DefaultIfEmpty(-1).First();
+                    int barHere = grid.BarOf(at);
+                    int sourceIndex = Enumerable.Range(0, expressionPlan.Voices.Count)
+                        .Where(j => grid.BarOf(expressionPlan.Voices[j].Start) == barHere)
+                        .OrderBy(j => Math.Abs(expressionPlan.Voices[j].Pitch % 12 - midi % 12)).DefaultIfEmpty(-1).First();
                     SampleNoteExpression? expression = sourceIndex < 0 ? null : expressionPlan.Voices[sourceIndex];
-                    (int Start, int End, int Pitch)[] path = sourceIndex < 0 ? [] : expressionPlan.Paths.GetValueOrDefault(sourceIndex)?.Select(p => (p.Start, p.End, p.Pitch + midi - expression!.Pitch)).ToArray() ?? [];
+                    (int Start, int End, int Pitch)[] path = sourceIndex < 0
+                        ? []
+                        : expressionPlan.Paths.GetValueOrDefault(sourceIndex)?.Select(p => (p.Start, p.End, p.Pitch + midi - expression!.Pitch)).ToArray() ?? [];
                     if (!notes.NeedsPerFrameModulation && (expression is null || expression.Pan == 0 && expression.Fine == 0 && expression.Rel < 0 && expression.Cut == 100 && path.Length == 0))
                         PlayNote(sink, notes, shifted, midi, velocity, robins.Next("notes"), start, length, amp, r.SampleRate);
                     else PlayExpressiveNote(sink, notes, midi, velocity, robins.Next("notes"), start, length, amp, r, expression ?? NeutralExpression(start, length, midi, velocity), path);

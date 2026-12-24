@@ -47,7 +47,7 @@ export async function delayWithSections(audio, params, signal, tempo, firstBar, 
   const name = options.block ?? 'delay';
   const sections = options.sections ?? sectionsOfText(params.$sections), s = readDelay(name, sections, options.specs, bpm, ENGINE_DELAY_BEATS);
   const stereoIn = audio.channels.length > 1, left = audio.channels[0], right = audio.channels[1] ?? left;
-  const sync = String(params.sync ?? '').trim();
+  const sync = String(params.sync ?? '').trim().replace(/ step$/, '').trimEnd();
   let timeCurve = null, shared;
   if (sync.length > 0 && sync !== 'off') {
     shared = roundHalfEven(Math.min(MAX_ECHO_MS, syncedSeconds(sync, bpm, ENGINE_DELAY_BEATS) * 1000) * rate / 1000);

@@ -158,33 +158,28 @@ public sealed class DrumVoiceWindow : Window
         presets.SelectionChanged += (_, _) => { if (presets.SelectedItem is string chosen && chosen != presetName) Write(name, "preset", chosen); };
         top.Children.Add(presets);
         top.Children.Add(Act("Play", "Plays one hit (the same voice the build makes).", () => Play(spec)));
-        DrumVoiceSpec preset = presetName is not null && Ample.Audio.Voice.DrumVoice.Presets.TryGetValue(presetName, out DrumVoiceSpec? p) ? p : new DrumVoiceSpec();
-        (string Option, string Label, double Level, double PresetLevel)[] layers =
-        [
-            ("tone", "Tone", spec.ToneLevel, preset.ToneLevel), ("noise", "Noise", spec.NoiseLevel, preset.NoiseLevel), ("click", "Click", spec.ClickLevel, preset.ClickLevel),
-        ];
-        foreach ((string option, string label, double level, double presetLevel) in layers)
+        foreach ((string option, string label, Func<DrumVoiceSpec, double> level) in MidiLive.DrumVoiceKnobs.Layers)
         {
-            CheckBox layer = new() { Content = label, IsChecked = level > 0, Margin = new Thickness(0, 4, 10, 6) };
+            CheckBox layer = new() { Content = label, IsChecked = level(spec) > 0, Margin = new Thickness(0, 4, 10, 6) };
             AutomationProperties.SetName(layer, $"{label} of {name}");
-            layer.Click += (_, _) => Write(name, option, layer.IsChecked == true ? Math.Round(100 * (presetLevel > 0 ? presetLevel : 1)).ToString(CultureInfo.InvariantCulture) + " %" : "0 %");
+            layer.Click += (_, _) => Write(name, option, MidiLive.DrumVoiceKnobs.LayerText(section, option, layer.IsChecked == true));
+            SongLearn.For(song, block)?.Invoke(layer, "voice." + name + "." + option);
             top.Children.Add(layer);
         }
 
         body.Children.Add(top);
         body.Children.Add(Row("Pitch", PitchBoxes(name, spec)));
-        body.Children.Add(Dim(Slide(name, "pitch-decay", "Pitch fall (ms)", spec.PitchDecayMs, 1, 2000, "ms"), spec.ToneLevel));
-        body.Children.Add(Dim(Slide(name, "tone-decay", "Tone decay (ms)", spec.ToneDecayMs, 5, 4000, "ms"), spec.ToneLevel));
-        body.Children.Add(Dim(Slide(name, "noise-decay", "Noise decay (ms)", spec.NoiseDecayMs, 5, 4000, "ms"), spec.NoiseLevel));
-        // the cutoff and the end of its sweep are one option, "cutoff 8000Hz..300Hz"; without an end the cutoff does not move
-        double sweepEnd = spec.NoiseCutoffEnd ?? spec.NoiseCutoff;
-        string CutoffText(double from, double to) => spec.NoiseCutoffEnd is null && Math.Abs(from - to) < 1e-9 ? Fmt(from) + " Hz" : Fmt(from) + "Hz.." + Fmt(to) + "Hz";
-        body.Children.Add(Dim(SlideTo("Noise cutoff (Hz)", name, spec.NoiseCutoff, 100, 20000, v => Write(name, "cutoff", CutoffText(v, sweepEnd))), spec.NoiseLevel));
-        body.Children.Add(Dim(SlideTo("Cutoff sweep end (Hz)", name, sweepEnd, 100, 20000, v => Write(name, "cutoff", Fmt(spec.NoiseCutoff) + "Hz.." + Fmt(v) + "Hz")), spec.NoiseLevel));
-        body.Children.Add(Dim(Slide(name, "cutoff-decay", "Cutoff sweep time (ms)", spec.NoiseCutoffDecayMs, 1, 4000, "ms"), spec.NoiseLevel));
-        body.Children.Add(Slide(name, "decay", "Decay (ms)", spec.DecayMs, 5, 4000, "ms"));
-        body.Children.Add(Slide(name, "drive", "Drive (%)", spec.Drive, 0, 100, "%"));
-        body.Children.Add(Slide(name, "level", "Level (dB)", spec.LevelDb, -30, 12, "dB"));
+        foreach (MidiLive.DrumVoiceKnob knob in MidiLive.DrumVoiceKnobs.Voice)
+        {
+            // the cutoff and the end of its sweep are one option, "cutoff 8000Hz..300Hz"; without an end the cutoff does not move
+            DockPanel row = SlideTo(knob, name, "voice." + name + "." + knob.Option, knob.Now(spec), v =>
+            {
+                (string option, string text) = MidiLive.DrumVoiceKnobs.Write(spec, knob, v);
+                Write(name, option, text);
+            });
+            body.Children.Add(knob.Layer is { } of ? Dim(row, of(spec)) : row);
+        }
+
         body.Children.Add(NestedCards(name, section));
         body.Children.Add(StepRow(name, spec));
         double[] hit = Ample.Audio.Voice.DrumVoice.Render(spec, 127, Rate, 1);
@@ -240,7 +235,7 @@ public sealed class DrumVoiceWindow : Window
         return Hz(start) is double a && Hz(end) is double b ? $"{Fmt(a)}Hz..{Fmt(b)}Hz" : null;
     }
 
-    private static string Fmt(double value) => Math.Round(value, 1).ToString(CultureInfo.InvariantCulture);
+    private static string Fmt(double value) => MidiLive.DrumVoiceKnobs.Text(value);
 
     // the label and the value on one line, the slider under them: it keeps its width in a narrow window
     private static DockPanel SliderRow(string label, Slider slider, TextBlock shown)
@@ -291,27 +286,11 @@ public sealed class DrumVoiceWindow : Window
             header.Children.Add(removeCard);
             GroupBox card = new() { Header = header, Content = inner, Margin = new Thickness(0, 4, 0, 4), Padding = new Thickness(6) };
             AutomationProperties.SetName(card, $"{title} of {voice}");
-            double Value(string option, double fallback) =>
-                nested.Parameters.LastOrDefault(p => p.Name == option) is { } p
-                && System.Text.RegularExpressions.Regex.Match(p.Value.Trim(), @"^-?\d+(\.\d+)?") is { Success: true } number
-                && double.TryParse(number.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
-            void Add(string option, string label, double fallback, double min, double max, string unit) =>
-                inner.Children.Add(SlideTo(label, voice + " " + title, Value(option, fallback), min, max, v => WritePath(nested.Path + "." + option, Fmt(v) + " " + unit)));
-            if (nested.Kind == "mode")
+            foreach ((MidiLive.DrumVoiceKnob knob, double fallback) in MidiLive.DrumVoiceKnobs.Nested(nested.Kind))
             {
-                Add("ratio", "Ratio", 1, 0.1, 16, string.Empty);
-                Add("level", "Level (%)", 50, 0, 100, "%");
-                Add("decay", "Decay (ms)", 300, 0, 4000, "ms");
-            }
-            else
-            {
-                Add("base", "Base (Hz)", 350, 20, 20000, "Hz");
-                Add("level", "Level (%)", 100, 0, 100, "%");
-                Add("decay", "Decay (ms)", 100, 0, 4000, "ms");
-                Add("highpass", "Highpass (Hz)", 7000, 20, 20000, "Hz");
-                Add("bandpass", "Bandpass (Hz)", 10000, 20, 20000, "Hz");
-                Add("bandpass-resonance", "Bandpass resonance (%)", 30, 0, 100, "%");
-                Add("punch", "Punch (%)", 0, 0, 500, "%");
+                string path = nested.Path + "." + knob.Option;
+                double now = MidiLive.DrumVoiceKnobs.NumberOf(nested, knob.Option, fallback);
+                inner.Children.Add(SlideTo(knob, voice + " " + title, path, now, v => WritePath(path, (Fmt(v) + " " + knob.Unit).TrimEnd())));
             }
 
             cards.Children.Add(card);
@@ -330,29 +309,18 @@ public sealed class DrumVoiceWindow : Window
         return cards;
     }
 
-    // a slider that calls what it is given when it is let go
-    private static DockPanel SlideTo(string label, string voice, double value, double min, double max, Action<double> write)
+    // a slider that calls what it is given when it is let go (a drag is one change, not one per pixel); a MIDI control can turn it
+    private DockPanel SlideTo(MidiLive.DrumVoiceKnob knob, string voice, string path, double value, Action<double> write)
     {
-        Slider slider = new() { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), MinWidth = 70 };
+        string label = knob.Label;
+        Slider slider = new() { Minimum = knob.Min, Maximum = knob.Max, Value = Math.Clamp(value, knob.Min, knob.Max), MinWidth = 70 };
         TextBlock shown = new() { Text = Fmt(value), Width = 60, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(slider, $"{label} of {voice}");
         slider.ValueChanged += (_, _) => shown.Text = Fmt(slider.Value);
         void Commit() { if (Math.Abs(slider.Value - value) > 1e-9) write(slider.Value); }
         slider.LostMouseCapture += (_, _) => Commit();
         slider.KeyUp += (_, _) => Commit();
-        return SliderRow(label, slider, shown);
-    }
-
-    // a slider writes its option when it is let go (a drag is one change, not one per pixel)
-    private DockPanel Slide(string voice, string option, string label, double value, double min, double max, string unit)
-    {
-        Slider slider = new() { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), MinWidth = 70 };
-        TextBlock shown = new() { Text = Fmt(value), Width = 60, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(slider, $"{label} of {voice}");
-        slider.ValueChanged += (_, _) => shown.Text = Fmt(slider.Value);
-        void Commit() { if (Math.Abs(slider.Value - value) > 1e-9) Write(voice, option, Fmt(slider.Value) + " " + unit); }
-        slider.LostMouseCapture += (_, _) => Commit();
-        slider.KeyUp += (_, _) => Commit();
+        SongLearn.For(song, block)?.Invoke(slider, path, (place, _) => slider.Value = knob.ValueAt(place));
         return SliderRow(label, slider, shown);
     }
 

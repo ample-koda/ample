@@ -104,7 +104,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Gets the spec of the song: the one it was parsed with, else the project's.</summary>
     public SpecData Spec => Parsed?.Spec ?? session.Spec;
     private readonly DispatcherTimer checkTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
-    private readonly Stack<string> undo = new(), redo = new();
+    private readonly Stack<UndoStep> undo = new(), redo = new();
     private readonly TabControl views;
     private readonly BlockGraphView board;
     private readonly CodeEditor editor;
@@ -113,7 +113,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private readonly MixerView mixer;
     private readonly MixerFxRow mixerFx;
     private readonly PlaylistView playlist;
-    private string? lastText;          // the text before the last change, for undo
+    private bool typing;              // the last change was typed and no pause (a check), edit, undo or redo came after it: the next key belongs to the same undo step
     private bool restoring;            // an undo or redo (or an edit of a view) is putting a text in: it is not a typed step
     private string savedText;          // the text as it is in the file
     private bool openingChecked;       // the first check after the song was opened has run (it chooses the Source view for a text that cannot be read into blocks)
@@ -139,8 +139,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private readonly DraftKeeper draftKeeper;
     private readonly string relativePath;
     private readonly DispatcherTimer reduxIdle = new() { Interval = TimeSpan.FromSeconds(2) };
-    private string reduxText;          // the text as Redux last saw it (the 'before' of the next typing)
-    private string? checkedText;   // the text that Parsed and the views were made from (lastText also follows undo, so it cannot say that)
+    private string reduxText;          // the text as Redux last saw it (the 'before' of the next typing, also for undo)
+    private string? checkedText;   // the text that Parsed and the views were made from (null before the first check)
+    private bool viewsWhole;       // the check of checkedText filled every view; a newer change can stop it halfway, and then the same text is checked again
     private string? rollBlock;
     private string? rollWritten;   // a clip written with melody or chords that the roll shows read-only (it can be pinned, never edited)
     private IReadOnlyList<string>? rollSteps;   // NT18: the step of every note of a pipeline shown in the roll, or null
@@ -159,7 +160,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private ScrollViewer rollLanesHost = new();
     private (string Chord, ChordVoicing Voicing)? stamp;   // the chord stamp while it is on
     // the MIDI file the roll shows read-only: Text is what the roll draws (plain notes), Copy keeps channel, bank and program, Take is the review's notes
-    private (string Block, string Text, double Meter, int Bars, string Copy, IReadOnlyList<ToolNote> Take)? rollFile;   // a MIDI file shown read-only in the roll
+    private (string Block, string Text, RollBars Meter, int Bars, string Copy, IReadOnlyList<ToolNote> Take)? rollFile;   // a MIDI file shown read-only in the roll
     private long rollFileTicket;
     private bool rollQuoted;
 
@@ -189,7 +190,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         roll = new PianoRollView();
         roll.PreviewMouseLeftButtonUp += (_, _) => { if (rollSteps is not null) rollNote.Text = NoteBake.WhyText(rollSteps, roll.SelectedIndexes); };
         roll.KeyUp += (_, _) => { if (rollSteps is not null) rollNote.Text = NoteBake.WhyText(rollSteps, roll.SelectedIndexes); };   // after Alt+A
-        roll.EditRefused += () => StatusChanged?.Invoke("This clip is made by a pipeline: edit the source clip or the pipeline (or bake it into notes). The roll only shows it.");
+        roll.EditRefused += () => StatusChanged?.Invoke(
+            roll.ReadOnly ? "This roll only shows its notes: they are made by a pipeline, a melody or chords." : "The curve cannot take another point there.");
         mixer = new MixerView();
         mixerFx = new MixerFxRow(mixer);
         mixer.Spec = session.Spec;
@@ -206,8 +208,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         boardHost.Children.Add(llamaLayer);   // plan S2: the llamas of the Delay Llama blocks float over the board
         boardHost.Children.Add(waitingNote);
         llamaLayer.StatusChanged += line => StatusChanged?.Invoke(line);
-        llamaLayer.ScaleChanged += (block, scale) => ApplyEdit(
-            (_, t) => (ViewSizes.Set(t, ViewSizes.LlamaKey(block), scale), null),
+        llamaLayer.ScaleChanged += (block, scale) => EditSong(
+            (t, _) => ViewEdits.Size(t, ViewSizes.LlamaKey(block), scale),
             $"The llama of {block} is {scale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}× as big.");
         Checked += _ => llamaLayer.Refresh(Parsed, checkedText ?? editor.Text);
         WirePluginRescan();
@@ -219,15 +221,11 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         sourcePage.Children.Add(editor);
         editor.Editor.TextArea.Caret.PositionChanged += (_, _) => CaretMoved?.Invoke();
         views.Items.Add(new TabItem { Header = "Source", Content = sourcePage });
-        views.Items.Add(new TabItem { Header = "Arrangement", Content = timeline });
+        views.Items.Add(new TabItem { Header = "Arrangement", Content = WithTempoLane(timeline) });
         views.Items.Add(new TabItem { Header = "Piano roll", Content = BuildRollHost() });
         // the effect chips (E3) sit in a row under the strips
-        DockPanel mixerPage = new() { LastChildFill = true };
-        DockPanel.SetDock(mixerFx, Dock.Bottom);
-        mixerPage.Children.Add(mixerFx);
-        mixerPage.Children.Add(new Grid { Children = { mixer, new MixerAccessibility(mixer) } });
-        views.Items.Add(new TabItem { Header = "Mixer", Content = mixerPage });
-        playlistTab = new TabItem { Header = "Playlist", Content = playlist };
+        views.Items.Add(new TabItem { Header = "Mixer", Content = new MixerPage(mixer, mixerFx, new MixerLearn(mixer, this)) });
+        playlistTab = new TabItem { Header = "Playlist", Content = WithTempoLane(playlist) };
         views.Items.Add(playlistTab);   // plan L1: lines of the same song; it works its lines out only while shown
         timelineView = new StaleView(() => timeline.IsVisible, ShowTimeline);
         mixerView = new StaleView(() => mixer.IsVisible, ShowMixer);
@@ -244,6 +242,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         Name(playlist, "Playlist");
         views.SelectedIndex = 0;
         Content = views;
+        ApplyLayout();   // the lanes view, when that is the layout of the person or of the project (SongDocument.Lanes.cs)
         if (StartupTrace.On) Loaded += (_, _) => StartupTrace.Mark("song tab visible (its view Loaded)");
 
         editor.Text = text;
@@ -293,11 +292,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             SourceDiagnostics.CheckOutput(System.IO.Path.GetFileName(Path), allProblems))
         { Owner = Window.GetWindow(this) }.ShowDialog();
         editor.OpenElsewhere += target => OpenFileAt?.Invoke(target);
-        checkTimer.Tick += async (_, _) => { checkTimer.Stop(); await CheckNowAsync(); };
+        checkTimer.Tick += async (_, _) => { checkTimer.Stop(); typing = false; await CheckNowAsync(); };
 
         board.AllowDrop = true;
-        board.TypeDropped += (type, at) => TypeDropped?.Invoke(type, at);
-        board.FileDropped += (path, at, on) => _ = DropFileAsync(path, at, on);
+        ShowReadOnly();   // a song of an older state (SongDocument.ReadOnly.cs)
+        board.TypeDropped += (type, at) => { looseDrop = AltHeld; TypeDropped?.Invoke(type, at); looseDrop = false; };
+        board.FileDropped += (path, at, on) => _ = DropFileAsync(path, at, on, alone: AltHeld);
         board.BlockMoved += MoveBlock;
         board.BlocksMoved += MoveBlocks;
         board.GroupExpandRequested += (id, on) => ExpandGroup(id, on);
@@ -307,21 +307,26 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         board.BlockOpened += node =>
         {
             if (node.Type == BlockGraph.GroupCardType) OpenGroup(node.Name);
-            else if (!node.IsGroupPart) GoToLine(node.Line, 1);
+            else if (!node.IsGroupPart) OpenBlock(node.Name);
         };
+        board.SourceRequested += node => { if (!node.IsGroupPart) GoToLine(node.Line + 1, 1); };
+        board.EditorRequested += node => { if (!node.IsGroupPart) OpenBlockEditor(node.Name); };
+        board.OpensEditor = () => StudioBehaviour.Of("block.open") == "editor";
         board.BlockAvatarRequested += name => { llamaLayer.Toggle(name); board.InvalidateVisual(); };
         board.AvatarOut = name => llamaLayer.Out.Contains(name);
-        board.SelectionChanged += block => { ShowRoll(); SelectionChanged?.Invoke(block); };
+        board.SelectionChanged += BoardChose;
+        board.HiddenChosen += ChooseHidden;
         board.LinkRequested += Connect;
         board.LinkRemoveRequested += Disconnect;
         board.BlockRemoveRequested += RemoveBlock;
         board.BlockRenameRequested += AskBlockName;
         board.BoardCommandRequested += id => RunBoardCommand(id);
-        board.PinRequested += (blocks, on) => ApplyEdit((_, text) => (SongPins.Set(text, blocks, on), null), on ? $"Pinned {string.Join(", ", blocks)}." : $"Unpinned {string.Join(", ", blocks)}.");
+        board.PinRequested += (blocks, on) => EditSong((text, _) => ViewEdits.Pin(text, blocks, on), on ? $"Pinned {string.Join(", ", blocks)}." : $"Unpinned {string.Join(", ", blocks)}.");
         board.ArrangeRequested += ArrangeBlocks;
         board.ArrangeBoardRequested += ArrangeBoard;
         board.MoreBlockItems = node =>
-            [.. ListenItems(node), .. LlamaItems(node), .. PluginMenu(node), .. MelodyItems(node), .. DrumVoiceItems(node), .. SynthItems(node), .. SamplerItems(node), .. FadeItems(node),
+            [.. ListenItems(node), .. LlamaItems(node), .. PluginMenu(node), .. MelodyItems(node), .. DrumVoiceItems(node), .. SynthItems(node), .. OplItems(node),
+                .. SamplerItems(node), .. TrackerItems(node), .. FadeItems(node),
                 .. GroupItems(node), .. BakeItems(node), .. ComponentItems(node), .. EditorItems(node)];
         board.CardFace = CardFaceOf;   // F5: the dials of a component on its card (SongDocument.Editors.cs)
         board.CardDialChanged += (block, property, value) =>
@@ -354,6 +359,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             roll.SetLoop(range);   // one loop for the song: the arrangement and the piano rolls show the same bars
             playlist.SetLoop(range);
             floatRoll?.SetLoop(range);
+            FollowTempoLanes();
             LoopChanged?.Invoke(range);
         };
         // the clips and sections of the arrangement (plan/native-studio-gaps.md C3, C4, C5, C7): each change is one edit of the text, so Undo and Redux get it
@@ -363,8 +369,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         timeline.ClipCopyRequested += (block, part) =>
             ApplyEdit((doc, t) => TimelineClipEdits.CopyAfter(doc, t, block, part), $"Copied clip {part + 1} of {block} to the bars after it.");
         timeline.ClipPlayRequested += block => BlockPlayRequested?.Invoke(block, null);   // the lane button and Ctrl+Enter play the block on its own (again: stop)
-        timeline.SectionsChanged += list => ApplyEdit((_, t) => SongSections.With(t, list), "Changed the sections of the song.");
-        timeline.BlockOpened += name => { if (Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is { } block) GoToLine(block.Line, 1); };
+        timeline.SectionsEdited += edit => EditSong((t, _) => edit(t), "Changed the sections of the song.");
+        timeline.BlockOpened += OpenBlock;
+        timeline.SourceRequested += ShowBlockSource;
         timeline.SelectionChanged += name => { if (name is not null) board.SelectBlock(name); };
         roll.NotesChanged += RollNotesChanged;
         WireRollRuler(roll);
@@ -373,11 +380,17 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         {
             if (e.Key == System.Windows.Input.Key.Escape && stamp is not null) { StopStamp(); e.Handled = true; }
         };
+        mixer.Song = this;   // its menus (MixerView.Menu.cs)
         mixer.ParameterChanged += SetParameter;
-        mixerFx.ChainEdited += EditChain;
-        mixerFx.SendChanged += SetSend;
+        mixer.LaneCopyRequested += CopyLane;
+        mixer.BlocksPasteRequested += StartPaste;
+        mixerFx.SongEdited += (edit, done) => EditSong(edit, done);
+        mixerFx.Song = this;
+        mixerFx.HoldsTurn = (block, name, value) => HoldsKnob(block, [(name, value)]);
         mixerFx.BlockChosen += name => board.SelectBlock(name);   // Properties shows the block and its panel (F4)
+        mixerFx.Document = this;
         mixerFx.Show(() => Parsed, session.Spec);
+        board.DialMenuRequested += (name, property) => LearnMenu.Fill(BlockGraphView.OpenMenuAtPointer(), new LearnTarget(name, property));
         WirePlaylist();
 
         _ = CheckNowAsync();
@@ -394,6 +407,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     /// <inheritdoc/>
     public bool Dirty => editor.Text != savedText;
+
+    /// <summary>Raised when a block got another name: the one of before and the new one.</summary>
+    internal event Action<string, string>? BlockRenamed;
+
+    /// <summary>Gets the song of the text as it is now; read again when it was changed since the last check.</summary>
+    internal AmpleDocument Model => Parsed is not null && checkedText == editor.Text ? Parsed : session.Parse(editor.Text);
 
     /// <summary>Gets the song as the views show it now (the last check), or null before the first check.</summary>
     public AmpleDocument? Parsed { get; private set; }
@@ -462,7 +481,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         string file = System.IO.Path.Combine(session.ProjectRoot, Ample.Storage.Projects.ProjectLayout.AmpleFolder, Ample.Storage.Projects.ProjectLayout.ProjectFile);
         try
         {
-            return System.IO.File.Exists(file) ? Ample.Storage.Projects.ProjectFile.Parse(System.IO.File.ReadAllText(file)).Settings.ParameterUi : new Dictionary<string, string>();
+            return System.IO.File.Exists(file) ? Ample.Storage.Projects.ProjectFile.Load(file).Settings.ParameterUi : new Dictionary<string, string>();
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)
         {
@@ -475,8 +494,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Gets the text that is selected in the source editor (empty when none).</summary>
     public string SelectedSource => editor.Editor.SelectedText ?? string.Empty;
 
-    /// <summary>Gets the block that is selected on the board, or null.</summary>
-    public BlockNode? SelectedNode => board.SelectedBlock is { } name ? Parsed?.Blocks.FirstOrDefault(b => b.Name == name) : null;
+    /// <summary>Gets the chosen block (<see cref="ChosenBlock"/>), or null.</summary>
+    public BlockNode? SelectedNode => ChosenBlock is { } name ? Parsed?.Blocks.FirstOrDefault(b => b.Name == name) : null;
 
     /// <inheritdoc/>
     public DocumentPlace Place
@@ -491,13 +510,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Raised when another view of the song is shown (its index, as <see cref="ViewIndex"/>).</summary>
     public event Action<int>? ViewShown;
 
-    /// <summary>Gets or sets the view that shows (0 Blocks, 1 Source, 2 Arrangement, 3 Piano roll, 4 Mixer, 5 Playlist).</summary>
+    /// <summary>Gets or sets the view that shows (0 Blocks, 1 Source, 2 Arrangement, 3 Piano roll, 4 Mixer, 5 Playlist, 6 the lanes with the rack chosen).</summary>
     public int ViewIndex
     {
-        get => views.SelectedIndex;
+        get => ShownView;
         set
         {
-            int index = Math.Clamp(value, 0, views.Items.Count - 1);
+            if (ShowLaneOf(value)) return;   // the playlist and the mixer stand in the lanes view while the song has one
+            int index = Math.Clamp(value, 0, PlaylistIndex);
             if (views.Items[index] is TabItem { Visibility: not Visibility.Visible }) return;   // a hidden tab (the Playlist, by the setting) is not chosen
             views.SelectedIndex = index;
         }
@@ -549,6 +569,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         roll.SetLoop(range);
         floatRoll?.SetLoop(range);
         playlist.SetLoop(range);
+        FollowTempoLanes();
     }
 
     private double quantizeStrength = 1;
@@ -576,12 +597,20 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="at">The board point.</param>
     /// <param name="onBlock">The block it was dropped on, or null.</param>
     /// <param name="atBar">B7: the bar it was dropped on in the arrangement (the block then plays from there, as long as the sound lasts), or null for the board.</param>
+    /// <param name="alone">True to leave a new sound unconnected (Alt was held).</param>
     /// <returns>When it is done.</returns>
-    public async Task DropFileAsync(string path, Point at, string? onBlock, int? atBar = null)
+    public async Task DropFileAsync(string path, Point at, string? onBlock, int? atBar = null, bool alone = false)
     {
+        if (Refused("Add a file")) return;
         if (onBlock is null && MidiImport.IsMidi(path))
         {
             await ImportMidiAsync(path, at);   // a MIDI file on the board or the arrangement is imported (its tracks become blocks), not only pointed at
+            return;
+        }
+
+        if (onBlock is null && Tracker.TrackerModuleDocument.Is(path))
+        {
+            TrackerImportRequested?.Invoke(path);   // a module can come in as itself, as a text or as tracks: the person says which
             return;
         }
 
@@ -630,12 +659,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         int bars = 1;
         if (atBar is not null && kind.Id == "audio")
         {
-            double tempo = model.Project?.Tempo ?? 120, beats = model.Project?.BeatsPerBar ?? 4;
+            ProjectInfo? line = model.Project;
+            int from = Math.Max(1, atBar.Value);
             string root = session.ProjectRoot, relative = project;
-            bars = await Task.Run(() => FileBlocks.BarsOf(SoundSeconds(root, relative), tempo, beats));
+            bars = await Task.Run(() => SongTime.BarsOf(line, SoundSeconds(root, relative), from));
         }
 
         string fileName = System.IO.Path.GetFileName(project);
+        string? block = null, where = null;
         ApplyEdit(
             (doc, text) =>
             {
@@ -647,11 +678,20 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 EditResult set = Edits.SetParameter(session.Parse(added), made, param, value);
                 if (!set.Ok) return (null, set.Error ?? $"{made} could not read {project}.");
                 string withFile = Edits.Apply(added, set.Edits);
-                if (atBar is not { } bar) return (withFile, null);
+                block = made;
+                if (atBar is not { } bar)
+                {
+                    (string routed, where) = Routed(withFile, made, alone);
+                    return (routed, null);
+                }
+
                 EditResult placed = Edits.SetParts(session.Parse(withFile), made, [new Part(Math.Clamp(bar, 1, TimelineEdits.MaxBar), bars, string.Empty)]);
-                return placed.Ok ? (Edits.Apply(withFile, placed.Edits), null) : (null, placed.Error ?? $"{made} could not be placed at bar {bar}.");
+                if (!placed.Ok) return (null, placed.Error ?? $"{made} could not be placed at bar {bar}.");
+                (string both, where) = Routed(Edits.Apply(withFile, placed.Edits), made, alone);   // the block, its file, its bars and its cable are one change
+                return (both, null);
             },
-            atBar is { } where ? $"Added {Grammar.A(type)} block for {project} at bar {where}." : $"Added {Grammar.A(type)} block for {project}.");
+            atBar is { } from1 ? $"Added {Grammar.A(type)} block for {project} at bar {from1}." : $"Added {Grammar.A(type)} block for {project}.");
+        if (block is not null && where is not null) Announce(block, where);
     }
 
     /// <summary>
@@ -737,6 +777,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     // copies a file from outside into a folder the person chose (never over a file without asking) off the window's thread; the project path, or null with the reason
     private async Task<string?> CopyIntoProjectAsync(string path, FileKindInfo kind)
     {
+        if (Refused("Copy a file into the project")) return null;
         // F1: a taken name asks Overwrite / Keep both / Cancel, as the file picker and the web's upload do (FilePickerCopy checks the place again at the write)
         string name = System.IO.Path.GetFileName(path);
         Window? owner = Window.GetWindow(this);
@@ -777,6 +818,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <returns>When it is done.</returns>
     public async Task BrowseFileAsync(string block, string parameter, IReadOnlyList<string>? accept, Window? owner, string? into = null)
     {
+        if (Refused("Choose a file")) return;
         Microsoft.Win32.OpenFileDialog dialog = new()
         {
             Title = $"{block}: choose a file for {parameter}",
@@ -836,11 +878,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (await MakeFolderAsync(folder) is { } made) await BrowseFileAsync(block, parameter, accept, owner, made);
     }
 
-    /// <summary>Makes a folder and the folders above it that are missing, each through the same command as the Solution Explorer; null when it may not be made.</summary>
+    /// <summary>Makes a folder and the folders above it that are missing, each through the same command as the Project panel; null when it may not be made.</summary>
     /// <param name="folder">The folder, from the project folder.</param>
     /// <returns>The folder, or null.</returns>
     public async Task<string?> MakeFolderAsync(string folder)
     {
+        if (Refused("Make a folder")) return null;
         string[] parts = (folder ?? string.Empty).Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0) return null;
         string at = string.Empty;
@@ -876,50 +919,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         return patterns.Length == 0 ? "All files (*.*)|*.*" : $"Accepted files ({string.Join(", ", patterns)})|{string.Join(';', patterns)}|All files (*.*)|*.*";
     }
 
-    /// <summary>Sets the send of a mixer lane to the shared reverb or delay bus (E4); the first send of a kind makes the bus and its effect. One change with Undo.</summary>
-    /// <param name="mixerBlock">The mixer.</param>
-    /// <param name="lane">The lane, 0 for audio1.</param>
-    /// <param name="kind">reverb or delay.</param>
-    /// <param name="level">The level in dB (-60 is off).</param>
-    public void SetSend(string mixerBlock, int lane, string kind, int level) => ApplyEdit(
-        (doc, text) =>
-        {
-            SpecData shape = doc.Spec ?? session.Spec;
-            return EffectChain.LaneOf(doc, shape, mixerBlock, lane) is { } found
-                ? MixerSends.SetLevel(doc, shape, text, found, kind, level, session.Parse)
-                : (null, $"Input {lane + 1} of {mixerBlock} has no sound.");
-        },
-        $"{kind} send of input {lane + 1} of {mixerBlock}: {level} dB");
-
-    /// <summary>A chip action of the mixer (E3): adds, removes, moves or bypasses an effect of a lane, as one change that Undo takes back.</summary>
-    /// <param name="mixerBlock">The mixer or bus.</param>
-    /// <param name="lane">The lane, 0 for audio1.</param>
-    /// <param name="action">What to do.</param>
-    /// <param name="target">The effect type to add, or the effect block.</param>
-    /// <param name="delta">The step of a move, or 0 (off) and 1 (on) for a bypass.</param>
-    public void EditChain(string mixerBlock, int lane, ChainAction action, string target, int delta) => ApplyEdit(
-        (doc, text) =>
-        {
-            SpecData shape = doc.Spec ?? session.Spec;
-            return EffectChain.LaneOf(doc, shape, mixerBlock, lane) is { } found
-                ? EffectChain.Edit(doc, shape, text, found, action, target, delta, session.Parse)
-                : (null, $"Input {lane + 1} of {mixerBlock} has no sound.");
-        },
-        action switch
-        {
-            ChainAction.Add => $"Added {Grammar.A(target)} to input {lane + 1} of {mixerBlock}.",
-            ChainAction.Remove => $"Took {target} out of the chain.",
-            ChainAction.Move => $"Moved {target} {(delta < 0 ? "earlier" : "later")}.",
-            _ => delta == 0 ? $"{target} bypassed." : $"{target} on.",
-        });
-
     /// <summary>Sets several parameters of a block as one change that Undo takes back (an effect panel's handle that moves a gain and a corner together).</summary>
     /// <param name="block">The block.</param>
     /// <param name="changes">The parameters and their values as written.</param>
     public void SetParameters(string block, IReadOnlyList<(string Name, string Value)> changes)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        if (changes.Count == 0) return;
+        if (changes.Count == 0 || HoldsKnob(block, changes)) return;
         if (changes.Count == 1)
         {
             SetParameter(block, changes[0].Name, changes[0].Value);
@@ -940,8 +946,18 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     /// <summary>Writes the tempo of the song into its composition line (plan F3), as one change that Undo takes back.</summary>
     /// <param name="typed">The tempo as typed.</param>
-    public void SetSongTempo(string typed) =>
-        ApplyEdit((doc, text) => SongProjectLine.WithTempo(doc, doc.Spec ?? session.Spec, text, typed), $"Tempo {typed.Trim()}");
+    /// <returns>Whether the song has that tempo now; a refusal is in the status line.</returns>
+    public bool SetSongTempo(string typed)
+    {
+        (double tempo, string? error) = TempoTyping.Read(typed);
+        if (error is null) return EditSong((text, context) => SongTempoEdits.Set(text, context, tempo), $"Tempo {TempoTyping.Text(tempo)}") is not null || SongTempoIs(tempo);
+        StatusChanged?.Invoke(error);
+        return false;
+    }
+
+    // the edit says nothing when the song had the tempo already
+    // song-clock-ok: the tempo of the composition line is what was typed
+    private bool SongTempoIs(double tempo) => ParsedNow().Project?.Tempo == tempo;
 
     /// <summary>Writes the meter of the song into its composition line (plan F3), as one change that Undo takes back.</summary>
     /// <param name="typed">The meter as typed (3/4).</param>
@@ -950,8 +966,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Lets another block drive the key input of a block (a compressor's sidechain, plan F2), or none: one change that Undo takes back.</summary>
     /// <param name="block">The block with the key input.</param>
     /// <param name="from">The block whose sound drives it, or null.</param>
-    public void SetSidechain(string block, string? from) => ApplyEdit(
-        (doc, text) => Sidechain.Choose(doc, doc.Spec ?? session.Spec, text, block, from, session.Parse),
+    public void SetSidechain(string block, string? from) => EditSong(
+        (text, context) => KeyEdits.Set(text, context, block, from),
         from is null ? $"{block}: no sidechain" : $"{block} is keyed by {from}.");
 
     /// <summary>The folder of the project.</summary>
@@ -966,24 +982,42 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             : (null, $"The tint of {block} could not be changed."),
         tint is null ? $"{block}: no tint" : $"{block} tint {tint}");
 
-    public void SetParameter(string block, string name, string value) =>
-        ApplyEdit((doc, text) => BlockGraph.WithParameter(doc, text, block, name, value, session.Spec), $"{block} {name} {value}");
+    // a knob that a recording holds back, or that is turned on a parameter with a curve: heard, not written
+    private bool HoldsKnob(string block, IReadOnlyList<(string Name, string Value)> changes)
+    {
+        if (!KnobTape.Holds(this, block, changes)) return CurveTurns.Holds(this, block, changes);
+        foreach ((string name, _) in changes) CurveTurns.Cancel(block, name);   // that movement is the take's: a number that is typed later is no knob
+        return true;
+    }
 
-    /// <summary>Adds a block of a type in the middle of the board's view and selects it.</summary>
+    public void SetParameter(string block, string name, string value)
+    {
+        if (HoldsKnob(block, [(name, value)])) return;
+        ApplyEdit((doc, text) => BlockGraph.WithParameter(doc, text, block, name, value, session.Spec), $"{block} {name} {value}");
+    }
+
+    private bool looseDrop;   // a drop with Alt: the block that is added now stays unconnected
+
+    /// <summary>Adds a block of a type and selects it: where it was dropped, else on a free place near the middle of the view. A sound is connected to the mixer in the same change.</summary>
     public void AddBlock(string type, string? version = null, Point? where = null)
     {
-        Point at = where ?? board.ViewCentre;
-        string? name = null;
+        string? name = null, note = null;
+        bool alone = looseDrop;
         ApplyEdit(
             (doc, text) =>
             {
-                (string? next, string? error, string? made) = BlockGraph.Added(doc, doc.Spec ?? session.Spec, text, type, at.X - (BlockGraph.NodeWidth / 2), at.Y - 30, version);
+                // where the person dropped it, else the middle of the view; with "Connect new sounds" on a free place there, so that no card lies on another one
+                Point corner = where is null && StudioBehaviour.Of("sound.connect") == "on"
+                    ? FreeSpot(doc, type) : new Point((where ?? board.ViewCentre).X - (BlockGraph.NodeWidth / 2), (where ?? board.ViewCentre).Y - 30);
+                (string? next, string? error, string? made) = BlockGraph.Added(doc, doc.Spec ?? session.Spec, text, type, corner.X, corner.Y, version);
                 name = made;
-                return (next, error);
+                if (next is null || made is null) return (next, error);
+                (string routed, note) = Routed(next, made, alone);
+                return (routed, null);
             },
             $"Added {Grammar.A(type)} block.");
         views.SelectedIndex = 0;
-        if (name is not null) Dispatcher.BeginInvoke(() => board.SelectBlock(name), DispatcherPriority.ApplicationIdle);
+        if (name is not null) Announce(name, note);
     }
 
     /// <summary>
@@ -1046,18 +1080,19 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void ApplyControls(ControlSettings controls)
     {
         ArgumentNullException.ThrowIfNull(controls);
-        board.WebControls = controls.IsWeb;
-        timeline.WebControls = controls.IsWeb;   // the same scheme in every editor of the song
-        roll.WebControls = controls.IsWeb;
-        roll.QuantizeStrength = controls.QuantizeStrength / 100;
+        bool web = WorkflowRules.Scheme(controls.BoardScheme, StudioBehaviour.Of(WorkflowRules.Mouse)) == ControlSettings.WebScheme;
+        board.WebControls = web;
+        timeline.WebControls = web;   // the same scheme in every editor of the song
+        roll.WebControls = PianoRollView.WebControlsDefault = web;   // a roll that is made later (a channel of a sequencer) begins with them
+        roll.QuantizeStrength = PianoRollView.QuantizeStrengthDefault = controls.QuantizeStrength / 100;
         if (floatRoll is not null)
         {
-            floatRoll.WebControls = controls.IsWeb;
+            floatRoll.WebControls = web;
             floatRoll.QuantizeStrength = controls.QuantizeStrength / 100;
         }
 
         quantizeStrength = controls.QuantizeStrength / 100;
-        webControls = controls.IsWeb;
+        webControls = web;
     }
 
     private bool webControls;   // for a piano roll window that opens later
@@ -1108,6 +1143,24 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         timeline.SetWaveforms(peaks, Parsed?.Project?.Tempo ?? 120);   // the clips too: a block's sound runs on the song's time
         playlist.SetWaveforms(peaks, Parsed?.Project?.Tempo ?? 120);
         RefreshLanes();
+    }
+
+    // a block that is gone takes its waveform along: a new block of that name starts without one, not with the sound of the block before it
+    private void DropWaveformsOfGoneBlocks(AmpleDocument doc, IReadOnlyList<Diagnostic> found)
+    {
+        if (blockPeaks.Count == 0 || found.Any(d => d.Severity == Severity.Error && DiagnosticKinds.BreaksGraph(d.Code))) return;   // half typed: the blocks come back
+        Dictionary<string, WavePeaks> left = WavesOf(blockPeaks, doc);
+        if (left.Count < blockPeaks.Count) SetWaveforms(left);
+    }
+
+    /// <summary>The waveforms of the blocks that a song has, with that of the master (the empty name).</summary>
+    /// <param name="peaks">The waveforms by block name.</param>
+    /// <param name="doc">The song.</param>
+    /// <returns>What stays.</returns>
+    internal static Dictionary<string, WavePeaks> WavesOf(IReadOnlyDictionary<string, WavePeaks> peaks, AmpleDocument doc)
+    {
+        HashSet<string> names = [.. doc.Blocks.Select(b => b.Name), .. doc.Uses.Select(u => u.Instance), string.Empty];
+        return peaks.Where(p => names.Contains(p.Key) || names.Contains(p.Key.Split('/')[0])).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
     }
 
     /// <summary>The waveform of the sound that comes into a block (the block its audio input reads, from the last build), or null.</summary>
@@ -1170,6 +1223,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         if (!Dirty) return false;
         RestoreText(savedText, "Reverted to the saved text (Undo brings the changes back).");
+        if (!Dirty) draftKeeper.KeepNow(savedText, savedText, false);   // now, and not after the pause: a Studio that ends in between must not offer the text again
         return true;
     }
 
@@ -1177,6 +1231,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void DiscardDraft(RecoveryDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
+        if (Refused("Discard a draft")) return;
         session.Redux.Record(new ReduxStep(ReduxKind.Draft, relativePath, "Discarded a recovery draft", Guid.NewGuid().ToString("N"), Revision, editor.Text, draft.Text, DateTimeOffset.UtcNow));
         draftKeeper.KeepNow(savedText, savedText, false);
     }
@@ -1201,27 +1256,46 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     }
 
     /// <summary>Selects a block on the board by name (null: none).</summary>
-    public void SelectBlock(string? block) => board.SelectBlock(block);
+    public void SelectBlock(string? block)
+    {
+        board.SelectBlock(block);
+        if (block is null && chosen is not null) BoardChose(null);   // a block without a card was not the board's to let go
+    }
 
     /// <inheritdoc/>
     public void Undo()
     {
+        if (Refused("Undo")) return;
         if (undo.Count == 0) { StatusChanged?.Invoke("Nothing to undo."); return; }
-        redo.Push(editor.Text);
-        Restore(undo.Pop(), "Undone.");
+        Step(undo, redo, back: true);
     }
 
     /// <inheritdoc/>
     public void Redo()
     {
+        if (Refused("Redo")) return;
         if (redo.Count == 0) { StatusChanged?.Invoke("Nothing to redo."); return; }
-        undo.Push(editor.Text);
-        Restore(redo.Pop(), "Redone.");
+        Step(redo, undo, back: false);
+    }
+
+    // one step from one stack to the other: a text of the song, or a change of a file that it reads (SongDocument.Files.cs)
+    private void Step(Stack<UndoStep> from, Stack<UndoStep> to, bool back)
+    {
+        UndoStep step = from.Pop();
+        if (step.File is { } file)
+        {
+            if (StepFile(file, back)) to.Push(step);
+            return;
+        }
+
+        to.Push(new UndoStep(editor.Text));
+        Restore(step.Text!, back ? "Undone." : "Redone.");
     }
 
     /// <inheritdoc/>
     public async Task SaveAsync()
     {
+        if (Refused("Save")) return;
         FlushRedux();
         string text = editor.Text;
         await session.SaveFileAsync(Path, text);   // through the black box journal
@@ -1243,8 +1317,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <returns>Whether the block was found.</returns>
     public bool GoToBlockSource(string block)
     {
-        if (Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is not { Line: > 0 } found) return false;
-        GoToLine(found.Line, 1);
+        if (Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is not { } found) return false;
+        GoToLine(found.Line + 1, 1);   // a block counts its lines from 0
         return true;
     }
 
@@ -1275,11 +1349,11 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public double? ReductionAt(string block, double? seconds)
     {
         if (seconds is not { } at || !reductions.TryGetValue(block, out ControlLine? line) || line.Values.Length == 0 || Parsed?.Project is not { Tempo: > 0 } p) return null;
-        return line.ValueAt(at, p.BeatsPerBar * 60.0 / p.Tempo);
+        return SongPlaces.Changes(p) ? line.ValueInCurve(at - SongPlaces.SecondsAt(p, line.FirstBar)) : line.ValueAt(at, p.BeatsPerBar * 60.0 / p.Tempo);
     }
 
     /// <summary>Gets where the song plays now in seconds from bar 1 (null: it does not play), from the last play bar (F9.1).</summary>
-    public double? PlaySeconds => lastPlayBar is { } bar && Parsed?.Project is { Tempo: > 0 } p ? Math.Max(0, bar - 1) * p.BeatsPerBar * 60.0 / p.Tempo : null;
+    public double? PlaySeconds => lastPlayBar is { } bar && Parsed?.Project is { Tempo: > 0 } p ? Math.Max(0, SongPlaces.SecondsAt(p, bar)) : null;
 
     private double? lastPlayBar;
 
@@ -1291,6 +1365,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         lastPlayBar = bar;
         PlayMoved?.Invoke();
+        FollowTempoLanes();
         board.SetPlayBar(bar);
         timeline.SetPlayBar(bar);
         playlist.SetPlayBar(bar);
@@ -1298,6 +1373,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         floatRoll?.SetPlayBar(bar);
         if (bar is null) { mixer.SetMasterLevel(0); mixer.ClearLaneLevels(); }
     }
+
+    /// <summary>Shows where the next Play starts in every view of the song, or nothing at bar 1. The song itself is not changed.</summary>
+    /// <param name="bar">The bar, or null.</param>
+    public void SetStartBar(int? bar) => SetPlayBar(bar);
 
     /// <summary>Gets the blocks the play lights show now (for a test and a picture).</summary>
     public IReadOnlyCollection<string> LitBlocks => lights.LitBlocks;
@@ -1357,7 +1436,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="position">The position in its take (seconds).</param>
     public void SetSoloLights(string? block, double takeSeconds, double position)
     {
-        double tempo = Parsed?.Project?.Tempo is { } t and > 0 ? t : 120;
+        ProjectInfo? line = Parsed?.Project;
+        double tempo = line?.Tempo is { } t and > 0 ? t : 120;
         int beats = 4;
         if (block is null)
         {
@@ -1366,6 +1446,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         }
 
         IReadOnlyList<(int At, int Length)>? parts = activityGraph.Nodes.FirstOrDefault(n => n.Id == block)?.Parts;
+        if (SongPlaces.Changes(line))
+        {
+            double place = BlockActivity.SoloBar(takeSeconds, position, line!, parts);
+            SetLights(place, SongPlaces.SecondsAt(line, place), tempo, beats, block);
+            return;
+        }
+
         double bar = BlockActivity.SoloBar(takeSeconds, position, tempo, parts, beats);
         SetLights(bar, (bar - 1) * BlockActivity.SecondsPerBar(tempo, beats), tempo, beats, block);
     }
@@ -1392,7 +1479,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         {
             // a block with sound of its own dims while it is quiet, and goes dark under the silent threshold
             if (blockPeaks.GetValueOrDefault(id) is not { } peaks) continue;
-            double? level = BlockActivity.LevelAt(peaks, now, tempo, 1, 0.5, parts.GetValueOrDefault(id), beats);
+            double? level = SongPlaces.Changes(Parsed?.Project)
+                ? BlockActivity.LevelAt(peaks, now, Parsed!.Project!, 0.5, parts.GetValueOrDefault(id))
+                : BlockActivity.LevelAt(peaks, now, tempo, 1, 0.5, parts.GetValueOrDefault(id), beats);
             if (level is not { } l) continue;
             if (l < SilentLevel) nodes.Remove(id);
             else levels[id] = l;
@@ -1433,7 +1522,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void SetLanePosition(TimeSpan at)
     {
         mixer.SetLanePosition(at);
-        if (llamaLayer.Out.Count > 0) llamaLayer.Sing(at.TotalSeconds * (Parsed?.Project?.Tempo is { } t && t > 0 ? t : 120) / 60);   // the llamas sing along (S2)
+        if (llamaLayer.Out.Count > 0) llamaLayer.Sing(SongPlaces.QuartersAt(Parsed?.Project, SongPlaces.BarsAt(Parsed?.Project, at.TotalSeconds)));   // the llamas sing along (S2)
     }
 
     private readonly LlamaLayer llamaLayer = new();
@@ -1461,6 +1550,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         StopRollPreview();   // a Play from the tab roll has a timer and listens to the output: both end with the song
         rollWindow?.Close();
         checks.Next();
+        checkStop.Cancel();
         checkTimer.Stop();
         Closed?.Invoke();
     }
@@ -1468,7 +1558,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private void EditorTextChanged(object? sender, EventArgs e)
     {
         // typing (or any change that is not a graphical edit, an undo or a redo) is grouped for Redux; the group ends after a pause
-        string current = editor.Text;
+        string current = editor.Text, before = reduxText;
         if (!restoring && !string.Equals(current, reduxText, StringComparison.Ordinal))
         {
             if (editor.TakePendingStep() is { } moment) recorder.Moment(moment.Kind, moment.Description, reduxText, current, Revision + 1);
@@ -1484,10 +1574,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             reduxIdle.Start();
         }
 
-        // every change of the text is an undo step (typing groups itself: a step is kept per pause of the checker), unless an undo or redo made it
-        if (!restoring && lastText is not null && lastText != editor.Text && (undo.Count == 0 || undo.Peek() != lastText) && !checkTimer.IsEnabled)
+        // Typing is one undo step until a pause (the check that follows it). What the Studio writes itself (an edit, an undo, a redo) keeps its own step and ends the
+        // group. This goes by what happened, not by whether a check has run or waits: a key before the first check, or right after an Undo, is a step too, and it
+        // clears redo, or a Redo would throw away what was typed
+        if (restoring) typing = false;
+        else if (current != before)
         {
-            undo.Push(lastText);
+            if (!typing && (undo.Count == 0 || undo.Peek().Text != before)) undo.Push(new UndoStep(before));
+            typing = true;
             redo.Clear();
         }
 
@@ -1526,6 +1620,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     }
 
     private int pendingChecks;
+    private CancellationTokenSource checkStop = new();   // of the newest check
 
     /// <summary>Gets whether a check of the text is running now.</summary>
     public bool IsChecking => pendingChecks > 0;
@@ -1536,7 +1631,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private async Task CheckNowAsync()
     {
         string text = editor.Text;
-        if (CheckPacing.IsUpToDate(text, checkedText) && Parsed is not null) return;   // nothing changed since the views were made
+        if (viewsWhole && CheckPacing.IsUpToDate(text, checkedText) && Parsed is not null)
+        {
+            ParsedRevision = Revision;   // an edit and its undo gave the text of the last check back: its model is the model of this revision too
+            return;
+        }
+
         pendingChecks++;
         try
         {
@@ -1552,22 +1652,33 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private async Task RunCheckAsync(string text)
     {
         long mine = checks.Next();
+        checkStop.Cancel();   // the problems of the older text are not shown any more: its samples and modules need not be read
+        CancellationToken token = (checkStop = new CancellationTokenSource()).Token;
         long revisionOfText = Revision;
         StudioSession current = session;
         System.Diagnostics.Stopwatch took = System.Diagnostics.Stopwatch.StartNew();
         // the problems (a parse with the modules expanded) and the model for the views (a plain parse) are two independent parses: they run side by side
-        Task<IReadOnlyList<Diagnostic>> problems = Task.Run(() => { using (StartupTrace.Phase("check (problems parse)")) return current.Check(text); });
-        Task<AmpleDocument> model = Task.Run(() => { using (StartupTrace.Phase("parse (model for the views)")) return current.Parse(text); });
-        await Task.WhenAll(problems, model);
+        Task<IReadOnlyList<Diagnostic>> problems = Task.Run(() => { using (StartupTrace.Phase("check (problems parse)")) return current.Check(text, token); });
+        Task<AmpleDocument> model = Task.Run(() => { using (StartupTrace.Phase("parse (model for the views)")) return current.Parse(text, token); });
+        try
+        {
+            await Task.WhenAll(problems, model);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;   // a newer check owns the views, or the song was closed
+        }
+
         checkTimer.Interval = TimeSpan.FromMilliseconds(CheckPacing.DelayMs(took.Elapsed.TotalMilliseconds));   // a big song is checked less eagerly while typing
-        IReadOnlyList<Diagnostic> found = problems.Result;
         AmpleDocument doc = model.Result;
+        IReadOnlyList<Diagnostic> found = StudioSession.WithEditorRules(problems.Result, doc);
         if (!checks.Owns(mine) || closed) return;   // an edit or newer check owns the views now
         System.Diagnostics.Stopwatch apply = System.Diagnostics.Stopwatch.StartNew();
-        lastText = text;
+        viewsWhole = false;
         checkedText = text;
         Parsed = doc;
         ParsedRevision = revisionOfText;
+        DropWaveformsOfGoneBlocks(doc, found);
         editor.Assist?.Know(text, doc);   // the help reuses the model of the last check
         allProblems = found;
         Diagnostics = SourceDiagnostics.WithoutIgnored(found, text, ignored);   // what was ignored for this session stays hidden
@@ -1583,6 +1694,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         }
 
         BlockGraph shown = BlockGraph.From(doc, doc.Spec ?? current.Spec).WithBadges(doc.Blocks, Diagnostics);   // the badges follow the Error List (Z17)
+        BeforeBoard?.Invoke();
         if (!await StillMineAsync(mine)) return;
         List<string> parts = [];
         double lapped = apply.Elapsed.TotalMilliseconds;
@@ -1629,8 +1741,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         Lap("mixer");
         if (!await StillMineAsync(mine)) return;
         lapped = apply.Elapsed.TotalMilliseconds;
-        playlist.Show(doc, doc.Spec ?? current.Spec, CurrentGroups());
+        playlist.Show(doc, doc.Spec ?? current.Spec, LoadGroups());
+        ShowTempoLanes(doc);
         Lap("playlist");
+        viewsWhole = true;
         ApplyParts = string.Join(", ", parts);
         ApplyMilliseconds = apply.Elapsed.TotalMilliseconds;
         Checked?.Invoke(Diagnostics);
@@ -1650,6 +1764,34 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         mixer.Show(Parsed);
         mixerFx.Rebuild();
+    }
+
+    /// <summary>A recording ended: the mixer shows what the song has, and not what the recording held back.</summary>
+    internal void ShowMixerAgain()
+    {
+        if (!mixer.IsVisible) return;
+        mixer.ShowAgain(Parsed);
+        mixerFx.Rebuild();
+    }
+
+    /// <summary>Adds an effect at the end of the chain of a mixer input.</summary>
+    /// <param name="mixerBlock">The mixer or bus.</param>
+    /// <param name="lane">The input, 0 for the first.</param>
+    /// <param name="type">The block type.</param>
+    internal void AddLaneEffect(string mixerBlock, int lane, string type) =>
+        EditSong((text, context) => ChainEdits.Add(text, context, mixerBlock, lane, type), $"Added {Grammar.A(type)} to input {lane + 1} of {mixerBlock}.");
+
+    /// <summary>Adds an effect on the whole song, right in front of the master.</summary>
+    /// <param name="type">The block type.</param>
+    internal void AddMasterEffect(string type)
+    {
+        if (Parsed is not { } doc || MasterChain.Of(doc, doc.Spec ?? session.Spec) is not { } chain || (chain.Effects.Count > 0 ? chain.Effects[^1] : chain.From) is not { } last)
+        {
+            StatusChanged?.Invoke("Nothing plays into the master yet.");
+            return;
+        }
+
+        EditSong((text, context) => ChainEdits.Append(text, context, last, type), $"Added {Grammar.A(type)} in front of {chain.Master}.");
     }
 
     // gives the UI thread back for a moment (input and the frames go first) and says whether this check still owns the views
@@ -1680,10 +1822,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Gets the milliseconds per view of the last check, as text for the trace.</summary>
     public string ApplyParts { get; private set; } = string.Empty;
 
+    /// <summary>Gets or sets what a test does between the check of the text and its board, where input and layout can come in.</summary>
+    internal Action? BeforeBoard { get; set; }
+
     /// <summary>Fits the first board of the song once it has blocks and a size.</summary>
     private void FitWhenReady()
     {
-        if (!fitNext || Parsed is null || board.ActualWidth <= 0) return;
+        if (!fitNext || lastShown is null || board.ActualWidth <= 0) return;   // the blocks come a moment after Parsed: a size that comes in between fits nothing
         fitNext = false;
         board.Fit();
     }
@@ -1751,6 +1896,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         Button tabPlay = PreviewButton();
         DockPanel.SetDock(tabPlay, Dock.Right);
         bar.Children.Add(tabPlay);
+        Button snap = SnapButton();
+        DockPanel.SetDock(snap, Dock.Right);
+        bar.Children.Add(snap);
         DockPanel.SetDock(rollTitle, Dock.Left);
         bar.Children.Add(rollTitle);
         bar.Children.Add(rollNote);
@@ -1796,7 +1944,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         host.Children.Add(rollBake);
         DockPanel.SetDock(rollLanesHost, Dock.Bottom);
         host.Children.Add(rollLanesHost);
-        host.Children.Add(roll);
+        host.Children.Add(DressRoll(roll));
         return host;
     }
 
@@ -1854,11 +2002,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             rollWindow.Top = last.Top;
         }
 
-        rollWindow.PreviewKeyDown += (_, e) => RollWindowKeys(owner, e);
+        RollKeys.Wire(rollWindow, () => RollPreviewPlaying, ToggleRollPreview, StopRollPreview);
         rollWindow.Closing += (_, _) => rollPlace = rollWindow is { WindowState: WindowState.Normal } w ? new Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight) : rollPlace;
         rollWindow.Closed += (_, _) =>
         {
             StopRollPreview();
+            if (floatRoll is not null) UndressRoll(floatRoll);
             rollWindow = null;
             floatRoll = null;
             floatBake = null;
@@ -1955,12 +2104,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// else as soon as it is rendered (the newest press wins; the notes of a chord share one press). When no gm instrument plays the block, or the first render
     /// of a soundfont takes longer than 400 ms, the simple tone plays.
     /// </summary>
-    private async Task PreviewNoteAsync(int pitch, long? press = null)
+    private async Task PreviewNoteAsync(int pitch, long? press = null, string? block = null)
     {
         long mine = press ?? rollPlayer.Press();
-        if (GmVoice.For(Parsed, rollBlock) is not { } voice)
+        if (GmVoice.For(Parsed, block ?? rollBlock) is not { } voice)
         {
-            await PreviewTwinAsync(pitch, mine);
+            await PreviewTwinAsync(pitch, mine, block ?? rollBlock);
             return;
         }
 
@@ -1986,7 +2135,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     private void ShowRoll()
     {
-        RollTarget target = RollTarget.Resolve(Parsed, board.SelectedBlock, pinnedRoll);
+        RollTarget target = RollTarget.Resolve(Parsed, ChosenBlock, pinnedRoll);
         if (target.PinGone)
         {
             pinnedRoll = null;   // the pinned block was removed or renamed: back to the selection
@@ -2013,14 +2162,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         rollWritten = target.WrittenNotes is null ? null : node!.Name;
         string value = notes?.Value.Trim() ?? string.Empty;
         rollQuoted = value.StartsWith('"');
-        int bars = Math.Max(4, node?.Parts.Select(p => p.Length).DefaultIfEmpty(4).Max() ?? 4);
+        int bars = ClipBarsShown(node);
         string shown = rollQuoted ? value.Trim('"') : value;
-        double meter = Parsed?.Project?.BeatsPerBar ?? 4;
+        RollBars meter = RollBars.Of(Parsed?.Project, node);
         rollSteps = null;
         if (node is { Type: "midi-clip" } && notes is not null && NotePipeline.IsExpression(notes.Value))
         {
             // NT18: a pipeline shows what it makes, read-only (nothing is written back), and a selected note says which step made it
-            (string Text, IReadOnlyList<string> Steps)? made = NoteBake.Made(editor.Text, Parsed?.Spec ?? session.Spec, node.Name, ComponentFileLanguage.Reader(ProjectRoot), NotePipeline.HardCap);
+            (string Text, IReadOnlyList<string> Steps)? made = NoteBake.Made(editor.Text, Parsed?.Spec ?? session.Spec, node.Name, session.NoteOptions());
             if (made is { } result)
             {
                 shown = result.Text;
@@ -2046,7 +2195,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (askedForBlock && (rollBlock is not null || rollSteps is not null || rollWritten is not null))
         {
             askedForBlock = false;
-            StatusChanged?.Invoke("Ready. F5 builds and plays the active song.");
+            StatusChanged?.Invoke(TransportRules.Ready(KeyMap.PlayKeyOf(KeyMap.OwnKeys())));
         }
         ClipNotesSource source = rollSteps is not null ? ClipNotesSource.Pipeline : target.WrittenNotes is not null ? ClipNotesSource.Written : ClipNotesSource.None;
         string? bakeLine = target.Written;
@@ -2057,9 +2206,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (floatRoll is not null)
         {
             floatRoll.Show(shown, meter, bars);   // the same text, so the same notes in both views
+            floatRoll.Steps = rollSteps;
             floatRoll.ReadOnly = roll.ReadOnly;
             if (rollWindow is not null) rollWindow.Title = "Piano roll · " + System.IO.Path.GetFileName(Path) + (node is null ? string.Empty : " · " + node.Name);
         }
+
+        DressRolls(node?.Name, source);
 
         RefreshLanes();
     }
@@ -2087,13 +2239,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         Item("Riff machine…", GenerateRiff);
         if (stamp is null) Item("Stamp a chord…", StartStamp);
         else Item("Stop stamping (Esc)", StopStamp).IsEnabled = true;
+        AddLayerItems(menu);
         menu.IsOpen = true;
     }
 
     // the roll's own text: a note drawn a moment ago is in it before the next check of the song
     private string RollText => roll.CurrentText;
 
-    private double RollMeter => roll.BeatsPerBar;
+    private RollBars RollMeter => roll.Grid;
 
     private void ArpeggiateSelection()
     {
@@ -2127,7 +2280,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             new ToolField("gate", "Gate %", "80"),
             new ToolField("seed", "Seed", "1"),
         ]) is not { } v) return;
-        IReadOnlyList<ToolNote> made = RollTools.Riff(start, RollMeter, ToolForm.Int(v, "bars", 1, 1, 32), ToolForm.Int(v, "density", 60, 1, 100), ToolForm.Int(v, "accent", 4, 0, 16),
+        double barBeats = RollMeter.Beats(RollMeter.BarOf(start));
+        IReadOnlyList<ToolNote> made = RollTools.Riff(start, barBeats, ToolForm.Int(v, "bars", 1, 1, 32), ToolForm.Int(v, "density", 60, 1, 100), ToolForm.Int(v, "accent", 4, 0, 16),
             ToolForm.Int(v, "root", 60, 0, 127), ToolForm.Int(v, "spread", 7, 0, 24), ToolForm.Int(v, "gate", 80, 1, 100), ToolForm.Int(v, "seed", 1, 1, int.MaxValue));
         if (made.Count == 0) { StatusChanged?.Invoke("Nothing generated at this density; raise it or try another seed."); return; }
         RollNotesChanged(RollTools.WithNotes(RollText, RollMeter, made));
@@ -2173,7 +2327,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private async void ShowMidiFile(BlockNode node)
     {
         long mine = ++rollFileTicket;
-        double meter = Parsed?.Project?.BeatsPerBar ?? 4;
+        RollBars meter = RollBars.Of(Parsed?.Project, node);
         rollBlock = null;
         rollPin.IsChecked = pinnedRoll is not null;
         rollPin.IsEnabled = true;
@@ -2198,13 +2352,16 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         // the roll draws plain notes only: an entry with a channel, bank or program (most General MIDI files, drums always) would show nothing
         string text = read.ToNotesText(meter, plain: true);
         double lastBeat = read.Notes.Count == 0 ? 0 : read.Notes.Max(n => n.EndTick) / (double)read.Ppq;
-        int bars = Math.Max(4, (int)Math.Ceiling(lastBeat / meter));
+        int bars = Math.Max(4, meter.Count(lastBeat));
         rollFile = (node.Name, text, meter, bars, read.ToNotesText(meter), read.ToTake());
         rollNote.Text = $"{read.Notes.Count} notes, read-only{(read.Truncated ? " (only the first " + MidiFileNotes.MaxNotes + ")" : string.Empty)}: make an editable copy to change them.";
         rollCopy.Visibility = Visibility.Visible;
         rollChoose.Visibility = Visibility.Visible;
         roll.Show(text, meter, bars);
         floatRoll?.Show(text, meter, bars);
+        roll.ReadOnly = true;   // a click offers the editable copy
+        if (floatRoll is not null) floatRoll.ReadOnly = true;
+        DressRolls(node.Name, ClipNotesSource.None);
     }
 
     // the editable copy: a new midi-clip <block>-notes with the notes of the file (one change)
@@ -2218,16 +2375,19 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="owner">The main window.</param>
     /// <returns>The window, or null.</returns>
     internal Window? ShowTakeReviewForShot(Window owner) =>
-        rollFile is { } file ? TakeReviewWindow.ShowForShot(owner, "Choose the bars of " + file.Block, file.Take, file.Meter, 2, 3) : null;
+        rollFile is { } file ? TakeReviewWindow.ShowForShot(owner, "Choose the bars of " + file.Block, file.Take, file.Meter.First, 2, 3) : null;
 
     // the review of the file as a long take (web jam-take-review.js): the chosen bars become a new midi-clip, channels and programs kept
     private void ReviewMidiFile()
     {
         if (rollFile is not { } file) return;
-        if (TakeReviewWindow.Ask(Window.GetWindow(this), "Choose the bars of " + file.Block, file.Take, file.Meter, Parsed?.Project?.Tempo ?? 120,
+        if (TakeReviewWindow.Ask(Window.GetWindow(this), "Choose the bars of " + file.Block, file.Take, file.Meter.First, Parsed?.Project?.Tempo ?? 120,
             pitch => _ = PreviewNoteAsync(pitch), "Make a clip") is not { } chosen) return;
         if (chosen.Notes.Count == 0) { StatusChanged?.Invoke("Nothing to keep in that part."); return; }
-        CopyIntoClip(file.Block, RollTools.WithNotes(string.Empty, file.Meter, chosen.Notes), chosen.Bars, $"{chosen.Notes.Count} notes of {file.Block} ({chosen.Bars} bar(s))");
+        // the review counts bars of the length of the first one; the new clip starts at bar 1 of the song and is written in the bars it has there
+        RollBars written = RollBars.Of(Parsed?.Project, null);
+        int bars = written.Changes ? Math.Max(1, written.Count(chosen.Bars * file.Meter.First)) : chosen.Bars;
+        CopyIntoClip(file.Block, RollTools.WithNotes(string.Empty, written, chosen.Notes), bars, $"{chosen.Notes.Count} notes of {file.Block} ({bars} bar(s))");
     }
 
     /// <summary>Keeps notes played live (W38) as a new clip in the song, played-notes, to connect where it is needed.</summary>
@@ -2237,7 +2397,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         ArgumentNullException.ThrowIfNull(notes);
         if (notes.Count == 0) return;
-        CopyIntoClip("played", RollTools.WithNotes(string.Empty, Parsed?.Project?.BeatsPerBar ?? 4, notes), Math.Max(1, bars), $"{notes.Count} played notes");
+        CopyIntoClip("played", RollTools.WithNotes(string.Empty, RollBars.Of(Parsed?.Project, null), notes), Math.Max(1, bars), $"{notes.Count} played notes");
     }
 
     /// <summary>V1: adds a midi-clip with the notes of a MIDI file (one change).</summary>
@@ -2280,7 +2440,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             if (text != rollMade)
             {
                 StatusChanged?.Invoke("This roll shows what the pipeline makes and is read-only: change the pipeline in the code, or bake it into notes.");
-                roll.Show(rollMade, Parsed?.Project?.BeatsPerBar ?? 4, rollBars);
+                roll.Show(rollMade, roll.Grid, rollBars);
             }
 
             rollNote.Text = NoteBake.WhyText(rollSteps, roll.SelectedIndexes);
@@ -2300,13 +2460,16 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private void ApplyEdit(Func<AmpleDocument, string, (string? Text, string? Error)> edit, string done)
     {
         System.Diagnostics.Debug.Assert(Dispatcher.CheckAccess(), "An edit of the song runs on the UI thread: the editor, undo and Redux are the UI thread's.");
+        if (Refused(done)) return;
         string text = editor.Text;
         // the model of the last check is the model of this text when nothing was typed since: no parse on the UI thread then
         AmpleDocument model = Parsed is not null && checkedText == text ? Parsed : session.Parse(text);
         (string? next, string? error) = edit(model, text);
+        if (next is not null && OlderGroupsFor(model, text, next) is { } adopted) (next, error) = edit(session.Parse(adopted), adopted);
         if (next is null) { StatusChanged?.Invoke(error ?? "The change was refused."); return; }
         if (string.Equals(next, text, StringComparison.Ordinal)) return;   // nothing changes: no step of Undo
-        if (lastText is not null && (undo.Count == 0 || undo.Peek() != text)) { undo.Push(text); redo.Clear(); }
+        if (undo.Count == 0 || undo.Peek().Text != text) undo.Push(new UndoStep(text));
+        redo.Clear();
         recorder.Edit(done, text, next, Revision + 1);   // one step for Redux, after the typing before it
         // an edit of the Studio is not typing: its check starts at once, off the UI thread, so the next edit (a knob turned again) finds the model of this text and does not parse it
         // on the UI thread (400 blocks: 60 to 100 ms per write), and the board, the panel and the roll show the result without the pause meant for keys
@@ -2320,7 +2483,6 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private void Restore(string text, string done)
     {
         recorder.Navigated(done, editor.Text, text, Revision + 1);   // an undo or a redo is a step of its own (kept at the level Everything)
-        lastText = text;   // before the text goes in: a TextChanged subscriber that throws leaves the editor at this text, and the next typing is a step from it
         Replace(text);   // as every edit: only the changed part, so the caret and the foldings stay
         StatusChanged?.Invoke(done);
     }
@@ -2368,7 +2530,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="done">What changed.</param>
     public void SetParameters(string block, IReadOnlyList<(string Name, string Value)> values, string done)
     {
-        if (values is null || values.Count == 0) return;
+        if (values is null || values.Count == 0 || HoldsKnob(block, values)) return;
         ApplyEdit((doc, text) => Edits.WithParameters(doc, text, block, values, session.Parse, session.Spec), done);   // D4: no parse per value on the UI thread
     }
 
@@ -2487,8 +2649,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (model.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return;
         string? now = node.Parameters.FirstOrDefault(p => p.Name == parameter)?.Value;
         int bars = Math.Max(16, model.Blocks.SelectMany(b => b.Parts).Select(p => p.At + p.Length - 1).DefaultIfEmpty(16).Max());
-        double tempo = model.Project?.Tempo is { } t && t > 0 ? t : 120;
-        string? result = FadeEditorWindow.Ask(Window.GetWindow(this), $"{block} {parameter}", now, bars, tempo, model.Project?.BeatsPerBar ?? 4);
+        ProjectInfo? here = SongTime.Here(model, block);
+        double tempo = here?.Tempo is { } t && t > 0 ? t : 120;
+        string? result = FadeEditorWindow.Ask(Window.GetWindow(this), $"{block} {parameter}", now, bars, tempo, here?.BeatsPerBar ?? 4);
         if (result is null) return;
         if (result.Length > 0)
         {
@@ -2670,6 +2833,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="block">The block, or null for the whole song.</param>
     public async Task BakeClockValuesAsync(string? block)
     {
+        if (Refused("Bake the clock values")) return;
         if (LastBuildClock is not { } at || Parsed is not { } model)
         {
             StatusChanged?.Invoke("Build the song first: the clock values of the last build are baked.");
@@ -2735,6 +2899,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     // Auto format of the chosen blocks: the chooser, then one change for all their places (one step of Undo); pinned blocks and group cards stay
     private void ArrangeBlocks(IReadOnlyList<string> blocks)
     {
+        if (Refused("Auto format")) return;
         string folder = ProjectViewFolder();
         AutoFormatOption? choice = AutoFormatDialog.Ask(Window.GetWindow(this), AutoFormat.Load(folder), blocks.Count);
         if (choice is null) return;
@@ -2745,7 +2910,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     // Auto format of the inside of a group (its card menu, or the empty board inside it): only its blocks move; its card and every block outside stay
     private void ArrangeGroup(string id)
     {
-        if (CurrentGroups().FirstOrDefault(g => g.Id == id) is not { } group) return;
+        if (Refused("Auto format")) return;
+        if (LoadGroups().FirstOrDefault(g => g.Id == id) is not { } group) return;
         string folder = ProjectViewFolder();
         AutoFormatOption? choice = AutoFormatDialog.Ask(Window.GetWindow(this), AutoFormat.Load(folder), group.Members.Count);
         if (choice is null) return;
@@ -2756,6 +2922,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     // the empty board's Auto format: every block of the song level, or the inside of the open group
     private void ArrangeBoard()
     {
+        if (Refused("Auto format")) return;
         if (openGroup is { } open) ArrangeGroup(open);
         else ArrangeBlocks(board.ArrangeAll());
     }
@@ -2791,12 +2958,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 nodes = board.ArrangeNodes();
                 links = board.ArrangeLinks();
                 pinned.UnionWith(board.ArrangeCards());
-                groupLists = [.. CurrentGroups().Select(g => g.Members)];
+                groupLists = [.. LoadGroups().Select(g => g.Members)];
                 (layoutNodes, layoutLinks) = (nodes, links);
             }
             else
             {
-                IReadOnlyList<BoardGroup> groups = lastShown is null ? [] : BlockGroups.Prune(CurrentGroups(), lastShown.Nodes.Select(n => n.Name));
+                IReadOnlyList<BoardGroup> groups = lastShown is null ? [] : BlockGroups.Prune(LoadGroups(), lastShown.Nodes.Select(n => n.Name));
                 inside = groups.FirstOrDefault(g => g.Id == group);
                 if (inside is null || lastShown is null)
                 {
@@ -2903,7 +3070,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="id">The id of the kind.</param>
     /// <returns>The work.</returns>
     internal Task FormatGroupAsync(string group, string id) =>
-        CurrentGroups().FirstOrDefault(g => g.Id == group) is { } g ? FormatBlocksAsync(g.Members, AutoFormat.Of(id), group) : Task.CompletedTask;
+        LoadGroups().FirstOrDefault(g => g.Id == group) is { } g ? FormatBlocksAsync(g.Members, AutoFormat.Of(id), group) : Task.CompletedTask;
 
     /// <summary>Gets or sets a test hook: runs after the layout was worked out and before it is written (a change of the text there cancels the write).</summary>
     internal Action? BeforeFormatWrite { get; set; }
@@ -2962,21 +3129,15 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (places.Count == 0) return;
         List<(string Name, double X, double Y)> blocks = [.. places.Where(p => !IsBoardCard(p.Name))];
         List<(string Name, double X, double Y)> cards = [.. places.Where(p => IsBoardCard(p.Name))];
-        ApplyEdit(
-            (doc, text) =>
+        string done = places.Count == 1 ? $"Moved {Shown(places[0].Name)}." : $"Moved {places.Count} blocks.";
+        (string, int, int)[] moved = [.. blocks.Select(p => (p.Name, (int)Math.Round(p.X), (int)Math.Round(p.Y)))];
+        EditSong(
+            (text, context) =>
             {
-                string next = text;
-                if (blocks.Count > 0)
-                {
-                    EditResult result = Edits.SetLayouts(doc, [.. blocks.Select(p => (p.Name, (int)Math.Round(p.X), (int)Math.Round(p.Y)))]);
-                    if (!result.Ok) return (null, result.Error ?? "The blocks could not be moved.");
-                    next = Edits.Apply(text, result.Edits);
-                }
-
-                if (cards.Count > 0) next = BlockGroups.Write(next, MovedCards(CurrentGroups(), cards));
-                return (next, null);
+                SongEditResult Place(string t) => ViewEdits.Place(t, context.Parse, moved, MovedCards(cards));
+                return cards.Count > 0 ? OnGroups(text, Place) : Place(text);
             },
-            places.Count == 1 ? $"Moved {Shown(places[0].Name)}." : $"Moved {places.Count} blocks.");
+            done);
         if (cards.Count > 0) ShowGrouped();
     }
 
@@ -3063,7 +3224,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 return r.Ok ? (Edits.Apply(text, r.Edits), null) : (null, r.Error);
             },
             $"Renamed {oldName} to {newName}.");
-        if (refused is null) board.SelectBlock(newName);
+        if (refused is null)
+        {
+            BlockRenamed?.Invoke(oldName, newName);
+            board.SelectBlock(newName);
+        }
+
         return refused;
     }
 
@@ -3282,11 +3448,11 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     }
 
     /// <summary>
-    /// Runs a command of the board on the chosen blocks (plan/native-studio-gaps.md B1, B9): copy and cut put the blocks as song text on the clipboard (with their places), paste and
-    /// duplicate add them under free names (a link between two pasted blocks follows, one from elsewhere stays behind), delete and disconnect takes the links to blocks that stay away
-    /// first. Each is one change that Undo takes back.
+    /// Runs a command of the board on the chosen blocks (plan/native-studio-gaps.md B1, B9): copy and cut put the blocks as song text on the clipboard (with their places) and keep the
+    /// song beside it (<see cref="BlockClipboard"/>, SongDocument.Clipboard.cs), paste and duplicate add them with what
+    /// they need, delete and disconnect takes the links to blocks that stay away first. Each is one change that Undo takes back.
     /// </summary>
-    /// <param name="id">The command (board-copy, board-cut, board-paste, board-duplicate, board-delete-disconnect, board-controls-window).</param>
+    /// <param name="id">The command (board-copy, board-cut, board-paste, board-paste-special, board-duplicate, board-delete-disconnect, board-controls-window).</param>
     /// <returns>True when it was a board command.</returns>
     public bool RunBoardCommand(string id)
     {
@@ -3296,49 +3462,24 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         {
             case "board-copy":
             case "board-cut":
-                {
-                    if (chosen.Count == 0) { StatusChanged?.Invoke("Choose the blocks to copy first."); return true; }
-                    AmpleDocument model = Parsed is not null && checkedText == editor.Text ? Parsed : session.Parse(editor.Text);
-                    string copied = BlockCopy.Copy(model, chosen, board.PlaceOf);
-                    try
-                    {
-                        Clipboard.SetText(copied);   // song text: it pastes into the board of any song and into the source editor
-                    }
-                    catch (System.Runtime.InteropServices.COMException)
-                    {
-                        StatusChanged?.Invoke("The clipboard is busy; try again.");
-                        return true;
-                    }
-
-                    if (id == "board-cut") DeleteChosen(chosen, $"Cut {Count(chosen)}.");
-                    else StatusChanged?.Invoke($"Copied {Count(chosen)}.");
-                    return true;
-                }
-
+                if (chosen.Count == 0) StatusChanged?.Invoke("Choose the blocks to copy first.");
+                else CopyBlocks(chosen, cut: id == "board-cut");
+                return true;
             case "board-paste":
-                {
-                    string copied;
-                    try
-                    {
-                        copied = Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty;
-                    }
-                    catch (System.Runtime.InteropServices.COMException)
-                    {
-                        StatusChanged?.Invoke("The clipboard is busy; try again.");
-                        return true;
-                    }
-
-                    PasteBlocks(copied, "Pasted");
-                    return true;
-                }
-
+                StartPaste(special: false);
+                return true;
+            case "board-paste-special":
+                StartPaste(special: true);
+                return true;
             case "board-duplicate":
-                {
-                    if (chosen.Count == 0) { StatusChanged?.Invoke("Choose the blocks to duplicate first."); return true; }
-                    AmpleDocument model = Parsed is not null && checkedText == editor.Text ? Parsed : session.Parse(editor.Text);
-                    PasteBlocks(BlockCopy.Copy(model, chosen, board.PlaceOf), "Duplicated");
-                    return true;
-                }
+                if (chosen.Count == 0) StatusChanged?.Invoke("Choose the blocks to duplicate first.");
+                else DuplicateBlocks(chosen);
+                return true;
+
+            case "board-deselect":
+                board.SelectBlock(null);
+                StatusChanged?.Invoke("Nothing is chosen.");
+                return true;
 
             case "board-save-template":
                 if (chosen.Count == 0) { StatusChanged?.Invoke("Choose the blocks first: a template is made from the chosen blocks."); return true; }
@@ -3361,11 +3502,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     // the template of the chosen blocks goes into templates/<id>.json of the project, through the journal like every file the Studio writes
     private async Task SaveTemplateAsync(IReadOnlyList<string> chosen)
     {
+        if (Refused("Save a template")) return;
         AmpleDocument model = Parsed is not null && checkedText == editor.Text ? Parsed : session.Parse(editor.Text);
-        (string source, IReadOnlyList<(string Block, string From)> leftOut) = ProjectTemplates.SourceOf(model, chosen);
-        TemplateSaveDialog ask = new(chosen, leftOut) { Owner = Window.GetWindow(this) };
+        SongEditResult taken = TemplateEdits.Extract(editor.Text, new SongEditContext(session.Spec, _ => model), chosen);
+        TemplateSaveDialog ask = new(chosen, TemplateEdits.LeftOut(model, chosen), taken.Text ?? string.Empty) { Owner = Window.GetWindow(this) };
         if (ask.ShowDialog() != true) return;
-        (string? id, string? json, string? error) = ProjectTemplates.Make(ask.TemplateName, ask.Note, ask.Tags, source);
+        (string? id, string? json, string? error) = ask.Make();
         if (id is null || json is null)
         {
             StatusChanged?.Invoke(error ?? "The template could not be made.");
@@ -3393,23 +3535,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     private static string Count(IReadOnlyList<string> blocks) => blocks.Count == 1 ? blocks[0] : blocks.Count + " blocks";
 
-    private void PasteBlocks(string copied, string verb)
-    {
-        // worked out first, so the change is named after what was really pasted (in the status bar and in Redux)
-        string text = editor.Text;
-        AmpleDocument model = Parsed is not null && checkedText == text ? Parsed : session.Parse(text);
-        (string? next, IReadOnlyList<string> pasted, string? error) = BlockCopy.Paste(model, text, copied, session.Parse);
-        if (next is null)
-        {
-            StatusChanged?.Invoke(error ?? "Nothing was pasted.");
-            return;
-        }
-
-        ApplyEdit((_, _) => (next, null), verb + " " + Count(pasted) + ".");
-        board.SelectWhenShown(pasted);
-    }
-
-    private void DeleteChosen(IReadOnlyList<string> chosen, string done) =>
+    /// <summary>Deletes blocks and the links that leave them (Delete, Cut), as one change; each block leaves its group with it.</summary>
+    /// <param name="chosen">The blocks.</param>
+    /// <param name="done">What the person did.</param>
+    internal void DeleteChosen(IReadOnlyList<string> chosen, string done) =>
         ApplyEdit((doc, text) => BlockCopy.DeleteAndDisconnect(doc, text, chosen, session.Parse), done);
 
     private void RemoveBlock(string block)

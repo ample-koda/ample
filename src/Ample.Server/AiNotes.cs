@@ -15,18 +15,19 @@ internal sealed partial class AiService
         string rel = AiContext.Norm(path ?? string.Empty);
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase)) rel = rel[8..];
         if (rel.Length == 0) rel = task.Request.Song;
-        string file = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, rel);
+        string file = TaskFiles.InProject(task, rel);
         if (!File.Exists(file)) throw new AmpleException("AMP5458", $"There is no song '{rel}' in the proposal (check the path with ample_project).");
-        string root = Path.Combine(task.Workspace, "project");
-        AmpleDocument doc = s.Modules(root).ParseExpanded(File.ReadAllText(file), s.Spec);
-        return (doc, task, rel);
+        return (ParseProposal(task, file, rel), task, rel);
     }
 
-    private static Func<string, string?> ProposalFile(AiTask task) => file =>
+    // the files of the proposal, each through the check that refuses a link in the working folder
+    private static BuildFiles ProposalFiles(AiTask task) => new(
+        task.ProjectDir, null, file => TaskFiles.ReadText(task, TaskFiles.InProject(task, file)), file => ProposalBytes(task, TaskFiles.InProject(task, file)));
+
+    private static byte[]? ProposalBytes(AiTask task, string full)
     {
-        string full = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, file);
-        return File.Exists(full) ? File.ReadAllText(full) : null;
-    };
+        return File.Exists(full) ? TaskFiles.ReadBytes(task, full) : null;
+    }
 
     private static string Argument(JsonElement body, string name) => body.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
 
@@ -34,13 +35,13 @@ internal sealed partial class AiService
     public JsonObject ResolveNotes(string token, JsonElement body)
     {
         (AmpleDocument doc, AiTask task, string rel) = ProposalSong(token, Argument(body, "path"));
-        return NoteTools.Resolve(doc, rel, ProposalFile(task), name => Argument(body, name));
+        return NoteTools.Resolve(doc, rel, ProposalFiles(task), name => Argument(body, name));
     }
 
     /// <summary>Looks for a shorter way to write the notes of a clip or a sequencer channel.</summary>
     public JsonObject FindPatterns(string token, JsonElement body)
     {
         (AmpleDocument doc, AiTask task, string rel) = ProposalSong(token, Argument(body, "path"));
-        return NoteTools.Patterns(doc, rel, ProposalFile(task), name => Argument(body, name));
+        return NoteTools.Patterns(doc, rel, ProposalFiles(task), name => Argument(body, name));
     }
 }

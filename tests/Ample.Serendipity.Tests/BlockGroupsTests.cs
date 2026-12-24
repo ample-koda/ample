@@ -1,26 +1,17 @@
 using System.IO;
+using Ample.Language;
 
 namespace Ample.Serendipity.Tests;
 
 /// <summary>Groups of blocks on the board: view data of a song (web/app/graph.js), kept outside the song text.</summary>
 public sealed class BlockGroupsTests
 {
-    private static readonly string[] Blocks = ["a", "b", "c", "d"];
-
     [Fact]
-    public void Two_or_more_free_blocks_make_a_group_and_a_block_is_in_one_group_only()
+    public void A_block_is_found_in_its_group()
     {
-        (IReadOnlyList<BoardGroup>? groups, BoardGroup? made, string? error) = BlockGroups.Group([], Blocks, ["b", "a", "zz"]);
-        Assert.Null(error);
-        Assert.Equal(["a", "b"], made!.Members);   // in the order of the song, unknown names left out
-        Assert.Equal(("group-1", "Group 1"), (made.Id, made.Title));
-        (_, _, string? refused) = BlockGroups.Group(groups!, Blocks, ["a", "c"]);   // a is taken: only c is left
-        Assert.NotNull(refused);
-        (IReadOnlyList<BoardGroup>? two, BoardGroup? second, _) = BlockGroups.Group(groups!, Blocks, ["c", "d"]);
-        Assert.Equal("group-2", second!.Id);
-        Assert.Equal("group-2", BlockGroups.Of(two!, "d")!.Id);
-        Assert.Null(BlockGroups.Of(two!, "zz"));
-        Assert.Equal("group-2", Assert.Single(BlockGroups.Ungroup(two!, "group-1")).Id);
+        IReadOnlyList<BoardGroup> groups = [new("group-1", "Group 1", ["a", "b"]), new("group-2", "Group 2", ["c", "d"])];
+        Assert.Equal("group-2", BlockGroups.Of(groups, "d")!.Id);
+        Assert.Null(BlockGroups.Of(groups, "zz"));
     }
 
     [Fact]
@@ -43,15 +34,6 @@ public sealed class BlockGroupsTests
     }
 
     [Fact]
-    public void A_new_group_shows_its_contents_and_sits_at_the_middle_of_its_blocks_as_on_the_web()
-    {
-        Dictionary<string, (double X, double Y)> at = new() { ["a"] = (100, 40), ["b"] = (500, 241) };
-        BoardGroup made = BlockGroups.Group([], Blocks, ["a", "b"], b => at.TryGetValue(b, out var p) ? p : null).Made!;
-        Assert.True(made.Expanded);
-        Assert.Equal((300d, 141d), (made.X!.Value, made.Y!.Value));   // 140.5 rounds up, as JavaScript's Math.round does
-    }
-
-    [Fact]
     public void The_older_groups_of_the_Studio_are_read_and_moved_aside_never_deleted()
     {
         string folder = Directory.CreateTempSubdirectory("ample-groups-").FullName;
@@ -60,10 +42,11 @@ public sealed class BlockGroupsTests
             GroupStore store = new(Path.Combine(folder, "p"));
             Assert.Empty(store.Load("song.amplet"));
             store.SaveForTest("song.amplet", [("group-1", "Group 1", ["a", "b"], false), ("group-2", "Drums", ["c", "d"], true)]);
-            IReadOnlyList<BoardGroup> read = store.Load("song.amplet");
+            IReadOnlyList<ViewGroup> read = store.Load("song.amplet");
             Assert.Equal(["a", "b"], read[0].Members);
-            Assert.True(read[0].Expanded);   // a frame then is a card that shows its contents now
-            Assert.False(read[1].Expanded);   // a collapsed card stays a card
+            Assert.True(read[0].Flag("expanded"));   // a frame then is a card that shows its contents now
+            Assert.Equal("Drums", read[1].Title);
+            Assert.False(read[1].Flag("expanded"));   // a collapsed card stays a card
             Assert.Empty(store.Load("other.amplet"));
             Assert.True(store.MarkMigrated("song.amplet"));
             Assert.Empty(store.Load("song.amplet"));

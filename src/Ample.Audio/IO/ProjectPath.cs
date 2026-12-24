@@ -40,9 +40,16 @@ public static class ProjectPath
         return anyDepth ? segments.Exists(IsPrivateName) : segments.Count > 0 && IsPrivateName(segments[0]);
     }
 
-    // .ample in any spelling Windows opens it by: other case, trailing dots or spaces, the 8.3 alias
+    // .ample in any spelling Windows opens it by: other case, trailing dots or spaces, a stream name behind it, the 8.3 alias
     private static bool IsPrivateName(string segment) =>
-        segment.TrimEnd(' ', '.').Equals(".ample", StringComparison.OrdinalIgnoreCase) || IsShortAliasOfPrivate(segment);
+        AsOpened(segment).Equals(".ample", StringComparison.OrdinalIgnoreCase) || IsShortAliasOfPrivate(segment);
+
+    // the name Windows opens for a segment: without a stream (".ample::$INDEX_ALLOCATION" is the folder itself) and without the dots and spaces at the end
+    private static string AsOpened(string segment)
+    {
+        int stream = segment.IndexOf(':', StringComparison.Ordinal);
+        return (stream < 0 ? segment : segment[..stream]).TrimEnd(' ', '.');
+    }
 
     /// <summary>
     /// Whether a path inside a project, where it really is on the disk (<see cref="Physical"/>), lies in the private folder of that project: a link
@@ -60,10 +67,14 @@ public static class ProjectPath
 
     /// <summary>
     /// True for <c>AMPLE~1</c>, <c>ample~2</c> and so on: the 8.3 short name Windows gives to <c>.ample</c> (the dot is dropped), which opens the same folder.
-    /// A check of the name <c>.ample</c> alone misses it.
+    /// A check of the name <c>.ample</c> alone misses it. Dots and spaces at the end are dropped first, as Windows does (<c>AMPLE~1.</c> opens it too).
     /// </summary>
-    public static bool IsShortAliasOfPrivate(string segment) =>
-        segment.StartsWith("AMPLE~", StringComparison.OrdinalIgnoreCase) && segment.Length > 6 && segment.AsSpan(6).IndexOfAnyExceptInRange('0', '9') < 0;
+    public static bool IsShortAliasOfPrivate(string segment)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        string name = AsOpened(segment);
+        return name.StartsWith("AMPLE~", StringComparison.OrdinalIgnoreCase) && name.Length > 6 && name.AsSpan(6).IndexOfAnyExceptInRange('0', '9') < 0;
+    }
 
     /// <summary>Resolves a relative path inside a root. Never touches the disk.</summary>
     /// <exception cref="AmpleException">AMP5201 (escapes or absolute) or AMP5202 (invalid or reserved name).</exception>
@@ -255,7 +266,7 @@ public static class ProjectPath
         {
             FileInfo info = new(full);
             if (!info.Exists || info.Length > max) return null;
-            using FileStream stream = new(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using FileStream stream = AtomicFile.OpenShared(full);
             return ReadBoundedText(stream, max);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

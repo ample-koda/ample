@@ -1,6 +1,7 @@
 // The built-in drum voice as hits (plan local-preview F2). The offline renderer (clientside-drums-worker.js) and the Fuse chain share this file: the song's pattern is a list of hits
 // (kick, snare, hat) with a start, a length and an amplitude; every hit is rendered once, exactly (the integer maths of the server's built-in kit), and the noise of a hit
 // comes from a position in the seeded stream, so the same hit always sounds the same. The offline render adds the hits up; the Fuse chain triggers them on the audio clock.
+import { playedBar } from './clip-places.mjs';
 import { StableRng } from './stable-rng.mjs';
 import { sumsToFloat } from './instrument-out.mjs';
 
@@ -22,7 +23,7 @@ export function noiseStream(seed) {
  * The hits of a take: [{ bar, step, kind, start, length, tonal, amplitude, noiseAt }] in the order the kit plays them. `start` and `length` are in samples from the first bar,
  * `length` already cut at the end of the take, `noiseAt` is where in the noise stream the hit starts (tonal hits use none). Same arguments as the offline render.
  */
-export function drumHits({ params, sampleRate, firstBar, bars, activeBars, beatsPerBar = 4 }) {
+export function drumHits({ params, sampleRate, firstBar, bars, activeBars, beatsPerBar = 4, placement = null }) {
   const tempoMilli = Math.round((Number(params.tempo) || 120) * 1000), samplesPerBar = Math.floor((beatsPerBar * 60 * sampleRate * 1000) / tempoMilli), steps = Math.max(1, Math.round(4 * beatsPerBar));
   const total = bars * samplesPerBar, step = Math.floor(samplesPerBar / steps), song = sequence(params.song), hits = [];
   let noise = 0;
@@ -33,7 +34,8 @@ export function drumHits({ params, sampleRate, firstBar, bars, activeBars, beats
     if (!tonal) noise += cut;
   };
   for (const bar of activeBars) {
-    const start = (bar - firstBar) * samplesPerBar, selected = song.length ? song[((bar - firstBar) % song.length + song.length) % song.length] : 'pattern';
+    const start = (bar - firstBar) * samplesPerBar, own = placement ? playedBar(placement, bar) - 1 : bar - firstBar;
+    const selected = song.length ? song[(own % song.length + song.length) % song.length] : 'pattern';
     const pattern = selected === 'pattern' ? String(params.pattern || 'beat-A') : selected;
     const kicks = pattern === 'beat-B' ? [0, 6, 8, 14] : [0, 8];
     for (let index = 0; index < steps; index++) {

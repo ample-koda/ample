@@ -8,7 +8,7 @@ import { control } from './helpers.js';
 import { selector } from '../selector.js';
 import { quoteLiteral, unquoteLiteral } from '../../../lib/string-literal.mjs';
 import { FLITE_PHONEMES, fliteProblem } from '../../../lib/flite-phones.mjs';
-import { FLITE_CG_VOICES, FLITE_PITCH_DEFAULT, FLITE_WORDS_RANGE, LEVEL_DEFAULT, speechShown } from '../../../lib/speech-defaults.mjs';
+import { FLITE_CG_VOICES, FLITE_WORDS_RANGE, LEVEL_DEFAULT, fieldChanges, modeChanges, speechShown, voiceChanges } from '../../../lib/speech-defaults.mjs';
 
 const MODES = [['text', 'Text (a sentence)'], ['words', 'Words (one word per note)']];
 const POLICIES = [['natural', 'Natural length'], ['gate', 'Cut at the note length'], ['fit', 'Speed up to fit']];
@@ -17,11 +17,9 @@ const ENGINES = [
   ['humanico', 'Humanico (default)'], ['retro', 'Retro'], ['flite', 'Flite kal16'],
   ['flite:slt', 'Flite slt (US female)'], ['flite:rms', 'Flite rms (US male)'], ['flite:awb', 'Flite awb (Scottish male)'],
 ];
-// the pitch and the pitch range that the flite engine uses when the block does not write them
-const FLITE_PITCH = FLITE_PITCH_DEFAULT;
 // the shaping of the flite voice (lead_trim, pause_scale, brightness) and the loudness choice for every engine
 const LEAD_TRIMS = [['off', 'Keep the pause of the voice'], ['on', 'Start on the beat']];
-const LEVELS = [['matched', 'Equal across engines (default)'], ['engine', 'Each engine as it is']];
+const LEVELS = [['matched', 'Equal across engines (default)'], ['engine', 'Each engine as it is'], ['peak', 'Peak at -3 dBFS']];
 
 // the text a person typed in the field that is not in use (the renderer takes text or phonemes, never both), kept per block while the window lives
 const drafts = new Map();
@@ -58,46 +56,14 @@ export function speechPanel(context) {
     label, value: state[key], disabled: context.readOnly, choices: items.map(([value, text]) => ({ value, label: text })),
     onCommit: (value) => {
       state[key] = value;
-      const [pickedEngine, pickedVoice = 'kal16'] = name === 'voice' ? value.split(':') : [value];
-      if (name === 'voice') { state.engine = pickedEngine; state.voice = pickedVoice; }
-      const items = [{ name: name === 'voice' ? 'engine' : name, value: quoteLiteral(name === 'voice' ? pickedEngine : value) }];
-      const written = Number.parseFloat(String(params.pitch_hz ?? ''));
-      const writtenRange = Number.parseFloat(String(params.pitch_range ?? ''));
-      const picked = name === 'voice' ? pickedEngine : name === 'engine' ? value : null;
-      const toClustergen = picked === 'flite' && FLITE_CG_VOICES.includes(pickedVoice);
-      if (name === 'voice' && picked === 'flite') {
-        // the voice line: kal16 is what a block without one has
-        if (toClustergen) items.push({ name: 'voice', value: quoteLiteral(pickedVoice) }); else if (params.voice !== undefined) items.push({ name: 'voice', remove: true });
+      let items = [{ name, value: quoteLiteral(value) }];
+      if (name === 'voice') {
+        items = voiceChanges(value, params, state.usePhonemes, state.text);
+        [state.engine, state.voice = 'kal16'] = value.split(':');
+      } else if (name === 'mode') {
+        items = modeChanges(value, state.usePhonemes, state.text);
       }
-      // a clustergen voice has the pitch and the range of its recording: the lines that only said the pitch of another voice go
-      if (toClustergen) {
-        if (Number.isFinite(written) && (written === 95 || written === 105)) items.push({ name: 'pitch_hz', remove: true });
-        if (Number.isFinite(writtenRange) && writtenRange === 11) items.push({ name: 'pitch_range', remove: true });
-        // they speak text and sing words, but have no phonemes: the phonemes go (the text draft comes back)
-        if (state.usePhonemes) {
-          keep();
-          state.usePhonemes = false;
-          items.push({ name: 'phonemes', remove: true });
-          if (state.text !== '') items.push({ name: 'text', value: quoteLiteral(state.text) });
-        }
-      }
-      // the pitch that goes with the voice: kal16 sits lower than the other engines
-      if (picked === 'flite' && !toClustergen && (!Number.isFinite(written) || written === 105)) items.push({ name: 'pitch_hz', value: FLITE_PITCH });
-      if (picked !== null && picked !== 'flite' && written === 95) items.push({ name: 'pitch_hz', value: '105 Hz' });
-      if (picked !== null && picked !== 'flite') {
-        state.voice = 'kal16';
-        // voice and pitch_range belong to flite: the renderer refuses them next to another engine
-        if (params.voice !== undefined) items.push({ name: 'voice', remove: true });
-        if (params.pitch_range !== undefined) items.push({ name: 'pitch_range', remove: true });
-        for (const name of ['lead_trim', 'pause_scale', 'brightness']) if (params[name] !== undefined) items.push({ name, remove: true });
-      }
-      if (name === 'mode' && value === 'words' && state.usePhonemes) {
-        // phonemes exist in text mode only: the line goes, and the text draft (if any) comes back
-        keep();
-        state.usePhonemes = false;
-        items.push({ name: 'phonemes', remove: true });
-        if (state.text !== '') items.push({ name: 'text', value: quoteLiteral(state.text) });
-      }
+      if (state.usePhonemes && (clustergen() || state.mode === 'words')) { keep(); state.usePhonemes = false; }   // the text draft came back in the same change
       commit(items); showArea(); render();
     },
   })]);
@@ -165,9 +131,8 @@ export function speechPanel(context) {
   // the used field is written and the other one is removed from the source in one step: the renderer refuses both, and refuses an empty
   // line. An empty field removes its own line; switching to a field that is still empty changes nothing until something is typed.
   const writeUsed = (fromField) => {
-    const [used, other] = state.usePhonemes ? ['phonemes', 'text'] : ['text', 'phonemes'];
-    if (state[used] === '') { if (fromField) commit([{ name: used, remove: true }]); return; }
-    commit([{ name: used, value: quoteLiteral(state[used]) }, { name: other, remove: true }]);
+    const value = state[state.usePhonemes ? 'phonemes' : 'text'];
+    if (value !== '' || fromField) commit(fieldChanges(state.usePhonemes, value));
   };
   area.onchange = () => {
     if (state.usePhonemes) state.phonemes = area.value; else state.text = area.value;

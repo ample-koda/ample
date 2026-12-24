@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -28,25 +29,30 @@ public sealed record EditResult(IReadOnlyList<TextEdit> Edits, string? Error)
 }
 
 /// <summary>Editing operations that return text edits, so graph edits and text edits are the same thing.</summary>
-public static class Edits
+public static partial class Edits
 {
-    /// <summary>Applies edits to a text. Edits must not overlap; they are applied from the end.</summary>
+    /// <summary>
+    /// Applies edits to a text. Edits must not overlap; they are applied from the end. Every line keeps its own line end (LF or CRLF), and a line that an edit
+    /// brings in gets the end of the line it comes in at.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="edits">The edits.</param>
+    /// <returns>The new text.</returns>
     public static string Apply(string text, IEnumerable<TextEdit> edits)
     {
-        string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        string[] lines = text.Split('\n');
         int[] starts = new int[lines.Length + 1];
-        string joined = string.Join('\n', lines);
-        for (int i = 0; i < lines.Length; i++)
-        {
-            starts[i + 1] = starts[i] + lines[i].Length + 1;
-        }
-
-        StringBuilder sb = new(joined);
+        for (int i = 0; i < lines.Length; i++) starts[i + 1] = starts[i] + lines[i].Length + 1;
+        bool Windows(int i) => i < lines.Length - 1 && lines[i].EndsWith('\r');
+        string[] bare = [.. lines.Select((line, i) => Windows(i) ? line[..^1] : line)];
+        StringBuilder sb = new(text);
         foreach (TextEdit e in edits.OrderByDescending(x => x.StartLine).ThenByDescending(x => x.StartCol))
         {
-            int from = Offset(starts, lines, e.StartLine, e.StartCol);
-            int to = Offset(starts, lines, e.EndLine, e.EndCol);
-            sb.Remove(from, to - from).Insert(from, e.NewText);
+            int from = Offset(starts, bare, e.StartLine, e.StartCol);
+            int to = Offset(starts, bare, e.EndLine, e.EndCol);
+            int at = Math.Clamp(e.StartLine - 1, 0, Math.Max(0, lines.Length - 2));   // the last line has no end of its own: the line before it says it
+            string added = e.NewText.Replace("\r\n", "\n", StringComparison.Ordinal);
+            sb.Remove(from, to - from).Insert(from, Windows(at) ? added.Replace("\n", "\r\n", StringComparison.Ordinal) : added);
         }
 
         return sb.ToString();
@@ -78,7 +84,8 @@ public static class Edits
             return EditResult.Of(InsertLineAfter(doc, b.Parameters.Count > 0 ? b.Parameters.Max(p => p.EndLine) : b.Line, text));
         }
 
-        if (existing is not null && NotePipeline.IsPropertyExpression(existing.Value) && !NotePipeline.IsPropertyExpression(value))
+        // a file name without quotes (old.it) looks like an output of a block, but it is a path
+        if (name != "file" && existing is not null && NotePipeline.IsPropertyExpression(existing.Value) && !NotePipeline.IsPropertyExpression(value))
         {
             return EditResult.Refuse($"AMP2081: {block}.{name} is driven by an expression ({existing.Value.Trim()}). Choose what to do with the value {value}: override (keep the expression, use this value), bake (freeze what the expression gives), literal (drop the expression) or expression (edit the expression): use setPropertyValue with that mode.");
         }
@@ -94,7 +101,7 @@ public static class Edits
             // an expanded drum pattern stays expanded (a value it cannot write, such as beat-A, goes on one line)
             string opener = doc.Lines[expanded.Line];
             string indent = opener[..(opener.Length - opener.TrimStart().Length)];
-            double beats = doc.Project?.BeatsPerBar ?? 4.0;
+            double beats = SongPlaces.BeatsOf(doc.Project, b);
             IReadOnlyList<string>? body = DrumPatternBlock.Expand(value, DrumPatternBlock.StepsPerBar(b, beats), beats, indent);
             string text = body is null ? $"{indent}{name} {value}" : string.Join('\n', body);
             return EditResult.Of(new TextEdit(expanded.Line + 1, 1, expanded.EndLine + 1, doc.Lines[expanded.EndLine].Length + 1, text));
@@ -337,8 +344,9 @@ public static class Edits
     /// <param name="type">The block type (a component path for a component).</param>
     /// <param name="name">The block name.</param>
     /// <param name="version">The version to write in the header (for a component: the version the person chose), or null for the version of the template.</param>
+    /// <param name="starter">True for a block a person adds by hand: a tracker then gets music to begin with, because without any it cannot play.</param>
     /// <returns>The edit.</returns>
-    public static EditResult AddBlock(AmpleDocument doc, SpecData spec, string type, string name, string? version = null)
+    public static EditResult AddBlock(AmpleDocument doc, SpecData spec, string type, string name, string? version = null, bool starter = false)
     {
         if (!(doc.Spec ?? spec).Templates.TryGetValue(type, out TemplateSpec? t))
         {
@@ -351,11 +359,17 @@ public static class Edits
         }
 
         List<string> text = [$"{type} {Quote(name)}{(string.IsNullOrWhiteSpace(version) ? string.Empty : " pinned@" + version.Trim())} {{"];
-        text.AddRange(t.Parameters.Where(p => p.Value.Length > 0).Select(p => $"  {p.Key} {p.Value}"));
+        text.AddRange(t.Parameters.Where(p => p.Value.Length > 0 && !SaysNothing(type, p.Key)).Select(p => $"  {p.Key} {p.Value}"));
+        if (starter && type == "tracker") text.AddRange(["  source {", .. TrackerStarter.Lines(name).Select(l => "    " + l), "  }"]);
         text.Add("}");
         int lastContent = LastContentLine(doc);
         return EditResult.Of(lastContent >= 0 ? InsertLineAfter(doc, lastContent, string.Join('\n', text)) : new TextEdit(1, 1, 1, 1, string.Join('\n', text) + "\n"));
     }
+
+    // words that came with Nectar and whose default says what a block does without them: a new block is as short as it was
+    private static bool SaysNothing(string type, string name) => (type != "tracker" && name == ClipPlaces.Parameter) || name is TiedBends.Parameter or LoopCount.Parameter
+        || (type == "sequencer" && name == SequencerSwing.Word)   // a tracker has no swing
+        || (type == "shift" && name == PlacedClips.Mark);
 
     /// <summary>Adds the text of whole blocks (for example a placed library bundle) after the last block of the song.</summary>
     public static EditResult InsertBlocks(AmpleDocument doc, string text)
@@ -435,17 +449,34 @@ public static class Edits
         return EditResult.Of([.. edits]);
     }
 
-    /// <summary>Changes a block's arrangement parts by editing its source header.</summary>
+    /// <summary>The last bar an edit gives a part: 256, or the end of the song when its text goes on longer (the language takes parts up to its own limit).</summary>
+    /// <param name="doc">The song.</param>
+    /// <returns>The bar.</returns>
+    public static int LastBar(AmpleDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        return (int)Math.Min(int.MaxValue, doc.Blocks.SelectMany(b => b.Parts).Select(p => (long)p.At + p.Length - 1).Append(256).Max());
+    }
+
+    /// <summary>Changes a block's arrangement parts by editing its source header. Notes that begin again at every placement go along (<see cref="NotesFollow"/>).</summary>
     public static EditResult SetParts(AmpleDocument doc, string block, IReadOnlyList<Part> parts)
     {
         BlockNode? b = Find(doc, block);
         if (b is null) return EditResult.Refuse($"There is no block named \"{block}\".");
-        if (parts.Count == 0 || parts.Any(p => p.At < 1 || p.Length < 1 || (long)p.At + p.Length - 1 > 256))
-            return EditResult.Refuse("Arrangement parts must start at bar 1 or later, last at least one bar, and end by bar 256.");
+        int last = LastBar(doc);
+        if (parts.Count == 0 || parts.Any(p => p.At < 1 || p.Length < 1 || (long)p.At + p.Length - 1 > last))
+            return EditResult.Refuse($"Arrangement parts must start at bar 1 or later, last at least one bar, and end by bar {last.ToString(CultureInfo.InvariantCulture)}.");
 
+        EditResult made = Placed(doc, b, parts);
+        return made.Ok ? EditResult.Of([.. made.Edits, .. NotesFollow(doc, b, parts)]) : made;
+    }
+
+    // the placement of a header, written new
+    private static EditResult Placed(AmpleDocument doc, BlockNode b, IReadOnlyList<Part> parts)
+    {
         string raw = doc.Lines[b.Line];
         int open = raw.LastIndexOf('{');
-        if (open < 0) return EditResult.Refuse($"Block \"{block}\" has no open header.");
+        if (open < 0) return EditResult.Refuse($"Block \"{b.Name}\" has no open header.");
         int placement = FindPlacement(raw, open);
         static string PartText(Part p)
         {
@@ -455,10 +486,34 @@ public static class Edits
         }
 
         string value = string.Join(", ", parts.Select(PartText));
-        string next = placement >= 0
-            ? raw[..placement] + $"at {value} " + raw[open..]
-            : raw[..open].TrimEnd() + $" at {value} " + raw[open..];
+        string words = string.Concat(b.Flags.Select(f => f + " ")) + (b.Freeze is { Length: > 0 } freeze ? $"freeze {freeze} " : string.Empty);   // they stand after the placement
+        string head = placement >= 0 ? raw[..placement] : WithoutHeaderWords(raw[..open], b) + " ";
+        string next = head + $"at {value} {words}" + raw[open..];
         return next == raw ? EditResult.Of() : EditResult.Of(new TextEdit(b.Line + 1, 1, b.Line + 1, raw.Length + 1, next));
+    }
+
+    /// <summary>Takes the arrangement parts of a block away: it plays wherever its notes are.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <returns>The edit; none for a block without a place.</returns>
+    public static EditResult ClearParts(AmpleDocument doc, string block)
+    {
+        if (Find(doc, block) is not { } b) return EditResult.Refuse($"There is no block named \"{block}\".");
+        string raw = doc.Lines[b.Line];
+        int open = raw.LastIndexOf('{');
+        if (open < 0) return EditResult.Refuse($"Block \"{block}\" has no open header.");
+        int placement = FindPlacement(raw, open);
+        if (placement < 0) return EditResult.Of();
+        string words = string.Concat(b.Flags.Select(f => f + " ")) + (b.Freeze is { Length: > 0 } freeze ? $"freeze {freeze} " : string.Empty);
+        return EditResult.Of(new TextEdit(b.Line + 1, 1, b.Line + 1, raw.Length + 1, raw[..placement] + words + raw[open..]));
+    }
+
+    // the header of a block with no placement, without the flags and the freeze level at its end
+    private static string WithoutHeaderWords(string header, BlockNode b)
+    {
+        string text = header.TrimEnd();
+        for (int left = b.Flags.Count + (b.Freeze is { Length: > 0 } ? 2 : 0); left > 0; left--) text = text[..text.LastIndexOfAny([' ', '\t'])].TrimEnd();
+        return text;
     }
 
     private static int FindPlacement(string header, int open)
@@ -552,7 +607,10 @@ public static class Edits
         return m.Success ? EditResult.Of(new TextEdit(b.Line + 1, m.Index + 1, b.Line + 1, m.Index + m.Length + 1, string.Empty)) : EditResult.Refuse($"Flag \"{flag}\" was not found in the header of \"{block}\".");
     }
 
-    /// <summary>Removes a block and its lines; refuses when other blocks read from it.</summary>
+    /// <summary>
+    /// Removes a block and its lines; refuses when other blocks read from it. The block also leaves its group in the view block, in the same edit; a group of fewer than two
+    /// blocks goes. Only a deletion does that: typing in the text never takes a block out of a group.
+    /// </summary>
     public static EditResult RemoveBlock(AmpleDocument doc, string block)
     {
         BlockNode? b = Find(doc, block);
@@ -572,7 +630,13 @@ public static class Edits
             return EditResult.Refuse($"Block \"{reader.Name}\" still reads from \"{block}\".");
         }
 
-        return EditResult.Of(new TextEdit(b.Line + 1, 1, b.CloseLine + 2, 1, string.Empty));
+        List<TextEdit> edits = [new TextEdit(b.Line + 1, 1, b.CloseLine + 2, 1, string.Empty)];
+        if (doc.Blocks.Count(x => x.Name == block) == 1)
+        {
+            edits.AddRange(ViewGroupLines.Without(doc.Lines, block).Select(p => new TextEdit(p.First + 1, 1, p.Last + 2, 1, p.Text is null ? string.Empty : p.Text + "\n")));
+        }
+
+        return new EditResult(edits, null);
     }
 
     /// <summary>Connects an output of one block to an input of another, checking that both ports exist and the types fit.</summary>
@@ -633,7 +697,7 @@ public static class Edits
     }
 
     /// <summary>Rewrites the source of an existing <c>from</c> line in place: the line keeps its place in the block, its input and what follows the arrow.</summary>
-    private static EditResult RewriteSource(AmpleDocument doc, string toBlock, string input, string newBlock, string newOutputPublic)
+    internal static EditResult RewriteSource(AmpleDocument doc, string toBlock, string input, string newBlock, string newOutputPublic)
     {
         FromLine? f = Find(doc, toBlock)?.Froms.FirstOrDefault(x => x.Input == input);
         if (f is null)

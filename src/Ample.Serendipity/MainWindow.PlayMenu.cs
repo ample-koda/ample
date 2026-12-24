@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using Ample.Serendipity.MidiLive;
+using Ample.Storage.Projects;
 
 namespace Ample.Serendipity;
 
@@ -23,10 +25,58 @@ public partial class MainWindow
         PlayModePulseItem.ToolTip = PlayModes.PulseTip(mode);
         PlayRecordItem.IsEnabled = RecordButton.IsEnabled;
         PlayRecordItem.ToolTip = RecordButton.ToolTip;
+        PlayMetronomeItem.IsChecked = settings.Midi.Take.Metronome;
+        PlayKnobMovesItem.IsChecked = settings.Midi.Take.KnobMoves;
+        bool own = pluginsOnKeys?.IsOwn() == true;
+        PluginsOnKeysMenu.IsEnabled = PluginsOnKeysCan;
+        PluginsOnKeysMenu.ToolTip = PluginsOnKeysCan ? "A choice of this project" : NoProjectForPlugins;
+        (PluginsSharedItem.IsChecked, PluginsOwnItem.IsChecked) = (PluginsOnKeysCan && !own, PluginsOnKeysCan && own);
         foreach (MenuItem item in PlayMenu.Items.OfType<MenuItem>())
         {
             if (ToggleOf(item) is { } toggle) item.IsChecked = toggle.IsChecked == true;
         }
+    }
+
+    private const string NoProjectForPlugins = "Open a project first: this is a choice of the project";
+
+    // the project option "Plugins on the keys" (PluginKeysChoice, part B)
+    private (Func<bool> IsOwn, Action<bool> SetOwn)? pluginsOnKeys;
+
+    private bool PluginsOnKeysCan => session is not null && pluginsOnKeys is not null;
+
+    private void WirePluginsOnKeys()
+    {
+        pluginsOnKeys = (
+            () => PluginKeysChoice.IsOwn, own => PluginKeysChoice.Set(own ? ProjectPluginKeys.Own : ProjectPluginKeys.Shared));   // the menu is drawn before a project is open
+        PluginKeysChoice.Project = () => session is { } open ? (open.ProjectRoot, value => PluginKeysChoice.SaveAsync(open, value)) : null;
+        PluginKeysChoice.NotSaved += PluginsNotSaved;
+        PluginKeysChoice.Changed += PluginsChanged;
+        Closed += (_, _) =>
+        {
+            PluginKeysChoice.NotSaved -= PluginsNotSaved;
+            PluginKeysChoice.Changed -= PluginsChanged;
+        };
+    }
+
+    private void PluginsNotSaved(string text) => Dispatcher.BeginInvoke(() => Say(text, ToastKind.Warning));
+
+    private void PluginsChanged(string project) => Dispatcher.BeginInvoke(SyncPlayMenu);
+
+    private void PluginsOnKeysClick(object sender, RoutedEventArgs e) => UsePluginsOnKeys(((MenuItem)sender).Tag is "own");
+
+    private void TogglePluginsOnKeys() => UsePluginsOnKeys(pluginsOnKeys?.IsOwn() != true);
+
+    private void UsePluginsOnKeys(bool own)
+    {
+        if (!PluginsOnKeysCan)
+        {
+            Say(NoProjectForPlugins + ".");
+            return;
+        }
+
+        pluginsOnKeys!.Value.SetOwn(own);
+        SyncPlayMenu();
+        Say(own ? "Plugins on the keys: own copy." : "Plugins on the keys: shared with the song.");
     }
 
     private ToggleButton? ToggleOf(MenuItem item) =>
@@ -41,7 +91,7 @@ public partial class MainWindow
     private void PlayModeMenuClick(object sender, RoutedEventArgs e)
     {
         string mode = (string)((MenuItem)sender).Tag;
-        SetPlayMode(PlayModes.Choose(playModeNow, mode == "mode:fuse" ? PlayMode.Fuse : mode == "mode:pulse" ? PlayMode.Pulse : PlayMode.Build));
+        ChoosePlayMode(mode == "mode:fuse" ? PlayMode.Fuse : mode == "mode:pulse" ? PlayMode.Pulse : PlayMode.Build);
     }
 
     private void SetPlayMode(PlayMode mode)
@@ -51,13 +101,14 @@ public partial class MainWindow
         FuseModeButton.IsChecked = mode == PlayMode.Fuse;
         PulseModeButton.IsChecked = mode == PlayMode.Pulse;
         PulseModeButton.ToolTip = PlayModes.PulseTip(mode);
+        ShowPatternSwitch();
         RefreshTransport();   // the Play button names what it does in this mode
         SyncPlayMenu();
     }
 
     private void NextPlayModeClick(object sender, RoutedEventArgs e)
     {
-        SetPlayMode(PlayModes.Next(playModeNow));
+        ChoosePlayMode(PlayModes.Next(playModeNow));
         Say("Play mode: " + playModeNow + ".");
     }
 

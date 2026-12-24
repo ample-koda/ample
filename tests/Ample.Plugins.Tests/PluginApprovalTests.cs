@@ -130,7 +130,7 @@ public sealed class PluginApprovalTests : IDisposable
         StandardHost host = new(() => Path.Combine(root, "plugins"));
         using (PluginApprovals.Use(Fresh()))
         {
-            Assert.Equal("unapproved", host.Status(block, string.Empty).State);
+            Assert.Equal("unapproved", host.Status(block, string.Empty, AmpleVersions.Current).State);
             Assert.Equal("AMP5006", Assert.Throws<AmpleException>(() => host.RendererFor(block, string.Empty)).DiagnosticCode);
         }
 
@@ -138,7 +138,7 @@ public sealed class PluginApprovalTests : IDisposable
         approved.Approve(plugin);
         using (PluginApprovals.Use(approved))
         {
-            Assert.Equal("ok", host.Status(block, string.Empty).State);
+            Assert.Equal("ok", host.Status(block, string.Empty, AmpleVersions.Current).State);
         }
     }
 }
@@ -185,13 +185,13 @@ public sealed class PluginPinTests : IDisposable
         BlockNode Block(string pin) => Parser.Parse("plugin-instrument cat {\n  plugin \"a.b\"\n  version \"1\"\n  hash \"" + pin + "\"\n}\n", Paths.Spec).Blocks.Single();
         StandardHost host = new(() => Path.Combine(root, "plugins"));
         using IDisposable open = PluginApprovals.AllowAllHere();
-        Assert.Equal("ok", host.Status(Block(right), project).State);
-        Assert.Equal("ok", host.Status(Block(right.ToUpperInvariant().Replace("SHA256", "sha256")), project).State);
+        Assert.Equal("ok", host.Status(Block(right), project, AmpleVersions.Current).State);
+        Assert.Equal("ok", host.Status(Block(right.ToUpperInvariant().Replace("SHA256", "sha256")), project, AmpleVersions.Current).State);
         string wrong = "sha256:" + new string('0', 64);
-        PluginStatusInfo info = host.Status(Block(wrong), project);
+        PluginStatusInfo info = host.Status(Block(wrong), project, AmpleVersions.Current);
         Assert.Equal("outdated", info.State);
         Assert.Contains("pins", info.Text, StringComparison.Ordinal);
-        Assert.Equal("outdated", host.Status(Block("not a hash"), project).State);
+        Assert.Equal("outdated", host.Status(Block("not a hash"), project, AmpleVersions.Current).State);
         Assert.IsType<StoredTakeRenderer>(host.RendererFor(Block(wrong), project));
         PluginToolprints.Accept(project, "a.b");
         Assert.Equal("AMP5008", Assert.Throws<AmpleException>(() => host.RendererFor(Block(wrong), project)).DiagnosticCode);
@@ -207,9 +207,9 @@ public sealed class PluginPinTests : IDisposable
         BlockNode block = Parser.Parse("plugin-instrument cat {\n  plugin \"a.b\"\n}\n", Paths.Spec).Blocks.Single();
         StandardHost host = new(() => Path.Combine(root, "plugins"));
         using IDisposable open = PluginApprovals.AllowAllHere();
-        Assert.Equal("ok", host.Status(block, project).State);
+        Assert.Equal("ok", host.Status(block, project, AmpleVersions.Current).State);
         File.WriteAllText(Path.Combine(plugin.Folder, "p.exe"), "build two");
-        PluginStatusInfo changed = host.Status(block, project);
+        PluginStatusInfo changed = host.Status(block, project, AmpleVersions.Current);
         Assert.Equal("outdated", changed.State);
         Assert.Contains("stored take is kept", changed.Text, StringComparison.Ordinal);
     }

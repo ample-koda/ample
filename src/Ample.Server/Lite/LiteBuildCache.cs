@@ -293,7 +293,7 @@ internal sealed class LiteBuildCache
         if (!Directory.Exists(folder)) return;
         string temp = Path.Combine(folder, "index-" + Guid.NewGuid().ToString("N") + ".tmp");
         File.WriteAllText(temp, JsonSerializer.Serialize(index, Json));
-        File.Move(temp, Path.Combine(folder, IndexName), true);   // the rename is atomic: a reader sees the old or the new index, never half of one
+        Ample.Audio.IO.AtomicFile.MoveOver(temp, Path.Combine(folder, IndexName));   // the rename is atomic: a reader sees the old or the new index, never half of one
     }
 
     // a folder only its owner may use (on Unix; Windows keeps the ACL of the parent)

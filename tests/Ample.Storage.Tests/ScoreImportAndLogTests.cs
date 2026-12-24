@@ -64,7 +64,7 @@ public sealed class ScoreImportAndLogTests
         ScoreImportResult result = ScoreImport.FromMidi([.. bytes], "tie", 4);
         Assert.Contains("1:1800:120:60:100;tie=0", result.SequenceText, StringComparison.Ordinal);
         Assert.Contains("2:0:180:60:100;tie=0", result.SequenceText, StringComparison.Ordinal);
-        Ample.Audio.Engine.SequenceFile read = Ample.Audio.Engine.SequenceFile.Parse(result.SequenceText);
+        Ample.Language.SequenceFile read = Ample.Language.SequenceFile.Parse(result.SequenceText);
         Assert.Equal("480", read.Channels[0].Get("ppq"));
         Assert.True(Ample.Language.StructuredMidiNotes.TryParse(read.Patterns[0].Rows[read.Channels[0].Name], 480, out var notes));
         Assert.Equal(2, notes.Count);

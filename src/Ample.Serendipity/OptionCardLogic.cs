@@ -40,6 +40,7 @@ public static class OptionCardLogic
         ["amp"] = ["attack", "decay", "sustain", "release"],
         ["link"] = ["from", "to", "index"],
         ["zone"] = ["file", "keys", "velocity", "root", "pan"],
+        ["sustain-loop"] = ["mode", "start", "end"],
     };
 
     /// <summary>The control for an option, from its choices, unit and range only.</summary>

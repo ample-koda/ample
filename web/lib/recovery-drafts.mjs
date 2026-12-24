@@ -1,9 +1,13 @@
 const keyFor = (projectId, path) => `ample.source-draft:${projectId}:${path}`;
 
-export function saveRecoveryDraft(storage, projectId, path, text, baseText, updated) {
+/** `applied`: the opening of the project (GET /api/project) in which the server has had this text as the working copy, or nothing when it never did. */
+export function saveRecoveryDraft(storage, projectId, path, text, baseText, updated, applied) {
   const previous = getRecoveryDraft(storage, projectId, path);
-  storage.setItem(keyFor(projectId, path), JSON.stringify({ path, text, baseText: previous?.baseText ?? baseText, updated }));
+  storage.setItem(keyFor(projectId, path), JSON.stringify({ path, text, baseText: previous?.baseText ?? baseText, updated, ...(applied ? { applied } : {}) }));
 }
+
+/** Whether the server went on from a draft: it has had the text and lost nothing since, so another text there is a later one (an undo, a revert), and the draft is no unsaved work any more. */
+export const isOvertaken = (draft, opening, current) => !!opening && draft?.applied === opening && draft.text !== current;
 
 export function getRecoveryDraft(storage, projectId, path) {
   try {

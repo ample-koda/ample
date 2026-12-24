@@ -233,6 +233,8 @@ function tone(): Buffer {
 test('step 13: an instrument setting changed in Properties while the roll is open refills the preview cache, and the next trigger uses the new setting @quarantine', async ({ page }) => {
   test.setTimeout(90_000);
   const requests: { program: number }[] = [];
+  // the browser renders a General MIDI note itself when it gets the font: no request would come. Here the server renders it, so the program can be read
+  await page.evaluate(() => localStorage.setItem('ample.sf2.local', '0'));
   await page.route('**/api/gm/audition', async (route) => { requests.push(route.request().postDataJSON()); await route.fulfill({ status: 200, contentType: 'audio/wav', body: tone() }); });
   await addTemplateBlock(page, 'midi-clip', 'ins');
   await addTemplateBlock(page, 'gm', 'voice');

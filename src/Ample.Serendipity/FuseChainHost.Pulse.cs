@@ -390,6 +390,7 @@ public sealed partial class FuseChainHost
         PulseStart start = new(Task.Delay(deadlineMs), pulse);
         StartBy.Value = start;
         TreeShare.Value = Shares.Of(plan);   // PULSE2: as the host
+        TreeTrackers.Value = new Ample.Audio.Tracker.TrackerTileTable(keepStates: FuseWorkers.ForStudio is not null);
         try
         {
             FuseChainVoice? voice = await SubVoiceAsync(pulse, path, text, parsed, plan, rate, 2, opened);
@@ -493,7 +494,12 @@ public sealed partial class FuseChainHost
     }
 
     /// <summary>Files of the project changed on the disk (a sample, an imported song): Pulse makes its pass and controls again at the next ask.</summary>
-    public void FilesChanged() => pulseProject?.FilesChanged();
+    /// <param name="paths">The files, from the project, with <c>/</c>; null: not known.</param>
+    public void FilesChanged(IReadOnlyCollection<string>? paths = null)
+    {
+        pulseProject?.FilesChanged();
+        TrackerFilesChanged(paths);
+    }
 
     // the Pulse project of the open project, made once per project (Play in Pulse and the notes made when a song is opened share it)
     private PulseProject PulseOf(IFuseProject current)

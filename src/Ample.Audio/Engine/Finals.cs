@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -101,16 +102,57 @@ public sealed class FinalsStore(string projectRoot)
     {
         ArgumentNullException.ThrowIfNull(master);
         ArgumentNullException.ThrowIfNull(spec);
+        return Cut(master, PlaceOf(master.Length, sampleRate, tempo, spec));
+    }
+
+    /// <summary>Cuts the final out of the master of a song whose tempo or meter may change: the bars lie where the song has them.</summary>
+    /// <param name="master">The whole master.</param>
+    /// <param name="sampleRate">Its sample rate.</param>
+    /// <param name="project">The composition line.</param>
+    /// <param name="spec">The final.</param>
+    /// <returns>The kept bars.</returns>
+    public static StereoBuffer Cut(StereoBuffer master, int sampleRate, ProjectInfo? project, FinalSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(master);
+        ArgumentNullException.ThrowIfNull(spec);
+        return Cut(master, PlaceOf(master.Length, sampleRate, project, spec));
+    }
+
+    // where the kept bars begin, how many frames they are, and the frames of the two fades
+    private static (int Start, int Length, int FadeIn, int FadeOut) PlaceOf(int frames, int sampleRate, double tempo, FinalSpec spec)
+    {
         double beat = sampleRate * 60.0 / tempo;
         double bar = beat * 4;
-        int start = (int)Math.Clamp(Math.Round((Math.Max(1, spec.FromBar) - 1) * bar), 0, master.Length);
-        int end = spec.Bars <= 0 ? master.Length : (int)Math.Clamp(Math.Round(((Math.Max(1, spec.FromBar) - 1 + spec.Bars) * bar)), start, master.Length);
+        int start = (int)Math.Clamp(Math.Round((Math.Max(1, spec.FromBar) - 1) * bar), 0, frames);
+        int end = spec.Bars <= 0 ? frames : (int)Math.Clamp(Math.Round((Math.Max(1, spec.FromBar) - 1 + spec.Bars) * bar), start, frames);
         int length = end - start;
+        return (start, length, (int)Math.Min(length, Math.Round(spec.FadeInBeats * beat)), (int)Math.Min(length, Math.Round(spec.FadeOutBars * bar)));
+    }
+
+    private static (int Start, int Length, int FadeIn, int FadeOut) PlaceOf(int frames, int sampleRate, ProjectInfo? project, FinalSpec spec)
+    {
+        // song-clock-ok: a song without later entries has this tempo from start to end
+        if (project?.Timeline is not { Entries.Count: > 0 }) return PlaceOf(frames, sampleRate, project?.Tempo ?? 92, spec);
+        SongClock clock = SongClock.Of(project, sampleRate);
+        int first = Math.Clamp(spec.FromBar, 1, SongTimeline.LastBar);
+        int start = (int)Math.Min(clock.BarStart(first), frames);
+        int end = spec.Bars <= 0 ? frames : (int)Math.Clamp(clock.BarStart(first + Math.Min(spec.Bars, SongTimeline.LastBar)), start, frames);
+        int length = end - start;
+
+        // the fade in counts quarter notes from the first kept bar, the fade out bars back from the end
+        double fadeIn = SongPlaces.SecondsAt(project, SongPlaces.BarsOfQuarters(project, SongPlaces.QuartersAt(project, first) + spec.FadeInBeats))
+            - SongPlaces.SecondsAt(project, first);
+        double last = SongPlaces.BarsAt(project, end / (double)sampleRate);
+        double fadeOut = (end / (double)sampleRate) - SongPlaces.SecondsAt(project, Math.Max(1, last - spec.FadeOutBars));
+        return (start, length, (int)Math.Min(length, Math.Round(fadeIn * sampleRate)), (int)Math.Min(length, Math.Round(fadeOut * sampleRate)));
+    }
+
+    private static StereoBuffer Cut(StereoBuffer master, (int Start, int Length, int FadeIn, int FadeOut) place)
+    {
+        (int start, int length, int fadeIn, int fadeOut) = place;
         short[] left = new short[length], right = new short[length];
         Array.Copy(master.Left, start, left, 0, length);
         Array.Copy(master.Right, start, right, 0, length);
-        int fadeIn = (int)Math.Min(length, Math.Round(spec.FadeInBeats * beat));
-        int fadeOut = (int)Math.Min(length, Math.Round(spec.FadeOutBars * bar));
         for (int i = 0; i < fadeIn; i++)
         {
             double g = (double)i / fadeIn;
@@ -141,14 +183,28 @@ public sealed class FinalsStore(string projectRoot)
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
         ArgumentNullException.ThrowIfNull(spec);
-        double beat = sampleRate * 60.0 / tempo;
-        double bar = beat * 4;
-        int start = (int)Math.Clamp(Math.Round((Math.Max(1, spec.FromBar) - 1) * bar), 0, left.Length);
-        int end = spec.Bars <= 0 ? left.Length : (int)Math.Clamp(Math.Round(((Math.Max(1, spec.FromBar) - 1 + spec.Bars) * bar)), start, left.Length);
-        int length = end - start;
+        return CutFloat(left, right, PlaceOf(left.Length, sampleRate, tempo, spec));
+    }
+
+    /// <summary>The cut of a float master of a song whose tempo or meter may change.</summary>
+    /// <param name="left">The left side.</param>
+    /// <param name="right">The right side.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <param name="project">The composition line.</param>
+    /// <param name="spec">The final.</param>
+    /// <returns>The cut sides.</returns>
+    public static (float[] Left, float[] Right) CutFloat(float[] left, float[] right, int sampleRate, ProjectInfo? project, FinalSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(spec);
+        return CutFloat(left, right, PlaceOf(left.Length, sampleRate, project, spec));
+    }
+
+    private static (float[] Left, float[] Right) CutFloat(float[] left, float[] right, (int Start, int Length, int FadeIn, int FadeOut) place)
+    {
+        (int start, int length, int fadeIn, int fadeOut) = place;
         float[] l = left.AsSpan(start, length).ToArray(), r = right.AsSpan(start, length).ToArray();
-        int fadeIn = (int)Math.Min(length, Math.Round(spec.FadeInBeats * beat));
-        int fadeOut = (int)Math.Min(length, Math.Round(spec.FadeOutBars * bar));
         for (int i = 0; i < fadeIn; i++)
         {
             double g = (double)i / fadeIn;

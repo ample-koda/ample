@@ -1,0 +1,30 @@
+1  keyword:ample number:1
+2  comment:/** Cleans up a voice recording:~103
+3  meta:#[ annotation:DisplayName punctuation:( string:"Voice clean" punctuation:) meta:]
+4  meta:#[ annotation:Category punctuation:( string:"Audio effects" punctuation:) meta:]
+5  meta:#[ annotation:Tags punctuation:( string:"voice" punctuation:, string:"recording" punctuation:, string:"noise" punctuation:, string:"cleanup" punctuation:, string:"gate" punctuation:, string:"deesser" punctuation:) meta:]
+6  keyword:component typeName:ample.voice.clean keyword:version atom:1.0.0 keyword:current punctuation:{
+7  keyword:id string:"ample.builtin.voice-clean"
+9  keyword:input variableName.definition:audio punctuation:: typeName:Audio
+11  meta:#[ annotation:MinValue punctuation:( number:0 unit:% punctuation:), annotation:MaxValue punctuation:( number:100 unit:% punctuation:) meta:]
+12  keyword:property variableName.definition:noise punctuation:: typeName:Percent operator:= number:50 unit:%
+14  meta:#[ annotation:MinValue punctuation:( number:-70 unit:dB punctuation:), annotation:MaxValue punctuation:( number:-20 unit:dB punctuation:) meta:]
+15  keyword:property variableName.definition:gate punctuation:: typeName:Gain operator:= number:-50 unit:dB
+17  meta:#[ annotation:MinValue punctuation:( number:-50 unit:dB punctuation:), annotation:MaxValue punctuation:( number:-10 unit:dB punctuation:) meta:]
+18  keyword:property variableName.definition:sibilance punctuation:: typeName:Gain operator:= number:-30 unit:dB
+20  keyword:output variableName.definition:audio punctuation:: typeName:Audio
+22  keyword:ui punctuation:{
+23  propertyName:row punctuation:{
+24  propertyName:knob string:"Noise"
+25  propertyName:knob string:"Gate"
+26  propertyName:knob string:"S sounds"
+27 x5  punctuation:}
+28  propertyName:meter
+29  propertyName:card punctuation:{
+30 x2  propertyName:knob
+35  keyword:process punctuation:{
+36  controlKeyword:emit variableName:audio
+37  operator:|> variableName.function.standard:filter punctuation:( propertyName:type operator:= variableName:highpass punctuation:, propertyName:cutoff operator:= number:80 unit:Hz punctuation:)
+38  operator:|> variableName.function.standard:denoise punctuation:( propertyName:sensitivity operator:= variableName:noise punctuation:)
+39  operator:|> variableName.function.standard:gate punctuation:( propertyName:threshold operator:= variableName:gate punctuation:)
+40  operator:|> variableName.function.standard:deesser punctuation:( propertyName:threshold operator:= variableName:sibilance punctuation:)

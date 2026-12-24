@@ -91,6 +91,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(ShapeNames))]
+    [Trait("Speed", "Slow")]
     public async Task A_placement_changes_nothing_in_the_sound_of_the_effect_or_what_reads_it(string name)
     {
         (_, string song, string[] blocks) = Shapes.Single(s => s.Name == name);
@@ -114,6 +115,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     private static readonly string[] AllBlocks = ["lp", "duck", "door", "mix", "master"];
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_automated_filter_and_volume_and_a_placed_effect_are_Builds_take_over_the_whole_take_and_from_the_middle_of_a_curve()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -141,6 +143,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_chain_plays_through_the_segment_path_as_Builds_take()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -197,6 +200,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
             : new Planner(EngineRig.Spec, doc, notes, Bars, P.FromStart, Start.Checkpoint, new Checkpoints(), store, new StateLedger()) { Controls = controls };
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_filter_and_a_volume_that_read_a_curve_and_a_follower_are_Builds_take_over_the_whole_take_and_from_the_middle()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -219,6 +223,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_follow_the_planner_worked_out_itself_feeds_the_effects_that_read_it_and_they_are_Builds_take()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -242,6 +247,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_controlled_effect_plays_through_the_segment_path_as_Builds_take()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -311,6 +317,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_controlled_effect_with_its_own_shorter_placement_is_resolved_over_the_bars_Build_gives_it()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -340,6 +347,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     [InlineData("placement length", "door mix master")]
     [InlineData("placement origin", "door mix master")]
     [InlineData("other effect value", "door mix master")]
+    [Trait("Speed", "Slow")]
     public async Task A_curve_point_or_a_placement_moves_the_key_of_what_reads_it_and_nothing_else(string change, string moved)
     {
         string variant = change switch
@@ -362,6 +370,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_change_that_cannot_reach_an_effect_leaves_its_key()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -377,6 +386,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     [InlineData("coefficient", "vcf duck master")]
     [InlineData("follower release", "vcf duck master")]
     [InlineData("gain expression", "duck master")]
+    [Trait("Speed", "Slow")]
     public async Task A_control_moves_the_key_of_what_reads_it(string change, string moved)
     {
         string variant = change switch
@@ -400,6 +410,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_control_point_late_in_the_song_leaves_the_bars_before_it()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -425,6 +436,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     [InlineData("sweep", false, "vcf")]
     [InlineData("follower", true, "duck")]
     [InlineData("follower", false, "duck")]
+    [Trait("Speed", "Slow")]
     public async Task A_changed_song_played_through_the_store_of_the_old_one_is_its_own_take(string change, bool ledger, string block)
     {
         bool controlled = change is "sweep" or "follower";
@@ -464,6 +476,7 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_control_expression_with_a_prefixed_unit_is_written_in_the_declared_unit_before_it_is_worked_out_as_Build_does()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

@@ -1,0 +1,14 @@
+{
+ "name": "PTSwapNoLoop",
+ "says": "a swap to a sample without a loop ends the sound",
+ "id": [],
+ "text": [
+  "tracker 1", "format mod", "profile protracker-2.3", "channel 1", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32 finetune 2", "sample 3 file \"s/loop.wav\" rate 8363 volume 48 loop 0..64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 empty",
+  "sample 6 file \"s/long.wav\" rate 8363 volume 64 finetune 1", "sample 7 file \"s/loop.wav\" rate 8363 volume 32 loop 0..64",
+  "pattern 0 rows 3 {", "  0 1 C-5 03", "  1 1 ... 04", "  2 1 ... ..", "}", "sequence 1 { 0 } speed 6"
+ ],
+ "ticks": 18,
+ "expect": [{"channel": 1, "field": "level", "from": 12, "values": [0, 0, 0, 0, 0, 0]}]
+}

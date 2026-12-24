@@ -1,0 +1,136 @@
+1  comment.line.number-sign:# every kind of token of a song ~94
+2  comment.line.number-sign:# every kind of token of a song ~95
+3  keyword.control.word:composition string.quoted.double:"every token" punctuation.separator:{ keyword.control.ample:ample constant.numeric:4 keyword.control.word:takes keyword.control.word:tempo constant.numeric:92.5 keyword.control.word:meter constant.numeric:7 keyword.operator:/ constant.numeric:8 keyword.control.word:master-seed constant.numeric:424242
+4  keyword.control.word:features punctuation.separator:{ variable.other.property.parameter:quality keyword.control.word:on
+5  keyword.control.word:settings punctuation.separator:{ variable.other.property.parameter:pulse punctuation.separator:. variable.other.property.parameter:mode string.quoted.double:exa
+6  variable.other.property.parameter:e punctuation.separator:. variable.other.property.parameter:mode string.quoted.double:exact variable.other.property.parameter:pulse punctuation.separator:. variable.other.property.parameter:buffer constant.numeric:500 punctuation.separator:}
+8  keyword.control.definition:import string.quoted.double:"lib/loops.amplec" keyword.control.operator:as variable.other.readwrite:l
+10  comment.block:/* comment.block:a block comme
+11  comment.block:over two lines with
+12  comment.block:/** Doc co
+13  comment.block:omment. @param n the notes comment.block:*/
+14  keyword.control.definition:type entity.name.type:Mode keyword.operator:= entity.name.type:Not
+15  keyword.control.definition:error entity.name.type:Broken keyword.control.operator:extends entity.name.type:Error punctuation.separator:{ entity.name.type:Int
+16  keyword.control.definition:let variable.other.readwrite.declaration:root keyword.operator:= variable.other.enummember:D#
+17  keyword.control.definition:let variable.other.readwrite.declaration:root keyword.operator:= variable.other.enummember:D#3
+18  keyword.control.definition:let variable.other.readwrite.declaration:ga
+19  keyword.control.definition:dynamic keyword.control.definition:helper entity.name.function:now punctuation.separator:( entity.name.type:Int variable.other.readwrite:hour keyword.operator:= constant.numeric:3 punctuation.separator:) keyword.operator:-> entity.name.type:I
+21  keyword.control.definition:helper entity.name.function:riff punctuation.separator:( entity.name.type:Notes variable.other.readwrite:source punctuation.separator:, entity.name.type:Int variable.other.readwrite:copies keyword.operator:=
+22  comment.line.number-sign:# commen
+23  keyword.control.definition:var variable.other.readwrite.declaration:i keyword.operator:=
+24  keyword.operator:= constant.numeric:0
+25  variable.other.readwrite:whi
+26  variable.other.readwrite:i keyword.operator:= variable.other.readwrite:i keyword.operator:+
+27 x21  punctuation.separator:}
+28  punctuation.separator:(
+30  keyword.operator:|> punctuation.separator:( constant.numeric:+12 punctuation.separator:) keyword.operator:|> punctuation.separator:( keyword.operator:* constant.numeric:1 constant.numeric.unit:bar punctuation.separator:) comment.line.number-sign:# C#4 is a note, this is a comm
+31  punctuation.separator:( keyword.operator:* constant.numeric:1 constant.numeric.unit:bar punctuation.separator:) comment.line.number-sign:# C#4 is a note, this is a comme~34
+34  punctuation.separator:( string.quoted.double:"no copies" punctuation.separator:, variable.other.property.parameter:hint keyword.operator:= string.quoted.double:"write
+35  string.quoted.double:", hint=" constant.numeric:2 string.quoted.double:")
+38  keyword.control.definition:let variable.other.readwrite.declaration:r keyword.operator:=
+39  punctuation.separator:, constant.numeric:-3 punctuation.separator:] punctuation.separator:}
+40  keyword.control.definition:let variable.other.readwrite.declaration:v keyword.operator:= keyword.control.operator:bake entity.name.function.call:riff2 punctuation.separator:( variable.other.readwrite:r punctuation.separator:. variable.other.property:a punctuation.separator:)
+41  keyword.control.definition:let variable.other.readwrite.declaration:q keyword.operator:= variable.other.readwrite:copies keyword.control.operator:is entity.name.type:In
+43  keyword.control.word:as
+46  entity.name.type.block:midi-clip variable.other.readwrite:tune keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:4 punctuation.separator:, constant.numeric:9 keyword.control.word:for keyword.control.word:auto
+47  entity.name.type.block:o variable.other.readwrite:as string.quoted.double:"again" punctuation.separator:{
+48  variable.other.property.parameter:ke
+49  variable.other.property.parameter:random-stream
+50  variable.other.property.parameter:notes entity.name.function.builtin:walk punctuation.separator:( variable.other.enummember:D# punctuation.separator:, variable.other.enummember:phrygian punctuation.separator:, variable.other.property.parameter:steps keyword.operator:= constant.numeric:8 punctuation.separator:, variable.other.property.parameter:step keyword.operator:= constant.numeric:0.25 constant.numeric.unit:beat punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( entity.name.function.call:riff punctuation.separator:( punctuation.separator:[ variable.other.enummember:C4 punctuation.separator:, variable.other.enummember:F#2 punctuation.separator:, variable.other.enummember:Bb3
+51  variable.other.readwrite:an punctuation.separator:, variable.other.property.parameter:steps keyword.operator:= constant.numeric:8 punctuation.separator:, variable.other.property.parameter:step keyword.operator:= constant.numeric:0.25 constant.numeric.unit:beat punctuation.separator:) keyword.operator:|> entity.name.function.builtin:merge punctuation.separator:( entity.name.function.call:riff punctuation.separator:( punctuation.separator:[ variable.other.enummember:C4 punctuation.separator:, variable.other.enummember:F#2 punctuation.separator:, variable.other.enummember:Bb3 punctuation.separator:] punctuation.separator:, variable.other.property.parameter:copies keyword.operator:= constant.numeric:3 punctuation.separator:) punctuation.separator:)
+52  keyword.operator:|> entity.name.function.builtin:bars punctuation.separator:( constant.numeric:1
+53  keyword.operator:|> entity.name.function.builtin:strum punctuation.separator:( constant.numeric:12
+54  keyword.operator:|> entity.name.function.call:bak
+55  keyword.control.operator:bake variable.other.readwrite:take1 punctuation.separator:{
+56  variable.other.readwrite:notes constant.numeric:1 punctuation.separator::
+59  variable.other.readwrite:midi-clip variable.other.readwrite:field
+60  variable.other.readwrite:no
+61  variable.other.readwrite:note variable.other.enummember:A2 variable.other.readwrite:at constant.numeric:1
+62  variable.other.readwrite:at constant.numeric:1 punctuation.separator:: constant.numeric:0 variable.other.readwrite:len constant.numeric:1 variable.other.readwrite:vel constant.numeric:100
+65  variable.other.readwrite:drums variable.other.readwrite:beats keyword.control.operator:bake variable.other.readwrite:lock
+66  variable.other.readwrite:ms variable.other.readwrite:beats keyword.control.operator:bake variable.other.readwrite:lock punctuation.separator:{
+67  variable.other.readwrite:kit variable.other.readwrite:ample-ci
+68  variable.other.readwrite:leve
+69  variable.other.readwrite:pattern
+70  variable.other.readwrite:ern punctuation.separator:{
+71  variable.other.readwrite:kick entity.name.type:X keyword.operator:.. punctuation.separator:. variable.other.property:x keyword.operator:.. punctuation.separator:. keyword.operator:| variable.other.readwrite:x7 keyword.operator:.. variable.other.readwrite:r3x keyword.operator:? constant.numeric:50 variable.other.readwrite:level keyword.operator:- constant.numeric:2 variable.other.readwrite:d
+72  variable.other.readwrite:hat variable.other.readwrite:x
+74  variable.other.readwrite:pat
+76  variable.other.readwrite:synth
+77  keyword.control:for constant.numeric:8 variable.other.readwrite:freeze variable.other.readwrite:seeds punctuation.separator:{
+78  variable.other.readwrite:osc constant.numeric:1 punctuation.separator:{ variable.other.readwrite:w
+79  variable.other.readwrite:env variable.other.readwrite:amp
+80  variable.other.readwrite:attack constant.numeric:5 variable.other.readwrite:m
+81  variable.other.readwrite:attack constant.numeric:5 constant.numeric.unit:ms
+82  variable.other.readwrite:rele
+84  variable.other.readwrite:gain entity.name.function.builtin:auto punctuation.separator:( constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:, constant.numeric:5 punctuation.separator:: constant.numeric:-6 punctuation.separator:, constant.numeric:9
+85  entity.name.function.call:o punctuation.separator:( constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:, constant.numeric:5 punctuation.separator:: constant.numeric:-6 punctuation.separator:, constant.numeric:9 punctuation.separator:: constant.numeric:0 punctuation.separator:)
+86  variable.other.readwrite:cutoff constant.numeric:110 entity.name.type:H
+87  variable.other.readwrite:tail constant.numeric:1 variable.other.readwrite:ba
+88  variable.other.readwrite:size variable.other.readwrite:def
+89  variable.other.readwrite:default
+90  variable.other.readwrite:from variable.other.readwrite:tune punctuation.separator:. variable.other.property:notes keyword.operator:-
+91  variable.other.readwrite:from string.quoted.double:"lead synth" punctuation.separator:. variable.other.property:au
+93  variable.other.readwrite:meter variable.other.readwrite:l
+94  variable.other.readwrite:from variable.other.readwrite:beats punctuation.separator:. variable.other.property:a
+96  variable.other.readwrite:ko
+97  variable.other.readwrite:ti
+98  keyword.operator:/ keyword.operator:/ variable.other.readwrite:not variable.other.readwrite:a variable.other.readwrite:comment variable.other.readwrite:of variable.other.readwrite:the variable.other.readwrite:l
+99  keyword.operator:/ keyword.operator:/ variable.other.readwrite:not variable.other.readwrite:a variable.other.readwrite:comment variable.other.readwrite:of variable.other.readwrite:the variable.other.readwrite:language
+100  variable.other.readwrite:from variable.other.readwrite:tune punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.readwrite:sour
+102  variable.other.property.parameter:sequen
+103  variable.other.property.parameter:seq keyword.control.word:disabled punctuation.separator:{
+104  variable.other.property.parameter:seq
+105  variable.other.property.parameter:a punctuation.separator:: punctuation.separator:.
+108  entity.name.type.block:master variable.other.readwrite:ou
+112  punctuation.separator:.
+114  keyword.control.word:use
+117  keyword.control.word:layout variable.other.readwrite:be
+118  keyword.control.word:view
+120  string.quoted.double:"Drop" keyword.control.word:at constant.numeric:33 keyword.control.word:for constant.numeric:32
+121  entity.name.type.block:group
+122  string.quoted.double:"Rhyt
+125  constant.numeric:20
+128  constant.numeric:2
+135  keyword.control.word:ample
+136  keyword.control.word:ample constant.numeric:4
+137  comment.block:/* comment.block:* A component with every kind of~40
+138  comment.block:#[DisplayName("Every token"), Ca~33
+139  comment.block:#[Tags("a", "b # no
+140  comment.block:# not a comment"), Hidden]
+141  comment.block:component koda.test.every
+142  comment.block:id "koda.test.
+143  comment.block:requires ko
+144  comment.block:ires koda.fx, koda.notes
+145  comment.block:input sou
+146  comment.block:optional tr
+147  comment.block:fallback
+148  comment.block:lback silence
+149 x5  comment.block:}
+150  comment.block:inpu
+151  comment.block:#[MinVa
+152  comment.block:B), MaxValue(6dB), Editor(knob)]
+153  comment.block:proper
+154  comment.block:private dynami
+155  comment.block:property cut: Co
+156  comment.block:ontrol<Hz> = 80Hz
+157  comment.block:output n
+158  comment.block:output audio: Audi
+159  comment.block:ui {
+160  comment.block:row {
+161  comment.block:knob level label
+163  comment.block:meter aud
+165  comment.block:process
+166  comment.block:rocess {
+167  comment.block:let wet = audio |> filter(type=h~33
+168  comment.block:emit wet -> au
+169  comment.block:for i in 0..=3 { emit source |> ~39
+170  comment.block:source |> shift(i * 1beat) -> no~37
+172  comment.block:deprecated { message "use the ot~58
+173  comment.block:migrate 1 -> 2 { rename level
+174  comment.block:{ rename level gain }
+176  comment.block:helper up(Notes n) -> Notes
+177  comment.block:/* a comment that ends
+178  comment.block:# c comment.block:*/ keyword.control.definition:helper entity.name.function:after punctuation.separator:( entity.name.type:Int variable.other.readwrite:n punctuation.separator:) keyword.operator:-> entity.name.type:Notes punctuation.separator:{ keyword.control:emit variable.other.readwrite:n punctuation.separator:}
+179  comment.block:/* comment.block:and one with a "quote
+180  comment.block:it" x # comment.block:*/ keyword.control.definition:let variable.other.readwrite.declaration:y keyword.operator:= constant.numeric:3

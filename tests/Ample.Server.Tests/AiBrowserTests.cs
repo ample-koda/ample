@@ -300,6 +300,18 @@ public sealed class AiBrowserTests : IDisposable
     public void Browser_actions_accept_only_credential_free_http_urls(string url, bool expected) =>
         Assert.Equal(expected, BrowserSafety.IsWebUrl(url));
 
+    /// <summary>The names in a list of tools of McpCommands, as they are written there.</summary>
+    /// <param name="mcp">The source.</param>
+    /// <param name="list">The name of the list.</param>
+    /// <returns>The text between its brackets.</returns>
+    internal static string NamesOf(string mcp, string list)
+    {
+        int at = mcp.IndexOf("HashSet<string> " + list + " =", StringComparison.Ordinal);
+        Assert.True(at >= 0, list);
+        Assert.True(mcp.Split(list + ".Contains(").Length > 1, list + " is used");
+        return mcp[at..mcp.IndexOf("];", at, StringComparison.Ordinal)];
+    }
+
     [RepoFact("src/Ample.Cli/McpCommands.cs", "web/app/ai.js")]
     public void Browser_tools_are_wired_as_non_read_only_and_excluded_from_batches()
     {
@@ -313,8 +325,8 @@ public sealed class AiBrowserTests : IDisposable
             if (name != "ample_browser_js") Assert.Contains($"\"{name}\" =>", mcp, StringComparison.Ordinal);
         }
 
-        string batchLine = mcp.Split('\n').Single(line => line.Contains("if (tool is", StringComparison.Ordinal));
-        string readOnlyLine = mcp.Split('\n').Single(line => line.Contains("readOnlyHint", StringComparison.Ordinal));
+        string batchLine = NamesOf(mcp, "NotInABatch");
+        string readOnlyLine = NamesOf(mcp, "Acting");
         foreach (string name in names)
         {
             Assert.Contains(name, batchLine, StringComparison.Ordinal);
@@ -324,7 +336,7 @@ public sealed class AiBrowserTests : IDisposable
         Assert.All(names.Where(name => name != "ample_browser_js"), name => Assert.Contains(Routes.Catalog, route => route.Method == "GET" && route.Path == "/api/ai/context/" + name.Replace("ample_browser_", "browser-").Replace('_', '-')));
         Assert.Contains(Routes.Catalog, route => route.Path == "/api/ai/tasks/{id}/answer" && route.Summary.Contains("acceptForProject", StringComparison.Ordinal));
         Assert.Contains(Routes.Catalog, route => route.Method == "POST" && route.Path == "/api/ai/context/browser-js" && route.Summary.Contains("bypass", StringComparison.Ordinal));
-        Assert.Contains("name == \"ample_browser_js\" ? \"/api/ai/context/browser-js\"", mcp, StringComparison.Ordinal);
+        Assert.Contains("[\"ample_browser_js\"] = \"/api/ai/context/browser-js\"", mcp, StringComparison.Ordinal);
         Assert.DoesNotContain("browser-js?script=", mcp, StringComparison.Ordinal);
         Assert.Contains("Always allow in this project", ui, StringComparison.Ordinal);
         Assert.Contains("acceptForProject", ui, StringComparison.Ordinal);

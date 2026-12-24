@@ -55,7 +55,22 @@ public sealed class FuseWorkers : IDisposable
     public static int RetryMicroseconds { get; set; } = 250;
 
     /// <summary>Gets the pool the Studio's live trees use: <see cref="Shared"/>, or null when <see cref="Enabled"/> is off.</summary>
-    public static FuseWorkers? ForStudio => Enabled ? Shared : null;
+    public static FuseWorkers? ForStudio => Enabled && !Inlined.Value ? Shared : null;
+
+    private static readonly AsyncLocal<bool> Inlined = new();
+
+    /// <summary>A tree that is made until this is let go has no branch on a worker: the tree of a live note, where a ring would add its own delay (plan M25).</summary>
+    /// <returns>What ends it.</returns>
+    public static IDisposable Inline()
+    {
+        Inlined.Value = true;
+        return new InlineEnd();
+    }
+
+    private sealed class InlineEnd : IDisposable
+    {
+        public void Dispose() => Inlined.Value = false;
+    }
 
     /// <summary>Gets the workers for the background branches.</summary>
     public int Count { get; }
@@ -115,18 +130,38 @@ public sealed class FuseWorkers : IDisposable
     /// <summary>Gets whether the calling thread may wait for a ring (a worker, or a warm-up off the audio thread); the audio thread never waits.</summary>
     internal static bool MayWait => mayWait;
 
+    // a worker waits a quarter of a second for a ring below it: longer, and the other parts of its own ring would be late too
+    private static readonly long WorkerPatience = Stopwatch.Frequency / 4;
+
+    [ThreadStatic]
+    private static long patience;   // how long the calling thread waits for a chunk that another thread is making, in ticks (0: as a worker)
+
+    /// <summary>Gets how long the calling thread waits for a chunk that another thread is making, in ticks of <see cref="Stopwatch"/>.</summary>
+    internal static long Patience => patience > 0 ? patience : WorkerPatience;
+
+    /// <summary>Gets whether the calling thread asked to wait (<see cref="BeginWait"/>): it is not a worker, and nobody hears it late.</summary>
+    internal static bool IsPatient => mayWait && patience > 0;
+
     /// <summary>Lets the calling thread wait for rings (not the audio thread): it fills an empty ring itself instead of hearing silence.</summary>
+    /// <param name="patienceMs">
+    /// How long it waits for a chunk that another thread is making (a worker without a core, a file on a slow disk) before it takes silence. Within another wait that one's time counts.
+    /// </param>
     /// <returns>What it was, for <see cref="EndWait"/>.</returns>
-    internal static bool BeginWait()
+    internal static bool BeginWait(int patienceMs = 10_000)
     {
         bool was = mayWait;
+        if (!was) patience = Math.Max(1, (long)patienceMs * Stopwatch.Frequency / 1000);
         mayWait = true;
         return was;
     }
 
     /// <summary>Ends <see cref="BeginWait"/>.</summary>
     /// <param name="was">What it returned.</param>
-    internal static void EndWait(bool was) => mayWait = was;
+    internal static void EndWait(bool was)
+    {
+        mayWait = was;
+        if (!was) patience = 0;
+    }
 
     /// <summary>Stops the threads (a pool of a test; the shared pool lives as long as the process).</summary>
     public void Dispose()
@@ -229,8 +264,6 @@ public sealed class FuseBranch
 {
     /// <summary>The frames a worker pulls at once (a chunk of a take).</summary>
     public const int ChunkFrames = TakeStream.ChunkFrames;
-
-    private const long WaitTicksDivisor = 4;   // a thread that may wait gives up after a quarter of a second
 
     private readonly FuseChainVoice voice;
     private readonly FuseWorkers workers;
@@ -451,10 +484,10 @@ public sealed class FuseBranch
     /// <summary>Gets the share of the ring that is filled (0 to 1).</summary>
     public double FillShare => HeldFrames / (double)CapacityFrames;
 
-    /// <summary>Gets whether a ring should be made for a chain: one with live blocks or a live sum under it (a bare take is only copied).</summary>
+    /// <summary>Gets whether a ring should be made for a chain: one with live blocks, a live sum or a tracker under it (a bare take is only copied).</summary>
     /// <param name="voice">The chain.</param>
     /// <returns>True when it is worth a worker.</returns>
-    public static bool Heavy(FuseChainVoice voice) => voice is not null && (voice.StageCount > 0 || voice.Input is MixSource or SendSource or JoinSource);
+    public static bool Heavy(FuseChainVoice voice) => voice is not null && (voice.StageCount > 0 || voice.Input is IBranched || voice.WorkerOnly);
 
     /// <summary>Makes the ring of a heavy branch, or null for a light one or without a pool.</summary>
     /// <param name="voice">The chain.</param>
@@ -498,7 +531,7 @@ public sealed class FuseBranch
     public int Read(Span<int> into, int frames)
     {
         int done = 0;
-        long giveUp = 0;
+        Waiting wait = default;
         DropStale();
         long there = Volatile.Read(ref written) - read;
         if (there < lowest) Volatile.Write(ref lowest, there);
@@ -548,9 +581,7 @@ public sealed class FuseBranch
             if (FuseWorkers.MayWait && Volatile.Read(ref retired) == 0)
             {
                 // off the audio thread: fill it here when no worker does, else let the worker finish its chunk
-                long now = Stopwatch.GetTimestamp();
-                if (giveUp == 0) giveUp = now + (Stopwatch.Frequency / WaitTicksDivisor);
-                if (now < giveUp)
+                if (wait.GoesOn(this))
                 {
                     if (!TryFill()) Thread.Yield();
                     continue;
@@ -608,6 +639,7 @@ public sealed class FuseBranch
     {
         Volatile.Write(ref retired, 1);
         workers.Unregister(this);
+        voice.LetGo();   // a tracker that walks to a far place stops there
         SpinWait spin = default;
         while (Volatile.Read(ref busy) == 1) spin.SpinOnce();
         voice.RetireAll();
@@ -618,7 +650,7 @@ public sealed class FuseBranch
     /// <returns>True when it is full.</returns>
     public bool FillUp(int timeoutMs)
     {
-        bool was = FuseWorkers.BeginWait();
+        bool was = FuseWorkers.BeginWait(timeoutMs);
         try
         {
             Stopwatch clock = Stopwatch.StartNew();
@@ -719,7 +751,8 @@ public sealed class FuseBranch
         {
             try
             {
-                takes[i].TryPump();
+                if (FuseWorkers.IsPatient) takes[i].Pump();   // it waits for a feeder that reads now
+                else takes[i].TryPump();
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or ObjectDisposedException or FormatException)
             {
@@ -728,13 +761,32 @@ public sealed class FuseBranch
         }
     }
 
+    /// <summary>
+    /// How long a reader that may wait goes on for one chunk: a quarter of a second when nobody can make it (the sound is over), and as long as its patience while another thread is making it. A
+    /// worker that got no core, or that read a file from a slow disk, took longer than the quarter, and the reader heard silence in the middle of a take.
+    /// </summary>
+    private struct Waiting
+    {
+        private static readonly long Nobody = Stopwatch.Frequency / 4;
+        private long until;
+        private long end;
+
+        public bool GoesOn(FuseBranch ring)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (end == 0) (until, end) = (now + Nobody, now + FuseWorkers.Patience);
+            else if (Volatile.Read(ref ring.busy) == 1) until = now + Nobody;
+            return now < Math.Min(until, end);
+        }
+    }
+
     // a reader that may wait (a worker, a warm-up) waits for the next chunk, so the take frame it asks for is that of the frames it will read
     private void WaitData()
     {
         DropStale();
         if (!FuseWorkers.MayWait || debt > 0) return;
-        long giveUp = Stopwatch.GetTimestamp() + (Stopwatch.Frequency / WaitTicksDivisor);
-        while (segRead >= Volatile.Read(ref segWritten) && Volatile.Read(ref retired) == 0 && Stopwatch.GetTimestamp() < giveUp)
+        Waiting wait = default;
+        while (segRead >= Volatile.Read(ref segWritten) && Volatile.Read(ref retired) == 0 && wait.GoesOn(this))
         {
             if (!TryFill()) Thread.Yield();
             DropStale();

@@ -28,6 +28,7 @@ public sealed class UnitUnstatedRenderTests
 
     [Theory]
     [MemberData(nameof(Songs))]
+    [Trait("Speed", "Slow")]
     public async Task The_unit_the_fix_writes_plays_the_same_bytes_as_the_number_without_it(string type, string bare, string united, string other)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

@@ -26,12 +26,14 @@ internal static class BuildApi
         JsonElement b = await Body(c);
         string? buildId = Opt(b, "buildId");   // the page names its build, so it can ignore the events of a build it stopped
         DocSession d = await OpenFreshAsync(s, events!, Str(b, "path"), c.RequestAborted);
+        string builtText = d.Text;   // the text this build is of: the song can change while it runs
         AmpleDocument parsed = s.ParseExpanded(d);
         IReadOnlyList<SkippedBlock> skippedBlocks = [];
         if (parsed.Diagnostics.Any(x => x.Severity == Severity.Error))
         {
             // a block with an error does not stop the build: it is left out, and the answer says so loudly (plan/editor-tabs.md, decision 8). An error that belongs to no block still stops it.
-            string? cleaned = BrokenBlocks.Skip(d.Text, s.Spec, out skippedBlocks);
+            using Ample.Engine.Modules.ModuleService modules = s.Modules();
+            string? cleaned = BrokenBlocks.Skip(d.Text, s.Spec, text => modules.WrittenOptions(text, s.Spec), out skippedBlocks);
             if (cleaned is null || skippedBlocks.Count == 0) throw new AmpleException("AMP5287", "The song has errors; fix them first." + UnsavedNote(s));
             parsed = s.Modules().ParseExpanded(cleaned, s.Spec);
             if (parsed.Diagnostics.Any(x => x.Severity == Severity.Error)) throw new AmpleException("AMP5287", "The song has errors; fix them first." + UnsavedNote(s));
@@ -131,6 +133,7 @@ internal static class BuildApi
         {
             StorageApi.RecordBuild(s, parsed, report, clock.Elapsed.TotalSeconds);
             s.LastBuildAt[Str(b, "path")] = parsed.ParsedAt;
+            if (range is null && string.IsNullOrWhiteSpace(buildOptions.Only) && report.MasterTakeId is { } master) s.MasterTakes[d.Path] = (master, MasterAnalysisApi.HashOf(builtText));
             s.PreviewBuilds[Str(b, "path")] = skippedBlocks.Count > 0 || s.Texts.Dirty().Count > 0;
             events!.Publish("build.done", new { report.Hits, report.Misses, report.MasterTakeId, buildId, elapsed = report.ElapsedSeconds });
         }

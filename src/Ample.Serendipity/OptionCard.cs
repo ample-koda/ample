@@ -31,13 +31,36 @@ public static class OptionCard
     /// <param name="advanced">True when the card shows raw text input.</param>
     /// <param name="accent">The colour of the knob.</param>
     /// <param name="hear">Lets the live chain hear a value while its knob turns (path, text), or null.</param>
+    /// <param name="learn">Makes the knob or the switch learnable, or null.</param>
+    /// <param name="song">The song, for the curve of an option that can follow one, or null.</param>
+    /// <param name="block">The block, for the curve and the menu of MIDI Learn.</param>
     /// <returns>The cell.</returns>
-    public static FrameworkElement Cell(SectionRow row, Action<string, string> commit, Action<string, string> act, bool advanced, Color accent = default, Action<string, string>? hear = null)
+    public static FrameworkElement Cell(SectionRow row, Action<string, string> commit, Action<string, string> act, bool advanced, Color accent = default,
+        Action<string, string>? hear = null, LearnHook? learn = null, SongDocument? song = null, string? block = null)
     {
         ArgumentNullException.ThrowIfNull(row);
         if (accent == default) accent = Colors.DeepSkyBlue;
-        FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider ? KnobCell(row, commit, accent, hear) : LabeledCell(row, commit);
-        return ContextActions.Attach(cell, () => OptionCardLogic.MenuActions(row, advanced), id => act(id, row.Path));
+        bool learns = false;
+        LearnHook? asked = learn is null ? null : (control, name, show, own) => learns = learn(control, name, show, own);
+        FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider
+            ? KnobCell(row, commit, accent, hear, asked, song, block) : LabeledCell(row, commit, asked);
+        Action<ContextMenu>? more = learns && block is not null ? menu => LearnMenu.Fill(menu, new LearnTarget(block, row.Path)) : null;
+        if (song is null || block is null || song.WhyNoCurve(block, row.Path) is not null)
+        {
+            return ContextActions.Attach(cell, () => OptionCardLogic.MenuActions(row, advanced), id => act(id, row.Path), more);
+        }
+
+        if (OptionCardLogic.KindOf(row) != OptionControlKind.Slider) CurveMark.Attach(cell, () => song.FollowsCurve(block, row.Path), () => song.EditAutomation(block, row.Path));
+        return ContextActions.Attach(
+            cell,
+            () => [("curve", song.FollowsCurve(block, row.Path) ? "Edit automation…" : "Create automation clip"), .. OptionCardLogic.MenuActions(row, advanced)],
+            id =>
+            {
+                if (id != "curve") act(id, row.Path);
+                else if (song.FollowsCurve(block, row.Path)) song.EditAutomation(block, row.Path);
+                else song.CreateCurve(block, row.Path);
+            },
+            more);
     }
 
     /// <summary>The automation name of the control of an option, "name of section" (as the old text boxes were named): <c>cutoff of filter1</c>.</summary>
@@ -76,7 +99,7 @@ public static class OptionCard
         return cell;
     }
 
-    private static FrameworkElement LabeledCell(SectionRow row, Action<string, string> commit)
+    private static FrameworkElement LabeledCell(SectionRow row, Action<string, string> commit, LearnHook? learn)
     {
         TextBlock name = new() { Text = row.Name, Margin = new Thickness(0, 0, 0, 3), FontSize = 11 };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
@@ -86,7 +109,7 @@ public static class OptionCard
         if (wide) cell.MaxWidth = row.Name == "wave" ? 3 * CellWidth : 2 * CellWidth;
         else cell.Width = CellWidth;
         cell.Children.Add(name);
-        FrameworkElement editor = Editor(row, commit);
+        FrameworkElement editor = Editor(row, commit, learn);
         if (OptionCardLogic.KindOf(row) == OptionControlKind.Slider) editor.MinHeight = Math.Max(editor.MinHeight, 40);   // the others are compact: their own height
         cell.Children.Add(editor);
         return cell;
@@ -113,15 +136,34 @@ public static class OptionCard
     /// <returns>True when it is heard.</returns>
     public static bool Heard(string path) => !string.IsNullOrWhiteSpace(path);
 
-    private static FrameworkElement KnobCell(SectionRow r, Action<string, string> commit, Color accent, Action<string, string>? hear)
+    /// <summary>The value at a place of the knob of an option.</summary>
+    /// <param name="r">The option.</param>
+    /// <param name="place">0 to 1.</param>
+    /// <returns>The value.</returns>
+    internal static double ValueAt(SectionRow r, double place)
+    {
+        double lo = r.Min ?? 0, hi = r.Max ?? 1;
+        return OptionCardLogic.IsLog(r) ? LogScale.ToValue(place, lo, hi) : lo + (place * (hi - lo));
+    }
+
+    /// <summary>The place of a value on the knob of an option.</summary>
+    /// <param name="r">The option.</param>
+    /// <param name="value">The value.</param>
+    /// <returns>0 to 1.</returns>
+    internal static double PlaceOf(SectionRow r, double value)
+    {
+        double lo = r.Min ?? 0, hi = r.Max ?? 1;
+        return OptionCardLogic.IsLog(r) ? LogScale.ToPosition(value, lo, hi) : hi > lo ? Math.Clamp((value - lo) / (hi - lo), 0, 1) : 0;
+    }
+
+    private static FrameworkElement KnobCell(
+        SectionRow r, Action<string, string> commit, Color accent, Action<string, string>? hear, LearnHook? learn, SongDocument? song, string? block)
     {
         // one rule for every control (OptionValues): the knob and its box write only valid values; an invalid value in the song fades the cell (OptionFade)
         OptionFade fade = OptionFade.Of(r.Limits, r.Value, r.Default);
         double start = fade.Faded || r.Value.Length == 0 ? fade.Start : SectionRows.NumberIn(r.Value, r.Unit) is double written ? OptionValues.Nearest(r.Limits, written) : fade.Start;
-        bool log = OptionCardLogic.IsLog(r);
-        double lo = r.Min ?? 0, hi = r.Max ?? 1;
-        double Val(double position) => log ? LogScale.ToValue(position, lo, hi) : lo + (position * (hi - lo));
-        double Pos(double value) => log ? LogScale.ToPosition(value, lo, hi) : hi > lo ? Math.Clamp((value - lo) / (hi - lo), 0, 1) : 0;
+        double Val(double position) => ValueAt(r, position);
+        double Pos(double value) => PlaceOf(r, value);
         string Show(double position) => Written(r, Val(position));
         KnobControl knob = new() { Accent = accent, Position = Pos(start), HorizontalAlignment = HorizontalAlignment.Center };
         AutomationValueBox lcd = new()
@@ -140,6 +182,12 @@ public static class OptionCard
             ToolTip = r.Doc.Length > 0 ? r.Doc : null,
             Margin = new Thickness(0, 4, 0, 0),
         };
+        ControlMenu.Attach(knob, () => new ControlFacts(r.Name, () => Show(knob.Position), () => Val(knob.Position), v =>
+        {
+            knob.Position = Pos(v);
+            commit(r.Path, Written(r, v));
+        })
+        { Unit = r.Unit ?? string.Empty, Min = r.Min ?? 0, Max = r.Max ?? 1, Default = SectionRows.NumberIn(r.Default ?? string.Empty, r.Unit), Song = song, Block = block, Parameter = r.Path });
         StackPanel cell = new() { Width = 92, Margin = new Thickness(0, 0, 6, 10) };
         OptionEntry entry = new(r.Limits, lcd.Text, tightPercent: false);
         knob.Moving += p =>
@@ -176,6 +224,7 @@ public static class OptionCard
         });
         TextBlock name = new() { Text = r.Name, HorizontalAlignment = HorizontalAlignment.Center, FontSize = 11, Margin = new Thickness(0, 2, 0, 0) };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        learn?.Invoke(knob, r.Path, (place, text) => (knob.Position, lcd.Text) = (place, text));
         AutomationProperties.SetName(knob, AutomationName(r) + " knob");
         AutomationProperties.SetName(lcd, AutomationName(r));
         OptionFadeLook.Apply(cell, fade);
@@ -187,7 +236,7 @@ public static class OptionCard
     }
 
     // a number as a knob writes it: two decimals below 100, whole numbers above (finer for a small range), always valid for the option
-    private static string Written(SectionRow r, double value)
+    internal static string Written(SectionRow r, double value)
     {
         string number = OptionValues.NearestText(r.Limits, value, Math.Abs(value) >= 100 ? 0 : 2);
         return r.Limits.WrittenUnit is { } unit ? number + " " + unit : number;
@@ -199,7 +248,7 @@ public static class OptionCard
         return choices.Contains(r.Value) ? r.Value : choices.Contains(r.Default ?? string.Empty) ? r.Default : null;
     }
 
-    private static FrameworkElement Editor(SectionRow r, Action<string, string> commit)
+    private static FrameworkElement Editor(SectionRow r, Action<string, string> commit, LearnHook? learn)
     {
         if (r.Name == "wave" && r.Choices is { } wc && CommonWaves.All(wc.Contains)) return WaveButtons(r, commit);
         switch (OptionCardLogic.KindOf(r))
@@ -244,6 +293,7 @@ public static class OptionCard
                     commit(r.Path, "off");
                 };
                 AutomationProperties.SetName(sw, AutomationName(r));
+                learn?.Invoke(sw, r.Path);
                 return EditorButtons.Strip([sw]);   // one key, in the same look as the choice strips
             case OptionControlKind.Segmented:
                 List<ToggleButton> keys = [];
@@ -310,13 +360,10 @@ public static class OptionCard
         }
     }
 
-    private static readonly string[] NoteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-
     private static string Range(int low, int high, bool keys)
     {
-        string Note(int n) => NoteNames[n % 12] + ((n / 12) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         string text = low == high ? low.ToString(System.Globalization.CultureInfo.InvariantCulture) : low + "-" + high;
-        return keys ? text + "  (" + Note(low) + (low == high ? string.Empty : " to " + Note(high)) + ")" : text;
+        return keys ? text + "  (" + PitchNames.Shown(low) + (low == high ? string.Empty : " to " + PitchNames.Shown(high)) + ")" : text;
     }
 
     private static FrameworkElement WaveButtons(SectionRow r, Action<string, string> commit)
@@ -371,8 +418,9 @@ public static class OptionCard
     /// <summary>The "enabled" switch of a section as a power key for the card's header.</summary>
     /// <param name="r">The row (an on/off option).</param>
     /// <param name="commit">Writes a path and its text.</param>
+    /// <param name="learn">Makes the key learnable, or null.</param>
     /// <returns>The key.</returns>
-    public static ToggleButton PowerKey(SectionRow r, Action<string, string> commit)
+    public static ToggleButton PowerKey(SectionRow r, Action<string, string> commit, LearnHook? learn = null)
     {
         ArgumentNullException.ThrowIfNull(r);
         ArgumentNullException.ThrowIfNull(commit);
@@ -383,6 +431,7 @@ public static class OptionCard
         key.Checked += (_, _) => commit(r.Path, "on");   // also from the Toggle pattern, which raises no Click
         key.Unchecked += (_, _) => commit(r.Path, "off");
         AutomationProperties.SetName(key, AutomationName(r));
+        learn?.Invoke(key, r.Path);
         return key;
     }
 

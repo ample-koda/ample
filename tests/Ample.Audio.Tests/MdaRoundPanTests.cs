@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
+using Ample.Testing;
 using Xunit.Abstractions;
 
 namespace Ample.Audio.Tests;
@@ -181,6 +182,7 @@ public sealed class MdaRoundPanTests(ITestOutputHelper output)
     public static readonly float[] NearMidpoint = [0.00044363269f, 0.46212298f, 1.5529906f, -1.5529906f, -57.127098f];
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_fast_sine_gives_the_correctly_rounded_float_of_the_exact_sine()
     {
         // SinOf (C library sine, exact only near a float midpoint) against DeterministicMath (the exact one) on the shared arguments, and the hash of the values
@@ -232,11 +234,8 @@ public sealed class MdaRoundPanTests(ITestOutputHelper output)
         }
 
         Run();   // warm up: the JIT, the constant tables
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Run();
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        output.WriteLine($"allocated {allocated} bytes for 88200 frames (sink {sink})");
-        Assert.True(allocated < 1024, $"the sample loop allocated {allocated} bytes");
+        Assert.Null(AudioThreadBytes.Steady(1, _ => Run()));
+        output.WriteLine($"no allocation for 88200 frames (sink {sink})");
     }
 
     [Fact]

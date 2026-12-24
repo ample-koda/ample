@@ -11,6 +11,10 @@ namespace Ample.Tests.Common;
 public static class Requires
 {
     private static readonly Lazy<bool> PwshHere = new(() => CanStart("pwsh", "-NoProfile", "-NonInteractive", "-Command", "exit 0"));
+    private static readonly Lazy<bool> FfmpegHere = new(() => CanStart(Environment.GetEnvironmentVariable("AMPLE_FFMPEG") ?? "ffmpeg", "-version"));
+
+    /// <summary>Gets the reason a test that needs ffmpeg is skipped here, or null when ffmpeg can be started.</summary>
+    public static string? Ffmpeg => FfmpegHere.Value ? null : "ffmpeg is not on this machine (set AMPLE_FFMPEG or put it on the path)";
 
     /// <summary>Gets whether PowerShell 7 can be started here (Windows only: the scripts it runs are the Windows tools).</summary>
     public static bool Pwsh => OperatingSystem.IsWindows() && PwshHere.Value;
@@ -81,6 +85,14 @@ public sealed class PwshFactAttribute(string what) : FactAttribute
     public override string? Skip { get => base.Skip ?? Requires.PwshOnly(what); set => base.Skip = value; }
 }
 
+/// <summary>A test that needs ffmpeg (AMPLE_FFMPEG or ffmpeg on the path): Skipped with the reason where it cannot start.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class FfmpegFactAttribute : FactAttribute
+{
+    /// <inheritdoc/>
+    public override string? Skip { get => base.Skip ?? Requires.Ffmpeg; set => base.Skip = value; }
+}
+
 /// <summary>A theory that starts PowerShell 7: Skipped with the reason where it cannot run.</summary>
 /// <param name="what">What the test runs with PowerShell.</param>
 [AttributeUsage(AttributeTargets.Method)]
@@ -123,4 +135,24 @@ public sealed class MeasureTheoryAttribute(string what) : TheoryAttribute
 {
     /// <inheritdoc/>
     public override string? Skip { get => base.Skip ?? Requires.Switch("AMPLE_MEASURE", "1", what); set => base.Skip = value; }
+}
+
+/// <summary>A test that makes a link to a file. Windows needs a right for that (administrator or developer mode): without it the test is skipped with that reason.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class FileLinkFactAttribute : FactAttribute
+{
+    private static readonly Lazy<bool> CanLink = new(() =>
+    {
+        string link = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ample-link-probe-" + Guid.NewGuid().ToString("N"));
+        try { System.IO.File.CreateSymbolicLink(link, link + "-target"); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { return false; }
+        System.IO.File.Delete(link);
+        return true;
+    });
+
+    /// <summary>Initializes the attribute; without the right to make a link to a file the test is skipped.</summary>
+    public FileLinkFactAttribute()
+    {
+        if (!CanLink.Value) Skip = "this account may not make symbolic links to files (Windows: administrator or developer mode)";
+    }
 }

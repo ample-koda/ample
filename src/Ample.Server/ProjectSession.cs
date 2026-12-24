@@ -58,6 +58,34 @@ public sealed partial class ProjectSession : IAsyncDisposable
     /// <summary>The songs whose last build was a preview build (it used unsaved text, or left out blocks with errors): its takes cannot be frozen, locked or promoted until a clean build.</summary>
     internal ConcurrentDictionary<string, bool> PreviewBuilds { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The master take of the last whole build of each song in this session, with the hash of the text it was built from.</summary>
+    internal ConcurrentDictionary<string, (string Take, string TextHash)> MasterTakes { get; } = new(StringComparer.Ordinal);
+
+    private MasterAnalyses? analyses;
+
+    /// <summary>The analysis jobs of this project (at most one runs).</summary>
+    internal MasterAnalyses Analyses => LazyInitializer.EnsureInitialized(ref analyses, () => new MasterAnalyses(this));
+
+    /// <summary>Lets one check of the Doctor run at a time.</summary>
+    internal SemaphoreSlim DoctorGate { get; } = new(1, 1);
+
+    /// <summary>Gets or sets how long one check of the Doctor may take, with the parse of the song.</summary>
+    internal TimeSpan DoctorLimit { get; set; } = DoctorApi.TimeLimit;
+
+    /// <summary>The sound packs of this computer: what a song misses, and fetching one.</summary>
+    internal PacksApi Packs { get; } = new();
+
+    /// <summary>Gets or sets what fetches a pack of the catalog, or null.</summary>
+    internal PackInstaller? PackInstaller { get; set; }
+
+    /// <summary>Gets or sets how the Doctor parses a song (a test holds it).</summary>
+    internal Func<DocSession, AmpleDocument> DoctorParse { get => doctorParse ?? Parse; set => doctorParse = value; }
+
+    private Func<DocSession, AmpleDocument>? doctorParse;
+
+    /// <summary>The host that starts plugins for this project.</summary>
+    internal PluginHost Plugins => pluginHost;
+
     /// <summary>The working copies of the text files that are not songs (components, lyrics, sequences, text).</summary>
     internal WorkingTexts Texts => texts ??= new WorkingTexts(this);
     private readonly ConcurrentDictionary<string, ModuleDocState> moduleDocs = new(StringComparer.Ordinal);
@@ -154,6 +182,10 @@ public sealed partial class ProjectSession : IAsyncDisposable
 
     internal ProjectManifest Manifest => project.Manifest;
 
+    /// <summary>Gets the name of this opening of the project: the working copies live as long as it does. The page keeps it with its own copy of a song, so it knows later whether the
+    /// server can have lost that text (another opening) or went on from it (a revert, an undo that was on its way).</summary>
+    internal string Opening { get; } = Guid.NewGuid().ToString("N");
+
     internal PhysicalFileSystem Fs => fs;
 
     internal SystemClock Clock => clock;
@@ -212,12 +244,15 @@ public sealed partial class ProjectSession : IAsyncDisposable
     /// <summary>The clock (the instant currentTime() read) of the last build of each song, so its dynamic values can be baked afterwards.</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> LastBuildAt { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Reads a text file of the project (a bake stage keeps its notes in one), or null when it is not there.</summary>
+    /// <summary>
+    /// Reads a text file of the project (a bake stage keeps its notes in one), or null when it is not there. A file a song names is read as the build reads
+    /// it (<see cref="Ample.Audio.Engine.EngineFiles.Resolve"/>): never from the private folder, however it is written (security finding 144).
+    /// </summary>
     internal string? ReadProjectText(string relative)
     {
         try
         {
-            string full = ProjectPath.Resolve(Fs, Root, relative);
+            string full = Ample.Audio.Engine.EngineFiles.Resolve(Root, relative);
             return File.Exists(full) ? File.ReadAllText(full) : null;
         }
         catch (AmpleException)
@@ -235,94 +270,57 @@ public sealed partial class ProjectSession : IAsyncDisposable
     /// <summary>Gets or sets whether the experimental list of the project settings counts (a hosted server ignores it unless it was started with --allow-experimental).</summary>
     internal bool ExperimentalAllowed { get; set; } = true;
 
-    /// <summary>The experimental features the project switches on, as far as this server allows.</summary>
-    internal IReadOnlyList<string> Experimental() => ExperimentalAllowed ? LiveSettings().Experimental : [];
-
     /// <summary>A module service of this project over another folder (a stage of the assistant) that carries the session layer too.</summary>
-    internal Ample.Engine.Modules.ModuleService Modules(string root)
-    {
-        ProjectSettings settings = LiveSettings();
-        return new(root, () => Library, Manifest.Id.ToString("D"))
-        {
-            ObservationSession = ObservationSession,
-            ObservationProject = settings.Observation,
-            ProjectCapabilities = settings.Capabilities,
-            ProjectLimits = settings.Limits,
-            ProjectExperimental = ExperimentalAllowed ? settings.Experimental : [],
-            ProjectStrict = settings.Strict,
-        };
-    }
+    /// <param name="root">The folder.</param>
+    /// <param name="overlay">Files that are read instead of those of the folder (a proposal), or null.</param>
+    /// <param name="behind">The project itself when the folder holds only the files of a proposal, so that the check of a tracker finds the others.</param>
+    /// <returns>The service.</returns>
+    internal Ample.Engine.Modules.ModuleService Modules(string root, IReadOnlyDictionary<string, string?>? overlay = null, string? behind = null) =>
+        Ample.Engine.Modules.ModuleService.ForProject(
+            root, () => Library, Manifest.Id.ToString("D"), LiveSettings(), ExperimentalAllowed, ObservationSession, overlay, behind);
 
     private readonly Lock liveGate = new();
 
-    private ProjectSettings? liveSettings;
-
-    private DateTime liveStamp;
+    private Ample.Engine.Modules.LiveProjectSettings? live;
 
     /// <summary>
-    /// The settings of project.json as the file is now: read again when the file changed (a hand edit counts at the next parse, no reopen needed), for the project
-    /// layers of every parse (capabilities, logging and assertion options). A file that cannot be read keeps the settings read last, so a broken edit never
-    /// changes the policy by accident. Every parse of this project is given these settings explicitly: nothing of them is kept in shared state.
+    /// The settings of project.json as the file is now (<see cref="Ample.Engine.Modules.LiveProjectSettings"/>), for the project layers of every parse. Every parse
+    /// of this project is given these settings explicitly: nothing of them is kept in shared state.
     /// </summary>
     internal ProjectSettings LiveSettings()
     {
-        string file = Path.Combine(Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
-        lock (liveGate)
-        {
-            try
-            {
-                DateTime stamp = File.GetLastWriteTimeUtc(file);
-                if (liveSettings is null || stamp != liveStamp)
-                {
-                    liveSettings = ProjectFile.Parse(File.ReadAllText(file)).Settings;
-                    liveStamp = stamp;
-                }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or AmpleException)
-            {
-                liveSettings ??= Manifest.Settings;
-            }
-
-            return liveSettings;
-        }
+        lock (liveGate) live ??= new Ample.Engine.Modules.LiveProjectSettings(Root, () => Manifest.Settings);
+        return live.Read() ?? Manifest.Settings;
     }
 
-    internal AmpleDocument Parse(DocSession session)
+    internal AmpleDocument Parse(DocSession session) => Parse(session, CancellationToken.None);
+
+    /// <summary>The same for a request: the check of the files ends when the page does not wait for the answer any more.</summary>
+    internal AmpleDocument Parse(DocSession session, CancellationToken token)
     {
-        ParseOptions options = ParseOptions.Editor;
-        options.ObservationOverride = Modules().SessionLayerInput;
-        options.SetShift = Ample.Audio.Engine.SetShifts.Resolver(Root);   // a project folder that is no copy of a pack gets no migration word (SetTuning)
-        options.ProjectCapabilities = LiveSettings().Capabilities;
-        options.ProjectLimits = LiveSettings().Limits;
-        options.Experimental = Experimental();
-        options.ProjectStrict = LiveSettings().Strict;
-        if (Modules().ProjectLayerInput is { } projectLayer) options.ObservationDefaults = [projectLayer];
-        options.ReadFile = ReadProjectText;
-        options.Preflight = (blocks, lines) => Ample.Audio.Engine.BlockPreflight.Check(Root, blocks, lines);
-        // the components the song imports are block types of the editors too (their problems are shown at the import line)
-        (IReadOnlyList<ComponentDefinition> components, IReadOnlyList<Diagnostic> extra) = Modules().ComponentsForEditors(session.Text, Spec);
-        options.Components = components;
-        options.ExtraDiagnostics = extra;
-        return Parser.Parse(session.Text, Spec, options);
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        string text = session.Text;
+        ParseOptions options = modules.EditorOptions(text, Spec);
+        options.Cancel = token;
+        return Parser.Parse(text, Spec, options);
+    }
+
+    /// <summary>Parses a text of a song that is not (yet) the text of a document, for an edit: with the layers, the files and the components of the project, without the
+    /// check of the files a block names (an edit may name a file that is written with it).</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The song.</returns>
+    internal AmpleDocument ParseWritten(string text)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return Parser.Parse(text, Spec, modules.WrittenOptions(text, Spec));
     }
 
     /// <summary>Parses the text of a song as it was in a saved state: the files it reads (lyrics, sequences) and the component files it imports
     /// come from that state, not from the project as it is now (issue 150).</summary>
     internal AmpleDocument ParseSnapshot(DocSession session, IReadOnlyDictionary<string, string> files)
     {
-        ParseOptions options = ParseOptions.Editor;
-        options.ReadFile = relative => files.TryGetValue(relative.Replace('\\', '/'), out string? text) ? text : null;
-        options.ProjectCapabilities = LiveSettings().Capabilities;   // the policy of this project, as for every other parse of it
-        options.ProjectLimits = LiveSettings().Limits;
-        options.Experimental = Experimental();
-        options.ProjectStrict = LiveSettings().Strict;
-        (IReadOnlyList<ComponentDefinition> components, IReadOnlyList<Diagnostic> extra) = Ample.Engine.Modules.ModuleService.ComponentsForEditors(
-            session.Text,
-            Spec,
-            target => Ample.Engine.Modules.ModuleService.ReadComponentFileFrom(target, files));
-        options.Components = components;
-        options.ExtraDiagnostics = extra;
-        return Parser.Parse(session.Text, Spec, options);
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return Parser.Parse(session.Text, Spec, modules.SnapshotOptions(session.Text, Spec, files));
     }
 
     internal async Task<ModuleDocState> ModuleDocAsync(string relative, CancellationToken cancellationToken)
@@ -368,8 +366,11 @@ public sealed partial class ProjectSession : IAsyncDisposable
         state.Document.Version++;
     }
 
-    internal AmpleDocument ParseModule(DocSession session) =>
-        Parser.Parse(session.Text, Spec, new ParseOptions { RequireProjectLine = false, ProjectStrict = LiveSettings().Strict });
+    internal AmpleDocument ParseModule(DocSession session)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return Parser.Parse(session.Text, Spec, modules.ModuleBodyOptions());
+    }
 
     internal IReadOnlyDictionary<string, string> ModuleSources()
     {
@@ -382,7 +383,10 @@ public sealed partial class ProjectSession : IAsyncDisposable
     }
 
     /// <summary>Parses a song for building: module instances are expanded into their blocks.</summary>
-    internal AmpleDocument ParseExpanded(DocSession session) => Modules().ParseExpanded(session.Text, Spec);
+    internal AmpleDocument ParseExpanded(DocSession session) => ParseExpanded(session, CancellationToken.None);
+
+    /// <summary>The same for a request that may end before its answer.</summary>
+    internal AmpleDocument ParseExpanded(DocSession session, CancellationToken token) => Modules().ParseExpanded(session.Text, Spec, token);
 
     internal void ForgetDocs()
     {
@@ -497,14 +501,14 @@ public sealed partial class ProjectSession : IAsyncDisposable
             string jobsFolder = Path.Combine(Root, ".ample", "tmp", "jobs");
             IReadOnlyList<IBlockRenderer> local = await PluginRenderer.CreateAsync(pluginHost, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo")), jobsFolder,
                 cancellationToken: cancellationToken, settingsFor: PluginSettingsJson, projectRoot: Root).ConfigureAwait(false);
-            FaerRoutes routes = ProjectFile.Parse(File.ReadAllText(projectPath)).Settings.Faer;
+            FaerRoutes routes = ProjectFile.Load(projectPath).Settings.Faer;
             pluginRenderers = FaerRouting.Apply(local, routes, jobsFolder);
             settingsStamp = stamp;
             return pluginRenderers;
         }
         catch (AmpleException)
         {
-            if (ProjectFile.Parse(File.ReadAllText(projectPath)).Settings.Faer != FaerRoutes.Default) throw;
+            if (ProjectFile.Load(projectPath).Settings.Faer != FaerRoutes.Default) throw;
             settingsStamp = stamp;
             return pluginRenderers = [];
         }
@@ -622,6 +626,9 @@ public sealed partial class ProjectSession : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        Packs.Dispose();   // a download that still runs stops
+        if (analyses is not null) await analyses.DisposeAsync().ConfigureAwait(false);   // first: it reads the takebank and may hold a plugin
+        await DoctorGate.WaitAsync(DoctorApi.TimeLimit).ConfigureAwait(false);   // a check whose page went away may still read; the gate stays shut after this
         foreach (RunningServer child in children)
         {
             await child.DisposeAsync().ConfigureAwait(false);

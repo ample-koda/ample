@@ -14,7 +14,7 @@ test('a group can be given a child: on its line, or after choosing the line when
     const store = await import('/app/store.js');
     await store.edit([{ type: 'addBlock', blockType: 'volume', name: 'after-bass' }, { type: 'setLayout', block: 'after-bass', x: 900, y: 100 }, { type: 'connect', from: 'bass', output: 'audio', to: 'after-bass', input: 'audio' }]);
     ['drums', 'bass'].forEach((id) => store.S.selSet.add(id));
-    (await import('/app/canvas.js')).groupSelected();
+    await (await import('/app/canvas.js')).groupSelected();
   });
   // the group is written into the song first: later changes do not race with that
   await expect.poll(() => page.evaluate(async () => (await import('/app/store.js')).S.doc.text.includes('  group '))).toBe(true);
@@ -29,11 +29,10 @@ test('a group can be given a child: on its line, or after choosing the line when
   await page.waitForTimeout(700);   // what the first child wrote into the song settles first
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
-    const group = Object.values(store.S.groups).at(-1) as { exposedOuts?: unknown[] };
+    const group = Object.values(store.S.groups).at(-1) as { id: string };
     const drums = store.flat().nodes.find((n: { id: string }) => n.id === 'drums')!;
     const out = drums.outs.findIndex((o: string[]) => o[1] === 'audio');
-    group.exposedOuts = [{ block: 'drums', out, name: 'drums', type: 'audio' }];
-    store.saveGroups();
+    await (await import('/app/view-edits.js')).exposeOutput(group.id, 'drums', out, 'drums', 'audio', true);
   });
   await expect.poll(() => page.evaluate(async () => (await import('/app/store.js')).S.doc.text.includes('exposedOuts'))).toBe(true);
   await group.click({ button: 'right', position: { x: 20, y: 36 } });

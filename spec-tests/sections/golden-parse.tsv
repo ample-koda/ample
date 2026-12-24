@@ -11,7 +11,7 @@ demo-projects/components/10-mixed-dream-piano.amplet	55550D328E0EC950
 demo-projects/components/11-mixed-llama-choir.amplet	03BFA83543324A71
 demo-projects/components/12-nested-notes.amplet	45A3121DE2BD8B44
 demo-projects/components/13-audio-voice-clean.amplet	21511D79995ADC1D
-docs/clientside-preview/clientside-demo.amplet	2A67186B00AF7ABD
+docs/clientside-preview/clientside-demo.amplet	508D6B5953C1A5C5
 docs/clientside-preview/demo/advanced/sequencer.amplet	E8CEA94A85980AB3
 docs/clientside-preview/demo/control/group.amplet	C27FD5FC1030948E
 docs/clientside-preview/demo/control/scorer.amplet	17377956A1595592
@@ -54,7 +54,7 @@ docs/clientside-preview/demo/effects/tremolo.amplet	EA122A09DFC172B2
 docs/clientside-preview/demo/effects/volume.amplet	115C7C8F876A7414
 docs/clientside-preview/demo/effects/width.amplet	10E2383F9D648E9D
 docs/clientside-preview/demo/instruments/bass.amplet	BD23637826DEA938
-docs/clientside-preview/demo/instruments/drums.amplet	9B57B2C60F344DF4
+docs/clientside-preview/demo/instruments/drums.amplet	69E116D1D172BF88
 docs/clientside-preview/demo/instruments/gm.amplet	60EC2CF2508F1D95
 docs/clientside-preview/demo/instruments/guitar.amplet	25A7C79FF31F6B7D
 docs/clientside-preview/demo/instruments/midi-clip.amplet	DC8B1492E01E08EA
@@ -80,15 +80,15 @@ docs/examples/01-hello/hello.amplet	0E4B137F38EA68C5
 docs/examples/02-hybrid/song.amplet	C476C656B3714423
 docs/examples/04-remix/remix.amplet	D963DD244EA8393B
 docs/examples/05-lyrics/lyrics.amplet	CB46493ABFA985E6
-docs/examples/06-ace-band/band-only.amplet	A862FA268CC69FB2
-docs/examples/06-ace-band/song.amplet	7A25F1562742FB0B
+docs/examples/06-ace-band/band-only.amplet	0163963F751BBD90
+docs/examples/06-ace-band/song.amplet	4973DA8C58906045
 docs/examples/07-twinkle/song-final.amplet	A346B8DB5EFAEF0B
 docs/examples/07-twinkle/song-full-real.amplet	F98A6289FE9D3DD4
-docs/examples/07-twinkle/song-full.amplet	8D2E0882684DC7E9
+docs/examples/07-twinkle/song-full.amplet	5620B58F3EDDD464
 docs/examples/07-twinkle/song-real.amplet	5498210F4C7117C2
 docs/examples/07-twinkle/song-structured.amplet	CF8AECDD5D53BFC5
 docs/examples/07-twinkle/song-vocals.amplet	858F794364122656
-docs/examples/07-twinkle/song.amplet	1857F1F3D4D0BFE9
+docs/examples/07-twinkle/song.amplet	9BFF7FB6AE766CF8
 docs/examples/08-happy-birthday/song-2-a.amplet	91620AD6679C8038
 docs/examples/08-happy-birthday/song-2-b.amplet	EFB2C2743EECF58E
 docs/examples/08-happy-birthday/song-2-c.amplet	E293029C9EDE98C2
@@ -460,7 +460,7 @@ spec-tests/valid/43-render-chain.amplet	75E8A37103829D74
 spec-tests/valid/44-piano-roll-ties.amplet	1819CAF5C820FA82
 spec-tests/valid/45-mixer-mute-solo.amplet	A8AEF9734FDDF898
 spec-tests/valid/46-block-tail.amplet	05814FE0072D0168
-spec/demo/demo.amplet	BAC1DAF4E2CB97BB
+spec/demo/demo.amplet	0DCC8249E4431805
 tests/Ample.Storage.Tests/fixtures/formats/v1-1-1-1-1/project/song.amplet	E3B0C44298FC1C14
 tools/lite-demos/advanced/cars-and-music/song.amplet	8CE3DEDE236924AC
 tools/lite-demos/advanced/control-room/song.amplet	A2E476FD92472BCC
@@ -484,7 +484,7 @@ web/remix/demos/all-demos/autotune/song.amplet	26479B02BE9D0818
 web/remix/demos/all-demos/backroom-groove/song.amplet	1419F54265B5767D
 web/remix/demos/all-demos/basic-drums/song.amplet	61ACEDB4CBFEF1F5
 web/remix/demos/all-demos/bass-drums/song.amplet	9F99239416109B41
-web/remix/demos/all-demos/basskit/song.amplet	E5A9292406948370
+web/remix/demos/all-demos/basskit/song.amplet	73B714A58C22CB41
 web/remix/demos/all-demos/cars-and-music/song.amplet	96D56CE552BC4351
 web/remix/demos/all-demos/chop-voice/song.amplet	B31AE8DA85690C15
 web/remix/demos/all-demos/chords-bass/song.amplet	90B9EE720389D07A
@@ -573,7 +573,7 @@ web/remix/demos/autotune/song.amplet	26479B02BE9D0818
 web/remix/demos/backroom-groove/song.amplet	1419F54265B5767D
 web/remix/demos/basic-drums/song.amplet	61ACEDB4CBFEF1F5
 web/remix/demos/bass-drums/song.amplet	9F99239416109B41
-web/remix/demos/basskit/song.amplet	E5A9292406948370
+web/remix/demos/basskit/song.amplet	73B714A58C22CB41
 web/remix/demos/cars-and-music/song.amplet	96D56CE552BC4351
 web/remix/demos/chop-voice/song.amplet	B31AE8DA85690C15
 web/remix/demos/chords-bass/song.amplet	90B9EE720389D07A
@@ -656,4 +656,4 @@ web/remix/demos/transitions/song.amplet	CB2D1C8F4636BC42
 web/remix/demos/vocoder/song.amplet	FF17BBF454A377D7
 web/remix/demos/watch-it-think/song.amplet	BF3B920EB8D1ED0B
 web/remix/demos/welcome-to-ample/song.amplet	09B415F704AF5B0B
-web/tests/fixtures/demo.amplet	09813F09254DA696
+web/tests/fixtures/demo.amplet	9A78A1ECE22EF5EB

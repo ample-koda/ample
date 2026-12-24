@@ -257,6 +257,25 @@ public sealed class TakeStream : IDisposable
         set => Volatile.Write(ref fedByBranch, value ? 1 : 0);
     }
 
+    /// <summary>Reads the take ahead on the calling thread when no frame is there (never the audio thread: it reads the file, and waits for a feeder that reads now).</summary>
+    /// <returns>Whether frames are there; false at the end of the take, and for one that cannot be read any more.</returns>
+    public bool FillNow()
+    {
+        if (Contiguous() > 0) return true;
+        if (IsRetired) return false;
+        try
+        {
+            Pump();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or ObjectDisposedException or FormatException)
+        {
+            Retire();   // as the feeder does
+            return false;
+        }
+
+        return Contiguous() > 0;
+    }
+
     private bool PumpHeld()
     {
         if (IsRetired) return false;

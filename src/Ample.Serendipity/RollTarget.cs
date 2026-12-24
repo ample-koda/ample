@@ -40,7 +40,7 @@ public sealed record RollTarget(BlockNode? Node, Parameter? Notes, bool PinGone,
             // a clip written with melody or chords (a melody wins over chords): the roll shows what it plays, read-only (the melody editor changes the line)
             string? line = node.Parameters.LastOrDefault(p => p.Name == "melody" && HasText(p)) is not null ? "melody"
                 : node.Parameters.LastOrDefault(p => p.Name == "chords" && HasText(p)) is not null ? "chords" : null;
-            if (line is not null && NoteFlow.ShorthandOf(node, AmpleVersions.Of(doc), doc.Project?.BeatsPerBar ?? 4.0) is { } made)
+            if (line is not null && NoteFlow.ShorthandOf(node, AmpleVersions.Of(doc), ClipBars.Of(doc.Project, node)) is { } made)
             {
                 string how = $"{node.Name} is written as {line}: the roll shows it read-only. Change the {line} line in the source or in the melody editor (Ctrl+click the line).";
                 return new RollTarget(node, null, gone, how) { Written = line, WrittenNotes = made.Text, WrittenBars = made.Bars };

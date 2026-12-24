@@ -46,6 +46,18 @@ public sealed partial class PulseSegmentPlannerTests
         return checkedRanges;
     }
 
+    // the key of these reads the bar's notes from the twin itself, which stands inside the bend, and inside the fold of a mono block
+    [Theory]
+    [InlineData("mda-epiano", "")]
+    [InlineData("mda-epiano", "  channels mono\n")]
+    [InlineData("mda-dx10", "")]
+    [InlineData("opl", "")]
+    public async Task An_instrument_that_tells_its_own_window_is_Build_for_any_range_when_its_notes_bend(string type, string body) =>
+        Assert.True(await CheckAgainstBuildAsync(
+            Header() + "midi-clip line at 1 for 8 {\n  notes \"1:0:3:60:100;bend=300 3:1:2:64:90 5:0:2:55:100;bend=-200 8:2:1:67:100;bend=100\"\n}\n"
+            + $"{type} keys at 1 for 8 {{\n{body}  from line.notes -> notes\n}}\n",
+            8, 5, ["keys"]) > 0);
+
     private static string MixerSong() => Header()
         + "midi-clip chords at 1 for 8 {\n  chords Am F C G\n}\n"
         + "midi-clip line at 5 for 8 {\n  chords Dm G C Am\n}\n"
@@ -59,6 +71,7 @@ public sealed partial class PulseSegmentPlannerTests
         + "mixer plain {\n  from keys.audio -> audio1\n  from room.audio -> audio2\n}\n";
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_mixer_is_the_sum_of_its_inputs_as_Build_makes_it_for_any_range()
     {
         int n = await CheckAgainstBuildAsync(MixerSong(), 12, 5, ["mix", "mix2", "plain"]);
@@ -66,6 +79,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Blocks_after_a_mixer_read_it_like_any_input()
     {
         string song = MixerSong() + "eq tone {\n  low 3\n  from mix.audio -> audio\n}\n" + "master master {\n  limiter -12 dB\n  from tone.audio -> audio\n}\n";
@@ -81,7 +95,6 @@ public sealed partial class PulseSegmentPlannerTests
         [
             // no template parameter of these blocks is automatable, so no song can carry a control on them yet; the guard is for the day one can
             ("b", "bus b {\n  from lead.audio -> audio1\n}\n", "no control on a mixer"),
-            ("g", "bus g {\n  gain auto(1:-12, 3:0)\n  from lead.audio -> audio1\n}\n", "no curve on the gain of a bus"),
             ("x", "synth other at 1 for 4 {\n  from chords.notes -> notes\n}\ncrossfade x {\n  from lead.audio -> a\n  from other.audio -> b\n}\n", "no control on a crossfade"),
             ("e", "synth other at 1 for 4 {\n  from chords.notes -> notes\n}\ndelay e {\n  from lead.audio -> audio\n  from other.audio -> audio\n}\n", "audio inputs"),
         ];
@@ -108,6 +121,7 @@ public sealed partial class PulseSegmentPlannerTests
         + "mixer mix {\n" + mixParams + "  from drumsbus.audio -> audio1\n  from keysbus.audio -> audio2\n}\n";
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_bus_is_a_mixer_with_a_gain_and_a_mute_after_the_sum_for_any_range()
     {
         string song = BusSong("  gains -3 -6\n  gain -4.5\n  mutes off on\n  pan l r\n", "  gain 2\n");
@@ -118,6 +132,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_fixed_fader_on_a_bus_and_a_mixer_is_Build_for_any_range()
     {
         string song = BusSong("  gain -4.5\n  fader 42.19 %\n  fader-curve nectar\n", "  fader 60 %\n", "  fader 80\n");
@@ -125,6 +140,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_moving_fader_on_a_bus_and_a_mixer_is_Build_for_any_range()
     {
         // a curve with the nectar law on a bus with a gain, a straight line on the other bus, an lfo on the mixer after both
@@ -134,6 +150,22 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    public async Task A_gain_of_a_bus_that_moves_is_Build_for_any_range_also_with_a_fader()
+    {
+        string song = BusSong("  gain auto(1:-12, 3:0, 7:-60)\n  fader 42.19 %\n  fader-curve nectar\n", "  gain fadein(1, 6)\n  fader auto(2:10, 8:100)\n", "  fader 80\n");
+        Assert.Equal(15, await CheckAgainstBuildAsync(song, 12, 5, ["drumsbus", "keysbus", "mix"]));
+    }
+
+    [Fact]
+    public async Task A_level_and_a_pan_of_one_input_that_move_are_Build_for_any_range()
+    {
+        // a level on one bus, a pan on the other, both on one input of the mixer after them
+        string song = BusSong("  gain1 auto(1:0, 3:-12.5, 6.5:-3, 9:-60)\n", "  pan1 auto(2:-32, 8:32)\n", "  gain1 lfo(2, -18, 0)\n  pan1 auto(1:20 s, 7:-7.5)\n");
+        Assert.Equal(15, await CheckAgainstBuildAsync(song, 12, 5, ["drumsbus", "keysbus", "mix"]));
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_solo_of_a_bus_elsewhere_in_the_song_mutes_the_other_buses_as_Build_does()
     {
         string song = BusSong("  gain -2\n", "  gain 0\n  solo on\n");
@@ -150,6 +182,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_mixer_with_channels_mono_is_the_mean_of_its_two_sides_for_any_range()
     {
         string song = MixerSong() + "mixer mono {\n  channels mono\n  gains -3 -6\n  pan l r\n  from echo.audio -> audio1\n  from room.audio -> audio2\n}\n"
@@ -167,6 +200,7 @@ public sealed partial class PulseSegmentPlannerTests
         + "crossfade xf {\n  start 3\n  length 4\n" + extra + inputs + "}\n";
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_crossfade_is_exact_for_any_range_also_across_the_fade_with_a_shorter_input_and_a_missing_one()
     {
         // a is 4 bars and b 8: the take is 8 bars (a crossfade is no timeline block: bars, else 8) and a is silence after bar 4
@@ -182,6 +216,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_mixer_bus_or_crossfade_with_a_placement_is_exact_including_its_length()
     {
         // Build's mixer ignores its own placement (it is a timeline block: the take is the song), the placed crossfade is as long as its placement or its inputs
@@ -204,6 +239,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_placed_input_of_a_placed_mixer_is_placed_by_Builds_rule()
     {
         // a clip that starts at bar 5 feeds a mixer that is itself placed: the input's start is Build's PlacedAt, the mixer's placement changes nothing
@@ -213,6 +249,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task One_block_feeding_two_chains_is_made_once_per_range_and_both_consumers_are_exact()
     {
         string song = Header()
@@ -241,6 +278,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_sidechain_key_is_read_at_the_frames_of_the_sound_it_keys_also_behind_a_look_ahead_and_with_checkpoints()
     {
         const int Bars = 8;
@@ -295,6 +333,7 @@ public sealed partial class PulseSegmentPlannerTests
         + "compressor duck {\n  threshold -30\n  ratio 4\n" + keyParams + "  from lim.audio -> audio\n  from low.audio -> key\n}\n";
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_key_longer_or_shorter_than_the_sound_is_cut_or_silent_as_Build_reads_it()
     {
         const int Bars = 8;
@@ -346,6 +385,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_keyed_effect_behind_a_look_ahead_is_exact_in_the_render_once_pass_with_and_without_checkpoints()
     {
         const int Bars = 8;
@@ -380,6 +420,7 @@ public sealed partial class PulseSegmentPlannerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Chains_a_mixer_and_the_master_with_a_placed_block_are_exact_and_cost_one_bar_with_checkpoints()
     {
         const int Bars = 32;

@@ -46,19 +46,20 @@ public sealed class AssistantToolsTests : IDisposable
             "ample_block_types", "ample_build", "ample_changes_since", "ample_check", "ample_component_library",
             "ample_components", "ample_copy_file", "ample_docs", "ample_edit", "ample_faer_status",
             "ample_fetch_sample", "ample_fetch_url", "ample_file", "ample_find_patterns", "ample_findings",
-            "ample_generate", "ample_history", "ample_hum", "ample_import_score", "ample_install_pack",
+            "ample_generate", "ample_history", "ample_hum", "ample_import_score", "ample_import_tracker", "ample_install_pack",
             "ample_listen", "ample_lookup", "ample_memory_read", "ample_memory_write", "ample_mix_hints",
             "ample_move", "ample_move_file", "ample_obsolete_sample", "ample_offer_variants", "ample_offered",
             "ample_open_url", "ample_present", "ample_project", "ample_project_log", "ample_random_seed",
             "ample_redux_search", "ample_request_access", "ample_request_asset", "ample_resolve_notes", "ample_revision",
             "ample_revisions", "ample_sample_set_add", "ample_sample_sources", "ample_skip_build", "ample_song",
-            "ample_thinking", "ample_write_outside",
+            "ample_thinking", "ample_tracker", "ample_write_outside",
         ], ((JsonArray)Ask("tools/list")["result"]!["tools"]!).Select(t => (string)t!["name"]!).Order(StringComparer.Ordinal));
         // each says it only reads, or Codex asks to approve every call and a Koda question (approval "never") refuses them (owner, 2026-11-27)
         string[] changing = ["ample_edit", "ample_build", "ample_open_url", "ample_memory_write", "ample_import_score",
             "ample_copy_file", "ample_move_file", "ample_fetch_sample", "ample_present", "ample_move", "ample_sample_set_add", "ample_install_pack",
             "ample_findings", "ample_obsolete_sample", "ample_write_outside",
-            "ample_listen", "ample_analyze", "ample_offer_variants", "ample_fetch_url", "ample_request_asset", "ample_request_access"];
+            "ample_listen", "ample_analyze", "ample_offer_variants", "ample_fetch_url", "ample_request_asset", "ample_request_access",
+            "ample_import_tracker"];
         Assert.All(
             (JsonArray)Ask("tools/list")["result"]!["tools"]!,
             t => Assert.Equal(!changing.Contains((string)t!["name"]!), (bool)t!["annotations"]!["readOnlyHint"]!));
@@ -143,5 +144,10 @@ public sealed class AssistantToolsTests : IDisposable
         Assert.Equal("-c", args[0]);
         Assert.Equal("mcp_servers.ample.command=\"D:\\\\My Apps\\\\Ample \\\"Studio\\\"\\\\Ample.Serendipity.exe\"", args[1]);
         Assert.Equal("mcp_servers.ample.args=[\"--mcp\", \"D:\\\\work\\\\a b\\\\copy\"]", args[3]);
+        // Codex starts a tool server with a short list of variables: the folder of the choices is given, or the tools would read those of another folder
+        string home = Ample.Audio.IO.AmpleHome.DefaultPath().Replace("\\", "\\\\", StringComparison.Ordinal);
+        Assert.Contains($"mcp_servers.ample.env.AMPLE_HOME=\"{home}\"", args);
+        JsonNode claude = JsonNode.Parse(ClaudeAssistantBackend.McpConfig("a.exe", "copy", "project"))!["mcpServers"]!["ample"]!;
+        Assert.Equal(Ample.Audio.IO.AmpleHome.DefaultPath(), claude["env"]!["AMPLE_HOME"]!.GetValue<string>());
     }
 }

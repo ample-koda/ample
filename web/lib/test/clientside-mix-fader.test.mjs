@@ -61,7 +61,7 @@ test('a fade on the fader is refused', async () => {
   await assert.rejects(() => mix('bus', { fader: 'fadeout(1, 2)' }), /is a knob/);
 });
 
-test('the live sum scales its master by a fixed fader; a moving fader plays the built take', () => {
+test('the live sum scales its master by a fixed fader; one that moves is summed live too', () => {
   const calls = [];
   const param = () => ({ cancelScheduledValues() {}, setTargetAtTime(v) { calls.push(v); } });
   const node = () => ({ gain: param(), connect(n) { return n; }, disconnect() {}, channelCount: 2 });
@@ -76,7 +76,7 @@ test('the live sum scales its master by a fixed fader; a moving fader plays the 
   const links = [{ from: 'piano', to: 'b', type: 'audio', inName: 'in1' }, { from: 'b', to: 'lim', type: 'audio', inName: 'in' }];
   const takeOf = (id) => ({ piano: 't1', b: 'tb' })[id];
   assert.deepEqual(planChain({ nodes: nodes('60 %'), links, target: 'lim', takeOf }).items.map((i) => [i.id, i.kind]), [['piano', 'source'], ['b', 'sum'], ['lim', 'effect']]);
-  assert.deepEqual(planChain({ nodes: nodes('auto(1:100, 3:0)'), links, target: 'lim', takeOf }).items.map((i) => [i.id, i.kind]), [['b', 'source'], ['lim', 'effect']]);
+  assert.deepEqual(planChain({ nodes: nodes('auto(1:100, 3:0)'), links, target: 'lim', takeOf }).items.map((i) => [i.id, i.kind]), [['piano', 'source'], ['b', 'sum'], ['lim', 'effect']]);
   const wired = [...links, { from: 'wobble', to: 'b', type: 'control', inName: 'fader' }];
   assert.equal(movingMixFader({ tpl: 'mixer', params: {} }, 'b', wired), true);
   assert.equal(movingMixFader({ tpl: 'mixer', params: { fader: '50 + 50 * wobble.level' } }, 'b', links), true);

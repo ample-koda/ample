@@ -68,6 +68,27 @@ public static class MidiEffects
 
     private static decimal Beat(JsonObject note, string property, decimal fallback) => note[property] is JsonValue value && value.TryGetValue(out decimal d) ? d : fallback;
 
+    /// <summary>The bars of the notes: all as long as the first, or as the song has them when it changes its meter.</summary>
+    /// <param name="Each">The quarter notes of a bar.</param>
+    /// <param name="Song">The bars of a song that changes its meter, or null.</param>
+    private readonly record struct Meter(decimal Each, ClipBars? Song)
+    {
+        public static Meter Of(RenderRequest r) => r.Span is { } span ? new((decimal)r.BeatsOf(1), span.Clock.ClipBars()) : new(r.BeatsPerBarDecimal, null);
+
+        public decimal Start(int bar) => Song is null ? (bar - 1) * Each : Song.Start(bar) / 1_000_000m;
+
+        public decimal Length(int bar) => Song is null ? Each : Song.Length(bar) / 1_000_000m;
+
+        // a place counted from the start of a bar, which may lie in a later one
+        public (int Bar, long In) Place(int bar, long micros)
+        {
+            if (Song is null) throw new InvalidOperationException("Only for a song that changes its meter.");
+            return Song.Place(Song.Start(bar) + micros);
+        }
+    }
+
+    private static int BarOf(JsonObject note) => note["bar"]?.GetValue<int>() ?? 1;
+
     private static JsonObject Moved(JsonObject note, int pitch)
     {
         note["pitch"] = Math.Clamp(pitch, 0, 127);
@@ -92,7 +113,7 @@ public static class MidiEffects
         StableRng rng = new(r.Seed ^ 0x48554D414E495A45UL);
         // ties join (ample 2): a tied piece stays where it is and the note it continues keeps its end, so the note is held over the bar line;
         // restrike (an ample 1 block without the word, as 0.1.32) moves the piece like any other note
-        Dictionary<JsonObject, JsonObject> continued = KeepsTies(r) ? Continued(notes, r.BeatsPerBarDecimal) : new(ReferenceEqualityComparer.Instance);
+        Dictionary<JsonObject, JsonObject> continued = KeepsTies(r) ? Continued(notes, Meter.Of(r)) : new(ReferenceEqualityComparer.Instance);
         HashSet<JsonObject> heads = new(continued.Values, ReferenceEqualityComparer.Instance);
         foreach (JsonObject note in notes)
         {
@@ -105,7 +126,7 @@ public static class MidiEffects
             }
 
             note["velocity"] = Math.Clamp((note["velocity"]?.GetValue<int>() ?? 96) + dv, 1, 127);
-            decimal was = Beat(note, "beat", 0), beat = Math.Clamp(was + (dt / 1000m), 0m, LastBeat(r, text, 0.01m));
+            decimal was = Beat(note, "beat", 0), beat = Math.Clamp(was + (dt / 1000m), 0m, LastBeat(r, text, note, 0.01m));
             note["beat"] = beat;
             note.Remove("tick");
             if (heads.Contains(note))
@@ -120,8 +141,10 @@ public static class MidiEffects
 
     // the latest start a moved note may get: just before the end of the song's bar; meter ample-legacy-v0.1.32, or an ample 1 song that does not say meter,
     // keeps four beats, as 0.1.32 did
-    private static decimal LastBeat(RenderRequest r, Func<string, string> text, decimal step) =>
-        (text("meter") == "ample-legacy-v0.1.32" || (AmpleVersions.OfBlock(r.Block, r.AmpleVersion) < 2 && r.Block.Parameters.All(p => p.Name != "meter")) ? 4m : r.BeatsPerBarDecimal) - step;
+    private static decimal LastBeat(RenderRequest r, Func<string, string> text, JsonObject note, decimal step) =>
+        (text("meter") == "ample-legacy-v0.1.32" || (AmpleVersions.OfBlock(r.Block, r.AmpleVersion) < 2 && r.Block.Parameters.All(p => p.Name != "meter"))
+            ? 4m
+            : r.Span is null ? r.BeatsPerBarDecimal : (decimal)r.BeatsOf(BarOf(note))) - step;
 
     // quantize: starts (and lengths) move to the nearest step of a grid, by a strength
     private static IEnumerable<JsonObject> Quantize(RenderRequest r, IReadOnlyList<JsonObject> notes, Func<string, string> text)
@@ -132,7 +155,7 @@ public static class MidiEffects
         {
             decimal beat = Beat(note, "beat", 0), length = Beat(note, "beats", 1);
             decimal snapped = Math.Round(beat / grid, MidpointRounding.AwayFromZero) * grid;
-            decimal newBeat = Math.Clamp(Math.Round(beat + ((snapped - beat) * strength / 100m), 3), 0m, LastBeat(r, text, 0.001m));
+            decimal newBeat = Math.Clamp(Math.Round(beat + ((snapped - beat) * strength / 100m), 3), 0m, LastBeat(r, text, note, 0.001m));
             note["beat"] = newBeat;
             note.Remove("tick");
             if (text("lengths") == "on")
@@ -159,21 +182,21 @@ public static class MidiEffects
             ? word != "restrike"
             : AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= 2;
 
-    private static decimal At(JsonObject n, decimal barBeats) => (((n["bar"]?.GetValue<int>() ?? 1) - 1) * barBeats) + Beat(n, "beat", 0);
+    private static decimal At(JsonObject n, Meter meter) => meter.Start(BarOf(n)) + Beat(n, "beat", 0);
 
     // the tied pieces that continue a note, each with that note: the note of the same pitch and channel that ends where the piece starts
-    private static Dictionary<JsonObject, JsonObject> Continued(IReadOnlyList<JsonObject> notes, decimal barBeats)
+    private static Dictionary<JsonObject, JsonObject> Continued(IReadOnlyList<JsonObject> notes, Meter meter)
     {
         static int Channel(JsonObject n) => n["channel"] is JsonValue c && c.TryGetValue(out int v) ? v : 0;
         Dictionary<JsonObject, JsonObject> pieces = new(ReferenceEqualityComparer.Instance);
         List<JsonObject> seen = [];
-        foreach (JsonObject note in notes.OrderBy(n => At(n, barBeats)))
+        foreach (JsonObject note in notes.OrderBy(n => At(n, meter)))
         {
             bool tied = note["tie"] is JsonValue t && t.TryGetValue(out bool isTie) && isTie;
-            decimal at = At(note, barBeats);
+            decimal at = At(note, meter);
             int pitch = note["pitch"]?.GetValue<int>() ?? 60;
             JsonObject? head = tied
-                ? seen.LastOrDefault(k => (k["pitch"]?.GetValue<int>() ?? 60) == pitch && Channel(k) == Channel(note) && Math.Abs(At(k, barBeats) + Beat(k, "beats", 4) - at) < 0.000001m)
+                ? seen.LastOrDefault(k => (k["pitch"]?.GetValue<int>() ?? 60) == pitch && Channel(k) == Channel(note) && Math.Abs(At(k, meter) + Beat(k, "beats", 4) - at) < 0.000001m)
                 : null;
             if (head is not null) pieces[note] = head;
             seen.Add(note);
@@ -183,12 +206,12 @@ public static class MidiEffects
     }
 
     // the notes with every tied piece joined to the note it continues (the piece is dropped, the note held longer)
-    private static List<JsonObject> JoinTied(IReadOnlyList<JsonObject> notes, decimal barBeats)
+    private static List<JsonObject> JoinTied(IReadOnlyList<JsonObject> notes, Meter meter)
     {
-        Dictionary<JsonObject, JsonObject> continued = Continued(notes, barBeats);
+        Dictionary<JsonObject, JsonObject> continued = Continued(notes, meter);
         Dictionary<JsonObject, JsonObject> first = new(ReferenceEqualityComparer.Instance);
         List<JsonObject> kept = [];
-        foreach (JsonObject note in notes.OrderBy(n => At(n, barBeats)))
+        foreach (JsonObject note in notes.OrderBy(n => At(n, meter)))
         {
             if (!continued.TryGetValue(note, out JsonObject? head))
             {
@@ -223,8 +246,8 @@ public static class MidiEffects
         // made from a tied piece go on with each other; restrike: a tied piece first joins the note it continues, the run goes on over the bar line and no
         // step carries a tie mark (owner, 2026-12-07)
         bool join = ArpJoinsTies(r);
-        decimal barBeats = join ? 4m : r.BeatsPerBarDecimal;
-        IEnumerable<IGrouping<(int Bar, decimal Beat), JsonObject>> chords = (join ? notes : JoinTied(notes, barBeats))
+        Meter meter = Meter.Of(r);
+        IEnumerable<IGrouping<(int Bar, decimal Beat), JsonObject>> chords = (join ? notes : JoinTied(notes, meter))
             .GroupBy(n => (n["bar"]?.GetValue<int>() ?? 1, Beat(n, "beat", 0)))
             .OrderBy(g => g.Key.Item1)
             .ThenBy(g => g.Key.Item2);
@@ -235,7 +258,8 @@ public static class MidiEffects
             JsonObject template = chord.First();
             decimal total = Beat(template, "beats", 4), start = chord.Key.Beat;
             int count = (int)Math.Floor(total / step);
-            for (int i = 0; i < count && (!join || start + (i * step) < 4m); i++)
+            decimal barEnd = meter.Song is null ? 4m : meter.Length(chord.Key.Bar);
+            for (int i = 0; i < count && (!join || start + (i * step) < barEnd); i++)
             {
                 int index = pattern switch
                 {
@@ -247,12 +271,28 @@ public static class MidiEffects
                 JsonObject note = (JsonObject)template.DeepClone();
                 note["pitch"] = Math.Clamp(pool[index], 0, 127);
                 decimal at = start + (i * step);
-                int bars = join ? 0 : (int)Math.Floor(at / barBeats);
-                if (bars > 0) note["bar"] = chord.Key.Bar + bars;
-                note["beat"] = at - (bars * barBeats);
+                if (join)
+                {
+                    note["beat"] = at;
+                }
+                else if (meter.Song is null)
+                {
+                    int bars = (int)Math.Floor(at / meter.Each);
+                    if (bars > 0) note["bar"] = chord.Key.Bar + bars;
+                    note["beat"] = at - (bars * meter.Each);
+                }
+                else
+                {
+                    (int bar, long inBar) = meter.Place(chord.Key.Bar, (long)Math.Round(at * 1_000_000m, MidpointRounding.AwayFromZero));
+                    note["bar"] = bar;
+                    note["beat"] = inBar / 1_000_000m;
+                }
+
                 note["beats"] = Math.Round(step * gate / 100m, 3);
                 note.Remove("tick");
                 note.Remove("ticks");
+                note.Remove(PitchBend.FromKey);   // a step is a note of its own: it bends by itself, whatever piece of a tied note it was made from
+                note.Remove(PitchBend.ToKey);
                 if (!join) note.Remove("tie");
                 yield return note;
             }
@@ -266,12 +306,13 @@ public static class MidiEffects
         string direction = text("direction");
         ulong? key = text("loose") == "on" ? r.Seed ^ 0x5354525553484C4FUL : null;
         static long Micro(decimal beats) => (long)Math.Round(beats * 1_000_000m, MidpointRounding.AwayFromZero);
-        long barMicro = Micro(r.BeatsPerBarDecimal);   // the song's meter: a note delayed past the bar line moves into the next bar
+        Meter meter = Meter.Of(r);
+        long barMicro = Micro(meter.Each);   // the song's meter: a note delayed past the bar line moves into the next bar
         if (barMicro <= 0) barMicro = 4_000_000;
         int chordIndex = 0;
         // ties join (ample 2): a tied piece is no new chord, it stays with the note it continues (a delayed note keeps its end); restrike (an ample 1
         // block without the word, as 0.1.32) strums the pieces at the bar line again
-        Dictionary<JsonObject, JsonObject> continued = KeepsTies(r) ? Continued(notes, r.BeatsPerBarDecimal) : new(ReferenceEqualityComparer.Instance);
+        Dictionary<JsonObject, JsonObject> continued = KeepsTies(r) ? Continued(notes, Meter.Of(r)) : new(ReferenceEqualityComparer.Instance);
         // the piece that goes on from each note (the first one in the order of the notes when two would): a tied chain is one note for the strum
         Dictionary<JsonObject, JsonObject> next = new(ReferenceEqualityComparer.Instance);
         foreach (JsonObject n in notes)
@@ -307,8 +348,9 @@ public static class MidiEffects
                 int bar = note["bar"]?.GetValue<int>() ?? 1;
                 long length = Micro(Beat(note, "beats", 1));
                 long at = Micro(Beat(note, "beat", 0)) + delay;
-                if (at >= barMicro) note["bar"] = bar + (int)(at / barMicro);
-                note["beat"] = (at % barMicro) / 1_000_000m;
+                (int there, long inBar) = meter.Song is null ? (bar + (int)(at / barMicro), at % barMicro) : meter.Place(bar, at);
+                if (there != bar) note["bar"] = there;
+                note["beat"] = inBar / 1_000_000m;
                 note["beats"] = Math.Max(1, length - delay) / 1_000_000m;
                 note.Remove("tick");
                 note.Remove("ticks");

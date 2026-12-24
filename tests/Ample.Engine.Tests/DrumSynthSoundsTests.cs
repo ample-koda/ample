@@ -32,7 +32,7 @@ public sealed class DrumSynthSoundsTests
     {
         AmpleDocument doc = EngineRig.Parse("composition \"s\" { ample 1  tempo 90  master-seed 1 }\n\nsynth bell {\n  wave sine\n}\n");
         Spy spy = new();
-        return (DrumSynthSounds.For(doc, EngineRig.Spec, new Dictionary<string, IBlockRenderer> { ["synth"] = spy }, Rate, Path.GetTempPath(), null, spb, token), spy);
+        return (DrumSynthSounds.For(doc, EngineRig.Spec, new Dictionary<string, IBlockRenderer> { ["synth"] = spy }, Rate, Path.GetTempPath(), null, spb, doc.Project?.BeatsPerBar ?? 4.0, token), spy);
     }
 
     [Fact]

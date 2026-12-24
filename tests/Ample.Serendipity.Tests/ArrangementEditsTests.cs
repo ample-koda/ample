@@ -92,33 +92,29 @@ public sealed class ArrangementEditsTests
     }
 
     [Fact]
-    public void Writing_sections_replaces_only_the_section_lines_and_keeps_the_rest_of_the_block()
+    public void A_change_of_a_section_changes_only_its_own_line()
     {
-        (string? next, string? error) = SongSections.With(ViewSong, [new SongSection("Drop", 33, 16), new SongSection("Say \"hi\"", 9, 8)]);
+        (string? next, _, string? error) = ViewEdits.SectionChange(ViewSong, 1, "Say \"hi\"", 9, 8);
         Assert.Null(error);
-        Assert.Contains("view {\n  section \"Say \\\"hi\\\"\" at 9 for 8\n  section \"Drop\" at 33 for 16\n  pin c\n  group g {", next, StringComparison.Ordinal);
-        Assert.DoesNotContain("Intro", next, StringComparison.Ordinal);
-        Assert.Contains("  group g {\n    title Beats\n    member c\n  }", next, StringComparison.Ordinal);   // the group stays as it was
-        Assert.Equal([new SongSection("Say \"hi\"", 9, 8), new SongSection("Drop", 33, 16)], SongSections.Read(next!.Split('\n')));
-        Assert.DoesNotContain(Parse(next).Diagnostics, d => d.Severity == Severity.Error);
+        Assert.Equal(ViewSong.Replace("section Drop at 33 for 32", "section \"Say \\\"hi\\\"\" at 9 for 8", StringComparison.Ordinal), next);
+        Assert.DoesNotContain(Parse(next!).Diagnostics, d => d.Severity == Severity.Error);
     }
 
     [Fact]
     public void A_song_without_a_view_block_gets_one_and_a_block_of_only_sections_goes_when_they_go()
     {
         string plain = Song("midi-clip c at 1 for 4");
-        string with = SongSections.With(plain, [new SongSection("Verse", 1, 4)]).Text!;
+        string with = ViewEdits.SectionAdd(plain, new SongSection("Verse", 1, 4)).Text!;
         Assert.EndsWith("}\n\nview {\n  section \"Verse\" at 1 for 4\n}\n", with, StringComparison.Ordinal);
         Assert.DoesNotContain(Parse(with).Diagnostics, d => d.Severity == Severity.Error);
-        Assert.Equal(plain, SongSections.With(with, []).Text);
-        Assert.Equal(plain, SongSections.With(plain, []).Text);
+        Assert.Equal(plain, ViewEdits.SectionRemove(with, 0).Text);
     }
 
     [Fact]
     public void Crlf_songs_keep_their_line_ends()
     {
         string crlf = Song("midi-clip c at 1 for 4").Replace("\n", "\r\n", StringComparison.Ordinal);
-        string with = SongSections.With(crlf, [new SongSection("A", 1, 2)]).Text!;
+        string with = ViewEdits.SectionAdd(crlf, new SongSection("A", 1, 2)).Text!;
         Assert.DoesNotContain("\n", with.Replace("\r\n", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
@@ -129,7 +125,7 @@ public sealed class ArrangementEditsTests
     [InlineData("A", 1, 0, "inside the bars 1 to 256")]
     public void A_wrong_section_is_refused_with_the_rule(string name, int at, int length, string why)
     {
-        (string? next, string? error) = SongSections.With(Song("midi-clip c at 1 for 4"), [new SongSection(name, at, length)]);
+        (string? next, _, string? error) = ViewEdits.SectionAdd(Song("midi-clip c at 1 for 4"), new SongSection(name, at, length));
         Assert.Null(next);
         Assert.Contains(why, error, StringComparison.Ordinal);
     }

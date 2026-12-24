@@ -98,7 +98,7 @@ internal static class BuildCommands
         Dictionary<string, string> types = [];
         foreach (BlockNode b in doc.Blocks) types[b.Name] = b.Type;
         List<string> rendering = [.. plan.Blocks.Where(b => Ample.Audio.Engine.BuildStats.WillRender(b.Status)).Select(b => types.GetValueOrDefault(b.Block, "mixer"))];
-        long need = Ample.Audio.Engine.BuildStats.Load(stateRoot).Estimate(rendering, planner.SongSeconds(doc)).Bytes;
+        long need = Ample.Audio.Engine.BuildStats.Load(stateRoot).Estimate(rendering, planner.SongSeconds(doc), doc.Project?.FloatTakes == true).Bytes;
         TempStores.CheckSpace(Path.GetTempPath(), stateRoot, need, claim, FreeBytes);
     }
 
@@ -117,6 +117,10 @@ internal static class BuildCommands
     /// <summary>Builds a song in this process (a low-quality preview of everything), for the debug adapter, which sets its hook around the call.</summary>
     internal static Task<int> RunDirectAsync(TextWriter output, string songPath, string projectFolder, string outFile, CancellationToken token) =>
         Run(output, new ContextRequest(songPath, projectFolder, null, false, [], [], null, null, null, true) { Keep = true }, null, "all", outFile, false, false, false, null, token);
+
+    /// <summary>Builds a song that a command made in a folder of its own and writes its master; nothing stays behind but that file.</summary>
+    internal static Task<int> RenderAsync(TextWriter output, string songPath, string folder, string outFile, CancellationToken token) =>
+        Run(output, new ContextRequest(songPath, null, folder, true, [], [], null, null, null, true), null, null, outFile, false, false, false, null, token);
 
     private static async Task<int> Run(TextWriter output, ContextRequest request,
         string? only, string? preview, string? outFile, bool bakeFlag, bool throughInstance, bool requireInstance,
@@ -170,9 +174,14 @@ internal static class BuildCommands
 
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, stateRoot, readOnly: false, token);
             Takebank bank = Takebank.Open(Fs, Clock, stateRoot);
+            if (StorageFolders.HasPending(stateRoot))
+            {
+                output.WriteLine("This project names folders outside it for its takes. They are not used until you accept them here (ample storage folders); the takes stay in the project.");
+            }
+
             // a build in a project without --keep: the project names the plans and gives its settings and takes, read only
             ProjectManifest manifest = context.TakesFrom is { } from
-                ? ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(from, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), token))
+                ? await ProjectFile.LoadAsync(Path.Combine(from, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), token)
                 : open.Manifest;
             Takebank? projectTakes = context.TakesFrom is { } takesFrom && File.Exists(Path.Combine(takesFrom, ProjectLayout.AmpleFolder, "history.db"))
                 ? Takebank.OpenReadOnly(Fs, Clock, takesFrom)
@@ -249,7 +258,7 @@ internal static class BuildCommands
                 if (outFile is null && context.Isolated) throw new AmpleException("AMP5210", "This build keeps the folder of the files untouched: give --out for the master.");
                 string target = outFile ?? Path.Combine(projectRoot, "out", Path.GetFileNameWithoutExtension(song) + ".wav");
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-                AudioFile.WriteAs(master, target);
+                AudioFile.WriteAs(master, target, token);
                 string length = frames.ToString(CultureInfo.InvariantCulture), hertz = rate.ToString(CultureInfo.InvariantCulture);
                 float[] floatAll = [.. floatChannels.SelectMany(c => c)];
                 string peak = AudioMeter.Format(floatMaster ? AudioMeter.PeakDbfs(floatAll) : AudioMeter.PeakDbfs(all));
@@ -272,7 +281,7 @@ internal static class BuildCommands
                 using MemoryStream blockBytes = new();
                 await blockData.CopyToAsync(blockBytes, token);
                 string blockTarget = Path.GetFullPath(outFile);
-                AudioFile.WriteAs(blockBytes.ToArray(), blockTarget);
+                AudioFile.WriteAs(blockBytes.ToArray(), blockTarget, token);
                 output.WriteLine($"block {only}: {blockBytes.Length.ToString(CultureInfo.InvariantCulture)} bytes written to {blockTarget}");
             }
 
@@ -308,7 +317,7 @@ internal static class BuildCommands
         bool requireInstance, string? expectedProjectId, CancellationToken token)
     {
         string manifestPath = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
-        ProjectManifest manifest = ProjectFile.Parse(await File.ReadAllTextAsync(manifestPath, token));
+        ProjectManifest manifest = await ProjectFile.LoadAsync(manifestPath, token);
         InstanceRegistry registry = InstanceRegistry.ForCurrentUser(Clock);
         string projectId = manifest.Id.ToString("D");
         if (expectedProjectId is { Length: > 0 } && !string.Equals(expectedProjectId, projectId,
@@ -377,7 +386,7 @@ internal static class BuildCommands
         {
             int size = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(at + 4));
             if (wav.AsSpan(at, 4).SequenceEqual("fmt "u8) && at + 10 <= wav.Length - 2) return BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(at + 10));
-            if (size < 0) return 0;
+            if (size < 0 || size > wav.Length - at - 8) return 0;
             at += 8 + size + (size & 1);
         }
 

@@ -68,6 +68,7 @@ public sealed partial class SongDocument
 
     private async Task ExtractAsync(ComponentFamilyOf family, string name, string version)
     {
+        if (Refused("Extract the component")) return;
         Dictionary<string, string>? values = ToolForm.Ask(Window.GetWindow(this), "Extract to template", "The component is written to this new .amplec file and the song imports it.",
             "Extract", [new ToolField("file", "File", ComponentSourceActions.SuggestedFile(family))]);
         if (values is null) return;

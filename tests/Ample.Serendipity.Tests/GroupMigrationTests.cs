@@ -69,6 +69,26 @@ public sealed class GroupMigrationTests
     });
 
     [Fact]
+    public Task An_edit_that_renames_or_deletes_a_block_takes_the_older_groups_into_the_song_in_the_same_step() => With(Song, olderGroups: true, (open, store) =>
+    {
+        SongDocument doc = open();
+        Assert.Null(doc.RenameBlock("p", "lead"));
+        Assert.Contains("member c\n    member lead", doc.Text.Replace("\"", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        doc.Undo();
+        Assert.Equal(Song, doc.Text);
+        Assert.Equal(["c", "p"], Assert.Single(doc.Groups).Members);
+
+        doc.DeleteChosen(["q"], "Removed q.");   // not in the group: the song stays without a view block
+        Assert.DoesNotContain("view {", doc.Text, StringComparison.Ordinal);
+        doc.Undo();
+        doc.DeleteChosen(["p"], "Removed p.");   // the group would hold one block: it goes, and one Undo brings both back
+        Assert.DoesNotContain("view {", doc.Text, StringComparison.Ordinal);
+        doc.Undo();
+        Assert.Equal(["c", "p"], Assert.Single(doc.Groups).Members);
+        Assert.False(Aside(store));
+    });
+
+    [Fact]
     public Task A_save_with_the_groups_in_the_song_moves_the_older_file_aside() => With(Song, olderGroups: true, (open, store) =>
     {
         SongDocument doc = open();

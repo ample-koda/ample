@@ -1,0 +1,39 @@
+{
+  "about": "The parts of a take that are heard while listening: silent windows, the segments that play and the time in the take.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/Playback/ListenSegments.cs",
+      "js": "web/lib/listen-segments.mjs"
+    }
+  ],
+  "tolerance": 1e-9,
+  "cases": [
+    {"fn":"silentWindows","name":"sound between two silences","in":{"channels":[[[100,0],[50,0.5],[93,0]]],"rate":1000},"out":{"flags":[1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1],"windowSec":0.01}},
+    {"fn":"silentWindows","name":"a quiet channel beside a loud one","in":{"channels":[[[40,0]],[[20,0],[20,0.01]]],"rate":1000},"out":{"flags":[1,1,0,0],"windowSec":0.01}},
+    {"fn":"silentWindows","name":"at the threshold","in":{"channels":[[[10,0.001],[10,0.000999],[10,0.00101]]],"rate":1000},"out":{"flags":[0,1,0],"windowSec":0.01}},
+    {"fn":"silentWindows","name":"another window and threshold","in":{"channels":[[[30,0.02],[30,0.2]]],"rate":1000,"windowMs":15,"thresholdDb":-20},"out":{"flags":[1,1,0,0],"windowSec":0.015}},
+    {"fn":"silentWindows","name":"a window of two and a half frames","in":{"channels":[[[7,0.5],[8,0]]],"rate":250},"out":{"flags":[0,0,0,1,1],"windowSec":0.012}},
+    {"fn":"silentWindows","name":"a window of less than a frame","in":{"channels":[[[3,0.5],[2,0]]],"rate":20},"out":{"flags":[0,0,0,1,1],"windowSec":0.05}},
+    {"fn":"silentWindows","name":"nothing","in":{"channels":[],"rate":1000},"out":{"flags":[],"windowSec":0.01}},
+    {"fn":"playSegments","name":"original","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":0,"end":9,"mode":"original"},"out":{"segments":[{"from":0,"to":9}],"silent":false,"skipped":0}},
+    {"fn":"playSegments","name":"edges","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":0,"end":9,"mode":"edges"},"out":{"segments":[{"from":0.85,"to":7.65}],"silent":false,"skipped":2.1999999999999993}},
+    {"fn":"playSegments","name":"gaps","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":0,"end":9,"mode":"gaps"},"out":{"segments":[{"from":0.85,"to":2.65},{"from":5.85,"to":7.65}],"silent":false,"skipped":5.3999999999999995}},
+    {"fn":"playSegments","name":"a gap of exactly the least","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":0,"end":9,"mode":"gaps","minGapSec":3.5},"out":{"segments":[{"from":0.85,"to":2.65},{"from":5.85,"to":7.65}],"silent":false,"skipped":5.3999999999999995}},
+    {"fn":"playSegments","name":"a gap that is too short","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":0,"end":9,"mode":"gaps","minGapSec":3.6},"out":{"segments":[{"from":0.85,"to":7.65}],"silent":false,"skipped":2.1999999999999993}},
+    {"fn":"playSegments","name":"a bar is longer than the seconds","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":0,"end":9,"mode":"gaps","barSec":4},"out":{"segments":[{"from":0.85,"to":7.65}],"silent":false,"skipped":2.1999999999999993}},
+    {"fn":"playSegments","name":"inside a window","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":1.2,"end":6.3,"mode":"edges","padSec":0.05},"out":{"segments":[{"from":1.2,"to":6.3}],"silent":false,"skipped":0}},
+    {"fn":"playSegments","name":"no margin","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":0,"end":9,"mode":"gaps","padSec":0},"out":{"segments":[{"from":1,"to":2.5},{"from":6,"to":7.5}],"silent":false,"skipped":6}},
+    {"fn":"playSegments","name":"no sound","in":{"flags":[1,1,1],"windowSec":1,"start":0.5,"end":2.5,"mode":"edges"},"out":{"segments":[{"from":0.5,"to":2.5}],"silent":true,"skipped":0}},
+    {"fn":"playSegments","name":"past the end","in":{"flags":[1,1,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,1],"windowSec":0.5,"start":5.5,"end":20,"mode":"edges"},"out":{"segments":[{"from":5.85,"to":7.65}],"silent":false,"skipped":12.7}},
+    {"fn":"takeTimeAt","name":"0","in":{"segments":[{"from":1,"to":2},{"from":5,"to":6.5}],"time":0},"out":1},
+    {"fn":"takeTimeAt","name":"0.5","in":{"segments":[{"from":1,"to":2},{"from":5,"to":6.5}],"time":0.5},"out":1.5},
+    {"fn":"takeTimeAt","name":"1","in":{"segments":[{"from":1,"to":2},{"from":5,"to":6.5}],"time":1},"out":5},
+    {"fn":"takeTimeAt","name":"1.5","in":{"segments":[{"from":1,"to":2},{"from":5,"to":6.5}],"time":1.5},"out":5.5},
+    {"fn":"takeTimeAt","name":"2.4","in":{"segments":[{"from":1,"to":2},{"from":5,"to":6.5}],"time":2.4},"out":6.4},
+    {"fn":"takeTimeAt","name":"3","in":{"segments":[{"from":1,"to":2},{"from":5,"to":6.5}],"time":3},"out":1.5},
+    {"fn":"takeTimeAt","name":"7.25","in":{"segments":[{"from":1,"to":2},{"from":5,"to":6.5}],"time":7.25},"out":6.25},
+    {"fn":"takeTimeAt","name":"-0.5","in":{"segments":[{"from":1,"to":2},{"from":5,"to":6.5}],"time":-0.5},"out":6},
+    {"fn":"takeTimeAt","name":"an empty segment","in":{"segments":[{"from":3,"to":3}],"time":1},"out":3},
+    {"fn":"takeTimeAt","name":"no segments","in":{"segments":[],"time":1},"out":0}
+  ]
+}

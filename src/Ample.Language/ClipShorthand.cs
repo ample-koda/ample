@@ -48,8 +48,18 @@ public static class ClipShorthand
 
     // a clip that does not say its length: a loop of N plays or until bar N makes it that long (both at most 512); `loop on` has no end of its own, so it repeats the
     // melody to the melody's own length (MelodyBeats, trailing rests included), that is once, never up to int.MaxValue bars
-    private static int UnsaidBars(string melody, double beatsPerBar, ClipLoop? loop, bool legacyLengths) =>
-        loop is { Plays: int.MaxValue, Until: int.MaxValue } ? (int)Math.Max(1, Math.Ceiling(MelodyBeats(melody, legacyLengths) / beatsPerBar)) : int.MaxValue;
+    private static int UnsaidBars(string melody, ClipBars meter, ClipLoop? loop, bool legacyLengths) =>
+        loop is { Plays: int.MaxValue, Until: int.MaxValue } ? BarsOf(MelodyBeats(melody, legacyLengths), meter) : int.MaxValue;
+
+    /// <summary>The whole bars that so many beats from the start of a clip need.</summary>
+    /// <param name="beats">The quarter notes.</param>
+    /// <param name="meter">The bars of the clip.</param>
+    /// <returns>At least 1.</returns>
+    public static int BarsOf(double beats, ClipBars meter)
+    {
+        ArgumentNullException.ThrowIfNull(meter);
+        return meter.Same ? (int)Math.Max(1, Math.Ceiling(beats / meter.FirstBeats)) : meter.Count((long)Math.Round(beats * NotePipeline.Beat));
+    }
 
     /// <summary>The value of the <c>melody-lengths</c> option that keeps the old reading of a fraction as a melody length (one beat), as AMPLE 0.1.32 and before.</summary>
     public const string LegacyLengths = "ample-legacy-v0.1.32";
@@ -86,15 +96,30 @@ public static class ClipShorthand
     /// <paramref name="bars"/> is the length of the clip in bars, or null when the clip does not say it (a melody then runs to its end, chords play their list once).
     /// Null when the clip has neither (a clip with notes is read as notes).
     /// </summary>
-    public static string? ClipNotes(string? melody, string? chords, int? bars, double beatsPerBar = 4.0, ClipLoop? loop = null, bool legacyLengths = false)
+    public static string? ClipNotes(string? melody, string? chords, int? bars, double beatsPerBar = 4.0, ClipLoop? loop = null, bool legacyLengths = false) =>
+        ClipNotes(melody, chords, bars, ClipBars.Of(beatsPerBar), loop, legacyLengths);
+
+    /// <summary>The notes of a melody or a chord list as compact text, with the bars of the clip as they are in a song that changes its meter.</summary>
+    /// <param name="melody">The melody, or null.</param>
+    /// <param name="chords">The chords, or null.</param>
+    /// <param name="bars">The length of the clip in bars, or null.</param>
+    /// <param name="meter">The bars of the clip.</param>
+    /// <param name="loop">The loop, or null.</param>
+    /// <param name="legacyLengths">Read a fraction as one beat.</param>
+    /// <param name="places">The placements of a clip that begins again at each (<see cref="ClipPlaces"/>), or null.</param>
+    /// <returns>The text, or null without either.</returns>
+    public static string? ClipNotes(
+        string? melody, string? chords, int? bars, ClipBars meter, ClipLoop? loop, bool legacyLengths, IReadOnlyList<ClipPlace>? places = null)
     {
+        ArgumentNullException.ThrowIfNull(meter);
         static string N(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
         List<string> entries = [];
         string tune = (melody ?? string.Empty).Trim().Trim('"');
         if (tune.Length > 0)
         {
-            int length = bars ?? UnsaidBars(tune, beatsPerBar, loop, legacyLengths);
-            foreach ((int bar, int pitch, double beat, double beats, int velocity) in MelodyLooped(tune, 1, length, beatsPerBar, loop, legacyLengths))
+            int length = bars ?? UnsaidBars(tune, meter, loop, legacyLengths);
+            foreach ((int bar, int pitch, double beat, double beats, int velocity) in places is null
+                ? MelodyLooped(tune, 1, length, meter, loop, legacyLengths) : ClipPlaces.Melody(places, tune, meter, loop, legacyLengths))
             {
                 entries.Add($"{bar}:{N(beat)}:{N(beats)}:{pitch}:{velocity}");
             }
@@ -104,10 +129,23 @@ public static class ClipShorthand
 
         List<string> list = ChordList(chords);
         if (list.Count == 0) return null;
+        if (places is not null)
+        {
+            foreach ((int bar, int source) in ClipPlaces.ChordBars(places, loop, list.Count))
+            {
+                foreach ((int[] notes, double beat, double beats) in ChordsOfBar(list, source, meter.Beats(bar)))
+                {
+                    entries.AddRange(notes.Select(pitch => $"{bar}:{N(beat)}:{N(beats)}:{pitch}:96"));
+                }
+            }
+
+            return string.Join(' ', entries);
+        }
+
         for (int bar = 1; bar <= (bars ?? list.Count); bar++)
         {
             if (loop is not null && !loop.Value.Allows(bar - 1, list.Count)) continue;
-            foreach ((int[] notes, double beat, double beats) in ChordsOfBar(list, bar, beatsPerBar))
+            foreach ((int[] notes, double beat, double beats) in ChordsOfBar(list, bar, meter.Beats(bar)))
             {
                 entries.AddRange(notes.Select(pitch => $"{bar}:{N(beat)}:{N(beats)}:{pitch}:96"));
             }
@@ -121,22 +159,43 @@ public static class ClipShorthand
     /// says, inside the clip.
     /// </summary>
     public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> MelodyLooped(
-        string text, int firstBar, int barCount, double beatsPerBar, ClipLoop? loop, bool legacyLengths = false)
+        string text, int firstBar, int barCount, double beatsPerBar, ClipLoop? loop, bool legacyLengths = false) =>
+        MelodyLooped(text, firstBar, barCount, ClipBars.Of(beatsPerBar), loop, legacyLengths);
+
+    /// <summary>A melody with the loop of its clip, with the bars as they are in a song that changes its meter: in a copy that falls in a shorter bar a note past its end is left out.</summary>
+    /// <param name="text">The melody.</param>
+    /// <param name="firstBar">The number of the first bar.</param>
+    /// <param name="barCount">The bars of the clip.</param>
+    /// <param name="meter">The bars of the clip, from 1.</param>
+    /// <param name="loop">The loop, or null.</param>
+    /// <param name="legacyLengths">Read a fraction as one beat.</param>
+    /// <returns>The notes.</returns>
+    public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> MelodyLooped(
+        string text, int firstBar, int barCount, ClipBars meter, ClipLoop? loop, bool legacyLengths)
+    {
+        ArgumentNullException.ThrowIfNull(meter);
+        return Looped(text, firstBar, barCount, meter, loop, legacyLengths);
+    }
+
+    private static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> Looped(
+        string text, int firstBar, int barCount, ClipBars meter, ClipLoop? loop, bool legacyLengths)
     {
         if (loop is null)
         {
-            foreach (var note in MelodyWithVelocity(text, firstBar, barCount, beatsPerBar, legacyLengths)) yield return note;
+            foreach (var note in MelodyWithVelocity(text, firstBar, barCount, meter, legacyLengths)) yield return note;
             yield break;
         }
 
-        int period = (int)Math.Max(1, Math.Ceiling(MelodyBeats(text, legacyLengths) / beatsPerBar));
-        List<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> one = [.. MelodyWithVelocity(text, firstBar, period, beatsPerBar, legacyLengths)];
+        int period = BarsOf(MelodyBeats(text, legacyLengths), meter);
+        List<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> one = [.. MelodyWithVelocity(text, firstBar, period, meter, legacyLengths)];
         for (int k = 0; k < loop.Value.Plays && (long)k * period < barCount && k * period < loop.Value.Until; k++)
         {
             foreach (var note in one)
             {
                 int relative = note.Bar - firstBar + (k * period);
-                if (relative < barCount && relative < loop.Value.Until) yield return (note.Bar + (k * period), note.Pitch, note.Beat, note.Beats, note.Velocity);
+                if (relative >= barCount || relative >= loop.Value.Until) continue;
+                double room = meter.Same ? double.PositiveInfinity : meter.Beats(relative + 1) - note.Beat;
+                if (room > 0) yield return (note.Bar + (k * period), note.Pitch, note.Beat, Math.Min(note.Beats, room), note.Velocity);
             }
         }
     }
@@ -189,8 +248,22 @@ public static class ClipShorthand
 
     /// <summary>Like <see cref="Melody"/>, with a MIDI velocity (1 to 127, default 96). A note can carry its own as a third field (<c>c4:1:110</c>); a marker word (<c>pp p mp mf f ff</c>, see <see cref="DynamicMarkers"/>) sets the velocity of the notes after it; <c>&lt;</c> (crescendo) or <c>&gt;</c> (decrescendo) ramps the notes after it, by their place in time, to the next marker word (to <c>ff</c> or <c>pp</c> at the end of the melody when none follows). A note with its own velocity is never changed by a marker. Markers take no time.</summary>
     public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> MelodyWithVelocity(
-        string text, int firstBar, int barCount, double beatsPerBar = 4.0, bool legacyLengths = false)
+        string text, int firstBar, int barCount, double beatsPerBar = 4.0, bool legacyLengths = false) =>
+        MelodyWithVelocity(text, firstBar, barCount, ClipBars.Of(beatsPerBar), legacyLengths);
+
+    /// <summary>A melody with velocities, with the bars as they are in a song that changes its meter. A note stops at the end of its bar.</summary>
+    /// <param name="text">The melody.</param>
+    /// <param name="firstBar">The number of the first bar.</param>
+    /// <param name="barCount">The most bars.</param>
+    /// <param name="meter">The bars of the clip, from 1.</param>
+    /// <param name="legacyLengths">Read a fraction as one beat.</param>
+    /// <returns>The notes.</returns>
+    public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> MelodyWithVelocity(
+        string text, int firstBar, int barCount, ClipBars meter, bool legacyLengths)
     {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(meter);
+        double beatsPerBar = meter.FirstBeats;
         List<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> result = [];
         List<double> starts = [];
         double at = 0;
@@ -234,7 +307,19 @@ public static class ClipShorthand
             }
 
             double beats = parts.Length > 1 ? LengthBeats(parts[1], legacyLengths) : 1;
-            int barIndex = (int)(at / beatsPerBar);
+            int barIndex;
+            double beat;
+            if (meter.Same)
+            {
+                barIndex = (int)(at / beatsPerBar);
+                beat = at - (barIndex * beatsPerBar);
+            }
+            else
+            {
+                (int bar, long inBar) = meter.Place((long)Math.Round(at * NotePipeline.Beat));
+                (barIndex, beat, beatsPerBar) = (bar - 1, inBar / (double)NotePipeline.Beat, meter.Beats(bar));
+            }
+
             if (barIndex >= barCount)
             {
                 break;
@@ -248,7 +333,6 @@ public static class ClipShorthand
                 else if (name[i] == 'b' && name.Length > i + 1) { semitone--; i++; }
                 if (int.TryParse(name[i..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int octave))
                 {
-                    double beat = at - (barIndex * beatsPerBar);
                     bool own = parts.Length > 2 && int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out _);
                     int velocity = own ? Math.Clamp(int.Parse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture), 1, 127) : current;
                     if (hairDir != 0 && !own) hairNotes.Add(result.Count);

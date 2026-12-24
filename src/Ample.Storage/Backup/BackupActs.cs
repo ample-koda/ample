@@ -8,11 +8,14 @@ namespace Ample.Storage.Backup;
 /// <summary>Pruning the backups of a store (dangerous: backups are the way back). The last good backup is never removed.</summary>
 public sealed class PruneBackupsAct(BackupStore store, PruneRules rules) : DangerousAct
 {
+    // worked out once: what was shown is what goes, also when the automatic backup before the act puts a new backup into the same folder
+    private readonly Lazy<PrunePlan> plan = new(() => store.PlanPrune(rules));
+
     /// <inheritdoc />
     public override string Title => "Prune the backups in " + store.Target;
 
     /// <inheritdoc />
-    public override string Acceptance => "prune " + store.PlanPrune(rules).Remove.Count.ToString(CultureInfo.InvariantCulture) + " backups";
+    public override string Acceptance => "prune " + plan.Value.Remove.Count.ToString(CultureInfo.InvariantCulture) + " backups";
 
     /// <inheritdoc />
     protected override string Kind => "backup.prune";
@@ -20,14 +23,14 @@ public sealed class PruneBackupsAct(BackupStore store, PruneRules rules) : Dange
     /// <inheritdoc />
     public override ValueTask<DryRunResult> DryRunAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        PrunePlan p = store.PlanPrune(rules);
+        PrunePlan p = plan.Value;
         return ValueTask.FromResult(new DryRunResult([$"{p.Remove.Count.ToString(CultureInfo.InvariantCulture)} backup(s) are removed: {string.Join(", ", p.Remove)}", $"{p.Keep.Count.ToString(CultureInfo.InvariantCulture)} stay; {p.ObjectsFreed.ToString(CultureInfo.InvariantCulture)} stored file(s), {p.BytesFreed.ToString(CultureInfo.InvariantCulture)} bytes, are freed."], "A removed backup cannot be made again. The last good backup is always kept; verify one first if you have not."));
     }
 
     /// <inheritdoc />
     protected override ValueTask ExecuteCoreAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        store.Prune(store.PlanPrune(rules));
+        store.Prune(plan.Value);
         return ValueTask.CompletedTask;
     }
 

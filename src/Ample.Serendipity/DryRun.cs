@@ -91,7 +91,7 @@ public sealed record DryRunPlan(string Title, string Summary, IReadOnlyList<DryR
             ["Clean up"]);
     }
 
-    /// <summary>The plan of a delete in the Solution Explorer: every file that goes (a folder with what is in it), counted and sized, before anything is deleted.</summary>
+    /// <summary>The plan of a delete in the Project panel: every file that goes (a folder with what is in it), counted and sized, before anything is deleted.</summary>
     /// <param name="root">The project folder.</param>
     /// <param name="relatives">The project paths that were chosen (a path inside a chosen folder counts once).</param>
     /// <returns>The plan.</returns>

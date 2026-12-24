@@ -10,6 +10,7 @@ import { renderSongSynth } from '../dsp-song-render.mjs';
 import { renderSongPhysical } from '../physical-song.mjs';
 import { renderSongModal } from '../modal-song.mjs';
 import { renderSongDX10 } from '../mda-dx10-song.mjs';
+import { renderSongOpl } from '../opl-song.mjs';
 import { renderSongEPiano } from '../mda-epiano-song.mjs';
 import { renderLlamaRange } from '../clientside-delay-llama.mjs';
 import { songNotes, songTempo, songMasterSeed } from '../dsp-song-render.mjs';
@@ -78,6 +79,8 @@ function casesOf(id) {
     case 'physical': return options(id, 'model').filter((m) => m !== 'shakers').map((m) => (['sitar', 'plucked', 'mandolin', 'guitar', 'stifkarp'].includes(m)
       ? c(id, m, [`model ${m}`], WIDE, false, PLUCK) : c(id, m, [`model ${m}`], m === 'flute' ? FLUTE : MID)));
     case 'mda-epiano': case 'mda-dx10': return options(id, 'preset').map((p) => c(id, p, [`preset ${p}`], p.includes('bass') ? LOW : MID, id === 'mda-dx10'));
+    case 'opl': return options(id, 'preset').map((p) => c(id, p, [`preset ${p}`], MID, true,
+      ['electric-piano', 'glass-bells', 'plucked-string', 'marimba'].includes(p) ? PLUCK : { from: FROM, to: TO }));   // these die away by themselves
     default: return [];
   }
 }
@@ -102,6 +105,7 @@ async function render(c) {
     case 'physical': return take(renderSongPhysical(text, templates.physical, RATE, bars));
     case 'modal': return take(await renderSongModal(text, templates.modal, RATE, bars));
     case 'mda-dx10': return take(await renderSongDX10(text, templates['mda-dx10'], RATE, bars));
+    case 'opl': return take(await renderSongOpl(text, templates.opl, RATE, bars));
     case 'mda-epiano': return take(await renderSongEPiano(text, templates['mda-epiano'], RATE, bars));
     case 'delay-llama': {
       const params = Object.fromEntries(c.lines.map((l) => /^(\S+)\s+(.*)$/.exec(l).slice(1, 3)));

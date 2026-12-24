@@ -29,6 +29,7 @@ public sealed class MacroCurveTests
     [InlineData("harmonics")]
     [InlineData("timbre")]
     [InlineData("morph")]
+    [Trait("Speed", "Slow")]
     public async Task A_curve_on_a_knob_is_read_through_the_song(string option)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

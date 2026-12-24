@@ -1,0 +1,16 @@
+{
+  "about": "The name of the next version of a song: web/lib/next-version.mjs and SongVersions.Next in src/Ample.Serendipity.",
+  "cases": [
+    { "name": "song", "taken": ["song"], "next": "song_2" },
+    { "name": "song", "taken": ["song", "song_2"], "next": "song_3" },
+    { "name": "song_2", "taken": ["song", "song_2"], "next": "song_3" },
+    { "name": "song_2", "taken": ["song_2", "song_7"], "next": "song_8" },
+    { "name": "song_9", "taken": [], "next": "song_10" },
+    { "name": "song", "taken": ["SONG", "Song_4"], "next": "song_5" },
+    { "name": "song", "taken": ["song_old", "songs_9", "song_3b"], "next": "song_2" },
+    { "name": "take_1", "taken": ["take_1"], "next": "take_1_2" },
+    { "name": "my song", "taken": ["my song"], "next": "my song_2" },
+    { "name": "_2", "taken": [], "next": "_2_2" },
+    { "name": "song", "taken": ["song_1234567"], "next": "song_2" }
+  ]
+}

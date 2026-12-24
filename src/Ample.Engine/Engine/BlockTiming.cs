@@ -74,22 +74,41 @@ internal static class BlockTiming
         return copy;
     }
 
-    internal static byte[] Place(byte[] audio, int origin, BarRange range, int samplesPerBar)
+    internal static byte[] Place(byte[] audio, int origin, BarRange range, int samplesPerBar) =>
+        PlaceAt(audio, (long)(origin - range.FirstBar) * samplesPerBar, checked(range.Bars * samplesPerBar));
+
+    /// <summary>The same on the clock of the song, whose bars may differ in length.</summary>
+    /// <param name="audio">The WAV.</param>
+    /// <param name="origin">The bar the WAV starts at.</param>
+    /// <param name="range">The bars wanted.</param>
+    /// <param name="clock">The clock of the song.</param>
+    /// <returns>A WAV of exactly the range, silent where the source has no frames.</returns>
+    internal static byte[] Place(byte[] audio, int origin, BarRange range, SongClock clock) =>
+        PlaceAt(audio, Offset(origin, range, clock), checked((int)clock.Frames(range.FirstBar, range.Bars)));
+
+    /// <summary>The frames from the first bar of a range to another bar, on the clock of the song.</summary>
+    /// <param name="origin">The other bar.</param>
+    /// <param name="range">The range.</param>
+    /// <param name="clock">The clock of the song.</param>
+    /// <returns>The frames; below 0 when the bar lies before the range.</returns>
+    internal static long Offset(int origin, BarRange range, SongClock clock) => clock.BarStart(origin) - clock.BarStart(range.FirstBar);
+
+    private static byte[] PlaceAt(byte[] audio, long offset, int wanted)
     {
         if (FloatTake.Is(audio))
         {
             // a float take (ample 2) stays float: placing it moves samples, it does not round them
             (float[] left, float[] right, bool stereo, int floatRate) = FloatTake.Decode(audio);
-            return FloatTake.Encode(PlaceSamples(left, origin, range, samplesPerBar), stereo ? PlaceSamples(right, origin, range, samplesPerBar) : null, floatRate);
+            return FloatTake.Encode(PlaceSamples(left, offset, wanted), stereo ? PlaceSamples(right, offset, wanted) : null, floatRate);
         }
 
         if (ChannelAudio.IsStereo(audio))
         {
             (StereoBuffer buffer, int sampleRate) = ChannelAudio.Decode(audio);
-            return StereoWav.Encode(new StereoBuffer(PlaceSamples(buffer.Left, origin, range, samplesPerBar), PlaceSamples(buffer.Right, origin, range, samplesPerBar)), sampleRate);
+            return StereoWav.Encode(new StereoBuffer(PlaceSamples(buffer.Left, offset, wanted), PlaceSamples(buffer.Right, offset, wanted)), sampleRate);
         }
         (short[] samples, int rate) = Wav.Decode(audio);
-        return Wav.Encode(PlaceSamples(samples, origin, range, samplesPerBar), rate);
+        return Wav.Encode(PlaceSamples(samples, offset, wanted), rate);
     }
 
     /// <summary>
@@ -102,7 +121,21 @@ internal static class BlockTiming
     /// <param name="samplesPerBar">Frames per bar.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>A WAV of exactly the range, silent where the source has no frames.</returns>
-    internal static async Task<byte[]> PlaceAsync(Stream wav, int origin, BarRange range, int samplesPerBar, CancellationToken cancellationToken)
+    internal static Task<byte[]> PlaceAsync(Stream wav, int origin, BarRange range, int samplesPerBar, CancellationToken cancellationToken) =>
+        PlaceAtAsync(wav, (long)(origin - range.FirstBar) * samplesPerBar, checked((long)range.Bars * samplesPerBar), cancellationToken);
+
+    /// <summary>The same on the clock of the song, whose bars may differ in length.</summary>
+    /// <param name="wav">The WAV, read from its start.</param>
+    /// <param name="origin">The bar the WAV starts at.</param>
+    /// <param name="range">The bars wanted.</param>
+    /// <param name="clock">The clock of the song.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>A WAV of exactly the range.</returns>
+    internal static Task<byte[]> PlaceAsync(Stream wav, int origin, BarRange range, SongClock clock, CancellationToken cancellationToken) =>
+        PlaceAtAsync(wav, Offset(origin, range, clock), clock.Frames(range.FirstBar, range.Bars), cancellationToken);
+
+    // offset is where the source's first frame lands in the frames wanted
+    private static async Task<byte[]> PlaceAtAsync(Stream wav, long offset, long wanted, CancellationToken cancellationToken)
     {
         MemoryStream header = new();
         byte[] riff = await ReadExactlyAsync(wav, 12, cancellationToken).ConfigureAwait(false);
@@ -133,8 +166,6 @@ internal static class BlockTiming
 
         if (align <= 0) throw new InvalidDataException("The take has no format before its samples.");
         long frames = dataSize / align;
-        long wanted = checked((long)range.Bars * samplesPerBar);
-        long offset = (long)(origin - range.FirstBar) * samplesPerBar;   // where the source's first frame lands in the range
         long source = Math.Min(frames, Math.Max(0, -offset)), target = Math.Min(wanted, Math.Max(0, offset));
         long count = Math.Max(0, Math.Min(frames - source, wanted - target));
         long outBytes = checked(wanted * align);
@@ -175,10 +206,9 @@ internal static class BlockTiming
         }
     }
 
-    private static T[] PlaceSamples<T>(T[] samples, int origin, BarRange range, int samplesPerBar)
+    private static T[] PlaceSamples<T>(T[] samples, long offset, int wanted)
     {
-        T[] placed = new T[checked(range.Bars * samplesPerBar)];
-        long offset = (long)(origin - range.FirstBar) * samplesPerBar;
+        T[] placed = new T[wanted];
         int source = (int)Math.Min(samples.Length, Math.Max(0, -offset));
         int target = (int)Math.Min(placed.Length, Math.Max(0, offset));
         int count = Math.Min(samples.Length - source, placed.Length - target);

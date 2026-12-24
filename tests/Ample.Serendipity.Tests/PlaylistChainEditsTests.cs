@@ -47,21 +47,25 @@ public sealed class PlaylistChainEditsTests
         return global::Ample.Testing.RepoRoot.Folder;
     }
 
+    private static readonly SongEditContext Context = new(Spec, Parse);
+
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false });
 
     private static PlaylistLine PadLine(string text) => PlaylistModel.Derive(Parse(text), Spec).Lines.Single(l => l.Sources.Any(s => s.Block == "pad"));
 
+    private static SongEditResult Move(string text, string block, int by) => LineEdits.MoveEffect(text, Context, PadLine(text).Chain, block, by);
+
     [Fact]
     public void Moving_a_step_up_swaps_it_with_the_step_before_and_keeps_its_parameters()
     {
-        (string? moved, string? error) = PlaylistChainEdits.Move(Parse(Song), Song, PadLine(Song), "pad-hall", up: true);
+        (string? moved, _, string? error) = Move(Song, "pad-hall", -1);
         Assert.Null(error);
         Assert.Equal(["pad-hall", "pad-duck"], PadLine(moved!).Chain);
         Assert.Contains("  threshold -20", moved);
         Assert.Contains("from pad.audio -> audio", moved!.Split("reverb pad-hall {")[1].Split('}')[0]);
         Assert.Contains("from pad-duck.audio -> audio1", moved);
 
-        (string? back, _) = PlaylistChainEdits.Move(Parse(moved), moved, PadLine(moved), "pad-hall", up: false);
+        (string? back, _, _) = Move(moved, "pad-hall", 1);
         Assert.Equal(Song, back);   // down again is the song as it was, byte for byte
     }
 
@@ -73,7 +77,7 @@ public sealed class PlaylistChainEditsTests
         string song = Song.Replace("bus mix {", duck, StringComparison.Ordinal)
             .Replace("from lead.audio -> audio2", "from lead-duck.audio -> audio2", StringComparison.Ordinal);
         Assert.Contains("lead-duck", song, StringComparison.Ordinal);
-        (string? moved, string? error) = PlaylistChainEdits.Move(Parse(song), song, PadLine(song), "pad-hall", up: true);
+        (string? moved, _, string? error) = Move(song, "pad-hall", -1);
         Assert.Null(moved);
         Assert.Contains("lead-duck", error, StringComparison.Ordinal);
     }
@@ -81,20 +85,20 @@ public sealed class PlaylistChainEditsTests
     [Fact]
     public void The_ends_of_a_chain_do_not_move_further()
     {
-        Assert.NotNull(PlaylistChainEdits.Move(Parse(Song), Song, PadLine(Song), "pad-duck", up: true).Error);
-        Assert.NotNull(PlaylistChainEdits.Move(Parse(Song), Song, PadLine(Song), "pad-hall", up: false).Error);
+        Assert.NotNull(Move(Song, "pad-duck", -1).Error);
+        Assert.NotNull(Move(Song, "pad-hall", 1).Error);
     }
 
     [Fact]
     public void An_effect_goes_in_and_out_of_a_chain()
     {
-        Assert.Contains("delay", PlaylistChainEdits.EffectTypes(Spec));
-        Assert.DoesNotContain("bus", PlaylistChainEdits.EffectTypes(Spec));
-        (string? added, string? error) = PlaylistChainEdits.Insert(Song, Spec, "pad-hall", "delay");
+        Assert.Contains("delay", PlaylistChoices.EffectTypes(Spec));
+        Assert.DoesNotContain("bus", PlaylistChoices.EffectTypes(Spec));
+        (string? added, _, string? error) = LineEdits.AddEffect(Song, Context, "pad-hall", "delay");
         Assert.Null(error);
         Assert.Equal(["pad-duck", "pad-hall", "pad-hall-delay"], PadLine(added!).Chain);
 
-        (string? removed, string? why) = PlaylistChainEdits.Remove(added!, Spec, "pad-duck");
+        (string? removed, _, string? why) = LineEdits.RemoveEffect(added!, Context, "pad-duck");
         Assert.Null(why);
         Assert.Equal(["pad-hall", "pad-hall-delay"], PadLine(removed!).Chain);
         Assert.DoesNotContain("compressor", removed);
@@ -105,11 +109,11 @@ public sealed class PlaylistChainEditsTests
     {
         PlaylistLine lead = PlaylistModel.Derive(Parse(Song), Spec).Lines.Single(l => l.Name == "lead");
         Assert.True(lead.Clips.Single().Implicit);
-        (string? placed, string? error) = PlaylistChainEdits.Place(Parse(Song), Song, "leadNotes", 3, 2);
+        (string? placed, _, string? error) = ClipEdits.Place(Song, Context, "leadNotes", 3, 2);
         Assert.Null(error);
         Assert.Contains("midi-clip leadNotes at 3 for 2 {", placed);
         PlaylistClip clip = PlaylistModel.Derive(Parse(placed!), Spec).Lines.Single(l => l.Name == "lead").Clips.Single();
         Assert.Equal((3, 2, false), (clip.At, clip.Length, clip.Implicit));
-        Assert.NotNull(PlaylistChainEdits.Place(Parse(placed!), placed!, "leadNotes", 1, 1).Error);   // it has one now
+        Assert.NotNull(ClipEdits.Place(placed!, Context, "leadNotes", 1, 1).Error);   // it has one now
     }
 }

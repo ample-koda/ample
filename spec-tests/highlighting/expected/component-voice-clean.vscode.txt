@@ -1,0 +1,30 @@
+1  keyword.control.word:ample constant.numeric:1
+2  comment.block:/* comment.block:* Cleans up a voice recording: r~98 comment.block:*/
+3  punctuation.definition.attribute:#[ entity.name.function.decorator:DisplayName punctuation.separator:( string.quoted.double:"Voice clean" punctuation.separator:) punctuation.definition.attribute:]
+4  punctuation.definition.attribute:#[ entity.name.function.decorator:Category punctuation.separator:( string.quoted.double:"Audio effects" punctuation.separator:) punctuation.definition.attribute:]
+5  punctuation.definition.attribute:#[ entity.name.function.decorator:Tags punctuation.separator:( string.quoted.double:"voice" punctuation.separator:, string.quoted.double:"recording" punctuation.separator:, string.quoted.double:"noise" punctuation.separator:, string.quoted.double:"cleanup" punctuation.separator:, string.quoted.double:"gate" punctuation.separator:, string.quoted.double:"deesser" punctuation.separator:) punctuation.definition.attribute:]
+6  keyword.control.word:component entity.name.type.block:ample.voice.clean keyword.control.word:version variable.other.enummember.version:1.0.0 keyword.control.word:current punctuation.separator:{
+7  keyword.control.word:id string.quoted.double:"ample.builtin.voice-clean"
+9  keyword.control.word:input variable.other.readwrite.declaration:audio punctuation.separator:: entity.name.type:Audio
+11  punctuation.definition.attribute:#[ entity.name.function.decorator:MinValue punctuation.separator:( constant.numeric:0 constant.numeric.unit:% punctuation.separator:) punctuation.separator:, entity.name.function.decorator:MaxValue punctuation.separator:( constant.numeric:100 constant.numeric.unit:% punctuation.separator:) punctuation.definition.attribute:]
+12  keyword.control.word:property variable.other.readwrite.declaration:noise punctuation.separator:: entity.name.type:Percent keyword.operator:= constant.numeric:50 constant.numeric.unit:%
+14  punctuation.definition.attribute:#[ entity.name.function.decorator:MinValue punctuation.separator:( constant.numeric:-70 constant.numeric.unit:dB punctuation.separator:) punctuation.separator:, entity.name.function.decorator:MaxValue punctuation.separator:( constant.numeric:-20 constant.numeric.unit:dB punctuation.separator:) punctuation.definition.attribute:]
+15  keyword.control.word:property variable.other.readwrite.declaration:gate punctuation.separator:: entity.name.type:Gain keyword.operator:= constant.numeric:-50 constant.numeric.unit:dB
+17  punctuation.definition.attribute:#[ entity.name.function.decorator:MinValue punctuation.separator:( constant.numeric:-50 constant.numeric.unit:dB punctuation.separator:) punctuation.separator:, entity.name.function.decorator:MaxValue punctuation.separator:( constant.numeric:-10 constant.numeric.unit:dB punctuation.separator:) punctuation.definition.attribute:]
+18  keyword.control.word:property variable.other.readwrite.declaration:sibilance punctuation.separator:: entity.name.type:Gain keyword.operator:= constant.numeric:-30 constant.numeric.unit:dB
+20  keyword.control.word:output variable.other.readwrite.declaration:audio punctuation.separator:: entity.name.type:Audio
+22  keyword.control.word:ui punctuation.separator:{
+23  variable.other.property.parameter:row punctuation.separator:{
+24  variable.other.property.parameter:knob string.quoted.double:"Noise"
+25  variable.other.property.parameter:knob string.quoted.double:"Gate"
+26  variable.other.property.parameter:knob string.quoted.double:"S sounds"
+27 x5  punctuation.separator:}
+28  variable.other.property.parameter:meter
+29  variable.other.property.parameter:card punctuation.separator:{
+30 x2  variable.other.property.parameter:knob
+35  keyword.control.word:process punctuation.separator:{
+36  keyword.control:emit variable.other.readwrite:audio
+37  keyword.operator:|> entity.name.function.builtin:filter punctuation.separator:( variable.other.property.parameter:type keyword.operator:= variable.other.readwrite:highpass punctuation.separator:, variable.other.property.parameter:cutoff keyword.operator:= constant.numeric:80 constant.numeric.unit:Hz punctuation.separator:)
+38  keyword.operator:|> entity.name.function.builtin:denoise punctuation.separator:( variable.other.property.parameter:sensitivity keyword.operator:= variable.other.readwrite:noise punctuation.separator:)
+39  keyword.operator:|> entity.name.function.builtin:gate punctuation.separator:( variable.other.property.parameter:threshold keyword.operator:= variable.other.readwrite:gate punctuation.separator:)
+40  keyword.operator:|> entity.name.function.builtin:deesser punctuation.separator:( variable.other.property.parameter:threshold keyword.operator:= variable.other.readwrite:sibilance punctuation.separator:)

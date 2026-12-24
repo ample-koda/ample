@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { stillUnsaved, unsavedMessage, unsavedWork } from '../unsaved-work.mjs';
 
 test('nothing unsaved gives an empty list', () => {
@@ -63,4 +64,10 @@ test('after a save the switch may only go on when nothing is left and nothing fa
   assert.deepEqual(left[0].reasons, ['the save failed']);
   const both = stillUnsaved([{ path: 'a', reasons: ['x'] }, { path: 'b', reasons: ['y'] }], ['b', 'c']);
   assert.deepEqual(both.map((i) => i.path), ['a', 'b', 'c']);
+});
+
+test('the question reads the same in Serendipity (the shared cases)', () => {
+  const cases = JSON.parse(readFileSync(new URL('../../../spec-tests/history-model/unsaved-message.json', import.meta.url), 'utf8'));
+  assert.ok(cases.length > 0);
+  for (const { paths, action, text } of cases) assert.equal(unsavedMessage(paths.map((path) => ({ path })), action ?? undefined), text);
 });

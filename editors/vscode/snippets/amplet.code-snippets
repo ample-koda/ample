@@ -369,6 +369,7 @@
       "  mix ${6:30%}",
       "  channels ${7:auto}",
       "  crop ${8:own}",
+      "  curves ${9:follow}",
       "}",
       "$0"
     ]
@@ -441,6 +442,7 @@
       "  mix ${8:100%}",
       "  channels ${9:auto}",
       "  crop ${10:own}",
+      "  curves ${11:follow}",
       "}",
       "$0"
     ]
@@ -479,8 +481,9 @@
       "  humanize ${7:0}",
       "  nudge ${8:10 %}",
       "  feel ${9:all}",
-      "  channels ${10:auto}",
-      "  math ${11:exact}",
+      "  placements ${10:continue}",
+      "  channels ${11:auto}",
+      "  math ${12:exact}",
       "}",
       "$0"
     ]
@@ -1095,9 +1098,10 @@
       "midi ${1:midi} {",
       "  track ${2:all}",
       "  bars ${3:8}",
-      "  limiter ${4:soft}",
-      "  channels ${5:auto}",
-      "  meter ${6:song}",
+      "  placements ${4:continue}",
+      "  limiter ${5:soft}",
+      "  channels ${6:auto}",
+      "  meter ${7:song}",
       "}",
       "$0"
     ]
@@ -1113,7 +1117,10 @@
       "  melody-lengths ${3:note-values}",
       "  scale ${4:none}",
       "  bars ${5:8}",
-      "  pressure_events ${6:channel}",
+      "  loop-count ${6:exact}",
+      "  placements ${7:continue}",
+      "  bends ${8:joined}",
+      "  pressure_events ${9:channel}",
       "}",
       "$0"
     ]
@@ -1238,6 +1245,21 @@
       "  channels ${8:auto}",
       "  crop ${9:own}",
       "  math ${10:exact}",
+      "}",
+      "$0"
+    ]
+  },
+  "FM chip (OPL3)": {
+    "prefix": [
+      "opl"
+    ],
+    "description": "The FM chip of a Sound Blaster (OPL3) as an instrument, the same chip that plays the FM instruments of a tracker: its own eight waves, envelope speeds and level steps, up to 18 notes at once (9 with four operators), left, middle or right. Needs notes; gives audio. It takes one of 12 presets, an instrument file (.sbi, .s3i) or its own op sections. For a clean modern FM sound use op sections in a synth, or mda-dx10.",
+    "body": [
+      "opl ${1:opl} {",
+      "  enabled ${2:on}",
+      "  preset ${3:none}",
+      "  gain ${4:0 dB}",
+      "  ties ${5:join}",
       "}",
       "$0"
     ]
@@ -1456,7 +1478,8 @@
     "body": [
       "plugin-effect ${1:plugin-effect} {",
       "  tail ${2:0}",
-      "  gain ${3:0 dB}",
+      "  vst3-host ${3:fixed}",
+      "  gain ${4:0 dB}",
       "}",
       "$0"
     ]
@@ -1469,7 +1492,8 @@
     "body": [
       "plugin-instrument ${1:plugin-instrument} {",
       "  tail ${2:0}",
-      "  gain ${3:0 dB}",
+      "  vst3-host ${3:fixed}",
+      "  gain ${4:0 dB}",
       "}",
       "$0"
     ]
@@ -1515,6 +1539,7 @@
       "  mix ${6:25%}",
       "  channels ${7:auto}",
       "  crop ${8:own}",
+      "  curves ${9:follow}",
       "}",
       "$0"
     ]
@@ -1582,7 +1607,7 @@
     "prefix": [
       "sampler"
     ],
-    "description": "Sampler. Plays a WAV file of the project on its notes, pitched from a root note. Needs a file and notes; gives audio. With sections (play, loop, tracking, velocity, slices, release-sample, zone, sfz, choke, amp, filter, env, lfo, mod): sampler 2.0. Without sections: sampler 1.x, unchanged.",
+    "description": "Sampler. Plays a WAV file of the project on its notes, pitched from a root note. Needs a file and notes; gives audio. With sections (play, loop, sustain-loop, voice, tracking, velocity, slices, release-sample, zone, sfz, choke, amp, filter, env, lfo, mod): sampler 2.0. Without sections: sampler 1.x, unchanged.",
     "body": [
       "sampler ${1:sampler} {",
       "  enabled ${2:on}",
@@ -1647,8 +1672,12 @@
     "body": [
       "sequencer ${1:sequencer} {",
       "  gain ${2:0 dB}",
-      "  channels ${3:auto}",
-      "  math ${4:exact}",
+      "  swing ${3:0}",
+      "  placements ${4:continue}",
+      "  channels ${5:auto}",
+      "  meter ${6:song}",
+      "  bends ${7:joined}",
+      "  math ${8:exact}",
       "}",
       "$0"
     ]
@@ -1663,8 +1692,9 @@
       "  enabled ${2:on}",
       "  seconds ${3:0}",
       "  beats ${4:0}",
-      "  channels ${5:auto}",
-      "  crop ${6:own}",
+      "  of ${5:sound}",
+      "  channels ${6:auto}",
+      "  crop ${7:own}",
       "}",
       "$0"
     ]
@@ -1817,6 +1847,39 @@
       "  output ${11:50 %}",
       "  dust ${12:0 %}",
       "  crop ${13:own}",
+      "}",
+      "$0"
+    ]
+  },
+  "Tracker": {
+    "prefix": [
+      "tracker"
+    ],
+    "description": "An advanced block: plays a tracker module (MOD, S3M, XM, IT, MPTM) or a .ampletracker text, from a file or kept in the song. It gives one mix, up to eight lanes with chosen channels or instruments, the notes as MIDI and up to four controls, and its instruments can play notes of the song.",
+    "body": [
+      "tracker ${1:tracker} {",
+      "  subsong ${2:0}",
+      "  start ${3:0:0}",
+      "  repeats ${4:0}",
+      "  end ${5:stop}",
+      "  placements ${6:continue}",
+      "  tail ${7:0 s}",
+      "  tempo ${8:original}",
+      "  speed ${9:100 %}",
+      "  pitch ${10:0 st}",
+      "  varispeed ${11:off}",
+      "  ticks ${12:exact}",
+      "  profile ${13:auto}",
+      "  interpolation ${14:song}",
+      "  ramping ${15:song}",
+      "  separation ${16:100 %}",
+      "  seed ${17:0}",
+      "  play ${18:auto}",
+      "  instrument ${19:1}",
+      "  missing ${20:stop}",
+      "  plugins ${21:on}",
+      "  gain ${22:0 dB}",
+      "  channels ${23:auto}",
       "}",
       "$0"
     ]

@@ -4,6 +4,7 @@ using System.Text;
 using Ample.Audio.Engine;
 using Ample.Audio.Mutable.Elements;
 using Ample.Audio.Streaming;
+using Ample.Audio.Tracker;
 using Ample.Core.Tests.Instruments;
 using Ample.Language;
 
@@ -450,6 +451,27 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
                 Assert.True(loud, $"gm {label}: silent");
                 Row("sf2", "gm", $"{Rate} Hz, buffer {buffer}, {label}", per, p99, bytes, $"twin made in {buildMs:0} ms");
             }
+        }
+    }
+
+    // the twin of a tracker with 64 channels (TrackerStream), without and with its eight lanes: the realtime share and the bytes per second of the audio thread
+    [TwinBenchFact("tracker")]
+    [Trait("Category", "Benchmark")]
+    public async Task Tracker_twin_of_64_channels()
+    {
+        const int rate = 44100, buffer = 480;
+        const string lanes = "  lanes lane1=1..8 lane2=9..16 lane3=17..24 lane4=25..32 lane5=33..40 lane6=41..48 lane7=49..56 lane8=57..64\n";
+        using TrackerRig rig = await TrackerRig.CreateAsync("big");
+        foreach (string lines in new[] { string.Empty, lanes })
+        {
+            AmpleDocument doc = TrackerRig.Parse(TrackerRig.Song("big", lines));
+            BlockNode block = doc.Blocks.Single(b => b.Name == "t");
+            StreamTiming timing = new(1, Ample.Testing.TrackerSongs.Bar, rate, rate, 4, AmpleVersions.Of(doc), doc.Project!.FloatTakes, doc.Project.FloatAll) { TempoMilli = 125_000 };
+            Func<IStreamingInstrument?> make = () => StreamingInstruments.Create(
+                block, EngineRig.Spec.Templates["tracker"], null, timing, 64, 0, rig.Root, trackers: new TrackerTileTable());
+            (double[] per, double p99, double bytes, bool loud) = MeasureInstrument(make, rate, buffer, 3, 4);
+            Assert.True(loud, "tracker: silent");
+            Row("instrument", "tracker", $"{rate} Hz, buffer {buffer}, 64 channels, {(lines.Length == 0 ? "the mix" : "eight lanes")}", per, p99, bytes, "TrackerStream");
         }
     }
 

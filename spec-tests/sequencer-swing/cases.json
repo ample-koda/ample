@@ -1,0 +1,172 @@
+{
+  "about": "The swing of a sequencer: SequencerSwingTests (C#) and sequencer-swing.test.mjs. 'amounts': what the block and the channel say, in hundredths of a percent (null: refused). 'notes': millionths of a quarter note, the place in the bar and the length before and after.",
+  "amounts": [
+    [
+      "",
+      "",
+      0
+    ],
+    [
+      "30%",
+      "",
+      3000
+    ],
+    [
+      "30",
+      "",
+      3000
+    ],
+    [
+      "30%",
+      "0",
+      0
+    ],
+    [
+      "30%",
+      "12.5",
+      1250
+    ],
+    [
+      "",
+      "45%",
+      4500
+    ],
+    [
+      "90",
+      "",
+      6000
+    ],
+    [
+      "",
+      "90",
+      6000
+    ],
+    [
+      "20%",
+      "much",
+      null
+    ]
+  ],
+  "notes": [
+    {
+      "name": "an even step stays",
+      "at": 0,
+      "length": 250000,
+      "swing": 3000,
+      "bar": 4000000,
+      "tied": false,
+      "to": [
+        0,
+        250000
+      ]
+    },
+    {
+      "name": "an odd sixteenth comes later",
+      "at": 250000,
+      "length": 250000,
+      "swing": 3000,
+      "bar": 4000000,
+      "tied": false,
+      "to": [
+        325000,
+        250000
+      ]
+    },
+    {
+      "name": "sixty percent",
+      "at": 750000,
+      "length": 125000,
+      "swing": 6000,
+      "bar": 4000000,
+      "tied": false,
+      "to": [
+        900000,
+        125000
+      ]
+    },
+    {
+      "name": "a played note near the step moves with it",
+      "at": 240000,
+      "length": 250000,
+      "swing": 3000,
+      "bar": 4000000,
+      "tied": false,
+      "to": [
+        315000,
+        250000
+      ]
+    },
+    {
+      "name": "a triplet between the steps stays",
+      "at": 333333,
+      "length": 333333,
+      "swing": 3000,
+      "bar": 4000000,
+      "tied": false,
+      "to": [
+        333333,
+        333333
+      ]
+    },
+    {
+      "name": "a triplet of a beat near an even step stays",
+      "at": 1666667,
+      "length": 333333,
+      "swing": 5000,
+      "bar": 4000000,
+      "tied": false,
+      "to": [
+        1666667,
+        333333
+      ]
+    },
+    {
+      "name": "decimals of a percent",
+      "at": 1250000,
+      "length": 250000,
+      "swing": 1234,
+      "bar": 4000000,
+      "tied": false,
+      "to": [
+        1280850,
+        250000
+      ]
+    },
+    {
+      "name": "a tied piece still ends at the bar line",
+      "at": 3750000,
+      "length": 250000,
+      "swing": 4000,
+      "bar": 4000000,
+      "tied": true,
+      "to": [
+        3850000,
+        150000
+      ]
+    },
+    {
+      "name": "a note that is not tied keeps its length",
+      "at": 3750000,
+      "length": 250000,
+      "swing": 4000,
+      "bar": 4000000,
+      "tied": false,
+      "to": [
+        3850000,
+        250000
+      ]
+    },
+    {
+      "name": "in 3/4",
+      "at": 2750000,
+      "length": 250000,
+      "swing": 2000,
+      "bar": 3000000,
+      "tied": false,
+      "to": [
+        2800000,
+        250000
+      ]
+    }
+  ]
+}

@@ -11,15 +11,29 @@ namespace Ample.Server;
 internal static class AiEdit
 {
     /// <summary>What an edit call did: the new text and one line per edit.</summary>
-    public sealed record Result(string Text, List<string> Summary);
+    public sealed record Result(string Text, List<string> Summary)
+    {
+        /// <summary>Other text files of the project that changed: the file that a tracker block plays, by path.</summary>
+        public IReadOnlyDictionary<string, string> Texts { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>New sample files of a tracker.</summary>
+        public IReadOnlyList<(string Path, byte[] Bytes)> Sounds { get; init; } = [];
+    }
 
     private static readonly string[] Ops =
     [
         "replace", "insert", "delete_lines", "set_param", "set_form", "note_transform", "note_add", "note_remove",
-        "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "create"
+        "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "tracker", "create"
     ];
 
-    public static Result Apply(string original, JsonArray edits, SpecData spec, string? projectRoot = null)
+    /// <summary>Applies the edits of a call.</summary>
+    /// <param name="original">The text of the file.</param>
+    /// <param name="edits">The edits.</param>
+    /// <param name="spec">The block types.</param>
+    /// <param name="projectRoot">The project, or null.</param>
+    /// <param name="trackers">Does the edits of trackers, or null where there are no files.</param>
+    /// <returns>The new text, and what else changed.</returns>
+    public static Result Apply(string original, JsonArray edits, SpecData spec, string? projectRoot = null, Ample.Engine.Tracker.TrackerAssistEdit? trackers = null)
     {
         bool crlf = original.Contains("\r\n", StringComparison.Ordinal);
         bool cr = !original.Contains('\n', StringComparison.Ordinal) && original.Contains('\r', StringComparison.Ordinal);
@@ -38,6 +52,12 @@ internal static class AiEdit
             if (!Ops.Contains(op))
             {
                 throw Fail(number, $"unknown op '{op}'. The ops are: {string.Join(", ", Ops)}.");
+            }
+
+            if (op == "tracker")
+            {
+                text = Tracker(number, text, e, trackers, summary);
+                continue;
             }
 
             try
@@ -68,7 +88,28 @@ internal static class AiEdit
             }
         }
 
-        return new Result(crlf ? text.Replace("\n", "\r\n", StringComparison.Ordinal) : cr ? text.Replace('\n', '\r') : text, summary);
+        return new Result(crlf ? text.Replace("\n", "\r\n", StringComparison.Ordinal) : cr ? text.Replace('\n', '\r') : text, summary)
+        {
+            Texts = trackers?.Texts ?? new Dictionary<string, string>(),
+            Sounds = trackers?.Sounds ?? [],
+        };
+    }
+
+    // the commands of the core, with its own words for what is wrong; a text that was escaped twice is not tried again, since a command is not a text to be found
+    private static string Tracker(int number, string text, JsonObject e, Ample.Engine.Tracker.TrackerAssistEdit? trackers, List<string> summary)
+    {
+        if (trackers is null) throw Fail(number, "a tracker cannot be edited here.");
+        if (e["commands"] is not JsonArray commands) throw Fail(
+            number, "op tracker needs commands: a list like [{\"op\":\"set-many\",\"cells\":[{\"pattern\":0,\"row\":4,\"channel\":1,\"text\":\"C-5 01\"}]}].");
+        try
+        {
+            using System.Text.Json.JsonDocument list = System.Text.Json.JsonDocument.Parse(commands.ToJsonString());
+            return trackers.Apply(text, Str(e, "block"), Str(e, "file"), list.RootElement, summary);
+        }
+        catch (AmpleException ex)
+        {
+            throw Fail(number, ex.Message);
+        }
     }
 
     // an op, then the form asked for with "form" (expanded or compact) on set_param of notes or pattern and on the note ops; without it the block keeps its form
@@ -775,7 +816,7 @@ internal static class AiEdit
             // done as asked; what it also does is said in the answer, so the user is told
             string[] needs = [.. doc.Blocks.Where(x => !x.Skipped && x.Froms.Any(f => f.Block == name)).Select(x => x.Name).Take(12)];
             List<string> notes = [];
-            if (block.Type is "sequencer" or "mixer" or "master")
+            if (block.Type is "sequencer" or "tracker" or "mixer" or "master")
             {
                 notes.Add($"{name} is a {block.Type}: with it disabled the song may make little or no sound");
             }
@@ -809,7 +850,7 @@ internal static class AiEdit
         string rest = string.Join('\n', lines);
         string[] users = [.. Parser.Parse(rest, spec).Blocks.Where(x => x.Froms.Any(f => f.Block == name)).Select(x => x.Name)];
         summary.Add($"remove_block: {name}" + (users.Length > 0 ? $" (still referenced by: {string.Join(", ", users)}; connect or remove those)" : string.Empty));
-        return rest;
+        return ViewEdits.WithoutBlock(rest, name);
     }
 
     private static string Connect(string text, JsonObject e, SpecData spec, List<string> summary, bool add)

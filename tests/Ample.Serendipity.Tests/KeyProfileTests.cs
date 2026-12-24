@@ -4,7 +4,7 @@ using System.Windows.Input;
 
 namespace Ample.Serendipity.Tests;
 
-/// <summary>The two key profiles (Visual Studio, FL Studio) with the person's own keys on top, the F5 rule and the keys the menus show.</summary>
+/// <summary>The two key profiles (Visual Studio, Nectar) with the person's own keys on top, the F5 rule and the keys the menus show.</summary>
 public sealed class KeyProfileTests
 {
     private static string Keys(string profile, string id) => KeyMap.KeysOf(null, id, profile);
@@ -29,6 +29,7 @@ public sealed class KeyProfileTests
     [InlineData("build", "F6")]
     [InlineData("build-alt", "Ctrl+Shift+B")]
     [InlineData("debug-breakpoint", "F9")]
+    [InlineData("tracker-window", "Shift+F9")]
     [InlineData("debug-step-over", "F10")]
     [InlineData("debug-step-into", "F11")]
     [InlineData("debug-step-out", "Shift+F11")]
@@ -46,18 +47,65 @@ public sealed class KeyProfileTests
     [Theory]
     [InlineData("play-pause", "Space")]
     [InlineData("view-playlist", "F5")]
-    [InlineData("view-blocks", "F6")]
+    [InlineData("view-rack", "F6")]
     [InlineData("view-roll", "F7")]
     [InlineData("view-toolbox", "F8")]
     [InlineData("view-mixer", "F9")]
     [InlineData("settings", "F10")]
-    [InlineData("play-mode", "L")]
-    [InlineData("build-play", "Ctrl+B")]
+    [InlineData("pattern-song", "L")]
+    [InlineData("play-mode", "Shift+L")]
+    [InlineData("build-play", "Ctrl+Shift+Enter")]
+    [InlineData("build-alt", "Ctrl+Shift+B")]
+    [InlineData("board-duplicate", "Ctrl+B")]
+    [InlineData("board-deselect", "Ctrl+D")]
+    [InlineData("file-switcher", "Ctrl+O")]
+    [InlineData("go-definition", "Ctrl+F12")]
     [InlineData("debug-build", "Ctrl+Shift+F5")]
     [InlineData("debug-breakpoint", "Ctrl+F9")]
     [InlineData("debug-step-over", "Ctrl+F10")]
     [InlineData("debug-step-into", "Ctrl+F11")]
-    public void The_FL_Studio_profile_has_the_keys_of_the_owner(string id, string keys) => Assert.Equal(keys, Keys(KeyMap.ProfileFlStudio, id));
+    public void The_Nectar_profile_has_its_keys(string id, string keys) => Assert.Equal(keys, Keys(KeyMap.ProfileFlStudio, id));
+
+    [Fact]
+    public void The_shared_commands_have_the_Nectar_keys_of_the_table_and_a_new_one_has_none_in_the_Visual_Studio_profile()
+    {
+        using System.Text.Json.JsonDocument table = System.Text.Json.JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "workflow", "commands.json")));
+        foreach (System.Text.Json.JsonElement command in table.RootElement.GetProperty("commands").EnumerateArray())
+        {
+            string id = command.GetProperty("studio")[0].GetString()!;
+            Assert.NotNull(KeyMap.Find(id));
+            Assert.Equal(command.GetProperty("studio")[1].GetString(), Keys(KeyMap.ProfileFlStudio, id));
+            if (command.GetProperty("newInAmple").GetBoolean()) Assert.Equal(string.Empty, Keys(KeyMap.ProfileVisualStudio, id));
+        }
+    }
+
+    [Fact]
+    public void No_key_is_an_F_key_with_Alt_except_the_one_that_was_there()
+    {
+        foreach (string profile in new[] { KeyMap.ProfileVisualStudio, KeyMap.ProfileFlStudio })
+        {
+            string[] found = [.. KeyMap.Commands.Where(c => System.Text.RegularExpressions.Regex.IsMatch(Keys(profile, c.Id), @"Alt\+F\d")).Select(c => c.Id)];
+            string[] wasThere = profile == KeyMap.ProfileVisualStudio ? ["debug-build"] : [];
+            Assert.Equal(wasThere, found);
+        }
+    }
+
+    [Fact]
+    public void The_profile_keeps_its_stored_id_and_has_another_name() =>
+        Assert.Equal("fl-studio", KeyMap.ProfileFlStudio);
+
+    [Fact]
+    public void The_texts_of_the_transport_name_the_key_that_holds()
+    {
+        Assert.Equal(new PlayKey("F5", true), KeyMap.PlayKeyOf(null, KeyMap.ProfileVisualStudio));
+        Assert.Equal(new PlayKey("Space", false), KeyMap.PlayKeyOf(null, KeyMap.ProfileFlStudio));
+        Dictionary<string, string> own = new() { ["build-play"] = "Ctrl+Alt+P" };
+        Assert.Equal(new PlayKey("Ctrl+Alt+P", true), KeyMap.PlayKeyOf(own, KeyMap.ProfileVisualStudio));
+        own["build-play"] = string.Empty;
+        Assert.Equal("Ready.", TransportRules.Ready(KeyMap.PlayKeyOf(own, KeyMap.ProfileVisualStudio)));
+        Assert.Equal("Ready. Space plays.", TransportRules.Ready(KeyMap.PlayKeyOf(null, KeyMap.ProfileFlStudio)));
+    }
 
     [Fact]
     public void A_key_is_found_in_the_active_profile_only()
@@ -65,7 +113,7 @@ public sealed class KeyProfileTests
         KeyChord f5 = new(Key.F5, ModifierKeys.None);
         Assert.Equal("build-play", KeyMap.CommandFor(null, f5, KeyMap.ProfileVisualStudio)?.Id);
         Assert.Equal("view-playlist", KeyMap.CommandFor(null, f5, KeyMap.ProfileFlStudio)?.Id);
-        Assert.Equal("build-play", KeyMap.CommandFor(null, new KeyChord(Key.B, ModifierKeys.Control), KeyMap.ProfileFlStudio)?.Id);
+        Assert.Equal("build-play", KeyMap.CommandFor(null, new KeyChord(Key.Return, ModifierKeys.Control | ModifierKeys.Shift), KeyMap.ProfileFlStudio)?.Id);
     }
 
     [Fact]
@@ -131,7 +179,7 @@ public sealed class KeyProfileTests
         MenuKeys.Show(play, id => KeyMap.KeysOf(null, id, KeyMap.ProfileVisualStudio));
         Assert.Equal("F5", play.InputGestureText);
         MenuKeys.Show(play, id => KeyMap.KeysOf(null, id, KeyMap.ProfileFlStudio));
-        Assert.Equal("Ctrl+B", play.InputGestureText);
+        Assert.Equal("Ctrl+Shift+Enter", play.InputGestureText);
         Dictionary<string, string> own = new() { ["build-play"] = "Ctrl+Alt+P" };
         MenuKeys.Show(play, id => KeyMap.KeysOf(own, id, KeyMap.ProfileFlStudio));
         Assert.Equal("Ctrl+Alt+P", play.InputGestureText);

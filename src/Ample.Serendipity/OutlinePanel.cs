@@ -26,6 +26,7 @@ public sealed class OutlinePanel : DockPanel
     private readonly StackPanel branches = new();
     private readonly StackPanel tags = new();
     private readonly StackPanel blocks = new();
+    private readonly TextBlock tagsHeading = NeonParts.Heading("Tags (locked)");
     private readonly TextBlock empty;
     private readonly TextBox search;
     private SongDocument? song;
@@ -33,6 +34,7 @@ public sealed class OutlinePanel : DockPanel
     private OutlineHistory history = OutlineHistory.Empty;
     private DateTime historyRead = DateTime.MinValue;
     private int readTicket;
+    private Action? turnOn;
 
     /// <summary>Initializes a new instance of the <see cref="OutlinePanel"/> class.</summary>
     public OutlinePanel()
@@ -42,7 +44,7 @@ public sealed class OutlinePanel : DockPanel
         StackPanel body = new() { Margin = new Thickness(0, 0, 0, 8) };
         body.Children.Add(NeonParts.Heading("Branches (path to here and direct sub-branches)"));
         body.Children.Add(branches);
-        body.Children.Add(NeonParts.Heading("Tags (locked)"));
+        body.Children.Add(tagsHeading);
         body.Children.Add(tags);
         body.Children.Add(NeonParts.Heading("Blocks"));
         Grid box = NeonParts.SearchBox("Search blocks..", "Search Structure blocks", typed =>
@@ -83,7 +85,7 @@ public sealed class OutlinePanel : DockPanel
         return rows;
     }
 
-    /// <summary>Whether a row matches the search (its name, title and type hold the text, case does not matter; the web's <c>dataset.search</c>).</summary>
+    /// <summary>Whether a row matches the search (its name, title and type hold the text, case does not matter; twin of <c>matchesRow</c> in <c>web/lib/display-text.mjs</c>).</summary>
     /// <param name="row">The row.</param>
     /// <param name="text">The search.</param>
     /// <returns>True when it is shown.</returns>
@@ -131,23 +133,47 @@ public sealed class OutlinePanel : DockPanel
     {
         PaintBlocks();
         PaintHistory();
-        if (!readHistory || song is not { } doc || !IsVisible) return;
+        if (!readHistory || turnOn is not null || song is not { } doc || !IsVisible) return;
         historyRead = DateTime.UtcNow;
         int mine = ++readTicket;
         string root = doc.ProjectRoot;
         _ = Task.Run(() => OutlineModel.Read(root)).ContinueWith(
             read =>
             {
-                if (mine != readTicket || !ReferenceEquals(song, doc) || read.Status != TaskStatus.RanToCompletion) return;   // another song or a newer read
+                if (turnOn is not null || mine != readTicket || !ReferenceEquals(song, doc) || read.Status != TaskStatus.RanToCompletion) return;   // another song or a newer read
                 history = read.Result;
                 PaintHistory();
             },
             TaskScheduler.FromCurrentSynchronizationContext());
     }
 
+    /// <summary>Gets or sets what turns source control on while it is off for the project, or null: the panel then says so instead of a list of branches.</summary>
+    public Action? SourceControlOff
+    {
+        get => turnOn;
+        set
+        {
+            turnOn = value;
+            if (value is not null) history = OutlineHistory.Empty;
+            PaintHistory();
+        }
+    }
+
     private void PaintHistory()
     {
         branches.Children.Clear();
+        tagsHeading.Visibility = tags.Visibility = turnOn is null ? Visibility.Visible : Visibility.Collapsed;
+        if (turnOn is { } start)
+        {
+            branches.Children.Add(None("Source control is off."));
+            Button on = NeonParts.Small("Turn on source control…", "Turn on source control", "Opens a few short steps; nothing changes before the last one");
+            on.HorizontalAlignment = HorizontalAlignment.Left;
+            on.Margin = new Thickness(10, 2, 8, 2);
+            on.Click += (_, _) => start();
+            branches.Children.Add(on);
+            return;
+        }
+
         foreach (BranchRow row in OutlineModel.Branches(history))
         {
             DockPanel line = new() { Margin = new Thickness(8 + (row.Depth * 14), 1, 8, 1), Background = Brushes.Transparent };
@@ -155,11 +181,18 @@ public sealed class OutlinePanel : DockPanel
             TextBlock note = NeonParts.Label("  " + row.Note + (row.Archived ? " (archived)" : string.Empty), "Muted", 11.5);
             line.Children.Add(name);
             line.Children.Add(note);
-            line.ToolTip = "Click: the history of this branch (its revisions, and a file of one compared with now)";
+            line.ToolTip = "Click: show this branch in the Branches tab. Double-click: go to its tip. Right-click: more";
             line.Cursor = Cursors.Hand;
             AutomationProperties.SetName(line, row.Label);
             string branch = row.Name;
-            line.MouseLeftButtonUp += (_, _) => OpenHistory("Branch " + branch, OutlineModel.LineRevisions(history, branch));
+            bool droppedLine = row.Archived;
+            line.MouseLeftButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                if (e.ClickCount == 1) Host?.ShowBranch(branch);
+                else if (e.ClickCount == 2 && !droppedLine) Host?.Act(a => a.GoToLineAsync(branch));
+            };
+            HistoryMenus.Attach(line, () => Host is { } host && new HistoryModel(history) is { } model && model.Line(branch) is { } at ? HistoryMenus.Branch(model, at, host) : null);
             branches.Children.Add(line);
         }
 
@@ -169,26 +202,25 @@ public sealed class OutlinePanel : DockPanel
         {
             TextBlock row = NeonParts.Label($"🏷 {tag.Name}  → {OutlineModel.ShortId(tag.NodeId)}", "Text", 12);
             row.Margin = new Thickness(8, 1, 8, 1);
-            row.ToolTip = (tag.Reason.Length > 0 ? tag.Reason + ". " : string.Empty) + "Click: the history up to this tag";
+            row.ToolTip = (tag.Reason.Length > 0 ? tag.Reason + ". " : string.Empty) + "Click: show it in History. Double-click: go there. Right-click: more";
             row.Cursor = Cursors.Hand;
             AutomationProperties.SetName(row, tag.Name);
             OutlineTag named = tag;
-            row.MouseLeftButtonUp += (_, _) => OpenHistory("Tag " + named.Name, OutlineModel.TagRevisions(history, named.NodeId));
+            row.MouseLeftButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                if (e.ClickCount == 1) Host?.ShowRevision(named.NodeId);
+                else if (e.ClickCount == 2) Host?.Act(a => a.GoToNodeAsync(named.NodeId));
+            };
+            HistoryMenus.Attach(row, () => Host is { } host ? HistoryMenus.Tag(new HistoryModel(history), named, host) : null);
             tags.Children.Add(row);
         }
 
         if (tags.Children.Count == 0) tags.Children.Add(None("none"));
     }
 
-    /// <summary>Gets or sets what a restore in the history view does: puts a text back into a file (the project path, the text, the label of the revision).</summary>
-    public Func<string, string, string, Task>? Restore { get; set; }
-
-    private void OpenHistory(string title, IReadOnlyList<OutlineNode> list)
-    {
-        if (song is not { } doc) return;
-        HistoryWindow window = new(doc.ProjectRoot, title, list) { Owner = Window.GetWindow(this), Restore = Restore };
-        window.Show();
-    }
+    /// <summary>Gets or sets what the rows of the branches and the tags start in the window.</summary>
+    public HistoryHost? Host { get; set; }
 
     private static TextBlock None(string text)
     {
@@ -233,7 +265,7 @@ public sealed class OutlinePanel : DockPanel
             if (e.ClickCount == 2)
             {
                 if (b.Group) doc.OpenGroup(b.Name);
-                else doc.GoToLine(b.Line, 1);
+                else doc.GoToLine(b.Line + 1, 1);
             }
             else if (!b.Group)
             {

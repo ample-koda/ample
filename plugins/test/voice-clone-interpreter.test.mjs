@@ -19,7 +19,8 @@ fs.writeFileSync(spy, `
 if (/worker\\.py$/.test(process.argv[1] || '')) {
   const fs = require('fs');
   const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
-  fs.writeFileSync(process.env.AMPLE_SPY_MARKER, JSON.stringify({ exe: process.execPath, setting: payload.pythonSetting, engineSetting: payload.engineSetting }));
+  fs.writeFileSync(process.env.AMPLE_SPY_MARKER, JSON.stringify({ exe: process.execPath, setting: payload.pythonSetting, engineSetting: payload.engineSetting,
+    allowDownloads: payload.allowDownloads }));
   fs.writeFileSync(payload.output, 'RIFF');
   process.exit(0);
 }
@@ -106,4 +107,13 @@ test('XTTS-v2 (non-commercial licence) refuses to render until the user has acce
   assert.equal(accepted.engineSetting, 'voice-clone.pythonXtts');
   const other = await render('chatterbox', { xttsLicenceAccepted: false, pythonChatterbox: py });
   assert.equal(other.engineSetting, 'voice-clone.pythonChatterbox');
+});
+
+test('only the setting itself, as a real true, lets the worker download; the block cannot', async () => {
+  const python = interpreter('py-downloads');
+  const allowed = async (settings, block = {}) => (await render('xtts', { python, ...settings }, { block })).allowDownloads;
+  assert.equal(await allowed({}), false);
+  assert.equal(await allowed({ allowDownloads: 'true' }), false);
+  assert.equal(await allowed({}, { allowDownloads: true }), false);
+  assert.equal(await allowed({ allowDownloads: true }), true);
 });

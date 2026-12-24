@@ -21,11 +21,12 @@ internal static partial class StudioPlugins
     /// <summary>The spec as a block reads it: a plugin block gets the lines of its plugin.</summary>
     /// <param name="spec">The spec.</param>
     /// <param name="block">The block, or null.</param>
+    /// <param name="songVersion">The version of the song (a VST3 plugin has the host of its version).</param>
     /// <returns>The spec, changed only for a known plugin block.</returns>
-    public static SpecData SpecFor(SpecData spec, BlockNode? block)
+    public static SpecData SpecFor(SpecData spec, BlockNode? block, int songVersion)
     {
         SpecData read = spec;
-        ForBlock(block, ref read);
+        ForBlock(block, songVersion, ref read);
         return read;
     }
 
@@ -41,7 +42,7 @@ internal static partial class StudioPlugins
 
     static partial void IsPlugin(string type, ref bool yes);
 
-    static partial void ForBlock(BlockNode? block, ref SpecData spec);
+    static partial void ForBlock(BlockNode? block, int songVersion, ref SpecData spec);
 
     static partial void Hidden(string type, ref bool hidden);
 }

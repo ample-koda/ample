@@ -2,7 +2,11 @@
 // touch on a key sets the velocity (low is loud), and the octave buttons move the range. It only reports notes: onNoteOn(pitch, velocity) and onNoteOff(pitch); where they sound is up to the window that
 // uses it (the Jam, the Delay Llama window, the keyboard dock). @ample:virtual-keyboard
 import { el } from './ui.js';
-import { isBlack, keyLayout, moveRange, pitchName, rangeFor, snapRange, velocityAt, zoomRange } from '../lib/virtual-keys.mjs';
+import { isBlack, keyLayout, moveRange, rangeFor, snapRange, velocityAt, zoomRange } from '../lib/virtual-keys.mjs';
+import { shownPitch } from '../lib/pitch-names.mjs';
+import { behaviour, onBehaviour } from './workflow.js';
+
+const pitchName = (pitch) => shownPitch(pitch, behaviour('notes.names'));   // the name on the screen, not the one in a song
 
 /**
  * @param {{ onNoteOn: (pitch: number, velocity: number) => void, onNoteOff: (pitch: number) => void, octave?: number, octaves?: number, compact?: boolean }} options
@@ -132,6 +136,7 @@ export function createVirtualKeyboard({ onNoteOn, onNoteOff, onRange = () => {},
   up.onclick = () => setOctave(octaveNow() + 1);
   mode.onchange = () => { state.velocity = mode.value; };
   build();
+  const stopNames = onBehaviour(() => { releaseAll(); build(); });
 
   return {
     element: root,
@@ -155,7 +160,7 @@ export function createVirtualKeyboard({ onNoteOn, onNoteOff, onRange = () => {},
     setOctaves(count) { if (state.custom) return; setRange(state.first, state.first + Math.max(1, Math.min(6, count)) * 12); },
     /** The velocity that 'Fixed' gives (the maximized dock has a knob for it). */
     setFixedVelocity(value) { state.fixed = Math.max(1, Math.min(127, Math.round(value))); },
-    dispose() { releaseAll(); root.remove(); },
+    dispose() { stopNames(); releaseAll(); root.remove(); },
     isBlack,
   };
 }

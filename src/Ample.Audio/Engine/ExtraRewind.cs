@@ -18,9 +18,10 @@ public static partial class RewindEvents
     /// <summary>Reads the events text. A time is seconds (<c>6s</c>), milliseconds (<c>500ms</c>) or decimal bars from the start of the block (<c>4.5</c> or <c>4.5 bars</c>).</summary>
     /// <param name="text">The text of the parameter (empty: no events).</param>
     /// <param name="rate">Samples per second.</param>
-    /// <param name="samplesPerBar">Samples in one bar.</param>
+    /// <param name="samplesPerBar">Samples in one bar; with a clock the bar where the stop lies counts instead.</param>
+    /// <param name="clock">The clock of a song with later tempos or meters, or null: where a stop given in bars lies and how long its bar is.</param>
     /// <returns>The events in the order of their time.</returns>
-    public static IReadOnlyList<RewindEvent> Parse(string text, int rate, int samplesPerBar)
+    public static IReadOnlyList<RewindEvent> Parse(string text, int rate, int samplesPerBar, Ample.Language.SongClock? clock)
     {
         List<RewindEvent> events = [];
         foreach (string chunk in text.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(c => c.Trim()).Where(c => c.Length > 0))
@@ -29,6 +30,7 @@ public static partial class RewindEvents
             long? at = null;
             long scratch = rate;
             long back = 0;
+            int bar = clock is null ? samplesPerBar : BarOfStop(words, rate, samplesPerBar, clock, chunk);
             for (int i = 0; i < words.Length; i += 2)
             {
                 if (i + 1 >= words.Length)
@@ -36,8 +38,9 @@ public static partial class RewindEvents
                     throw Bad($"'{chunk}' ends after '{words[i]}': give a time after it.");
                 }
 
-                long value = Time(words[i + 1], rate, samplesPerBar, chunk);
-                switch (words[i].ToLowerInvariant())
+                string what = words[i].ToLowerInvariant();
+                long value = Time(words[i + 1], rate, bar, what == "at" ? clock : null, chunk);
+                switch (what)
                 {
                     case "at":
                         at = value;
@@ -69,7 +72,16 @@ public static partial class RewindEvents
         return [.. events.OrderBy(e => e.At)];
     }
 
-    private static long Time(string word, int rate, int samplesPerBar, string chunk)
+    /// <summary>The samples of the bar a stop lies in: a scratch or a jump written in bars is that long.</summary>
+    private static int BarOfStop(string[] words, int rate, int samplesPerBar, Ample.Language.SongClock clock, string chunk)
+    {
+        int place = Array.FindIndex(words, w => w.Equals("at", StringComparison.OrdinalIgnoreCase));
+        return place < 0 || place + 1 >= words.Length
+            ? samplesPerBar
+            : (int)clock.BarFrames(clock.BarAt(Math.Max(0, Time(words[place + 1], rate, samplesPerBar, clock, chunk))));
+    }
+
+    private static long Time(string word, int rate, int samplesPerBar, Ample.Language.SongClock? clock, string chunk)
     {
         Match m = TimeWord().Match(word);
         if (!m.Success || !double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
@@ -81,6 +93,7 @@ public static partial class RewindEvents
         {
             "s" => number * rate,
             "ms" => number * rate / 1000,
+            _ when clock is not null && number is >= 0 and < 100_000 => clock.FrameAt(1 + number),
             _ => number * samplesPerBar,
         };
         if (Math.Abs(samples) > 600L * rate)
@@ -129,17 +142,15 @@ internal sealed class RewindRenderer : ExtraEffect
     /// <inheritdoc />
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
-        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
-        static double[] Scaled(float[] x) => [.. x.Select(v => v * 32768.0)];
+        (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
         (double[]? fxLeft, double[]? fxRight) = FxOf(r, (fx) =>
         {
-            (float[] fl, float[] fr, bool fxStereo, _) = FloatTake.Decode(fx);
-            return (Scaled(fl), Scaled(fxStereo ? fr : fl));
+            (double[] fl, double[] fr, bool fxStereo, _) = FloatTake.DecodeScaled(fx);
+            return (fl, fxStereo ? fr : (double[])fl.Clone());
         });
-        (double[] mixLeft, double[] scratchLeft, double[] mixRight, double[] scratchRight) = Run(r, Scaled(left), Scaled(right), fxLeft, fxRight, rate, stereo, cancellationToken);
-        static float[] Back(double[] x) => [.. x.Select(v => (float)(v / 32768.0))];
-        byte[] audio = EncodeFloat(Back(mixLeft), Back(mixRight), rate, stereo);
-        return [new RenderOutput("out", audio), new RenderOutput("audio", audio), new RenderOutput("region", EncodeFloat(Back(scratchLeft), Back(scratchRight), rate, stereo))];
+        (double[] mixLeft, double[] scratchLeft, double[] mixRight, double[] scratchRight) = Run(r, left, right, fxLeft, fxRight, rate, stereo, cancellationToken);
+        byte[] audio = EncodeScaled(mixLeft, mixRight, rate, stereo);
+        return [new RenderOutput("out", audio), new RenderOutput("audio", audio), new RenderOutput("region", EncodeScaled(scratchLeft, scratchRight, rate, stereo))];
     }
 
     private static (double[]? Left, double[]? Right) FxOf(RenderRequest r, Func<byte[], (double[] Left, double[] Right)> read) =>
@@ -149,7 +160,7 @@ internal sealed class RewindRenderer : ExtraEffect
     private static (double[] MixLeft, double[] ScratchLeft, double[] MixRight, double[] ScratchRight) Run(
         RenderRequest r, double[] left, double[] right, double[]? fxLeft, double[]? fxRight, int rate, bool stereo, CancellationToken cancellationToken)
     {
-        IReadOnlyList<RewindEvent> events = RewindEvents.Parse(Text(r, "events"), rate, r.SamplesPerBar);
+        IReadOnlyList<RewindEvent> events = RewindEvents.Parse(Text(r, "events"), rate, r.BaseBar, r.Span?.Clock);
         Settings s = new(
             Sound: Text(r, "sound"),
             Fade: (int)(Math.Clamp(Num(r, "fade", 5), 0, 50) * rate / 1000),

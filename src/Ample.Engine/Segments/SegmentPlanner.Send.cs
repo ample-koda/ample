@@ -1,5 +1,4 @@
 using Ample.Audio.Engine;
-using Ample.Engine.Engine;
 using Ample.Language;
 
 namespace Ample.Engine.Segments;
@@ -22,7 +21,7 @@ internal sealed partial class SegmentPlanner
     internal static AmpleDocument SplitSends(AmpleDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        HashSet<string> split = [.. doc.Blocks.Where(b => b.Type is "send" or "sequencer" && !b.Skipped && ReadOutputs(doc, b.Name).Count > 1).Select(b => b.Name)];
+        HashSet<string> split = [.. doc.Blocks.Where(b => b.Type is "send" or "sequencer" or "tracker" && !b.Skipped && ReadOutputs(doc, b.Name).Count > 1).Select(b => b.Name)];
         if (split.Count == 0) return doc;
         List<BlockNode> blocks = [];
         foreach (BlockNode block in doc.Blocks)
@@ -56,6 +55,28 @@ internal sealed partial class SegmentPlanner
         return doc.WithBlocksOf(blocks);
     }
 
+    /// <summary>The name under which the planner knows an output of a block of the song: the block's own when one output of it is read, else the one of its half.</summary>
+    /// <param name="doc">The song as it is written.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="output">The output.</param>
+    /// <returns>The name.</returns>
+    internal static string OutputName(AmpleDocument doc, BlockNode block, string output) =>
+        block.Type is "send" or "sequencer" or "tracker" && ReadOutputs(doc, block.Name).Count > 1 ? block.Name + OutputMark + output : block.Name;
+
+    /// <summary>The outputs of a block that something in the song reads.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <returns>The outputs, in order.</returns>
+    internal static IReadOnlyList<string> OutputsRead(AmpleDocument doc, BlockNode block) => [.. ReadOutputs(doc, block.Name).Order(StringComparer.Ordinal)];
+
+    // the output a block of the split song stands for, or null for a block that has one sound
+    private string? LaneOutputOf(BlockNode block)
+    {
+        if (block.Type is not ("sequencer" or "tracker")) return null;
+        int mark = block.Name.IndexOf(OutputMark, StringComparison.Ordinal);
+        return mark >= 0 ? block.Name[(mark + OutputMark.Length)..] : ReadOutputs(doc, block.Name).FirstOrDefault();
+    }
+
     private static HashSet<string> ReadOutputs(AmpleDocument doc, string name) =>
         [.. doc.Blocks.Where(b => !b.Skipped).SelectMany(b => b.Froms).Where(f => !f.Disabled && f.Block == name).Select(f => f.Output)];
 
@@ -75,7 +96,7 @@ internal sealed partial class SegmentPlanner
     private string SendOutput(BlockNode block) => OutputOf(block.Name) ?? "through";
 
     // the length Build gives a send: BuildEngine.EffectiveBars, the one definition (the longest of its inputs)
-    private int SendBars(BlockNode block) => BuildEngine.EffectiveBars(block, doc, _ => null, spec);
+    private int SendBars(BlockNode block) => BuiltBars(block);
 
     // the shape the planner plays: inputs in1 to in4 on the song's time, levels as a plain list, no control and no placement of its own; anything else is built, not live
     private static void RefuseSendShape(BlockNode block)
@@ -96,34 +117,46 @@ internal sealed partial class SegmentPlanner
     }
 
     // the inputs in the order of their ports (Build adds in1 to in4), each with its send level: Q15 gain, or 0 for -60 dB and lower
-    private (FromLine[] Lines, int[] Levels) SendSetupOf(BlockNode block)
+    private (FromLine[] Lines, int[] Levels, int[] Ports, ChannelCurves? Moving) SendSetupOf(BlockNode block)
     {
         RefuseSendShape(block);
         string[] words = (block.Parameters.FirstOrDefault(p => p.Name == "levels")?.Value.Trim().Trim('"')
             ?? (spec.Templates.TryGetValue("send", out TemplateSpec? template) ? template.Parameters.GetValueOrDefault("levels") : null) ?? string.Empty)
             .Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
         FromLine[] lines = [.. block.Froms.Where(f => !f.Disabled).OrderBy(f => f.Input, StringComparer.Ordinal)];
-        int[] levels = new int[lines.Length];
+        int[] levels = new int[lines.Length], ports = new int[lines.Length];
+        string? Written(string name) => Text(block, name);
         for (int k = 0; k < lines.Length; k++)
         {
-            int port = lines[k].Input[2] - '0';
-            int db = Math.Clamp(Decibels.Hundredths(words.Length >= port ? words[port - 1] : null, -1200), -6000, 1200);
-            levels[k] = db <= -6000 ? 0 : FixedAudio.GainFromCentiDb(db);
+            ports[k] = lines[k].Input[2] - '0';
+            levels[k] = ChannelCurves.StillSend(Written, words, ports[k]);
         }
 
-        return (lines, levels);
+        return (lines, levels, ports, ChannelCurves.OfSend(Written, Bar, Rate));
     }
 
     // frames [a, b) of a send as Build's 16-bit SendRenderer: through adds the inputs, send adds each times its Q15 level (>> 15), both clipped once
     private short[][] Send(PlanContext ctx, BlockNode block, long a, long b)
     {
-        (FromLine[] lines, int[] levels) = SendSetupOf(block);
+        (FromLine[] lines, int[] levels, int[] ports, ChannelCurves? moving) = SendSetupOf(block);
         bool through = SendOutput(block) != "send";
         int count = (int)(b - a);
         int[][] sum = [new int[count], new int[count]];
         for (int k = 0; k < lines.Length; k++)
         {
             short[][] x = Range(ctx, lines[k].Block, a, b);
+            if (!through && moving?.LevelMoves(ports[k]) == true)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    int level = moving.Gain(ports[k], a + i, 0);
+                    sum[0][i] += (int)((long)x[0][i] * level >> 15);
+                    sum[1][i] += (int)((long)x[1][i] * level >> 15);
+                }
+
+                continue;
+            }
+
             for (int c = 0; c < 2; c++)
             {
                 for (int i = 0; i < count; i++) sum[c][i] += through ? x[c][i] : (int)((long)x[c][i] * levels[k] >> 15);
@@ -136,13 +169,25 @@ internal sealed partial class SegmentPlanner
     // frames [a, b) of a send as Build's float SendRenderer: floats added in float in the order of the ports, send times the level as one float (Q15 / 32768); nothing is clipped
     private float[][] SendFloat(PlanContext ctx, BlockNode block, long a, long b)
     {
-        (FromLine[] lines, int[] levels) = SendSetupOf(block);
+        (FromLine[] lines, int[] levels, int[] ports, ChannelCurves? moving) = SendSetupOf(block);
         bool through = SendOutput(block) != "send";
         int count = (int)(b - a);
         float[][] sum = [new float[count], new float[count]];
         for (int k = 0; k < lines.Length; k++)
         {
             float[][] x = FloatRange(ctx, lines[k].Block, a, b);
+            if (!through && moving?.LevelMoves(ports[k]) == true)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float now = moving.Gain(ports[k], a + i, 0) / 32768f;
+                    sum[0][i] += x[0][i] * now;
+                    sum[1][i] += x[1][i] * now;
+                }
+
+                continue;
+            }
+
             float level = levels[k] / 32768f;
             for (int c = 0; c < 2; c++)
             {

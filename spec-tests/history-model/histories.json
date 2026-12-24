@@ -1,0 +1,262 @@
+[
+{
+ "name": "a new project: both lines at the first snapshot",
+ "history": {
+  "current": "garage",
+  "lines": [{"name":"garage","head":"n1","archived":false},{"name":"studio","head":"n1","archived":false}],
+  "tags": [],
+  "nodes": [
+  {"nodeId":"n1","parentId":null,"kind":"start","message":"first snapshot","at":"2026-12-01T10:00:00.0000000+00:00"}
+]
+ },
+ "expect": {
+  "lines": ["studio","garage"],
+  "here": "n1",
+  "studio": "n1",
+  "lineOf": {"n1":"studio"},
+  "tagsAt": {},
+  "recent": ["n1"],
+  "advanced": ["n1"],
+  "parent": {"studio":null,"garage":"studio"},
+  "chain": {"studio":["studio"],"garage":["studio","garage"]},
+  "children": {"studio":["garage"],"garage":[]},
+  "childrenWithDropped": {"studio":["garage"],"garage":[]},
+  "comparable": ["n1"],
+  "compareRefs": [{"a":null,"b":null,"refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"]]},{"a":"studio","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"]]},{"a":"n1","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"]]},{"a":"node:0123456789ab","b":"mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"],["node:0123456789ab","node:0123456789ab"],["mix","mix"]]},{"a":"tag:mix","b":"line:mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"],["tag:mix","tag:mix"],["line:mix","line:mix"]]}],
+  "go": [{"node":"n1","kind":"current","name":"garage"}]
+ }
+},
+{
+ "name": "garage goes on, idea is forked from it, old is dropped",
+ "history": {
+  "current": "idea",
+  "lines": [{"name":"garage","head":"n3","archived":false},{"name":"idea","head":"n4","archived":false},{"name":"old","head":"n5","archived":true},{"name":"studio","head":"n1","archived":false}],
+  "tags": [{"name":"v1","nodeId":"n2","reason":""}],
+  "nodes": [
+  {"nodeId":"n1","parentId":null,"kind":"start","message":"first snapshot","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"n2","parentId":"n1","kind":"checkpoint","message":"verse","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"n3","parentId":"n2","kind":"checkpoint-auto","message":"chorus","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"n4","parentId":"n2","kind":"checkpoint-auto","message":"try a bridge","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"n5","parentId":"n1","kind":"checkpoint-auto","message":"gone","at":"2026-12-01T10:00:00.0000000+00:00"}
+]
+ },
+ "expect": {
+  "lines": ["studio","garage","idea","old"],
+  "here": "n4",
+  "studio": "n1",
+  "lineOf": {"n1":"studio","n2":"garage","n3":"garage","n4":"idea","n5":"old"},
+  "tagsAt": {"n2":["v1"]},
+  "recent": ["n1","n2","n3","n4"],
+  "advanced": ["n1","n2","n3","n4","n5"],
+  "parent": {"studio":null,"garage":"studio","idea":"garage","old":"studio"},
+  "chain": {"studio":["studio"],"garage":["studio","garage"],"idea":["studio","garage","idea"],"old":["studio","old"]},
+  "children": {"studio":["garage"],"garage":["idea"],"idea":[],"old":[]},
+  "childrenWithDropped": {"studio":["garage","old"],"garage":["idea"],"idea":[],"old":[]},
+  "comparable": ["n1","n2","n3","n4","n5"],
+  "compareRefs": [{"a":null,"b":null,"refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:idea","line idea (saved tip)"],["line:old","line old (saved tip)"],["tag:v1","tag v1"],["n1","n1 first snapshot"],["n2","n2 verse"],["n3","n3 chorus"],["n4","n4 try a bridge"],["n5","n5 gone"]]},{"a":"studio","b":"idea","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:idea","line idea (saved tip)"],["line:old","line old (saved tip)"],["tag:v1","tag v1"],["n1","n1 first snapshot"],["n2","n2 verse"],["n3","n3 chorus"],["n4","n4 try a bridge"],["n5","n5 gone"]]},{"a":"n1","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:idea","line idea (saved tip)"],["line:old","line old (saved tip)"],["tag:v1","tag v1"],["n1","n1 first snapshot"],["n2","n2 verse"],["n3","n3 chorus"],["n4","n4 try a bridge"],["n5","n5 gone"]]},{"a":"node:0123456789ab","b":"mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:idea","line idea (saved tip)"],["line:old","line old (saved tip)"],["tag:v1","tag v1"],["n1","n1 first snapshot"],["n2","n2 verse"],["n3","n3 chorus"],["n4","n4 try a bridge"],["n5","n5 gone"],["node:0123456789ab","node:0123456789ab"],["mix","mix"]]},{"a":"tag:mix","b":"line:mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:idea","line idea (saved tip)"],["line:old","line old (saved tip)"],["tag:v1","tag v1"],["n1","n1 first snapshot"],["n2","n2 verse"],["n3","n3 chorus"],["n4","n4 try a bridge"],["n5","n5 gone"],["tag:mix","tag:mix"],["line:mix","line:mix"]]}],
+  "go": [{"node":"n1","kind":"one","name":"studio"},{"node":"n2","kind":"none"},{"node":"n3","kind":"one","name":"garage"},{"node":"n4","kind":"current","name":"idea"},{"node":"n5","kind":"none"}]
+ }
+},
+{
+ "name": "line names sort with the case left out",
+ "history": {
+  "current": "garage",
+  "lines": [{"name":"Zebra","head":"n1","archived":false},{"name":"alpha","head":"n1","archived":false},{"name":"Beta","head":"n1","archived":false},{"name":"beta","head":"n1","archived":false},{"name":"garage-10","head":"n1","archived":false},{"name":"garage-2","head":"n1","archived":false},{"name":"élan","head":"n1","archived":false},{"name":"garage","head":"n1","archived":false},{"name":"studio","head":"n1","archived":false}],
+  "tags": [],
+  "nodes": [
+  {"nodeId":"n1","parentId":null,"kind":"start","message":"first snapshot","at":"2026-12-01T10:00:00.0000000+00:00"}
+]
+ },
+ "expect": {
+  "lines": ["studio","garage","alpha","Beta","beta","garage-10","garage-2","Zebra","élan"],
+  "here": "n1",
+  "studio": "n1",
+  "lineOf": {"n1":"studio"},
+  "tagsAt": {},
+  "recent": ["n1"],
+  "advanced": ["n1"],
+  "parent": {"studio":null,"garage":"studio","alpha":"studio","beta":"studio","Beta":"studio","élan":"studio","garage-10":"studio","garage-2":"studio","Zebra":"studio"},
+  "chain": {"studio":["studio"],"garage":["studio","garage"],"alpha":["studio","alpha"],"beta":["studio","beta"],"Beta":["studio","Beta"],"élan":["studio","élan"],"garage-10":["studio","garage-10"],"garage-2":["studio","garage-2"],"Zebra":["studio","Zebra"]},
+  "children": {"studio":["garage","alpha","Beta","beta","garage-10","garage-2","Zebra","élan"],"garage":[],"alpha":[],"beta":[],"Beta":[],"élan":[],"garage-10":[],"garage-2":[],"Zebra":[]},
+  "childrenWithDropped": {"studio":["garage","alpha","Beta","beta","garage-10","garage-2","Zebra","élan"],"garage":[],"alpha":[],"beta":[],"Beta":[],"élan":[],"garage-10":[],"garage-2":[],"Zebra":[]},
+  "comparable": ["n1"],
+  "compareRefs": [{"a":null,"b":null,"refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:alpha","line alpha (saved tip)"],["line:Beta","line Beta (saved tip)"],["line:beta","line beta (saved tip)"],["line:garage-10","line garage-10 (saved tip)"],["line:garage-2","line garage-2 (saved tip)"],["line:Zebra","line Zebra (saved tip)"],["line:élan","line élan (saved tip)"],["n1","n1 first snapshot"]]},{"a":"studio","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:alpha","line alpha (saved tip)"],["line:Beta","line Beta (saved tip)"],["line:beta","line beta (saved tip)"],["line:garage-10","line garage-10 (saved tip)"],["line:garage-2","line garage-2 (saved tip)"],["line:Zebra","line Zebra (saved tip)"],["line:élan","line élan (saved tip)"],["n1","n1 first snapshot"]]},{"a":"n1","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:alpha","line alpha (saved tip)"],["line:Beta","line Beta (saved tip)"],["line:beta","line beta (saved tip)"],["line:garage-10","line garage-10 (saved tip)"],["line:garage-2","line garage-2 (saved tip)"],["line:Zebra","line Zebra (saved tip)"],["line:élan","line élan (saved tip)"],["n1","n1 first snapshot"]]},{"a":"node:0123456789ab","b":"mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:alpha","line alpha (saved tip)"],["line:Beta","line Beta (saved tip)"],["line:beta","line beta (saved tip)"],["line:garage-10","line garage-10 (saved tip)"],["line:garage-2","line garage-2 (saved tip)"],["line:Zebra","line Zebra (saved tip)"],["line:élan","line élan (saved tip)"],["n1","n1 first snapshot"],["node:0123456789ab","node:0123456789ab"],["mix","mix"]]},{"a":"tag:mix","b":"line:mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:alpha","line alpha (saved tip)"],["line:Beta","line Beta (saved tip)"],["line:beta","line beta (saved tip)"],["line:garage-10","line garage-10 (saved tip)"],["line:garage-2","line garage-2 (saved tip)"],["line:Zebra","line Zebra (saved tip)"],["line:élan","line élan (saved tip)"],["n1","n1 first snapshot"],["tag:mix","tag:mix"],["line:mix","line:mix"]]}],
+  "go": [{"node":"n1","kind":"current","name":"garage"}]
+ }
+},
+{
+ "name": "two lines and a tag on one revision",
+ "history": {
+  "current": "garage",
+  "lines": [{"name":"garage","head":"n2","archived":false},{"name":"mix","head":"n2","archived":false},{"name":"dub","head":"n2","archived":false},{"name":"studio","head":"n1","archived":false},{"name":"gone","head":"n2","archived":true}],
+  "tags": [{"name":"v1","nodeId":"n2","reason":""},{"name":"v2","nodeId":"n2","reason":""},{"name":"mix","nodeId":"n1","reason":""}],
+  "nodes": [
+  {"nodeId":"n1","parentId":null,"kind":"start","message":"first snapshot","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"n2","parentId":"n1","kind":"checkpoint-auto","message":"both here","at":"2026-12-01T10:00:00.0000000+00:00"}
+]
+ },
+ "expect": {
+  "lines": ["studio","garage","dub","gone","mix"],
+  "here": "n2",
+  "studio": "n1",
+  "lineOf": {"n1":"studio","n2":"garage"},
+  "tagsAt": {"n2":["v1","v2"],"n1":["mix"]},
+  "recent": ["n1","n2"],
+  "advanced": ["n1","n2"],
+  "parent": {"studio":null,"garage":"studio","dub":"garage","gone":"garage","mix":"garage"},
+  "chain": {"studio":["studio"],"garage":["studio","garage"],"dub":["studio","garage","dub"],"gone":["studio","garage","gone"],"mix":["studio","garage","mix"]},
+  "children": {"studio":["garage"],"garage":["dub","mix"],"dub":[],"gone":[],"mix":[]},
+  "childrenWithDropped": {"studio":["garage"],"garage":["dub","gone","mix"],"dub":[],"gone":[],"mix":[]},
+  "comparable": ["n1","n2"],
+  "compareRefs": [{"a":null,"b":null,"refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:dub","line dub (saved tip)"],["line:gone","line gone (saved tip)"],["line:mix","line mix (saved tip)"],["tag:v1","tag v1"],["tag:v2","tag v2"],["tag:mix","tag mix"],["n1","n1 first snapshot"],["n2","n2 both here"]]},{"a":"studio","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:dub","line dub (saved tip)"],["line:gone","line gone (saved tip)"],["line:mix","line mix (saved tip)"],["tag:v1","tag v1"],["tag:v2","tag v2"],["tag:mix","tag mix"],["n1","n1 first snapshot"],["n2","n2 both here"]]},{"a":"n1","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:dub","line dub (saved tip)"],["line:gone","line gone (saved tip)"],["line:mix","line mix (saved tip)"],["tag:v1","tag v1"],["tag:v2","tag v2"],["tag:mix","tag mix"],["n1","n1 first snapshot"],["n2","n2 both here"]]},{"a":"node:0123456789ab","b":"mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:dub","line dub (saved tip)"],["line:gone","line gone (saved tip)"],["line:mix","line mix (saved tip)"],["tag:v1","tag v1"],["tag:v2","tag v2"],["tag:mix","tag mix"],["n1","n1 first snapshot"],["n2","n2 both here"],["node:0123456789ab","node:0123456789ab"]]},{"a":"tag:mix","b":"line:mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:dub","line dub (saved tip)"],["line:gone","line gone (saved tip)"],["line:mix","line mix (saved tip)"],["tag:v1","tag v1"],["tag:v2","tag v2"],["tag:mix","tag mix"],["n1","n1 first snapshot"],["n2","n2 both here"]]}],
+  "go": [{"node":"n1","kind":"one","name":"studio"},{"node":"n2","kind":"current","name":"garage"}]
+ }
+},
+{
+ "name": "a long history: the recent view keeps the last fourteen and what matters",
+ "history": {
+  "current": "garage",
+  "lines": [{"name":"garage","head":"g30","archived":false},{"name":"side","head":"s2","archived":false},{"name":"lost","head":"x1","archived":true},{"name":"studio","head":"n1","archived":false}],
+  "tags": [{"name":"early","nodeId":"g3","reason":""}],
+  "nodes": [
+  {"nodeId":"n1","parentId":null,"kind":"start","message":"first snapshot","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"x1","parentId":"n1","kind":"checkpoint-auto","message":"dropped work","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g1","parentId":"n1","kind":"checkpoint-auto","message":"step 1","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g2","parentId":"g1","kind":"checkpoint-auto","message":"step 2","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g3","parentId":"g2","kind":"checkpoint-auto","message":"step 3","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g4","parentId":"g3","kind":"checkpoint-auto","message":"step 4","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g5","parentId":"g4","kind":"checkpoint-auto","message":"step 5","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g6","parentId":"g5","kind":"checkpoint-auto","message":"step 6","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"s1","parentId":"g4","kind":"checkpoint-auto","message":"side starts","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"s2","parentId":"s1","kind":"checkpoint","message":"side goes on","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g7","parentId":"g6","kind":"checkpoint-auto","message":"step 7","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g8","parentId":"g7","kind":"checkpoint-auto","message":"step 8","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g9","parentId":"g8","kind":"checkpoint-auto","message":"step 9","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g10","parentId":"g9","kind":"checkpoint-auto","message":"step 10","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g11","parentId":"g10","kind":"checkpoint-auto","message":"step 11","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g12","parentId":"g11","kind":"checkpoint-auto","message":"step 12","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g13","parentId":"g12","kind":"checkpoint-auto","message":"step 13","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g14","parentId":"g13","kind":"checkpoint-auto","message":"step 14","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g15","parentId":"g14","kind":"checkpoint-auto","message":"step 15","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g16","parentId":"g15","kind":"checkpoint-auto","message":"step 16","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g17","parentId":"g16","kind":"checkpoint-auto","message":"step 17","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g18","parentId":"g17","kind":"checkpoint-auto","message":"step 18","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g19","parentId":"g18","kind":"checkpoint-auto","message":"step 19","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g20","parentId":"g19","kind":"checkpoint-auto","message":"step 20","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g21","parentId":"g20","kind":"checkpoint-auto","message":"step 21","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g22","parentId":"g21","kind":"checkpoint-auto","message":"step 22","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g23","parentId":"g22","kind":"checkpoint-auto","message":"step 23","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g24","parentId":"g23","kind":"checkpoint-auto","message":"step 24","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g25","parentId":"g24","kind":"checkpoint-auto","message":"step 25","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g26","parentId":"g25","kind":"checkpoint-auto","message":"step 26","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g27","parentId":"g26","kind":"checkpoint-auto","message":"step 27","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g28","parentId":"g27","kind":"checkpoint-auto","message":"step 28","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g29","parentId":"g28","kind":"checkpoint-auto","message":"step 29","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g30","parentId":"g29","kind":"checkpoint-auto","message":"step 30","at":"2026-12-01T10:00:00.0000000+00:00"}
+]
+ },
+ "expect": {
+  "lines": ["studio","garage","lost","side"],
+  "here": "g30",
+  "studio": "n1",
+  "lineOf": {"n1":"studio","x1":"lost","g1":"garage","g2":"garage","g3":"garage","g4":"garage","g5":"garage","g6":"garage","s1":"side","s2":"side","g7":"garage","g8":"garage","g9":"garage","g10":"garage","g11":"garage","g12":"garage","g13":"garage","g14":"garage","g15":"garage","g16":"garage","g17":"garage","g18":"garage","g19":"garage","g20":"garage","g21":"garage","g22":"garage","g23":"garage","g24":"garage","g25":"garage","g26":"garage","g27":"garage","g28":"garage","g29":"garage","g30":"garage"},
+  "tagsAt": {"g3":["early"]},
+  "recent": ["n1","g3","s2","g17","g18","g19","g20","g21","g22","g23","g24","g25","g26","g27","g28","g29","g30"],
+  "advanced": ["n1","x1","g1","g2","g3","g4","g5","g6","s1","s2","g7","g8","g9","g10","g11","g12","g13","g14","g15","g16","g17","g18","g19","g20","g21","g22","g23","g24","g25","g26","g27","g28","g29","g30"],
+  "parent": {"studio":null,"garage":"studio","lost":"studio","side":"garage"},
+  "chain": {"studio":["studio"],"garage":["studio","garage"],"lost":["studio","lost"],"side":["studio","garage","side"]},
+  "children": {"studio":["garage"],"garage":["side"],"lost":[],"side":[]},
+  "childrenWithDropped": {"studio":["garage","lost"],"garage":["side"],"lost":[],"side":[]},
+  "comparable": ["s2","g11","g12","g13","g14","g15","g16","g17","g18","g19","g20","g21","g22","g23","g24","g25","g26","g27","g28","g29","g30"],
+  "compareRefs": [{"a":null,"b":null,"refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:lost","line lost (saved tip)"],["line:side","line side (saved tip)"],["tag:early","tag early"],["s2","s2 side goes on"],["g11","g11 step 11"],["g12","g12 step 12"],["g13","g13 step 13"],["g14","g14 step 14"],["g15","g15 step 15"],["g16","g16 step 16"],["g17","g17 step 17"],["g18","g18 step 18"],["g19","g19 step 19"],["g20","g20 step 20"],["g21","g21 step 21"],["g22","g22 step 22"],["g23","g23 step 23"],["g24","g24 step 24"],["g25","g25 step 25"],["g26","g26 step 26"],["g27","g27 step 27"],["g28","g28 step 28"],["g29","g29 step 29"],["g30","g30 step 30"]]},{"a":"studio","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:lost","line lost (saved tip)"],["line:side","line side (saved tip)"],["tag:early","tag early"],["s2","s2 side goes on"],["g11","g11 step 11"],["g12","g12 step 12"],["g13","g13 step 13"],["g14","g14 step 14"],["g15","g15 step 15"],["g16","g16 step 16"],["g17","g17 step 17"],["g18","g18 step 18"],["g19","g19 step 19"],["g20","g20 step 20"],["g21","g21 step 21"],["g22","g22 step 22"],["g23","g23 step 23"],["g24","g24 step 24"],["g25","g25 step 25"],["g26","g26 step 26"],["g27","g27 step 27"],["g28","g28 step 28"],["g29","g29 step 29"],["g30","g30 step 30"]]},{"a":"n1","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:lost","line lost (saved tip)"],["line:side","line side (saved tip)"],["tag:early","tag early"],["s2","s2 side goes on"],["g11","g11 step 11"],["g12","g12 step 12"],["g13","g13 step 13"],["g14","g14 step 14"],["g15","g15 step 15"],["g16","g16 step 16"],["g17","g17 step 17"],["g18","g18 step 18"],["g19","g19 step 19"],["g20","g20 step 20"],["g21","g21 step 21"],["g22","g22 step 22"],["g23","g23 step 23"],["g24","g24 step 24"],["g25","g25 step 25"],["g26","g26 step 26"],["g27","g27 step 27"],["g28","g28 step 28"],["g29","g29 step 29"],["g30","g30 step 30"],["n1","n1 first snapshot"]]},{"a":"node:0123456789ab","b":"mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:lost","line lost (saved tip)"],["line:side","line side (saved tip)"],["tag:early","tag early"],["s2","s2 side goes on"],["g11","g11 step 11"],["g12","g12 step 12"],["g13","g13 step 13"],["g14","g14 step 14"],["g15","g15 step 15"],["g16","g16 step 16"],["g17","g17 step 17"],["g18","g18 step 18"],["g19","g19 step 19"],["g20","g20 step 20"],["g21","g21 step 21"],["g22","g22 step 22"],["g23","g23 step 23"],["g24","g24 step 24"],["g25","g25 step 25"],["g26","g26 step 26"],["g27","g27 step 27"],["g28","g28 step 28"],["g29","g29 step 29"],["g30","g30 step 30"],["node:0123456789ab","node:0123456789ab"],["mix","mix"]]},{"a":"tag:mix","b":"line:mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:lost","line lost (saved tip)"],["line:side","line side (saved tip)"],["tag:early","tag early"],["s2","s2 side goes on"],["g11","g11 step 11"],["g12","g12 step 12"],["g13","g13 step 13"],["g14","g14 step 14"],["g15","g15 step 15"],["g16","g16 step 16"],["g17","g17 step 17"],["g18","g18 step 18"],["g19","g19 step 19"],["g20","g20 step 20"],["g21","g21 step 21"],["g22","g22 step 22"],["g23","g23 step 23"],["g24","g24 step 24"],["g25","g25 step 25"],["g26","g26 step 26"],["g27","g27 step 27"],["g28","g28 step 28"],["g29","g29 step 29"],["g30","g30 step 30"],["tag:mix","tag:mix"],["line:mix","line:mix"]]}],
+  "go": [{"node":"n1","kind":"one","name":"studio"},{"node":"x1","kind":"none"},{"node":"g1","kind":"none"},{"node":"g2","kind":"none"},{"node":"g3","kind":"none"},{"node":"g4","kind":"none"},{"node":"g5","kind":"none"},{"node":"g6","kind":"none"},{"node":"s1","kind":"none"},{"node":"s2","kind":"one","name":"side"},{"node":"g7","kind":"none"},{"node":"g8","kind":"none"},{"node":"g9","kind":"none"},{"node":"g10","kind":"none"},{"node":"g11","kind":"none"},{"node":"g12","kind":"none"},{"node":"g13","kind":"none"},{"node":"g14","kind":"none"},{"node":"g15","kind":"none"},{"node":"g16","kind":"none"},{"node":"g17","kind":"none"},{"node":"g18","kind":"none"},{"node":"g19","kind":"none"},{"node":"g20","kind":"none"},{"node":"g21","kind":"none"},{"node":"g22","kind":"none"},{"node":"g23","kind":"none"},{"node":"g24","kind":"none"},{"node":"g25","kind":"none"},{"node":"g26","kind":"none"},{"node":"g27","kind":"none"},{"node":"g28","kind":"none"},{"node":"g29","kind":"none"},{"node":"g30","kind":"current","name":"garage"}]
+ }
+},
+{
+ "name": "a revision of nobody and a parent that is not there",
+ "history": {
+  "current": "garage",
+  "lines": [{"name":"garage","head":"n3","archived":false},{"name":"studio","head":"n1","archived":false}],
+  "tags": [{"name":"lost","nodeId":"n9","reason":""}],
+  "nodes": [
+  {"nodeId":"n1","parentId":null,"kind":"start","message":"first snapshot","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"n2","parentId":"n1","kind":"checkpoint-auto","message":"reached by no line","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"n3","parentId":"gone","kind":"checkpoint-auto","message":"its parent was cleaned up","at":"2026-12-01T10:00:00.0000000+00:00"}
+]
+ },
+ "expect": {
+  "lines": ["studio","garage"],
+  "here": "n3",
+  "studio": "n1",
+  "lineOf": {"n1":"studio","n2":null,"n3":"garage"},
+  "tagsAt": {"n9":["lost"]},
+  "recent": ["n1","n2","n3"],
+  "advanced": ["n1","n2","n3"],
+  "parent": {"studio":null,"garage":null},
+  "chain": {"studio":["studio"],"garage":["garage"]},
+  "children": {"studio":[],"garage":[]},
+  "childrenWithDropped": {"studio":[],"garage":[]},
+  "comparable": ["n1","n2","n3"],
+  "compareRefs": [{"a":null,"b":null,"refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["tag:lost","tag lost"],["n1","n1 first snapshot"],["n2","n2 reached by no line"],["n3","n3 its parent was cleaned up"]]},{"a":"studio","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["tag:lost","tag lost"],["n1","n1 first snapshot"],["n2","n2 reached by no line"],["n3","n3 its parent was cleaned up"]]},{"a":"n1","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["tag:lost","tag lost"],["n1","n1 first snapshot"],["n2","n2 reached by no line"],["n3","n3 its parent was cleaned up"]]},{"a":"node:0123456789ab","b":"mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["tag:lost","tag lost"],["n1","n1 first snapshot"],["n2","n2 reached by no line"],["n3","n3 its parent was cleaned up"],["node:0123456789ab","node:0123456789ab"],["mix","mix"]]},{"a":"tag:mix","b":"line:mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["tag:lost","tag lost"],["n1","n1 first snapshot"],["n2","n2 reached by no line"],["n3","n3 its parent was cleaned up"],["tag:mix","tag:mix"],["line:mix","line:mix"]]}],
+  "go": [{"node":"n1","kind":"one","name":"studio"},{"node":"n2","kind":"none"},{"node":"n3","kind":"current","name":"garage"}]
+ }
+},
+{
+ "name": "a fork of a fork of a fork",
+ "history": {
+  "current": "c",
+  "lines": [{"name":"a","head":"a1","archived":false},{"name":"b","head":"b1","archived":false},{"name":"c","head":"c1","archived":false},{"name":"d","head":"c1","archived":false},{"name":"garage","head":"g1","archived":false},{"name":"studio","head":"n1","archived":false}],
+  "tags": [],
+  "nodes": [
+  {"nodeId":"n1","parentId":null,"kind":"start","message":"first snapshot","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"g1","parentId":"n1","kind":"checkpoint-auto","message":"g","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"a1","parentId":"g1","kind":"checkpoint-auto","message":"a","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"b1","parentId":"a1","kind":"checkpoint-auto","message":"b","at":"2026-12-01T10:00:00.0000000+00:00"},
+  {"nodeId":"c1","parentId":"b1","kind":"checkpoint-auto","message":"c","at":"2026-12-01T10:00:00.0000000+00:00"}
+]
+ },
+ "expect": {
+  "lines": ["studio","garage","a","b","c","d"],
+  "here": "c1",
+  "studio": "n1",
+  "lineOf": {"n1":"studio","g1":"garage","a1":"a","b1":"b","c1":"c"},
+  "tagsAt": {},
+  "recent": ["n1","g1","a1","b1","c1"],
+  "advanced": ["n1","g1","a1","b1","c1"],
+  "parent": {"studio":null,"garage":"studio","a":"garage","b":"a","c":"b","d":"c"},
+  "chain": {"studio":["studio"],"garage":["studio","garage"],"a":["studio","garage","a"],"b":["studio","garage","a","b"],"c":["studio","garage","a","b","c"],"d":["studio","garage","a","b","c","d"]},
+  "children": {"studio":["garage"],"garage":["a"],"a":["b"],"b":["c"],"c":["d"],"d":[]},
+  "childrenWithDropped": {"studio":["garage"],"garage":["a"],"a":["b"],"b":["c"],"c":["d"],"d":[]},
+  "comparable": ["n1","g1","a1","b1","c1"],
+  "compareRefs": [{"a":null,"b":null,"refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:a","line a (saved tip)"],["line:b","line b (saved tip)"],["line:c","line c (saved tip)"],["line:d","line d (saved tip)"],["n1","n1 first snapshot"],["g1","g1 g"],["a1","a1 a"],["b1","b1 b"],["c1","c1 c"]]},{"a":"studio","b":"c","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:a","line a (saved tip)"],["line:b","line b (saved tip)"],["line:c","line c (saved tip)"],["line:d","line d (saved tip)"],["n1","n1 first snapshot"],["g1","g1 g"],["a1","a1 a"],["b1","b1 b"],["c1","c1 c"]]},{"a":"n1","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:a","line a (saved tip)"],["line:b","line b (saved tip)"],["line:c","line c (saved tip)"],["line:d","line d (saved tip)"],["n1","n1 first snapshot"],["g1","g1 g"],["a1","a1 a"],["b1","b1 b"],["c1","c1 c"]]},{"a":"node:0123456789ab","b":"mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:a","line a (saved tip)"],["line:b","line b (saved tip)"],["line:c","line c (saved tip)"],["line:d","line d (saved tip)"],["n1","n1 first snapshot"],["g1","g1 g"],["a1","a1 a"],["b1","b1 b"],["c1","c1 c"],["node:0123456789ab","node:0123456789ab"],["mix","mix"]]},{"a":"tag:mix","b":"line:mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["line:a","line a (saved tip)"],["line:b","line b (saved tip)"],["line:c","line c (saved tip)"],["line:d","line d (saved tip)"],["n1","n1 first snapshot"],["g1","g1 g"],["a1","a1 a"],["b1","b1 b"],["c1","c1 c"],["tag:mix","tag:mix"],["line:mix","line:mix"]]}],
+  "go": [{"node":"n1","kind":"one","name":"studio"},{"node":"g1","kind":"one","name":"garage"},{"node":"a1","kind":"one","name":"a"},{"node":"b1","kind":"one","name":"b"},{"node":"c1","kind":"current","name":"c"}]
+ }
+},
+{
+ "name": "the history says a current line that is not there",
+ "history": {
+  "current": "nope",
+  "lines": [{"name":"garage","head":"n1","archived":false},{"name":"studio","head":"n1","archived":false}],
+  "tags": [],
+  "nodes": [
+  {"nodeId":"n1","parentId":null,"kind":"start","message":"first snapshot","at":"2026-12-01T10:00:00.0000000+00:00"}
+]
+ },
+ "expect": {
+  "lines": ["studio","garage"],
+  "here": null,
+  "studio": "n1",
+  "lineOf": {"n1":"studio"},
+  "tagsAt": {},
+  "recent": ["n1"],
+  "advanced": ["n1"],
+  "parent": {"studio":null,"garage":"studio"},
+  "chain": {"studio":["studio"],"garage":["studio","garage"]},
+  "children": {"studio":["garage"],"garage":[]},
+  "childrenWithDropped": {"studio":["garage"],"garage":[]},
+  "comparable": ["n1"],
+  "compareRefs": [{"a":null,"b":null,"refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"]]},{"a":"studio","b":"nope","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"],["nope","nope"]]},{"a":"n1","b":"garage","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"]]},{"a":"node:0123456789ab","b":"mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"],["node:0123456789ab","node:0123456789ab"],["mix","mix"]]},{"a":"tag:mix","b":"line:mix","refs":[["line:studio","line studio (saved tip)"],["line:garage","line garage (saved tip)"],["n1","n1 first snapshot"],["tag:mix","tag:mix"],["line:mix","line:mix"]]}],
+  "go": [{"node":"n1","kind":"many","names":["garage","studio"]}]
+ }
+}
+]

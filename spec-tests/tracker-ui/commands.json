@@ -1,0 +1,1726 @@
+{
+ "about": "Dialogs, panels, search, wave, follow and the lines of the block around a module. Read by TrackerEditorCorpusTests.cs and tracker-ui.test.mjs.",
+ "text": [
+  "tracker 1",
+  "title \"Grid\"",
+  "format it",
+  "speed 6  tempo 125",
+  "channel 1 \"a\"",
+  "channel 2 \"b\"",
+  "channel 3 \"c\"",
+  "channel 4 \"d\"",
+  "sample 1 \"one\" file \"samples/pluck.wav\" rate 44100 volume 64",
+  "sample 2 \"two\" file \"samples/saw.wav\" rate 44100 volume 64",
+  "sample 3 \"three\" file \"samples/tick.wav\" rate 44100 volume 64",
+  "pattern 0 rows 16 {",
+  "   0  1 C-5 01 v64 G04 | 3 E-5 02",
+  "  12  1 D-5 01 | 2 D-5 01",
+  "  15  4 ===",
+  "}",
+  "pattern 1 rows 8 {",
+  "   0  1 G-5 03",
+  "}",
+  "sequence 1 \"Main\" { 0 0 - 0 }"
+ ],
+ "make": [
+  {
+   "name": "U-21 the start value",
+   "op": "transpose",
+   "values": {},
+   "context": {},
+   "command": {
+    "op": "transpose",
+    "sel": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": "note",
+     "row2": 0,
+     "channel2": 1,
+     "column2": "param"
+    },
+    "steps": 1
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 a whole number",
+   "op": "transpose",
+   "values": {
+    "steps": " -3 "
+   },
+   "context": {},
+   "command": {
+    "op": "transpose",
+    "sel": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": "note",
+     "row2": 0,
+     "channel2": 1,
+     "column2": "param"
+    },
+    "steps": -3
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 outside the range",
+   "op": "transpose",
+   "values": {
+    "steps": "121"
+   },
+   "context": {},
+   "command": null,
+   "problem": "Semitones: a whole number from -120 to 120."
+  },
+  {
+   "name": "U-21 no number",
+   "op": "transpose",
+   "values": {
+    "steps": "two"
+   },
+   "context": {},
+   "command": null,
+   "problem": "Semitones: a whole number from -120 to 120."
+  },
+  {
+   "name": "U-21 a word that is no choice",
+   "op": "interpolate",
+   "values": {
+    "column": "pan"
+   },
+   "context": {},
+   "command": null,
+   "problem": "Column: note, volume, effect."
+  },
+  {
+   "name": "U-21 an empty box of an optional field",
+   "op": "change-instrument",
+   "values": {
+    "delta": "2"
+   },
+   "context": {},
+   "command": {
+    "op": "change-instrument",
+    "sel": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": "note",
+     "row2": 0,
+     "channel2": 1,
+     "column2": "param"
+    },
+    "delta": 2
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 twenty digits",
+   "op": "transpose",
+   "values": {
+    "steps": "11111111111111111111"
+   },
+   "context": {},
+   "command": null,
+   "problem": "Semitones: a whole number from -120 to 120."
+  },
+  {
+   "name": "U-21 no such command",
+   "op": "explode",
+   "values": {},
+   "context": {},
+   "command": null,
+   "problem": "There is no command explode."
+  },
+  {
+   "name": "U-21 a key map without a note plays the key itself",
+   "op": "map-set",
+   "values": {
+    "sample": "2"
+   },
+   "context": {},
+   "command": {
+    "op": "map-set",
+    "instrument": 1,
+    "from": "C-0",
+    "to": "B-9",
+    "sample": 2,
+    "note": ""
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 a name that is emptied goes away, a number stays",
+   "op": "pattern-set",
+   "values": {
+    "name": "",
+    "rowsPerBeat": ""
+   },
+   "before": {
+    "name": "Verse",
+    "rowsPerBeat": "4"
+   },
+   "context": {},
+   "command": {
+    "op": "pattern-set",
+    "pattern": 0,
+    "name": ""
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 a name that was empty stays as it is",
+   "op": "pattern-set",
+   "values": {
+    "name": ""
+   },
+   "before": {
+    "name": ""
+   },
+   "context": {},
+   "command": {
+    "op": "pattern-set",
+    "pattern": 0
+   },
+   "problem": null
+  }
+ ],
+ "panels": [
+  {
+   "name": "U-21 a tempo with a fraction",
+   "place": "song",
+   "number": 0,
+   "field": "tempo",
+   "text": "125.5",
+   "command": {
+    "op": "song-set",
+    "key": "tempo",
+    "value": "125.5"
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 a tempo out of range",
+   "place": "song",
+   "number": 0,
+   "field": "tempo",
+   "text": "1001",
+   "command": null,
+   "problem": "Tempo: a number from 1 to 1000."
+  },
+  {
+   "name": "U-21 a flag of the song",
+   "place": "song",
+   "number": 0,
+   "field": "old-effects",
+   "text": "true",
+   "command": {
+    "op": "song-set",
+    "key": "old-effects",
+    "value": "on"
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 the pan of a channel",
+   "place": "channel",
+   "number": 2,
+   "field": "pan",
+   "text": "200",
+   "command": {
+    "op": "channel-set",
+    "channel": 2,
+    "pan": 200
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 the colour of a pattern",
+   "place": "pattern",
+   "number": 0,
+   "field": "color",
+   "text": "#3a8fd0",
+   "command": {
+    "op": "pattern-set",
+    "pattern": 0,
+    "color": "#3A8FD0"
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 no colour",
+   "place": "pattern",
+   "number": 0,
+   "field": "color",
+   "text": "blue",
+   "command": null,
+   "problem": "Colour: # and six hex digits, such as #3A8FD0."
+  },
+  {
+   "name": "U-21 a value of a sample",
+   "place": "sample",
+   "number": 1,
+   "field": "volume",
+   "text": "48",
+   "command": {
+    "op": "sample-set",
+    "sample": 1,
+    "field": "volume",
+    "value": "48"
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 a vibrato is one statement",
+   "place": "sample",
+   "number": 1,
+   "field": "vibrato-depth",
+   "text": "6",
+   "command": {
+    "op": "sample-set",
+    "sample": 1,
+    "field": "vibrato",
+    "value": "speed 0 depth 6 sweep 0 wave sine"
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 an empty pan of a sample",
+   "place": "sample",
+   "number": 1,
+   "field": "pan",
+   "text": "",
+   "command": {
+    "op": "sample-set",
+    "sample": 1,
+    "field": "pan",
+    "value": ""
+   },
+   "problem": null
+  },
+  {
+   "name": "U-21 what a pitch is",
+   "place": "song",
+   "number": 0,
+   "field": "pitch-law",
+   "text": "amiga",
+   "command": {
+    "op": "song-set",
+    "key": "pitch-law",
+    "value": "amiga"
+   },
+   "problem": null
+  }
+ ],
+ "resize": [
+  {
+   "name": "U-16 three cells go away",
+   "pattern": 0,
+   "rows": 12,
+   "where": "end",
+   "question": "3 cells in the 4 rows that go away will be lost. Change the length?"
+  },
+  {
+   "name": "U-16 one cell",
+   "pattern": 0,
+   "rows": 15,
+   "where": "end",
+   "question": "1 cell in the 1 rows that go away will be lost. Change the length?"
+  },
+  {
+   "name": "U-16 at the start",
+   "pattern": 0,
+   "rows": 14,
+   "where": "start",
+   "question": "2 cells in the 2 rows that go away will be lost. Change the length?"
+  },
+  {
+   "name": "U-16 empty rows",
+   "pattern": 1,
+   "rows": 4,
+   "where": "end",
+   "question": null
+  },
+  {
+   "name": "U-16 longer",
+   "pattern": 0,
+   "rows": 32,
+   "where": "end",
+   "question": null
+  }
+ ],
+ "unused": {
+  "name": "U-19 what nothing uses",
+  "patterns": [
+   1
+  ],
+  "samples": [
+   3
+  ],
+  "instruments": [],
+  "orders": 1
+ },
+ "find": [
+  {
+   "name": "U-13 a note",
+   "boxes": [
+    "C-5",
+    "",
+    "",
+    ""
+   ],
+   "find": {
+    "noteFrom": "C-5",
+    "noteTo": "C-5"
+   },
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ],
+   "problem": null
+  },
+  {
+   "name": "U-13 a range of notes",
+   "boxes": [
+    "D-5..E-5",
+    "",
+    "",
+    ""
+   ],
+   "find": {
+    "noteFrom": "D-5",
+    "noteTo": "E-5"
+   },
+   "cells": [
+    [
+     0,
+     0,
+     3
+    ],
+    [
+     0,
+     12,
+     1
+    ],
+    [
+     0,
+     12,
+     2
+    ]
+   ],
+   "problem": null
+  },
+  {
+   "name": "U-13 any note, not a note off",
+   "boxes": [
+    "*",
+    "",
+    "",
+    ""
+   ],
+   "find": {
+    "noteFrom": "C-0",
+    "noteTo": "B-9"
+   },
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ],
+    [
+     0,
+     0,
+     3
+    ],
+    [
+     0,
+     12,
+     1
+    ],
+    [
+     0,
+     12,
+     2
+    ],
+    [
+     1,
+     0,
+     1
+    ]
+   ],
+   "problem": null
+  },
+  {
+   "name": "U-13 a note off",
+   "boxes": [
+    "===",
+    "",
+    "",
+    ""
+   ],
+   "find": {
+    "noteFrom": "===",
+    "noteTo": "==="
+   },
+   "cells": [
+    [
+     0,
+     15,
+     4
+    ]
+   ],
+   "problem": null
+  },
+  {
+   "name": "U-13 an instrument",
+   "boxes": [
+    "",
+    "1",
+    "",
+    ""
+   ],
+   "find": {
+    "instrumentFrom": 1,
+    "instrumentTo": 1
+   },
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ],
+    [
+     0,
+     12,
+     1
+    ],
+    [
+     0,
+     12,
+     2
+    ]
+   ],
+   "problem": null
+  },
+  {
+   "name": "U-13 a volume letter",
+   "boxes": [
+    "",
+    "",
+    "v",
+    ""
+   ],
+   "find": {
+    "volumeLetter": "v"
+   },
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ],
+   "problem": null
+  },
+  {
+   "name": "U-13 a range of volumes",
+   "boxes": [
+    "",
+    "",
+    "v20..40",
+    ""
+   ],
+   "find": {
+    "volumeLetter": "v",
+    "volumeFrom": 20,
+    "volumeTo": 40
+   },
+   "cells": [],
+   "problem": null
+  },
+  {
+   "name": "U-13 an effect",
+   "boxes": [
+    "",
+    "",
+    "",
+    "g"
+   ],
+   "find": {
+    "effectLetter": "G"
+   },
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ],
+   "problem": null
+  },
+  {
+   "name": "U-13 a range of parameters",
+   "boxes": [
+    "",
+    "",
+    "",
+    "G00..G0F"
+   ],
+   "find": {
+    "effectLetter": "G",
+    "paramFrom": 0,
+    "paramTo": 15
+   },
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ],
+   "problem": null
+  },
+  {
+   "name": "U-13 a sub-command",
+   "boxes": [
+    "",
+    "",
+    "",
+    "S8"
+   ],
+   "find": {
+    "effectLetter": "S8"
+   },
+   "cells": [],
+   "problem": null
+  },
+  {
+   "name": "U-13 no note",
+   "boxes": [
+    "H-5",
+    "",
+    "",
+    ""
+   ],
+   "find": null,
+   "cells": null,
+   "problem": "\"H-5\" is no note. Write C-5, a range C-4..B-4, ===, or * for any note."
+  },
+  {
+   "name": "U-13 a range the wrong way",
+   "boxes": [
+    "",
+    "4..1",
+    "",
+    ""
+   ],
+   "find": null,
+   "cells": null,
+   "problem": "\"4..1\" is no instrument. Write 5, a range 1..4, or * for any."
+  },
+  {
+   "name": "U-13 nothing filled in",
+   "boxes": [
+    "",
+    "",
+    "",
+    ""
+   ],
+   "find": null,
+   "cells": null,
+   "problem": "Fill in what to find."
+  }
+ ],
+ "replace": [
+  {
+   "name": "U-13 up an octave",
+   "boxes": [
+    "+12",
+    "",
+    "",
+    ""
+   ],
+   "replace": {
+    "noteDelta": 12,
+    "instrumentDelta": 0,
+    "volumeDelta": 0,
+    "paramDelta": 0
+   },
+   "problem": null
+  },
+  {
+   "name": "U-13 empty a column",
+   "boxes": [
+    "",
+    "",
+    ".",
+    ""
+   ],
+   "replace": {
+    "noteDelta": 0,
+    "instrumentDelta": 0,
+    "volumeDelta": 0,
+    "paramDelta": 0,
+    "volume": ""
+   },
+   "problem": null
+  },
+  {
+   "name": "U-13 another instrument, louder",
+   "boxes": [
+    "",
+    "7",
+    "+4",
+    ""
+   ],
+   "replace": {
+    "noteDelta": 0,
+    "instrumentDelta": 0,
+    "volumeDelta": 4,
+    "paramDelta": 0,
+    "instrument": 7
+   },
+   "problem": null
+  },
+  {
+   "name": "U-13 nothing to do",
+   "boxes": [
+    "",
+    "",
+    "",
+    ""
+   ],
+   "replace": null,
+   "problem": "Fill in what a found cell gets."
+  },
+  {
+   "name": "U-13 an instrument that cannot be",
+   "boxes": [
+    "",
+    "256",
+    "",
+    ""
+   ],
+   "replace": null,
+   "problem": "\"256\" is no instrument from 1 to 255."
+  }
+ ],
+ "wave": {
+  "loop": [
+   {
+    "name": "U-20 the start stops before the end",
+    "frames": 1000,
+    "start": 100,
+    "end": 200,
+    "handle": "start",
+    "frame": 500,
+    "to": [
+     199,
+     200
+    ]
+   },
+   {
+    "name": "U-20 the end stays in the sample",
+    "frames": 1000,
+    "start": 100,
+    "end": 200,
+    "handle": "end",
+    "frame": 5000,
+    "to": [
+     100,
+     1000
+    ]
+   },
+   {
+    "name": "U-20 the end stops behind the start",
+    "frames": 1000,
+    "start": 100,
+    "end": 200,
+    "handle": "end",
+    "frame": 3,
+    "to": [
+     100,
+     101
+    ]
+   },
+   {
+    "name": "U-20 both keep the length",
+    "frames": 1000,
+    "start": 100,
+    "end": 200,
+    "handle": "both",
+    "frame": 950,
+    "to": [
+     900,
+     1000
+    ]
+   }
+  ],
+  "snap": [
+   {
+    "name": "U-20 the nearest crossing",
+    "data": [
+     5,
+     3,
+     -2,
+     -4,
+     -1,
+     2,
+     6
+    ],
+    "channels": 1,
+    "frame": 3,
+    "within": 4,
+    "to": 2
+   },
+   {
+    "name": "U-20 none within reach",
+    "data": [
+     5,
+     3,
+     2,
+     4,
+     1,
+     2,
+     6
+    ],
+    "channels": 1,
+    "frame": 3,
+    "within": 2,
+    "to": 3
+   },
+   {
+    "name": "U-20 the left side of a stereo sample",
+    "data": [
+     5,
+     -1,
+     3,
+     1,
+     -2,
+     -1,
+     -4,
+     1
+    ],
+    "channels": 2,
+    "frame": 0,
+    "within": 3,
+    "to": 2
+   }
+  ],
+  "view": [
+   {
+    "name": "U-20 the whole sample",
+    "frames": 1000,
+    "width": 100,
+    "do": [],
+    "first": 0,
+    "perPixel": 10,
+    "at": [
+     [
+      50,
+      500
+     ],
+     [
+      1000,
+      1000
+     ]
+    ]
+   },
+   {
+    "name": "U-20 zoom keeps the place under the pointer",
+    "frames": 1000,
+    "width": 100,
+    "do": [
+     [
+      "zoom",
+      0.5,
+      50
+     ]
+    ],
+    "first": 250,
+    "perPixel": 5,
+    "at": [
+     [
+      50,
+      500
+     ],
+     [
+      0,
+      250
+     ]
+    ]
+   },
+   {
+    "name": "U-20 no closer than 16 pixels per frame",
+    "frames": 1000,
+    "width": 100,
+    "do": [
+     [
+      "zoom",
+      0.0001,
+      0
+     ]
+    ],
+    "first": 0,
+    "perPixel": 0.0625,
+    "at": [
+     [
+      16,
+      1
+     ]
+    ]
+   },
+   {
+    "name": "U-20 scrolling stops at the end",
+    "frames": 1000,
+    "width": 100,
+    "do": [
+     [
+      "zoom",
+      0.5,
+      0
+     ],
+     [
+      "from",
+      900
+     ]
+    ],
+    "first": 500,
+    "perPixel": 5,
+    "at": [
+     [
+      100,
+      1000
+     ]
+    ]
+   }
+  ],
+  "point": [
+   {
+    "name": "U-20 a point stays between its neighbours",
+    "points": [
+     [
+      0,
+      64
+     ],
+     [
+      10,
+      32
+     ],
+     [
+      20,
+      0
+     ]
+    ],
+    "index": 1,
+    "tick": 50,
+    "value": 70,
+    "low": 0,
+    "high": 64,
+    "to": [
+     19,
+     64
+    ]
+   },
+   {
+    "name": "U-20 the first point stays at tick 0",
+    "points": [
+     [
+      0,
+      64
+     ],
+     [
+      10,
+      32
+     ]
+    ],
+    "index": 0,
+    "tick": 5,
+    "value": -3,
+    "low": 0,
+    "high": 64,
+    "to": [
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "follow": {
+  "rate": 44100,
+  "rows": [
+   [
+    0,
+    0,
+    0,
+    0,
+    6,
+    1250000
+   ],
+   [
+    5292,
+    0,
+    0,
+    1,
+    6,
+    1250000
+   ],
+   [
+    10584,
+    1,
+    1,
+    0,
+    3,
+    1250000
+   ],
+   [
+    13230,
+    2,
+    0,
+    0,
+    6,
+    1250000
+   ]
+  ],
+  "at": [
+   {
+    "frame": -1,
+    "index": -1
+   },
+   {
+    "frame": 0,
+    "index": 0,
+    "late": 0
+   },
+   {
+    "frame": 5291,
+    "index": 0,
+    "late": 5
+   },
+   {
+    "frame": 5292,
+    "index": 1,
+    "late": 0
+   },
+   {
+    "frame": 7938,
+    "index": 1,
+    "late": 3
+   },
+   {
+    "frame": 13230,
+    "index": 3,
+    "late": 0
+   },
+   {
+    "frame": 99999,
+    "index": 3,
+    "late": 5
+   }
+  ],
+  "frameOf": [
+   [
+    1,
+    0,
+    10584
+   ],
+   [
+    0,
+    1,
+    5292
+   ],
+   [
+    4,
+    0,
+    -1
+   ]
+  ],
+  "next": [
+   [
+    0,
+    0,
+    1,
+    5292
+   ],
+   [
+    0,
+    0,
+    0,
+    13230
+   ],
+   [
+    13230,
+    0,
+    0,
+    -1
+   ],
+   [
+    -5,
+    0,
+    0,
+    0
+   ]
+  ]
+ },
+ "song": [
+  "composition \"t\" { ample 4  tempo 125 }",
+  "tracker t {",
+  "  lanes lane1=1+2 lane2=3..4 lane3=ins:2 lane4=all   # mine",
+  "  mute 2",
+  "  controls control1=volume:3 control2=pitch",
+  "  channel 3 {",
+  "    gain -3 dB",
+  "  }",
+  "  plugin 2 {",
+  "    dry 50 %",
+  "  }",
+  "  source {",
+  "    tracker 1",
+  "    format it",
+  "",
+  "    pattern 0 rows 4 {",
+  "    }",
+  "  }",
+  "}",
+  "mixer m { }",
+  ""
+ ],
+ "blockFollow": [
+  {
+   "name": "U-18 channel 3 becomes channel 1",
+   "command": {
+    "op": "channel-move",
+    "channel": 3,
+    "to": 1
+   },
+   "channels": 4,
+   "lines": {
+    "2": "  lanes lane1=2..3 lane2=1+4 lane3=ins:2 lane4=all   # mine",
+    "3": "  mute 3",
+    "4": "  controls control1=volume:1 control2=pitch",
+    "5": "  channel 1 {"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 channel 2 goes away",
+   "command": {
+    "op": "channel-delete",
+    "channel": 2
+   },
+   "channels": 4,
+   "lines": {
+    "2": "  lanes lane1=1 lane2=2..3 lane3=ins:2 lane4=all   # mine",
+    "4": "  controls control1=volume:2 control2=pitch",
+    "5": "  channel 2 {"
+   },
+   "gone": [
+    3
+   ]
+  },
+  {
+   "name": "U-18 instruments change places",
+   "command": {
+    "op": "instrument-move",
+    "instrument": 2,
+    "to": 5
+   },
+   "channels": 4,
+   "lines": {
+    "2": "  lanes lane1=1+2 lane2=3..4 lane3=ins:5 lane4=all   # mine"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 a transposition changes no number",
+   "command": {
+    "op": "transpose",
+    "sel": {
+     "pattern": 0,
+     "row1": 0,
+     "channel1": 1,
+     "column1": "note",
+     "row2": 0,
+     "channel2": 1,
+     "column2": "param"
+    },
+    "steps": 1
+   },
+   "channels": 4,
+   "lines": {},
+   "gone": []
+  },
+  {
+   "name": "U-18 without instruments a sample is what ins names",
+   "command": {
+    "op": "sample-move",
+    "sample": 2,
+    "to": 3
+   },
+   "channels": 4,
+   "lines": {
+    "2": "  lanes lane1=1+2 lane2=3..4 lane3=ins:3 lane4=all   # mine"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 with instruments a sample is not",
+   "command": {
+    "op": "sample-move",
+    "sample": 2,
+    "to": 3
+   },
+   "channels": 4,
+   "instruments": true,
+   "lines": {},
+   "gone": []
+  },
+  {
+   "name": "U-18 plugins change places",
+   "command": {
+    "op": "plugin-move",
+    "slot": 2,
+    "to": 7
+   },
+   "channels": 4,
+   "lines": {
+    "8": "  plugin 7 {"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 a plugin goes away",
+   "command": {
+    "op": "plugin-delete",
+    "slot": 2
+   },
+   "channels": 4,
+   "lines": {},
+   "gone": [
+    8,
+    9,
+    10
+   ]
+  },
+  {
+   "name": "U-18 a channel gets another name",
+   "command": {
+    "op": "channel-set",
+    "channel": 1,
+    "name": "Low"
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {
+    "2": "  lanes lane1=\"Low\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "3": "  mute \"Low\"   # by name"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 a name that another channel has becomes a number",
+   "command": {
+    "op": "channel-set",
+    "channel": 3,
+    "name": "Bass"
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {
+    "2": "  lanes lane1=1+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "3": "  mute 1   # by name"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 a name that is emptied becomes a number",
+   "command": {
+    "op": "channel-set",
+    "channel": 2,
+    "name": ""
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {
+    "2": "  lanes lane1=\"Bass\"+3 lane2=2 lane3=ins:\"Kick\" lane4=rest",
+    "4": "  solo 2"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 a channel with a name goes away",
+   "command": {
+    "op": "channel-delete",
+    "channel": 1
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {
+    "2": "  lanes lane1=2 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest"
+   },
+   "gone": [
+    3
+   ]
+  },
+  {
+   "name": "U-18 a copy has the same name, so the number is written",
+   "command": {
+    "op": "channel-duplicate",
+    "channel": 1
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {
+    "2": "  lanes lane1=1+4 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "3": "  mute 1   # by name"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 a channel with a name that moves keeps its name",
+   "command": {
+    "op": "channel-move",
+    "channel": 1,
+    "to": 2
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {},
+   "gone": []
+  },
+  {
+   "name": "U-18 a sample gets another name in a module without instruments",
+   "command": {
+    "op": "sample-set",
+    "sample": 1,
+    "field": "name",
+    "value": "Thump"
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {
+    "2": "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Thump\" lane4=rest",
+    "6": "  outside ins:\"Thump\"+ins:2"
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 a subsong gets another name",
+   "command": {
+    "op": "sequence-set",
+    "sequence": 0,
+    "name": "Day"
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {
+    "5": "  subsong \"Day\""
+   },
+   "gone": []
+  },
+  {
+   "name": "U-18 the subsong that plays goes away",
+   "command": {
+    "op": "sequence-delete",
+    "sequence": 0
+   },
+   "channels": 3,
+   "names": {
+    "channels": [
+     "Bass",
+     "Lead",
+     ""
+    ],
+    "instruments": [
+     "Kick",
+     "Snare"
+    ],
+    "sequences": [
+     "Main",
+     "B side"
+    ]
+   },
+   "song": [
+    "composition \"t\" { ample 4  tempo 125 }",
+    "tracker t {",
+    "  lanes lane1=\"Bass\"+3 lane2=\"Lead\" lane3=ins:\"Kick\" lane4=rest",
+    "  mute Bass   # by name",
+    "  solo \"Lead\"",
+    "  subsong \"Main\"",
+    "  outside ins:\"Kick\"+ins:2",
+    "}",
+    ""
+   ],
+   "lines": {},
+   "gone": [
+    5
+   ]
+  }
+ ],
+ "embedded": {
+  "name": "the source of a block is a text of its own",
+  "song": [
+   "composition \"t\" { ample 4  tempo 125 }",
+   "tracker t {",
+   "  lanes lane1=1+2 lane2=3..4 lane3=ins:2 lane4=all   # mine",
+   "  mute 2",
+   "  controls control1=volume:3 control2=pitch",
+   "  channel 3 {",
+   "    gain -3 dB",
+   "  }",
+   "  source {",
+   "    tracker 1",
+   "    format it",
+   "",
+   "    pattern 0 rows 4 {",
+   "    }",
+   "  }",
+   "}",
+   "mixer m { }",
+   ""
+  ],
+  "header": 1,
+  "text": "tracker 1\nformat it\n\npattern 0 rows 4 {\n}\n",
+  "firstLine": 9,
+  "patches": [
+   {
+    "name": "a row in a pattern",
+    "start": 40,
+    "length": 0,
+    "replacement": "  0  1 C-5 01\n",
+    "line": 13,
+    "gives": "      0  1 C-5 01"
+   },
+   {
+    "name": "a word on a line",
+    "start": 17,
+    "length": 2,
+    "replacement": "xm",
+    "line": 10,
+    "gives": "    format xm"
+   }
+  ]
+ },
+ "document": {
+  "song": [
+   "composition \"t\" { ample 4  tempo 125 }",
+   "tracker t {",
+   "  lanes lane1=1+2 lane2=3",
+   "  source {",
+   "    tracker 1",
+   "    format it",
+   "    speed 6  tempo 125",
+   "    channel 1 \"a\"",
+   "    channel 2 \"b\"",
+   "    channel 3 \"c\"",
+   "    sample 1 \"one\" file \"samples/pluck.wav\" rate 44100 volume 64",
+   "    pattern 0 rows 16 {",
+   "       0  3 C-5 01",
+   "    }",
+   "    fill pattern 0 channel 2 rows 0..3 instrument 1 = \"E4:1/4\"",
+   "    sequence 1 \"Main\" { 0 }",
+   "  }",
+   "}",
+   ""
+  ],
+  "header": 1,
+  "cases": [
+   {
+    "name": "U-18 the module, its fill line and the block in one change",
+    "command": {
+     "op": "channel-move",
+     "channel": 3,
+     "to": 1
+    },
+    "problem": null,
+    "names": [
+     "c",
+     "a",
+     "b"
+    ],
+    "cells": [
+     [
+      0,
+      0,
+      1,
+      "C-5 01"
+     ],
+     [
+      0,
+      0,
+      3,
+      "E-5 01 v48"
+     ]
+    ],
+    "lines": [
+     "  lanes lane1=2..3 lane2=1"
+    ],
+    "holds": [
+     "fill pattern 0 channel 3 rows 0..3"
+    ]
+   },
+   {
+    "name": "U-10 a cell that a fill line makes is not typed over",
+    "command": {
+     "op": "set",
+     "pattern": 0,
+     "row": 2,
+     "channel": 2,
+     "note": "C-5"
+    },
+    "problem": "A fill line makes these notes. Bake it first, then change the notes."
+   },
+   {
+    "name": "U-16 a pattern with a fill line keeps its rows",
+    "command": {
+     "op": "pattern-resize",
+     "pattern": 0,
+     "rows": 8,
+     "where": "end"
+    },
+    "problem": "Bake the fill lines first: this gives patterns other numbers or rows."
+   },
+   {
+    "name": "U-04 a cell next to a fill line",
+    "command": {
+     "op": "set",
+     "pattern": 0,
+     "row": 4,
+     "channel": 1,
+     "note": "D-5"
+    },
+    "problem": null,
+    "names": [
+     "a",
+     "b",
+     "c"
+    ],
+    "cells": [
+     [
+      0,
+      4,
+      1,
+      "D-5"
+     ],
+     [
+      0,
+      0,
+      2,
+      "E-5 01 v48"
+     ]
+    ],
+    "lines": [
+     "  lanes lane1=1+2 lane2=3"
+    ],
+    "holds": []
+   }
+  ]
+ }
+}

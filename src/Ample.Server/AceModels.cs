@@ -99,7 +99,7 @@ internal static class AceModels
             }
         }
 
-        FaerRoutes routes = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(session.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), cancellationToken).ConfigureAwait(false)).Settings.Faer;
+        FaerRoutes routes = (await ProjectFile.LoadAsync(Path.Combine(session.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), cancellationToken).ConfigureAwait(false)).Settings.Faer;
         object[] merged =
         [
             .. local.Keys.Union(faer.Keys, StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).Select(file =>

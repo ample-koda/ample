@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Ample.Serendipity"
+        xmlns:controls="clr-namespace:Ample.Serendipity.Controls"
         xmlns:avalon="https://github.com/Dirkster99/AvalonDock"
         Width="1280" Height="820"
         FontFamily="Segoe UI" FontSize="12"
@@ -53,6 +54,9 @@
           <MenuItem Header="_About AMPLE" Click="AboutClick" />
           <Separator />
           <MenuItem Header="_Settings…" Click="SettingsClick" Tag="keys:settings" />
+          <MenuItem Header="Workflow: _AMPLE" x:Name="WorkflowAmpleItem" Click="WorkflowMenuClick" Tag="ample" IsCheckable="True" ToolTip="Make music with blocks and code" />
+          <MenuItem Header="Workflow: Ne_ctar" x:Name="WorkflowNectarItem" Click="WorkflowMenuClick" Tag="nectar" IsCheckable="True"
+                    ToolTip="Make music with a channel rack, a playlist and a mixer" />
           <MenuItem Header="Theme: AMPLE _Neon" x:Name="ThemeNeonItem" Click="ThemeMenuClick" Tag="neon" IsCheckable="True" ToolTip="Applies at the next start" />
           <MenuItem Header="Theme: AMPLE _Dark" x:Name="ThemeDarkItem" Click="ThemeMenuClick" Tag="dark" IsCheckable="True" ToolTip="Applies at the next start" />
           <MenuItem Header="Audio _output…" Click="AudioOutputClick" />
@@ -66,7 +70,8 @@
           <MenuItem Header="E_xit" Click="ExitClick" InputGestureText="Alt+F4" />
         </MenuItem>
         <MenuItem Header="_File">
-          <MenuItem Header="_New song…" Click="NewSongClick" Tag="keys:new-song" />
+          <MenuItem x:Name="NewSongItem" Header="_New song…" Click="NewSongClick" Tag="keys:new-song" />
+          <MenuItem Header="New song from _template…" Click="NewSongTemplateClick" Tag="keys:new-song-template" />
           <MenuItem Header="_New project…" Click="NewProjectClick" />
           <MenuItem Header="_Open project…" Click="OpenProjectClick" Tag="keys:open-project" />
           <MenuItem Header="_Go to file…" Click="GoToFileClick" Tag="keys:file-switcher" />
@@ -82,8 +87,11 @@
           <MenuItem Header="_Save" Command="{x:Static ApplicationCommands.Save}" Tag="keys:save" />
           <MenuItem Header="Save _as…" Click="SaveAsClick" />
           <MenuItem Header="Save a cop_y…" Click="SaveCopyClick" />
+          <MenuItem Header="Save a new _version" Click="SaveNewVersionClick" Tag="keys:save-new-version" />
           <MenuItem Header="Save _all" Command="{x:Static local:MainWindow.SaveAllCommand}" Tag="keys:save-all" />
+          <MenuItem Header="_Bring a song from another program…" Click="ImportProjectClick" Tag="keys:import-project" AutomationProperties.AutomationId="ImportProject" />
           <MenuItem Header="_Import MIDI…" Click="ImportMidiClick" AutomationProperties.AutomationId="ImportMidi" />
+          <MenuItem Header="Import _tracker module…" Click="ImportTrackerClick" AutomationProperties.AutomationId="ImportTracker" />
           <MenuItem Header="Export as .ample_tx…" Click="ExportTxClick" AutomationProperties.AutomationId="ExportTx" />
           <MenuItem Header="Import .amplet_x…" Click="ImportTxClick" AutomationProperties.AutomationId="ImportTx" />
           <MenuItem Header="_Close" Command="{x:Static ApplicationCommands.Close}" Tag="keys:close" />
@@ -93,6 +101,9 @@
         <MenuItem Header="_Edit">
           <MenuItem Header="_Undo" Click="UndoClick" Tag="keys:undo" />
           <MenuItem Header="_Redo" Click="RedoClick" Tag="keys:redo" />
+          <MenuItem Header="_Paste special (blocks)…" Click="PasteSpecialClick" Tag="keys:board-paste-special" />
+          <MenuItem Header="_Duplicate" Click="DuplicateClick" Tag="keys:board-duplicate" />
+          <MenuItem Header="D_eselect" Click="DeselectClick" Tag="keys:board-deselect" />
           <MenuItem Header="_Find and replace…" Click="ReplaceClick" Tag="keys:find-replace" />
           <MenuItem Header="_History of this file" Click="HistoryClick" Tag="keys:history" />
           <Separator />
@@ -114,6 +125,7 @@
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconPianoRoll}" /></MenuItem.Icon>
           </MenuItem>
           <MenuItem Header="Piano roll in a _window" Click="RollWindowClick" Tag="keys:roll-window" />
+          <MenuItem Header="Tracker of the c_hosen block" Click="TrackerWindowClick" Tag="keys:tracker-window" />
           <MenuItem Header="_Mixer" Click="ViewMixerClick" Tag="keys:view-mixer">
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconMixer}" /></MenuItem.Icon>
           </MenuItem>
@@ -121,24 +133,56 @@
           <MenuItem Header="P_laylist" Click="ViewPlaylistClick" Tag="keys:view-playlist">
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconPlaylist}" /></MenuItem.Icon>
           </MenuItem>
+          <MenuItem x:Name="TypingKeysItem" Header="Play notes with the computer ke_yboard" IsCheckable="True" Click="TypingKeysClick" Tag="keys:typing-keyboard" />
           <Separator />
-          <MenuItem Header="Solution E_xplorer" Click="ViewExplorerClick" Tag="keys:view-explorer" />
+          <MenuItem Header="Pro_ject" Click="ViewExplorerClick" Tag="keys:view-explorer" />
           <MenuItem Header="_Toolbox" Click="ViewToolboxClick" Tag="keys:view-toolbox" />
+          <MenuItem Header="Source _Control" Click="SourceControlPanelClick" Tag="keys:source-control" />
           <MenuItem Header="AMPLE _Redux" Click="ViewReduxClick" Tag="keys:redux" />
           <MenuItem x:Name="ShowRightItem" Header="_Properties" IsCheckable="True" IsChecked="True" Click="TogglePropertiesClick" Tag="keys:view-properties" />
           <MenuItem x:Name="ShowBottomItem" Header="_Error List" IsCheckable="True" IsChecked="True" Click="ToggleErrorListClick" />
           <MenuItem Header="Build _Log" Click="ViewBuildLogClick" />
           <MenuItem Header="Song L_og" Click="ViewSongLogClick" />
           <MenuItem Header="_Assistant" Click="ViewAssistantClick" />
+          <Separator />
+          <MenuItem Header="Ke_yboard" IsCheckable="True" Click="PanelMenuClick" Tag="panel:keyboard" AutomationProperties.AutomationId="ViewKeyboard" />
+          <MenuItem Header="MIDI _Devices" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-devices" AutomationProperties.AutomationId="MidiDevices" />
+          <MenuItem Header="Pad Mappin_g" IsCheckable="True" Click="PanelMenuClick" Tag="panel:pad-mapping" AutomationProperties.AutomationId="PadMapping" />
+          <MenuItem Header="M_IDI Mappings" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-mappings" AutomationProperties.AutomationId="MidiMappings" />
+          <MenuItem Header="MIDI Mo_nitor" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-monitor" AutomationProperties.AutomationId="MidiMonitor" />
+          <MenuItem x:Name="SimulatorItem" Header="Display Sim_ulator" IsCheckable="True" Click="SimulatorClick" AutomationProperties.AutomationId="DisplaySimulatorItem" />
+          <Separator />
           <MenuItem x:Name="ShowKodaItem" Header="_Koda" IsCheckable="True" Click="ToggleKodaClick" />
           <MenuItem Header="Sign Koda _in…" Click="SignKodaInClick" />
           <MenuItem Header="Assistant per_missions…" Click="AssistantPermissionsClick" />
           <MenuItem Header="_Reset window layout" Click="ResetLayoutClick" />
           <Separator />
+          <MenuItem Header="Close the loose _windows" Click="CloseLooseWindowsClick" Tag="keys:close-windows" />
           <MenuItem Header="_Fit board" Click="FitBoardClick" />
           <MenuItem x:Name="PlayLightsItem" Header="Play li_ghts" IsCheckable="True" Click="PlayLightsMenuClick" />
         </MenuItem>
-        <!-- the file actions of the Solution Explorer on its chosen rows (MainWindow.Project.cs); the tree's right-click menu runs the same -->
+        <!-- source control: it follows the state of the project (MainWindow.SourceControl.cs, MainWindow.Branches.cs, MainWindow.LookOnly.cs) -->
+        <MenuItem x:Name="HistoryMenu" Header="_Source Control">
+          <MenuItem x:Name="TurnOnItem" Header="_Turn on source control…" Click="TurnOnClick" Tag="keys:source-control-on" />
+          <MenuItem x:Name="SourceControlWhy" IsEnabled="False" />
+          <MenuItem Header="_Source Control panel" Click="SourceControlPanelClick" Tag="keys:source-control" />
+          <Separator />
+          <MenuItem Header="_Branches" Click="BranchesClick" Tag="keys:branches" />
+          <MenuItem Header="_History graph" Click="HistoryGraphClick" Tag="keys:history-graph" />
+          <MenuItem Header="_Compare two states" Click="CompareClick" Tag="keys:compare" />
+          <Separator />
+          <MenuItem Header="Check_point…" Click="CheckpointClick" Tag="keys:checkpoint" />
+          <MenuItem Header="_New branch from here…" Click="NewBranchClick" Tag="keys:new-branch" />
+          <MenuItem Header="_Tag this state…" Click="TagHereClick" Tag="keys:tag-here" />
+          <MenuItem Header="Make garage the _main branch…" Click="PromoteClick" Tag="keys:promote" />
+          <MenuItem Header="Clean _up unreachable revisions…" Click="CleanHistoryClick" Tag="keys:clean-history" />
+          <Separator />
+          <MenuItem Header="_Look at an older state…" Click="LookOnlyClick" Tag="keys:look-only" />
+          <MenuItem x:Name="ExitPreviewItem" Header="E_xit preview" IsEnabled="False" Click="ExitPreviewClick" Tag="keys:exit-preview" />
+          <Separator />
+          <MenuItem Header="Turn _off source control…" Click="TurnOffClick" Tag="keys:source-control-off" />
+        </MenuItem>
+        <!-- the file actions of the Project panel on its chosen rows (MainWindow.Project.cs); the tree's right-click menu runs the same -->
         <MenuItem Header="_Project">
           <MenuItem Header="New _folder…" Click="ProjectMenuClick" Tag="new-folder" />
           <MenuItem Header="_Rename…" Click="ProjectMenuClick" Tag="rename" InputGestureText="F2" />
@@ -168,8 +212,16 @@
           <MenuItem x:Name="PlayLiveItem" Header="L_ive" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:LiveToggle" />
           <MenuItem x:Name="PlayWaveItem" Header="_Wave" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:WaveToggle" />
           <MenuItem x:Name="PlayMidiInItem" Header="_MIDI in" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:MidiInButton" />
+          <MenuItem Header="_All notes off" Click="AllNotesOffClick" AutomationProperties.AutomationId="AllNotesOff" />
+          <MenuItem x:Name="PluginsOnKeysMenu" Header="Plu_gins on the keys" ToolTipService.ShowOnDisabled="True" AutomationProperties.AutomationId="PluginsOnKeys">
+            <MenuItem x:Name="PluginsSharedItem" Header="_Shared with the song" IsCheckable="True" Click="PluginsOnKeysClick" Tag="shared" />
+            <MenuItem x:Name="PluginsOwnItem" Header="_Own copy" IsCheckable="True" Click="PluginsOnKeysClick" Tag="own" />
+          </MenuItem>
           <MenuItem x:Name="PlayMonitorItem" Header="Mo_nitor" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:MonitorButton" />
           <MenuItem x:Name="PlayRecordItem" Header="_Record" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:RecordButton" />
+          <MenuItem Header="_Capture" Click="CaptureClick" AutomationProperties.AutomationId="Capture" ToolTip="Makes a take of what was just played" />
+          <MenuItem x:Name="PlayMetronomeItem" Header="M_etronome" IsCheckable="True" Click="MetronomeClick" AutomationProperties.AutomationId="Metronome" />
+          <MenuItem x:Name="PlayKnobMovesItem" Header="Record _knob moves" IsCheckable="True" Click="KnobMovesClick" AutomationProperties.AutomationId="RecordKnobMoves" ToolTip="With the song: a knob that is turned during a take becomes a curve" />
           <Separator />
           <MenuItem Header="_Visualiser" Click="VisualiserMenuClick" Tag="keys:visualiser" AutomationProperties.AutomationId="Visualiser" />
         </MenuItem>
@@ -192,6 +244,7 @@
           <MenuItem Header="Project se_ttings…" Click="ProjectSettingsClick" />
           <MenuItem x:Name="ClearSongTakesItem" Header="Clear the _takes of this song…" Click="ClearSongTakesClick" />
           <MenuItem Header="_Hum to notes…" Click="HumClick" />
+          <MenuItem Header="A_udio Setup…" Click="AudioLatencyClick" AutomationProperties.AutomationId="AudioSetup" />
           <MenuItem Header="_Separate audio and transcribe…" Click="TranscribeClick" AutomationProperties.AutomationId="Transcribe" />
         </MenuItem>
         <!-- debugging the build of a song: breakpoints on helper code, steps, the call stack (plan/native-studio-build-log.md BL6; MainWindow.Debug.cs) -->
@@ -249,9 +302,9 @@
         <local:PositionSlider x:Name="Position" DockPanel.Dock="Bottom" Style="{StaticResource BarPositionSlider}" Margin="-10,6,-10,0" Minimum="0" Maximum="1" IsEnabled="False"
                 AutomationProperties.Name="Play position" PreviewMouseDown="PositionPressed" PreviewMouseUp="PositionReleased" MouseMove="PositionMoved" MouseLeave="PositionLeft"
                 ValueChanged="PositionValueChanged" PreviewKeyDown="PositionKeyDown" UiaSeek="PositionUiaSeek" />
-        <!-- the zones; when they do not fit, they fold into the » menu: the views, the toggles, the audio meter, the hints (BarFold) -->
+        <!-- the zones; when they do not fit, the hints go first, then the views, the toggles and the audio meter go into the » menu (BarFold; owner, 2026-12-24) -->
         <local:BarFold x:Name="BarRow" Gap="8">
-        <local:HintPanel x:Name="Hints" Width="160" local:BarFold.FoldOrder="4" />
+        <local:HintPanel x:Name="Hints" Width="160" local:BarFold.FoldOrder="1" />
         <!-- master: what you hear (left and right) and how loud -->
         <!-- it folds last, after the hints: only a window about 600 units wide (900 px at 150 %) puts it in », as a volume item -->
         <Border x:Name="MasterZone" Style="{StaticResource BarZone}" local:BarFold.FoldOrder="5">
@@ -270,7 +323,7 @@
             <StackPanel Orientation="Horizontal">
               <!-- one Play/Pause button: Play (build, fuse or pulse, by the mode) when idle, Pause and Play on while a playback is loaded (TransportRules) -->
               <!-- Play/Pause is lit while a build or a playback runs (the mock); RefreshTransport sets the check -->
-              <ToggleButton x:Name="PlayButton" Style="{StaticResource BarTransportToggle}" Click="PlayPauseClick" ToolTip="Build the song and play it (F5)"
+              <ToggleButton x:Name="PlayButton" Style="{StaticResource BarTransportToggle}" Click="PlayPauseClick"
                       AutomationProperties.Name="Build and play">
                 <StackPanel Orientation="Horizontal">
                   <local:BarGlyph x:Name="PlayIcon" Data="{StaticResource IconPlay}" Width="18" Height="18" Fill="{DynamicResource BarTransportGlyph}" />
@@ -278,14 +331,14 @@
                   <TextBlock x:Name="PlayLabel" local:BarFold.Compact="True" Text="Build and play" MinWidth="88" Margin="6,0,0,0" TextAlignment="Center" VerticalAlignment="Center" />
                 </StackPanel>
               </ToggleButton>
-              <Button Style="{StaticResource BarButton}" MinHeight="36" MinWidth="36" Click="StopClick" ToolTip="Stop the build and the playback (Esc)" AutomationProperties.Name="Stop">
+              <Button x:Name="StopButton" Style="{StaticResource BarButton}" MinHeight="36" MinWidth="36" Click="StopClick" ToolTip="Stop the build and the playback (Esc)" AutomationProperties.Name="Stop">
                 <StackPanel Orientation="Horizontal">
                   <local:BarGlyph Data="{StaticResource IconStop}" Width="18" Height="18" Fill="{DynamicResource BarTransportGlyph}" />
                   <TextBlock x:Name="StopLabel" local:BarFold.Compact="True" Text="Stop" Margin="6,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
               <!-- the wrapper carries the hint: a disabled button gets no mouse events of its own -->
-              <Border x:Name="RecordHintHost" Background="Transparent" local:Hint.Text="Rec: needs Fuse playback" MouseMove="RecordHintMoved">
+              <Border x:Name="RecordHintHost" Background="Transparent" local:Hint.Text="Rec: records what you play" MouseMove="RecordHintMoved">
               <ToggleButton x:Name="RecordButton" Style="{StaticResource BarTransportToggle}" Click="RecordClick" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                             AutomationProperties.Name="Rec" ToolTip="Rec needs the Fuse playback: choose Fuse, then Play">
                 <StackPanel Orientation="Horizontal">
@@ -314,12 +367,15 @@
                   </StackPanel>
                 </Grid>
               </Border>
+              <!-- PAT and SONG in the place of the three modes, where the person works with patterns (MainWindow.Transport.cs) -->
+              <local:PatternSongSwitch x:Name="PatSong" Margin="2,0,0,0" Visibility="Collapsed" />
             </StackPanel>
           </Border>
         </Border>
-        <local:TransportLcd x:Name="Lcd" VerticalAlignment="Center" />
+        <local:TransportLcd x:Name="Lcd" TempoBeside="True" VerticalAlignment="Center" />
+        <local:TempoBox x:Name="Tempo" VerticalAlignment="Center" />
         <!-- toggles: what plays and how (icons; the names are in the tips and the » menu) -->
-        <Border x:Name="TogglesZone" Style="{StaticResource BarZone}" local:BarFold.FoldOrder="2">
+        <Border x:Name="TogglesZone" Style="{StaticResource BarZone}" local:BarFold.FoldOrder="3">
           <Border Style="{StaticResource BarZoneInner}">
             <StackPanel Orientation="Horizontal">
               <ToggleButton x:Name="LoopToggle" AutomationProperties.Name="Loop" Style="{StaticResource BarIconToggle}" Margin="0,0,3,0" Click="PlaybackToggleClick" ToolTip="Play the song again from the start when it ends">
@@ -333,7 +389,16 @@
                   <local:BarGlyph Data="{StaticResource IconLive}" />
                 </StackPanel>
               </ToggleButton>
-              <ToggleButton x:Name="MidiInButton" AutomationProperties.Name="MIDI in" Style="{StaticResource BarIconToggle}" Margin="0,0,3,0" Click="MidiInClick" ToolTip="MIDI in: play the live instrument of the Fuse chain from a MIDI keyboard">
+              <ToggleButton x:Name="MetronomeButton" AutomationProperties.Name="Metronome" Style="{StaticResource BarIconToggle}" Margin="0,0,3,0" Click="MetronomeClick"
+                            ContextMenuOpening="MetronomeMenuOpening" ToolTip="Metronome: clicks on every beat. The clicks are not exported">
+                <ToggleButton.ContextMenu>
+                  <ContextMenu />
+                </ToggleButton.ContextMenu>
+                <StackPanel Orientation="Horizontal">
+                  <local:BarGlyph Data="{StaticResource IconMetronome}" />
+                </StackPanel>
+              </ToggleButton>
+              <ToggleButton x:Name="MidiInButton" AutomationProperties.Name="MIDI in" Style="{StaticResource BarIconToggle}" Margin="0,0,3,0" Click="MidiInClick" ToolTip="MIDI in: play from a MIDI keyboard">
                 <StackPanel Orientation="Horizontal">
                   <local:BarGlyph Data="{StaticResource IconMidiIn}" />
                 </StackPanel>
@@ -347,13 +412,13 @@
           </Border>
         </Border>
         <!-- the load of the audio output: how busy the sound is, and the dropouts -->
-        <Border x:Name="LoadZone" Style="{StaticResource BarZone}" local:BarFold.FoldOrder="3">
+        <Border x:Name="LoadZone" Style="{StaticResource BarZone}" local:BarFold.FoldOrder="4">
           <Border Style="{StaticResource BarZoneInner}">
             <local:AudioLoadMeter x:Name="LoadMeter" Width="58" VerticalAlignment="Center" />
           </Border>
         </Border>
         <!-- views: the view of the active song (lit) and the waveform player; they fold first -->
-        <Border x:Name="ViewsZone" Style="{StaticResource BarZone}" local:BarFold.DockRight="True" local:BarFold.FoldOrder="1">
+        <Border x:Name="ViewsZone" Style="{StaticResource BarZone}" local:BarFold.DockRight="True" local:BarFold.FoldOrder="2">
           <Border Style="{StaticResource BarZoneInner}">
             <StackPanel Orientation="Horizontal">
               <ToggleButton x:Name="ViewBlocksButton" AutomationProperties.Name="Blocks" Style="{StaticResource BarIconToggle}" Click="ViewButtonClick" Tag="0" ToolTip="Blocks">
@@ -418,6 +483,35 @@
       <local:WaveformView x:Name="WaveStrip" Focusable="True" />
     </Border>
 
+    <!-- shown while an older state is only looked at (MainWindow.LookOnly.cs) -->
+    <Border x:Name="LookBanner" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource ChipBack}" BorderBrush="{DynamicResource Warning}"
+            BorderThickness="0,1,0,1" Padding="12,5" AutomationProperties.Name="Read-only preview">
+      <DockPanel LastChildFill="True">
+        <Button x:Name="LookBannerExit" DockPanel.Dock="Right" Content="Exit preview" Click="ExitPreviewClick" Padding="12,3" Margin="10,0,0,0"
+                ToolTip="Back to your work, exactly as you left it" AutomationProperties.Name="Exit preview" />
+        <ComboBox x:Name="LookBannerFiles" DockPanel.Dock="Right" MinWidth="190" MaxWidth="360" VerticalAlignment="Center" SelectionChanged="LookBannerFileChosen"
+                  ToolTip="The songs and texts of this state" AutomationProperties.Name="Files of this state" />
+        <TextBlock x:Name="LookBannerText" Foreground="{DynamicResource Text}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   AutomationProperties.LiveSetting="Polite" />
+      </DockPanel>
+    </Border>
+
+    <!-- a MIDI device that was not used before, while MIDI in is off (MainWindow.MidiPanels.cs) -->
+    <controls:InlineMessage x:Name="MidiNotice" DockPanel.Dock="Top" Margin="12,4" CanDismiss="True" />
+
+    <!-- one quiet line for a project without source control (MainWindow.SourceControl.cs) -->
+    <Border x:Name="SourceControlHint" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Chrome}" BorderBrush="{DynamicResource Line}"
+            BorderThickness="0,1,0,1" Padding="12,3" AutomationProperties.Name="About source control">
+      <DockPanel LastChildFill="True">
+        <Button DockPanel.Dock="Right" Content="Don't show again" Click="HintCloseClick" Padding="8,2" Margin="6,0,0,0" AutomationProperties.Name="Don't show the line about source control again"
+                ToolTip="This line does not come back for this project on this computer. You can always turn source control on in the status bar or the Source Control menu" />
+        <Button DockPanel.Dock="Right" Content="Turn on…" Click="TurnOnClick" Padding="8,2" Margin="10,0,0,0" AutomationProperties.Name="Turn on source control"
+                ToolTip="Opens a few short steps; nothing changes before the last one" />
+        <TextBlock Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   Text="Source control can keep checkpoints and branches of this project, on this computer. It is off." />
+      </DockPanel>
+    </Border>
+
     <!-- status bar -->
     <Border x:Name="StatusBarFrame" DockPanel.Dock="Bottom" Background="{DynamicResource StatusBack}" Height="22" Padding="10,0">
       <DockPanel LastChildFill="True">
@@ -434,6 +528,30 @@
           <Path Data="M 12,4 L 4,12 M 12,8 L 8,12" Stroke="#99FFFFFF" StrokeThickness="1.5" VerticalAlignment="Bottom" Margin="0,0,0,2"
                 HorizontalAlignment="Center" IsHitTestVisible="False" />
         </Grid>
+        <!-- source control, in the corner as in Visual Studio (MainWindow.SourceControl.cs) -->
+        <Button x:Name="SourceControlStatus" DockPanel.Dock="Right" Margin="12,0,0,0" Click="SourceControlStatusClick" Visibility="Collapsed" Foreground="White" Cursor="Hand">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Face" Background="Transparent" Padding="6,0">
+                <ContentPresenter VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#30FFFFFF" /></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="Background" Value="#30FFFFFF" /></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+          <StackPanel Orientation="Horizontal">
+            <!-- a branch: two dots with a line, and one that leaves it -->
+            <Path Data="M 3,3 L 3,11 M 3,8 C 3,6 9,7 9,4" Stroke="White" StrokeThickness="1.4" Width="12" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" />
+            <TextBlock x:Name="SourceControlStatusText" FontWeight="Normal" Foreground="White" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <!-- the problems of the song while the Error List is closed in the Nectar layout (MainWindow.Layout.cs) -->
+        <Button x:Name="ProblemsButton" DockPanel.Dock="Right" Margin="12,0,0,0" Padding="6,0" Click="ProblemsClick" Visibility="Collapsed"
+                Background="Transparent" BorderThickness="0" Foreground="White" ToolTip="Show the Error List" AutomationProperties.Name="Problems of the song">
+          <TextBlock x:Name="ProblemsText" Foreground="White" VerticalAlignment="Center" />
+        </Button>
         <!-- the Pulse mode of the active song, as its icon (MainWindow.PulseMode.cs) -->
         <Border x:Name="PulseModeBox" DockPanel.Dock="Right" Margin="12,0,0,0" />
         <TextBlock x:Name="SeekNote" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="White" VerticalAlignment="Center" Visibility="Collapsed" />
@@ -451,7 +569,7 @@
           <!-- the icon of the kind of file (null when icons are off: the Image then takes no room) and the title -->
           <StackPanel Orientation="Horizontal">
             <Image Source="{Binding IconSource}" Margin="0,0,5,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
-            <!-- a preview tab (H1: a single click in the Solution Explorer) has the description "Preview" and shows its title in italics -->
+            <!-- a preview tab (H1: a single click in the Project panel) has the description "Preview" and shows its title in italics -->
             <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
               <TextBlock.Style>
                 <Style TargetType="TextBlock">
@@ -471,9 +589,12 @@
       </avalon:DockingManager.Theme>
       <avalon:LayoutRoot>
         <avalon:LayoutPanel Orientation="Horizontal">
-          <avalon:LayoutAnchorablePane DockWidth="250">
-            <avalon:LayoutAnchorable x:Name="ExplorerItem" ContentId="explorer" Title="Solution Explorer" CanClose="True">
+          <avalon:LayoutAnchorablePane DockWidth="274">
+            <avalon:LayoutAnchorable x:Name="ExplorerItem" ContentId="explorer" Title="Project" CanClose="True">
               <local:SolutionExplorerPanel x:Name="Explorer" />
+            </avalon:LayoutAnchorable>
+            <avalon:LayoutAnchorable x:Name="SourceControlPanelItem" ContentId="source-control" Title="Source Control" CanClose="True">
+              <local:SourceControlPanel x:Name="SourceControlView" />
             </avalon:LayoutAnchorable>
             <avalon:LayoutAnchorable x:Name="ToolboxItem" ContentId="toolbox" Title="Toolbox" CanClose="True">
               <local:ToolboxPanel x:Name="Toolbox" />

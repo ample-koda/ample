@@ -31,6 +31,16 @@ public sealed class ListenSegmentsTests
     }
 
     [Fact]
+    public void A_part_that_starts_halfway_a_frame_starts_at_the_next_one()
+    {
+        using Stream joined = ListenSegments.Joined([[0, 1, 2, 3, 4, 5, 6]], 10, [(0.25, 0.45)]);
+        using NAudio.Wave.WaveFileReader r = new(joined);
+        Assert.Equal([3f], r.ReadNextSampleFrame());
+        Assert.Equal([4f], r.ReadNextSampleFrame());
+        Assert.Null(r.ReadNextSampleFrame());
+    }
+
+    [Fact]
     public void A_silent_take_keeps_its_length()
     {
         var cut = ListenSegments.Play(ListenSegments.SilentWindows([new float[3000]], Rate), (0, 3), ListenSilence.Gaps);

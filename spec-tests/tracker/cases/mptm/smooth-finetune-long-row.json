@@ -1,0 +1,11 @@
+{
+ "name": "smooth-finetune-long-row",
+ "says": "*xx is spread over all ticks of the row, also those of S6x and SEx",
+ "id": [],
+ "text": [
+  "tracker 1", "format mptm", "channel 1 pan 128", "channel 2 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "instrument 1 \"\" {", "  map C-0..B-9 = 1", "}", "pattern 0 rows 2 {", "  0 1 ... .. ... S65 | 2 C-5 01 ... *79",
+  "  1 1 ... .. ... SE1 | 2 ... .. ... *20", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 6
+}

@@ -12,8 +12,8 @@ using System.Windows.Threading;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The project folder as a tree, drawn like the Visual Studio 2022 dark Solution Explorer: a toolbar (Refresh, Collapse All), a search box
-/// ("Search Solution Explorer", filters the files by name and shows the folders they are in) and one row per folder or file. The root row is
+/// The project folder as a tree, drawn like the Visual Studio 2022 dark Project panel: a toolbar (Refresh, Collapse All), a search box
+/// ("Search Project", filters the files by name and shows the folders they are in) and one row per folder or file. The root row is
 /// the project folder; below it folders come first, then files, both alphabetical (case-insensitive). The private <c>.ample</c> folder,
 /// <c>bin</c>, <c>obj</c>, <c>node_modules</c> and every name that starts with a dot are not shown, and links (junctions, symlinks) are never
 /// walked, so the tree only holds paths inside the project. A double click or Enter on a file asks to open it (<see cref="OpenRequested"/>).
@@ -91,7 +91,9 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         LastChildFill = true;
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        buttons.Children.Add(ToolButton(RefreshGlyph, "Refresh (F5)", Refresh));
+        Border refresh = ToolButton(RefreshGlyph, "Refresh (F5)", Refresh);
+        refresh.ToolTipOpening += (_, _) => refresh.ToolTip = $"Refresh ({RefreshKeys})";
+        buttons.Children.Add(refresh);
         buttons.Children.Add(ToolButton(CollapseAllGlyph, "Collapse All", CollapseAll));
         var toolbar = new Border
         {
@@ -116,10 +118,10 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             Height = 24,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
-        System.Windows.Automation.AutomationProperties.SetName(search, "Search Solution Explorer");   // the placeholder is not read by a screen reader
+        System.Windows.Automation.AutomationProperties.SetName(search, "Search Project");   // the placeholder is not read by a screen reader
         placeholder = new TextBlock
         {
-            Text = "Search Solution Explorer",
+            Text = "Search Project",
             Foreground = Muted,
             FontFamily = UiFont,
             FontSize = 12,
@@ -168,6 +170,8 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         Grid surface = new();
         surface.Children.Add(scroller);
         surface.Children.Add(overlay);   // the selection rectangle lies over the rows and takes no input
+        SetDock(Audition, Dock.Bottom);
+        Children.Add(Audition);
         host = new Border { Background = Back, Focusable = true, FocusVisualStyle = null, Child = surface };
         Children.Add(host);
         WireRectangle();
@@ -203,7 +207,8 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         };
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.F5) return;
+            // F5 is the Playlist in the Nectar keys
+            if (NectarKeys ? e.Key != Key.E || Keyboard.Modifiers != (ModifierKeys.Control | ModifierKeys.Shift) : e.Key != Key.F5) return;
             Refresh();
             e.Handled = true;
         };
@@ -216,6 +221,13 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         Unloaded += (_, _) => StopWatcher();
         Rebuild();
     }
+
+    private static bool NectarKeys => KeyMap.ActiveProfile == KeyMap.ProfileFlStudio;
+
+    private static string RefreshKeys => NectarKeys ? "Ctrl+Shift+E" : "F5";
+
+    /// <summary>Gets the strip that plays the sound file that was clicked (issue 63).</summary>
+    internal SoundAudition Audition { get; } = new();
 
     /// <summary>A file should be opened (double click or Enter); gives its full path.</summary>
     public event Action<string>? OpenRequested;
@@ -338,6 +350,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         string? next = Normalize(projectRoot);
         if (next is null || !PathComparer.Equals(next, root))
         {
+            Audition.Clear();   // a sound of the project that closes
             StopWatcher();
             expanded.Clear();
             selectedPath = null;
@@ -547,7 +560,11 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             DispatcherPriority.Background);
     }
 
-    private static bool IsHiddenPart(string path, string folder)
+    /// <summary>Whether a path lies in a part of the project that the tree does not show.</summary>
+    /// <param name="path">The full path.</param>
+    /// <param name="folder">The project folder.</param>
+    /// <returns>True when it is hidden.</returns>
+    internal static bool IsHiddenPart(string path, string folder)
     {
         if (!IsUnder(path, folder)) return true;
         string relative = path.Length > folder.Length ? path[folder.Length..] : "";
@@ -566,6 +583,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         list.Children.Clear();
         rows.Clear();
         lengthLabels.Clear();
+        markLabels.Clear();
 
         if (tree is null)
         {
@@ -774,6 +792,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             grid.Children.Add(play);
         }
 
+        AddMark(node, grid);
         var row = new ExplorerRow(this, node.FullPath, node.Name, node.IsRoot ? "project" : RelativeText(node.FullPath), node.IsFolder)
         {
             Height = RowHeight,
@@ -1042,6 +1061,13 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         PreviewRequested?.Invoke(node.FullPath);
     }
 
+    // the arrow keys walk through the sounds: each plays as after a click (issue 63); another file only gets chosen
+    private void HearSelected()
+    {
+        if (StudioBehaviour.Of("sound.play") != "window" && SelectedIndex() is >= 0 and int at && rows[at].Node is { IsOutline: false, IsFolder: false } node
+            && Playback.SoundFiles.IsSound(node.FullPath)) Preview(node);
+    }
+
     private void Open(Node node)
     {
         if (root is null || node.IsFolder || !IsUnder(node.FullPath, root)) return;
@@ -1080,9 +1106,11 @@ public sealed partial class SolutionExplorerPanel : DockPanel
                 break;
             case Key.Down:
                 SelectAt(at < 0 ? 0 : at + 1);
+                HearSelected();
                 break;
             case Key.Up:
                 SelectAt(at < 0 ? 0 : at - 1);
+                HearSelected();
                 break;
             case Key.A when (Keyboard.Modifiers & ModifierKeys.Control) != 0:
                 SetSelection(rows.Where(r => !r.Node.IsRoot).Select(r => r.Node.FullPath));
@@ -1204,12 +1232,19 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             menu.Items.Add(Item("Upload files…", "", () => UploadRequested?.Invoke(node.FullPath)));
             menu.Items.Add(Item("Record audio here…", "", () => RecordRequested?.Invoke(node.FullPath)));
             menu.Items.Add(Item("Open folder in File Explorer", "", () => StartExplorer(node.FullPath, select: false)));
-            menu.Items.Add(Item("Refresh", "F5", Refresh));
+            menu.Items.Add(Item("Refresh", RefreshKeys, Refresh));
         }
         else
         {
             menu.Items.Add(Item("Open", "Enter", () => Open(node)));
-            if (Playback.SoundFiles.IsSound(node.FullPath)) menu.Items.Add(Item("Play", "", () => PlayRequested?.Invoke(node.FullPath)));
+            if (Playback.SoundFiles.IsSound(node.FullPath))
+            {
+                // in the AMPLE workflow Play opens the preview window, as it always did; where a click plays in the strip, Play does that too and the window has its own item
+                bool strip = StudioBehaviour.Of("sound.play") != "window";
+                menu.Items.Add(Item("Play", "", () => { if (strip) Preview(node); else PlayRequested?.Invoke(node.FullPath); }));
+                if (strip) menu.Items.Add(Item("Open preview", "Double click", () => PlayRequested?.Invoke(node.FullPath)));
+            }
+
             menu.Items.Add(Item("Use in song", "", () => UseInSongRequested?.Invoke(node.FullPath)));
             if (PointTargets?.Invoke(node.FullPath) is { Count: > 0 } targets)
             {

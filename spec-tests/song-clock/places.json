@@ -1,0 +1,26 @@
+{
+  "about": "Places of songs with later tempos and meters in seconds and in quarter notes (SongPlaces) and the bars of a clip (ClipBars: the start of its bars in quarter notes), worked out by hand. Read by tests/Ample.Language.Tests/SongPlacesTests.cs and web/lib/test/song-places.test.mjs.",
+  "songs": [
+    {
+      "settings": "tempo 120  tempo 60 at 3  meter 3/4 at 5",
+      "places": [[1, 0, 0], [2.5, 3, 6], [3, 4, 8], [4, 8, 12], [5, 12, 16], [5.5, 13.5, 17.5], [7, 18, 22]],
+      "tempos": [[1, 120], [2.9, 120], [3, 60], [9, 60]],
+      "meters": [[4, 4, 4], [5, 3, 4], [9, 3, 4]],
+      "clips": [[1, [0, 4, 8, 12, 16, 19]], [4, [0, 4, 7, 10]], [5, [0, 3, 6]]]
+    },
+    {
+      "settings": "tempo 60  meter 7/8  meter 4/4 at 3  tempo 120 at 4",
+      "places": [[1, 0, 0], [2, 3.5, 3.5], [3, 7, 7], [4, 11, 11], [4.25, 11.5, 12], [6, 15, 19]],
+      "tempos": [[3.99, 60], [4, 120]],
+      "meters": [[1, 7, 8], [2, 7, 8], [3, 4, 4]],
+      "clips": [[2, [0, 3.5, 7.5]], [3, [0, 4, 8]]]
+    },
+    {
+      "settings": "tempo 100  meter 7/8",
+      "places": [[1, 0, 0], [4, 6.3, 10.5]],
+      "tempos": [[9, 100]],
+      "meters": [[9, 7, 8]],
+      "clips": [[6, [0, 3.5, 7]]]
+    }
+  ]
+}

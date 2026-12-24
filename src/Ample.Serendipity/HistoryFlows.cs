@@ -1,0 +1,506 @@
+using System.IO;
+using Ample.Core.Abstractions;
+using Ample.Storage.History;
+
+namespace Ample.Serendipity;
+
+/// <summary>What the person chose in the checkpoint dialog.</summary>
+/// <param name="Name">The name (may be empty).</param>
+/// <param name="SaveAll">True: save all work and checkpoint; false: the saved files only.</param>
+/// <param name="KeepDisk">True: also keep the state on the disk first, as a checkpoint of its own.</param>
+public sealed record CheckpointChoice(string Name, bool SaveAll, bool KeepDisk);
+
+/// <summary>What happens to work that is not saved before the files are replaced.</summary>
+public enum UnsavedAnswer
+{
+    /// <summary>Nothing happens: the act stops.</summary>
+    Cancel,
+
+    /// <summary>It is left behind.</summary>
+    Discard,
+
+    /// <summary>It is saved first.</summary>
+    Save,
+}
+
+/// <summary>What happens to a recovery draft whose file changed after it was made.</summary>
+public enum DraftAnswer
+{
+    /// <summary>Nothing happens: the act stops.</summary>
+    Cancel,
+
+    /// <summary>The act stops and the file is opened, to look first.</summary>
+    Open,
+
+    /// <summary>The file stays as it is; the draft goes.</summary>
+    UseFile,
+
+    /// <summary>The draft is written into the file.</summary>
+    UseDraft,
+}
+
+/// <summary>
+/// What the flows of the history need from the window: the questions, the open files and the status line. Everything runs on the UI thread. The window answers
+/// "nothing" (null, Cancel, false) when a question is closed, and that never changes anything.
+/// </summary>
+public interface IHistoryDesk
+{
+    /// <summary>Gets whether an older state is shown read-only.</summary>
+    bool LookOnly { get; }
+
+    /// <summary>Gets whether this is still the open project (a question can stand open while it is switched).</summary>
+    bool Current { get; }
+
+    /// <summary>Goes back from the read-only state to the working files.</summary>
+    void LeaveLookOnly();
+
+    /// <summary>Says what happened.</summary>
+    /// <param name="text">The sentence.</param>
+    /// <param name="problem">Whether it is a problem.</param>
+    void Say(string text, bool problem = false);
+
+    /// <summary>Keeps the window busy until the result is disposed.</summary>
+    /// <param name="text">What it is waiting for.</param>
+    /// <returns>The scope.</returns>
+    IDisposable Busy(string text);
+
+    /// <summary>Lists the work that is not saved.</summary>
+    /// <returns>The work.</returns>
+    IReadOnlyList<UnsavedItem> Unsaved();
+
+    /// <summary>Saves every open file with changes.</summary>
+    /// <returns>True when all of them were written.</returns>
+    Task<bool> SaveOpenAsync();
+
+    /// <summary>Puts every open file with changes back to its saved text, as a change that Undo takes back.</summary>
+    void RevertOpen();
+
+    /// <summary>Writes a recovery draft into its file and removes the draft.</summary>
+    /// <param name="draft">The draft.</param>
+    /// <returns>When it is written.</returns>
+    Task WriteDraftAsync(RecoveryDraft draft);
+
+    /// <summary>Removes a recovery draft; its text goes to AMPLE Redux first.</summary>
+    /// <param name="draft">The draft.</param>
+    void DiscardDraft(RecoveryDraft draft);
+
+    /// <summary>Opens a file of the project.</summary>
+    /// <param name="path">The project path.</param>
+    /// <returns>When it is open.</returns>
+    Task OpenAsync(string path);
+
+    /// <summary>Ends the builds that read the files, before they are replaced.</summary>
+    void FilesWillChange();
+
+    /// <summary>Shows the files as they are on the disk now in the open tabs.</summary>
+    /// <param name="description">What the change is called in Undo and Redux.</param>
+    /// <returns>The files whose tab closed because they are not there any more.</returns>
+    Task<IReadOnlyList<string>> ReloadAsync(string description);
+
+    /// <summary>Asks what happens to unsaved work.</summary>
+    /// <param name="message">The question.</param>
+    /// <returns>The answer.</returns>
+    UnsavedAnswer AskUnsaved(string message);
+
+    /// <summary>Asks what happens to a draft whose file changed.</summary>
+    /// <param name="draft">The draft.</param>
+    /// <returns>The answer.</returns>
+    DraftAnswer AskDraft(RecoveryDraft draft);
+
+    /// <summary>The checkpoint dialog.</summary>
+    /// <param name="branch">The current branch.</param>
+    /// <returns>The choice, or null.</returns>
+    CheckpointChoice? AskCheckpoint(string branch);
+
+    /// <summary>Nothing changed: asks whether the typed name goes on the newest revision as a tag.</summary>
+    /// <param name="name">The name.</param>
+    /// <returns>True for yes.</returns>
+    bool AskTagInstead(string name);
+
+    /// <summary>Several branches end at a revision: asks which one.</summary>
+    /// <param name="names">The branches.</param>
+    /// <returns>The branch, or null.</returns>
+    string? AskBranch(IReadOnlyList<string> names);
+
+    /// <summary>Asks for the name of a new branch.</summary>
+    /// <param name="suggested">The name it starts with.</param>
+    /// <param name="taken">The names that exist.</param>
+    /// <returns>The name, or null.</returns>
+    string? AskFork(string suggested, IReadOnlyList<string> taken);
+
+    /// <summary>Asks for the name of a tag and why.</summary>
+    /// <param name="revision">The revision as it is shown.</param>
+    /// <param name="taken">The names that exist.</param>
+    /// <returns>The name and the reason, or null.</returns>
+    (string Name, string Reason)? AskTag(string revision, IReadOnlyList<string> taken);
+
+    /// <summary>Asks where a tag goes.</summary>
+    /// <param name="tag">The tag.</param>
+    /// <param name="history">The history to choose from.</param>
+    /// <returns>A branch, tag or revision, or null.</returns>
+    string? AskTagTarget(HistoryTag tag, HistorySnapshot history);
+
+    /// <summary>Shows what garage would change in studio and asks to go on.</summary>
+    /// <param name="preview">The preview.</param>
+    /// <returns>True for yes.</returns>
+    bool AskPromote(PromotePreview preview);
+
+    /// <summary>Shows a dangerous act, and runs it when the person accepts it.</summary>
+    /// <param name="request">The act.</param>
+    /// <returns>True when it was done.</returns>
+    Task<bool> DangerAsync(DangerRequest request);
+}
+
+/// <summary>
+/// The acts of the history step by step, as web/app/history.js does them, without a window: what is asked when, what is saved before the files are replaced, and
+/// what is said afterwards. One act runs at a time.
+/// </summary>
+/// <param name="store">The history.</param>
+/// <param name="desk">The window.</param>
+public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHistoryActions
+{
+    private bool running;
+
+    // the unsaved work the person chose to leave behind: the open files go back to their saved text, the drafts go once the files are replaced
+    private sealed record LeftBehind(bool Discard, IReadOnlyList<RecoveryDraft> Drafts)
+    {
+        public static readonly LeftBehind Nothing = new(false, []);
+    }
+
+    /// <summary>Whether an exception is one an act of the history can end with (it is told to the person, not thrown on).</summary>
+    /// <param name="ex">The exception.</param>
+    /// <returns>True when it is.</returns>
+    public static bool Expected(Exception ex) => ex is AmpleException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException;
+
+    /// <inheritdoc/>
+    public Task CheckpointAsync() => WriteAsync(async () =>
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        if (desk.AskCheckpoint(history.Current) is not { } choice || !desk.Current) return;
+        string typed = choice.Name.Trim();
+        string name = typed.Length > 0 ? typed : "checkpoint";
+        if (choice.SaveAll)
+        {
+            // every draft that needs a decision gets it before one file is written: a cancel then changes nothing
+            if (await DecideDraftsAsync() is not { } drafts) return;
+            if (choice.KeepDisk) await store.CheckpointAsync(name + " (before saving)");
+            if (!await SaveEverythingAsync(drafts, "No checkpoint was made.")) return;
+        }
+
+        if (await store.CheckpointAsync(name))
+        {
+            desk.Say(choice.SaveAll ? "Checkpoint taken." : "Checkpoint of the saved files taken. Unsaved changes were not included.");
+            return;
+        }
+
+        await NameExistingAsync(typed);
+    });
+
+    /// <inheritdoc/>
+    public async Task<bool> CheckpointWithAsync(string message)
+    {
+        string name = (message ?? string.Empty).Trim();
+        if (name.Length == 0) return false;
+        bool made = false;
+        await WriteAsync(async () =>
+        {
+            // every draft that needs a decision gets it before one file is written: a cancel then changes nothing
+            if (await DecideDraftsAsync() is not { } drafts || !await SaveEverythingAsync(drafts, "No checkpoint was made.")) return;
+            made = await store.CheckpointAsync(name);
+            desk.Say(made ? "Checkpoint taken." : "Nothing changed since the last checkpoint, so no new revision was made.");
+        });
+        return made;
+    }
+
+    /// <inheritdoc/>
+    public Task GoToNodeAsync(string nodeId) => RunAsync(async () =>
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        HistoryGo target = HistoryModel.GoTargets(history.Lines.Select(l => new OutlineLine(l.Name, l.Head, l.Archived)), nodeId, history.Current);
+        switch (target.Kind)
+        {
+            case HistoryGoKind.Current:
+                if (desk.LookOnly) desk.LeaveLookOnly();
+                desk.Say($"You are on {history.Current} already, at this revision.");
+                return;
+            case HistoryGoKind.One:
+                await GoAsync(target.Names[0]);
+                return;
+            case HistoryGoKind.Many:
+                if (desk.AskBranch(target.Names) is { } picked) await GoAsync(picked);
+                return;
+            default:
+                if (await ForkAsync(nodeId, true)) desk.Say("A new branch was made here and you are on it.");
+                return;
+        }
+    });
+
+    /// <inheritdoc/>
+    public Task GoToLineAsync(string line) => RunAsync(() => GoAsync(line));
+
+    /// <inheritdoc/>
+    public async Task<bool> ForkFromAsync(string nodeId, bool andGo)
+    {
+        bool made = false;
+        Func<Task> fork = async () =>
+        {
+            made = await ForkAsync(nodeId, andGo);
+            if (made) desk.Say(andGo ? "A new branch was made here and you are on it." : "The new branch was made. You are still where you were.");
+        };
+        await (andGo ? RunAsync(fork) : WriteAsync(fork));
+        return made;
+    }
+
+    /// <inheritdoc/>
+    public Task TagAsync(string nodeId) => WriteAsync(async () =>
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        NodeInfo? node = history.Nodes.FirstOrDefault(n => n.NodeId == nodeId);
+        string shown = node is null ? HistoryModel.ShortId(nodeId) : $"{HistoryModel.ShortId(nodeId)} \"{node.Message}\"";
+        if (desk.AskTag(shown, [.. history.Tags.Select(t => t.Name)]) is not { } tag || !desk.Current) return;
+        await store.TagAsync(tag.Name, nodeId, tag.Reason.Trim());
+        desk.Say($"Tagged {tag.Name.Trim()}.");
+    });
+
+    /// <inheritdoc/>
+    public Task MoveTagAsync(string tag) => WriteAsync(async () =>
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        HistoryTag known = history.Tags.FirstOrDefault(t => t.Name == tag) ?? throw new AmpleException("AMP5243", $"There is no tag '{tag}'.");
+        if (desk.AskTagTarget(known, history) is not { } to || !desk.Current) return;
+        if (await desk.DangerAsync(DangerRequest.MoveTag(tag, to))) desk.Say($"Moved the tag {tag}.");
+    });
+
+    /// <inheritdoc/>
+    public Task RemoveTagAsync(string tag) => WriteAsync(async () =>
+    {
+        if (await desk.DangerAsync(DangerRequest.RemoveTag(tag))) desk.Say($"Removed the tag {tag}. The revision stays.");
+    });
+
+    /// <inheritdoc/>
+    public Task PromoteAsync() => WriteAsync(async () =>
+    {
+        PromotePreview preview = await store.PreviewPromoteAsync();
+        if (!desk.AskPromote(preview) || !desk.Current) return;
+        // the revision that was shown is the one that is promoted
+        if (preview.Current != "studio")
+        {
+            using (desk.Busy("Making garage the main branch…")) await store.PromoteAsync(preview.Head);
+            desk.Say("studio is now what garage was.");
+            return;
+        }
+
+        // studio is the open branch and its files are replaced: its unsaved work is dealt with first, as before a branch switch
+        if (await UnsavedAsync("Making garage the main branch replaces these files.") is not { } left) return;
+        string closed = await ReplaceAsync(
+            "Making garage the main branch…", left, () => store.PromoteAsync(preview.Head), "Loaded studio after garage became the main branch.");
+        desk.Say("studio is now what garage was." + closed);
+    });
+
+    /// <inheritdoc/>
+    public Task DropLineAsync(string line) => WriteAsync(async () =>
+    {
+        if (await desk.DangerAsync(DangerRequest.DropLine(line))) desk.Say($"The branch {line} was dropped (archived; the revisions stay). Bring back undoes it.");
+    });
+
+    /// <inheritdoc/>
+    public Task BringBackAsync(string line) => WriteAsync(async () =>
+    {
+        using (desk.Busy($"Bringing {line} back…")) await store.RestoreLineAsync(line, "brought back in the Branches tab");
+        desk.Say($"{line} is back.");
+    });
+
+    /// <inheritdoc/>
+    public Task CleanupAsync() => WriteAsync(async () =>
+    {
+        if (await desk.DangerAsync(DangerRequest.Cleanup())) desk.Say("The history was cleaned up.");
+    });
+
+    /// <summary>Restores a backup into the project: the unsaved work is dealt with first, and the open files are loaded again afterwards.</summary>
+    /// <param name="danger">Shows the act, calls its argument right before it runs, and tells whether it was done.</param>
+    /// <returns>When it is over.</returns>
+    public Task RestoreBackupAsync(Func<Action, Task<bool>> danger) => WriteAsync(async () =>
+    {
+        if (await UnsavedAsync("Restoring a backup replaces these files.") is not { } left) return;
+        bool started = false, done = false;
+        try
+        {
+            done = await danger(() =>
+            {
+                started = true;
+                Prepare(left);
+            });
+        }
+        finally
+        {
+            if (started && desk.Current)
+            {
+                if (done) DropDrafts(left);
+                string closed = Closed(await desk.ReloadAsync("Loaded the files of the backup (Undo brings the text before it back)."));
+                if (done) desk.Say("The backup was restored into this project." + closed);
+            }
+        }
+    });
+
+    private static string Closed(IReadOnlyList<string> closed) =>
+        closed.Count == 0 ? string.Empty : $" Not on this branch, so {(closed.Count == 1 ? "its tab was" : "their tabs were")} closed: {string.Join(", ", closed)}.";
+
+    // an act that writes is refused while an older state is shown: it would be about other files than the ones on the screen
+    private Task WriteAsync(Func<Task> act)
+    {
+        if (!desk.LookOnly) return RunAsync(act);
+        desk.Say("You are looking at an older state, read-only. Go back to the working files first.", true);
+        return Task.CompletedTask;
+    }
+
+    private async Task RunAsync(Func<Task> act)
+    {
+        if (running)
+        {
+            desk.Say("Another step in the history is still going on.", true);
+            return;
+        }
+
+        running = true;
+        try
+        {
+            await act();
+        }
+        catch (Exception ex) when (Expected(ex))
+        {
+            desk.Say(ex.Message, true);
+        }
+        finally
+        {
+            running = false;
+        }
+    }
+
+    // to go somewhere leaves the read-only state, as in the web
+    private async Task GoAsync(string line)
+    {
+        if (desk.LookOnly) desk.LeaveLookOnly();
+        if (await UnsavedAsync("Going to another branch leaves them behind.") is { } left) await SwitchAsync(line, left);
+    }
+
+    private async Task SwitchAsync(string line, LeftBehind left)
+    {
+        string closed = await ReplaceAsync($"Going to {line}…", left, () => store.GoAsync(line), $"Loaded the branch {line} (Undo brings the text before it back).");
+        desk.Say($"On {line}." + closed);
+    }
+
+    // replaces the working files and shows them; also when the act fails the open files are compared with the disk, so no tab shows a file that is not there
+    private async Task<string> ReplaceAsync(string doing, LeftBehind left, Func<Task> act, string description)
+    {
+        using IDisposable busy = desk.Busy(doing);
+        Prepare(left);
+        try
+        {
+            await act();
+        }
+        catch (Exception ex) when (Expected(ex))
+        {
+            if (desk.Current) await desk.ReloadAsync(description);
+            throw;
+        }
+
+        if (!desk.Current) return string.Empty;
+        DropDrafts(left);
+        return Closed(await desk.ReloadAsync(description));
+    }
+
+    private void Prepare(LeftBehind left)
+    {
+        desk.FilesWillChange();
+        if (left.Discard) desk.RevertOpen();
+    }
+
+    // only once the files are really replaced: a step that failed leaves every draft where it was
+    private void DropDrafts(LeftBehind left)
+    {
+        foreach (RecoveryDraft draft in left.Drafts) desk.DiscardDraft(draft);
+    }
+
+    private async Task<bool> ForkAsync(string nodeId, bool andGo)
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        string? name = desk.AskFork(HistoryNames.NextBranch(history.Lines), [.. history.Lines.Select(l => l.Name)]);
+        if (name is null || !desk.Current) return false;
+        // a plain fork leaves the open work alone; going to the new branch deals with it, before the branch is made (a cancel then leaves nothing behind)
+        if (!andGo)
+        {
+            await store.ForkAsync(name, nodeId);
+            return true;
+        }
+
+        if (desk.LookOnly) desk.LeaveLookOnly();
+        if (await UnsavedAsync("Going to another branch leaves them behind.") is not { } left) return false;
+        LineInfo made = await store.ForkAsync(name, nodeId);
+        await SwitchAsync(made.Name, left);
+        return true;
+    }
+
+    // the files match the newest revision, so no new one is made; a name that was typed can still be kept, as a tag on that revision (issue 142)
+    private async Task NameExistingAsync(string typed)
+    {
+        if (typed.Length == 0)
+        {
+            desk.Say("Nothing changed since the last checkpoint: it already holds these files.");
+            return;
+        }
+
+        if (!desk.AskTagInstead(typed) || !desk.Current) return;
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        string head = history.Lines.First(l => l.Name == history.Current).Head;
+        await store.TagAsync(typed, head, "named checkpoint");
+        desk.Say($"Tagged the newest revision as {typed}.");
+    }
+
+    // null: stop, nothing was replaced
+    private async Task<LeftBehind?> UnsavedAsync(string action)
+    {
+        IReadOnlyList<UnsavedItem> items = desk.Unsaved();
+        if (items.Count == 0) return LeftBehind.Nothing;
+        switch (desk.AskUnsaved(UnsavedWork.Message(items, action)))
+        {
+            case UnsavedAnswer.Save:
+                return await DecideDraftsAsync() is { } drafts && await SaveEverythingAsync(drafts, "Nothing was switched.") && desk.Current ? LeftBehind.Nothing : null;
+            case UnsavedAnswer.Discard:
+                return desk.Current ? new LeftBehind(true, [.. items.Select(i => i.Draft).OfType<RecoveryDraft>()]) : null;
+            default:
+                return null;
+        }
+    }
+
+    // the drafts to write and the ones to drop; null when the person stopped
+    private async Task<IReadOnlyList<(RecoveryDraft Draft, bool Write)>?> DecideDraftsAsync()
+    {
+        List<(RecoveryDraft Draft, bool Write)> decided = [];
+        foreach (UnsavedItem item in desk.Unsaved())
+        {
+            if (item.Draft is not { } draft) continue;
+            DraftAnswer answer = item.Conflict ? desk.AskDraft(draft) : DraftAnswer.UseDraft;
+            if (answer == DraftAnswer.Open) await desk.OpenAsync(draft.Path);
+            if (answer is DraftAnswer.Cancel or DraftAnswer.Open) return null;
+            decided.Add((draft, answer == DraftAnswer.UseDraft));
+        }
+
+        return decided;
+    }
+
+    // true only when nothing is left unsaved; otherwise it says what is, and the act must not go on
+    private async Task<bool> SaveEverythingAsync(IReadOnlyList<(RecoveryDraft Draft, bool Write)> drafts, string otherwise)
+    {
+        foreach ((RecoveryDraft draft, bool write) in drafts)
+        {
+            if (write) await desk.WriteDraftAsync(draft);
+            else desk.DiscardDraft(draft);
+        }
+
+        bool saved = await desk.SaveOpenAsync();
+        IReadOnlyList<UnsavedItem> left = desk.Unsaved();
+        if (saved && left.Count == 0) return true;
+        desk.Say(left.Count > 0 ? UnsavedWork.Message(left, otherwise) : "A file could not be saved. " + otherwise, true);
+        return false;
+    }
+}

@@ -1,4 +1,5 @@
 using Ample.Audio.Stk;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -10,8 +11,6 @@ public sealed class StkNoteOnAllocationTests
     {
         StkMandolin mandolin = new(44100);
         mandolin.NoteOn(220, 0.8);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        mandolin.NoteOn(330, 0.8);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(1, _ => mandolin.NoteOn(330, 0.8)));
     }
 }

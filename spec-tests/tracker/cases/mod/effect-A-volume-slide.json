@@ -1,0 +1,15 @@
+{
+ "name": "effect-A-volume-slide",
+ "says": "the volume moves at every tick but the first; up wins",
+ "id": [],
+ "text": [
+  "tracker 1", "format mod", "profile protracker-2.3", "channel 1", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32 finetune 2", "sample 3 file \"s/loop.wav\" rate 8363 volume 48 loop 0..64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 empty",
+  "sample 6 file \"s/long.wav\" rate 8363 volume 64 finetune 1", "sample 7 file \"s/loop.wav\" rate 8363 volume 32 loop 0..64",
+  "pattern 0 rows 4 {", "  0 1 C-5 01 ... C20", "  1 1 ... .. ... A40", "  2 1 ... .. ... A03", "  3 1 ... .. ... A28", "}",
+  "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 12,
+ "expect": [{"channel": 1, "field": "volume", "from": 0, "values": [32, 32, 32, 32, 36, 40, 40, 37, 34, 34, 36, 38]}]
+}

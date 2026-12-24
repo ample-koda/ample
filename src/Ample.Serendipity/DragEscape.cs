@@ -13,8 +13,8 @@ public interface ICancelDrag
 
 /// <summary>
 /// Escape during a drag: the window's own shortcuts (Escape is the global stop) run in its PreviewKeyDown, before the control that is dragged sees the key.
-/// The window asks the control that has the mouse first, then a hover popup that plays (Play or Loop of a value, whose buttons may hold the focus);
-/// only when neither takes the key does it go to the shortcut.
+/// The window asks the control that has the mouse first, then a hover popup that plays (Play or Loop of a value, whose buttons may hold the focus),
+/// then a menu of the Keyboard panel that is open (<see cref="Flyout"/>); only when none of them takes the key does it go to the shortcut.
 /// </summary>
 public static class DragEscape
 {
@@ -28,6 +28,7 @@ public static class DragEscape
         ArgumentNullException.ThrowIfNull(shortcut);
         if (key == Key.Escape && captured is ICancelDrag control && control.CancelDrag()) return true;
         if (key == Key.Escape && CodeEditor.CloseOpenTip()) return true;
+        if (key == Key.Escape && Flyout.ShutOpen()) return true;
         return shortcut();
     }
 }

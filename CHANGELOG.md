@@ -31,6 +31,20 @@ from an older `ample N` version, see `ample migrate` and the guide.
 - **Studio.** An export window per part, a piano roll from the code with Play,
   editable computed notes and a channel rack. Every setting has a tooltip, and
   plugin settings can be edited in the Studio editor.
+- **Source control in Serendipity, when you want it.** It is off in every
+  project until you turn it on; a short wizard shows what will be kept first.
+  Then a panel lists the changed files, makes a checkpoint with a message and
+  shows the latest revisions, and the status bar shows the branch. Undo and
+  AMPLE Redux work the same with or without it. On or off goes
+  along when you move or copy the project folder.
+- **Undo in Serendipity takes the first keys too.** Text you type right after
+  opening a song or right after an Undo is a step of its own, and a Redo no
+  longer throws it away.
+- **Project history in Serendipity.** The menu Source Control opens the branches as a
+  tree (Ctrl+Alt+B), every revision as a graph or a list (Ctrl+Alt+H) and a
+  comparison of any two states (Ctrl+Alt+D). Checkpoint, go, new branch, tag,
+  promote, drop and clean up work without a server, and *Look only* shows an
+  older state read-only while your open files wait exactly as they are.
 - **Editors.** Every keyword of the code language (helpers, types, control
   flow, components) is coloured in the Windows Studio and on the web, from one
   list in `spec/tokens.json`.
@@ -45,6 +59,14 @@ from an older `ample N` version, see `ample migrate` and the guide.
   sound different. Per block the author may take the new sound instead
   (`ample migrate <file> --new-sound` for every block, `--new-sound a,b` for
   some).
+- From ample 4 the old drum kit spellings `kit builtin` and `kit kit/tape`
+  give the warning AMP1156 (an error under `strict on`); the fix writes
+  `kit ample-circuit`. Ample 1 to 3 songs are not warned.
+- From ample 4 a `fail` is never caught: a `try` in the process of an audio
+  component no longer handles it, and the build stops with AMP6002. Ample 3
+  and older songs still catch it, with the new warning AMP6023 (an error
+  under `strict on`). Migrating to ample 4 writes `require false, ...` for
+  such a `fail`.
 - The `variants` block is deprecated: in `ample 3` and older it gets the
   warning AMP2117 (it builds nothing; use the variants window or
   `ample variants`). In `ample 4` it is the error AMP2118, and migrating to

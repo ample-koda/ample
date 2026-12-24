@@ -62,6 +62,27 @@
           "maximum": 1
         }
       }
+    },
+    "curve": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "hz",
+          "db"
+        ],
+        "properties": {
+          "hz": {
+            "type": "number",
+            "minimum": 0
+          },
+          "db": {
+            "type": "number",
+            "minimum": -120,
+            "maximum": 0
+          }
+        }
+      }
     }
   }
 }

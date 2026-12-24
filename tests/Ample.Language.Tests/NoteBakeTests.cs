@@ -11,7 +11,7 @@ public sealed class NoteBakeTests
     private static IReadOnlyList<string> Codes(string text, ParseOptions? options = null) => [.. Parser.Parse(text, Corpus.Spec, options).Diagnostics.Select(d => d.Code)];
 
     private static string Baked(string expression = "a.notes\n    |> transpose(+3)\n    |> bake s") =>
-        NoteBake.Bake(Song(expression), Corpus.Spec, "b", "s", null, null, 100_000).Text;
+        NoteBake.Bake(Song(expression), Corpus.Spec, "b", "s", null, new ParseOptions()).Text;
 
     [Theory]
     [InlineData("take.notes", true)]
@@ -26,7 +26,7 @@ public sealed class NoteBakeTests
     [Fact]
     public void A_fresh_bake_is_signed_and_neither_stale_nor_edited()
     {
-        BakeOutcome outcome = NoteBake.Bake(Song("a.notes\n    |> transpose(+3)\n    |> bake s"), Corpus.Spec, "b", "s", null, null, 100_000);
+        BakeOutcome outcome = NoteBake.Bake(Song("a.notes\n    |> transpose(+3)\n    |> bake s"), Corpus.Spec, "b", "s", null, new ParseOptions());
         Assert.Equal(3, outcome.Notes);
         Assert.Contains("notes-hash", outcome.Text, StringComparison.Ordinal);
         Assert.Contains("input-hash", outcome.Text, StringComparison.Ordinal);
@@ -40,7 +40,7 @@ public sealed class NoteBakeTests
     public void Baking_twice_gives_the_same_text()
     {
         string once = Baked();
-        string twice = NoteBake.Bake(once, Corpus.Spec, "b", "s", null, null, 100_000).Text;
+        string twice = NoteBake.Bake(once, Corpus.Spec, "b", "s", null, new ParseOptions()).Text;
         Assert.Equal(once, twice);
     }
 
@@ -51,7 +51,7 @@ public sealed class NoteBakeTests
         Assert.Contains("AMP2030", Codes(stale));
         AmpleDocument doc = Parser.Parse(stale, Corpus.Spec, new ParseOptions { ApplyNoteFlow = true });
         Assert.Equal("1:0:1:63:100 1:1:1:65:100 1:2:1:67:100", doc.Blocks.Single(b => b.Name == "b").Parameters.Single(p => p.Name == "notes").Value);
-        Assert.DoesNotContain("AMP2030", Codes(NoteBake.Bake(stale, Corpus.Spec, "b", "s", null, null, 100_000).Text));
+        Assert.DoesNotContain("AMP2030", Codes(NoteBake.Bake(stale, Corpus.Spec, "b", "s", null, new ParseOptions()).Text));
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class NoteBakeTests
     [Fact]
     public void A_bake_in_the_middle_runs_the_steps_after_it_on_top_of_the_stored_notes()
     {
-        string text = NoteBake.Bake(Song("a.notes\n    |> transpose(+3)\n    |> bake s\n    |> transpose(+1)"), Corpus.Spec, "b", "s", null, null, 100_000).Text;
+        string text = NoteBake.Bake(Song("a.notes\n    |> transpose(+3)\n    |> bake s\n    |> transpose(+1)"), Corpus.Spec, "b", "s", null, new ParseOptions()).Text;
         AmpleDocument doc = Parser.Parse(text, Corpus.Spec, new ParseOptions { ApplyNoteFlow = true });
         Assert.Equal("1:0:1:64:100 1:1:1:66:100 1:2:1:68:100", doc.Blocks.Single(b => b.Name == "b").Parameters.Single(p => p.Name == "notes").Value);
         Assert.DoesNotContain("AMP2030", Codes(text));
@@ -76,7 +76,7 @@ public sealed class NoteBakeTests
     [Fact]
     public void A_bake_without_a_stage_adds_one()
     {
-        string text = NoteBake.Bake(Song("a.notes |> transpose(+3)"), Corpus.Spec, "b", null, null, null, 100_000).Text;
+        string text = NoteBake.Bake(Song("a.notes |> transpose(+3)"), Corpus.Spec, "b", null, null, new ParseOptions()).Text;
         Assert.Contains("bake baked", text, StringComparison.Ordinal);
         Assert.Contains("notes-hash", text, StringComparison.Ordinal);
     }
@@ -84,7 +84,7 @@ public sealed class NoteBakeTests
     [Fact]
     public void Detach_turns_the_pipeline_into_plain_notes()
     {
-        string text = NoteBake.Detach(Song("a.notes |> transpose(+3)"), Corpus.Spec, "b", null, 100_000).Text;
+        string text = NoteBake.Detach(Song("a.notes |> transpose(+3)"), Corpus.Spec, "b", new ParseOptions()).Text;
         Parameter notes = Parser.Parse(text, Corpus.Spec).Blocks.Single(b => b.Name == "b").Parameters.Single(p => p.Name == "notes");
         Assert.False(NotePipeline.IsExpression(notes.Value));
         Assert.Equal("1:0:1:63:100 1:1:1:65:100 1:2:1:67:100", notes.Value);
@@ -100,7 +100,7 @@ public sealed class NoteBakeTests
         // the loop line stays, so the plain notes are the part, not the part already looped (that would loop it twice)
         string song = Header + Source + $"midi-clip b at 2 for 8 {{\n  notes a.notes |> transpose(+3)\n  loop {loop}\n}}\n";
         static string? Played(string text) => NoteFlow.Analyze(Parser.Parse(text, Corpus.Spec).Blocks, "120", 100_000, null)["b"].Result.Notes;
-        string text = NoteBake.Detach(song, Corpus.Spec, "b", null, 100_000).Text;
+        string text = NoteBake.Detach(song, Corpus.Spec, "b", new ParseOptions()).Text;
         Parameter notes = Parser.Parse(text, Corpus.Spec).Blocks.Single(b => b.Name == "b").Parameters.Single(p => p.Name == "notes");
         Assert.Equal("1:0:1:63:100 1:1:1:65:100 1:2:1:67:100", notes.Value);
         Assert.Equal(Played(song), Played(text));
@@ -109,7 +109,7 @@ public sealed class NoteBakeTests
     [Fact]
     public void A_bake_can_keep_its_notes_in_a_file()
     {
-        BakeOutcome outcome = NoteBake.Bake(Song("a.notes\n    |> transpose(+3)\n    |> bake s"), Corpus.Spec, "b", "s", "bakes/b.notes", null, 100_000);
+        BakeOutcome outcome = NoteBake.Bake(Song("a.notes\n    |> transpose(+3)\n    |> bake s"), Corpus.Spec, "b", "s", "bakes/b.notes", new ParseOptions());
         Assert.Equal("bakes/b.notes", outcome.FilePath);
         Assert.Equal("1:0:1:63:100 1:1:1:65:100 1:2:1:67:100\n", outcome.FileContent);
         Assert.DoesNotContain("1:0:1:63:100", outcome.Text, StringComparison.Ordinal);
@@ -124,7 +124,7 @@ public sealed class NoteBakeTests
     [Fact]
     public void A_bake_file_that_was_edited_is_reported_as_edited()
     {
-        BakeOutcome outcome = NoteBake.Bake(Song("a.notes\n    |> transpose(+3)\n    |> bake s"), Corpus.Spec, "b", "s", "bakes/b.notes", null, 100_000);
+        BakeOutcome outcome = NoteBake.Bake(Song("a.notes\n    |> transpose(+3)\n    |> bake s"), Corpus.Spec, "b", "s", "bakes/b.notes", new ParseOptions());
         ParseOptions edited = new() { ReadFile = _ => "1:0:1:64:100 1:1:1:65:100 1:2:1:67:100\n" };
         Assert.Contains("AMP2031", Codes(outcome.Text, edited));
     }
@@ -152,7 +152,7 @@ public sealed class NoteBakeTests
     [Fact]
     public void A_bake_of_a_clip_without_a_pipeline_is_refused()
     {
-        Assert.Throws<NoteBakeException>(() => NoteBake.Bake(Header + Source, Corpus.Spec, "a", null, null, null, 100_000));
+        Assert.Throws<NoteBakeException>(() => NoteBake.Bake(Header + Source, Corpus.Spec, "a", null, null, new ParseOptions()));
     }
 
     [Fact]
@@ -172,6 +172,7 @@ public sealed class NoteBakeTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_song_can_raise_its_own_limit_but_not_past_the_server()
     {
         const string big = "a.notes |> repeat(512) |> repeat(512)";
@@ -251,7 +252,7 @@ public sealed class NoteBakeTests
     public void A_pipeline_that_uses_helpers_can_be_baked_and_stays_fresh()
     {
         string song = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n\nhelper up(Notes n, Interval by) -> Notes { n |> transpose(by) }\n\nmidi-clip a at 1 for auto {\n  notes \"1:0:1:60:100 1:1:1:62:100\"\n}\n\nmidi-clip b at 2 for auto {\n  notes up(a.notes, +3st)\n    |> bake s\n}\n";
-        BakeOutcome outcome = NoteBake.Bake(song, Corpus.Spec, "b", "s", null, null, 100_000);
+        BakeOutcome outcome = NoteBake.Bake(song, Corpus.Spec, "b", "s", null, new ParseOptions());
         Assert.NotNull(outcome.Text);
         Assert.Contains("notes 1:0:1:63:100", outcome.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(Parser.Parse(outcome.Text!, Corpus.Spec).Diagnostics, d => d.Code is "AMP2030" or "AMP2031" or "AMP2023" or "AMP2061");
