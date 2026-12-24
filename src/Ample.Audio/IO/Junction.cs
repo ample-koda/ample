@@ -30,7 +30,13 @@ public static class Junction
         if (!OperatingSystem.IsWindows() || !CanQuote(link) || !CanQuote(target)) return false;
         try
         {
-            ProcessStartInfo info = new("cmd.exe", Arguments(link, target)) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            ProcessStartInfo info = new(Ample.Core.Abstractions.ProgramSearch.OfWindows("cmd.exe"), Arguments(link, target))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
             using Process process = Process.Start(info) ?? throw new InvalidOperationException("cmd.exe did not start.");
             process.StandardOutput.ReadToEnd();
             process.StandardError.ReadToEnd();

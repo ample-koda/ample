@@ -439,18 +439,16 @@ export function runLang(ast, kit) {
   const withTaint = (v, t) => (t && !v.tainted ? { ...v, tainted: true } : v);
   // a secret (a value read with environment(), and everything computed from it) is never written into a message: the twin of ValueMarks.Sensitive
   const REDACTED = '[redacted]';
-  const deepSecret = (v) => !!v.secret
-    || (v.k === 'list' && v.items.some(deepSecret))
-    || (v.k === 'range' && (deepSecret(v.from) || deepSecret(v.to)))
-    || (v.k === 'record' && v.fields.some(([, x]) => deepSecret(x)))
-    || (v.k === 'error' && ((v.context && deepSecret(v.context)) || (v.cause && deepSecret(v.cause))));
-  const withSecret = (v, s) => (s && !v.secret ? { ...v, secret: true } : v);
+  // what is inside a list, a record, a range or an error is worked out once, when it is made: lists may share their items, so a walk could take 2^depth steps
+  const deepSecret = (v) => !!v.secret || !!v.inner?.secret;
   // whether a value, or anything inside it, may vary between runs (provenance; the monotonic dynamic flag stays the authority for what is built again)
-  const deepTainted = (v) => !!v.tainted
-    || (v.k === 'list' && v.items.some(deepTainted))
-    || (v.k === 'range' && (deepTainted(v.from) || deepTainted(v.to)))
-    || (v.k === 'record' && v.fields.some(([, x]) => deepTainted(x)))
-    || (v.k === 'error' && ((v.context && deepTainted(v.context)) || (v.cause && deepTainted(v.cause))));
+  const deepTainted = (v) => !!v.tainted || !!v.inner?.tainted;
+  const innerOf = (values) => ({ secret: values.some(deepSecret), tainted: values.some(deepTainted) });
+  const LIST = (items) => ({ k: 'list', items, inner: innerOf(items) });
+  const RECORD = (fields) => ({ k: 'record', fields, inner: innerOf(fields.map(([, x]) => x)) });
+  const RANGE = (from, to, inclusive) => ({ k: 'range', from, to, inclusive, inner: innerOf([from, to]) });
+  const ERROR = (error) => ({ k: 'error', ...error, inner: innerOf([error.context, error.cause].filter(Boolean)) });
+  const withSecret = (v, s) => (s && !v.secret ? { ...v, secret: true } : v);
   // above 0 while a branch, a loop body or a catch that a tainted decision selected is running: everything it makes is tainted
   let control = 0, decisionTainted = false, wholeTainted = false, argTaint = false;
   const ctl = (v) => (control > 0 ? withTaint(v, true) : v);
@@ -484,7 +482,48 @@ export function runLang(ast, kit) {
   const typeName = (v) => ({ int: 'Int', float: 'Float', bool: 'Bool', str: 'String', notes: 'Notes', note: 'Note', list: 'List', record: 'Record', error: 'Error',
       range: 'Range', word: 'a word', seed: 'RandomSource', now: 'a date and time' }[v.k] || (v.k === 'quant' ? { length: 'Length', time: 'Time',
       interval: 'Interval', percent: 'Percent' }[v.dim] || 'Gain' : 'nothing'));
-  const valText = (v) => {
+  // ----- the cost of big values (security finding 158; the twin of NoteLang.Cost.cs): the fuel counts steps, and one step on a number that doubled its length
+  // thirty times, or on a list that holds itself twice at every level, is no small step
+  const MAX_NUMBER_BITS = 262144, MAX_SHOWN_TEXT = 4096, SMALL = 1n << 64n;
+  const bitsOf = (n) => {
+    if (n < SMALL && n > -SMALL) { const x = Number(n < 0n ? -n : n); return x === 0 ? 0 : x < 4294967296 ? 32 - Math.clz32(x) : (n < 0n ? -n : n).toString(2).length; }
+    const hex = (n < 0n ? -n : n).toString(16);
+    return (hex.length - 1) * 4 + 32 - Math.clz32(parseInt(hex[0], 16));
+  };
+  const ratBits = (r) => Math.max(bitsOf(r.n), bitsOf(r.d));
+  const valueBits = (v) => {
+    if (v.k === 'int') return bitsOf(v.v);
+    if (v.k === 'float') return v.exact ? ratBits(v.exact) : 0;
+    if (v.k === 'quant') return ratBits(v.v);
+    return v.k === 'range' && v.from.k !== 'range' && v.to.k !== 'range' ? Math.max(valueBits(v.from), valueBits(v.to)) : 0;
+  };
+  const spend = (steps, at) => {
+    fuel += steps;
+    if (fuel > fuelLimit) throw new Failure('fuel', `The helper code used more than ${fuelLimit} evaluation steps (the limit of the song is limits.fuel)`, at);
+  };
+  const square = (x, y) => Math.floor(x * y / 131072);
+  const checkNumberSize = (bits, at) => {
+    if (bits > MAX_NUMBER_BITS) throw new Failure('memory', `A number made here would take ${bits} bits; a number may take at most ${MAX_NUMBER_BITS} bits (about 78900 digits)`, at);
+  };
+  const spendWhole = (op, a, b, at) => {
+    const x = bitsOf(a), y = bitsOf(b), longest = Math.max(x, y);
+    if (op === '*') checkNumberSize(x + y, at); else if (op === '+' || op === '-') checkNumberSize(longest + 1, at);
+    spend((op === '*' || op === '%' ? square(x, y) : 0) + Math.floor(longest / 256), at);
+  };
+  const spendRat = (a, b, makes, at) => {
+    const bits = ratBits(a) + ratBits(b) + 1;
+    if (makes) checkNumberSize(bits, at);
+    spend(square(bits, bits), at);
+  };
+  const ONE = rat(1n);
+  const spent = (v, at) => { const bits = valueBits(v); spend(square(bits, bits) + Math.floor(bits / 256), at); return v; };
+  const spendDigits = (digits, at) => {
+    const bits = Math.floor((/^[+-]/.test(digits) ? digits.length - 1 : digits.length) * 10 / 3);
+    checkNumberSize(bits, at);
+    spend(square(bits, bits) + Math.floor(bits / 256), at);
+  };
+
+  const leafText = (v) => {
     switch (v.k) {
       case 'int': return String(v.v);
       case 'float': return v.exact ? decimalText(v.exact) : String(v.v);
@@ -494,26 +533,46 @@ export function runLang(ast, kit) {
       case 'word': return v.v;
       case 'seed': return v.text;
       case 'now': return v.iso;
-      case 'list': return `[${v.items.map(valText).join(', ')}]`;
-      case 'record': return `{${v.fields.map(([key, x]) => `${key}: ${valText(x)}`).join(', ')}}`;
       case 'error': return `${v.type}(${v.message})`;
-      case 'range': return valText(v.from) + (v.inclusive ? '..=' : '..') + valText(v.to);
       case 'notes': return 'notes';
       default: return 'nothing';
     }
   };
-  const safeText = (v) => (deepSecret(v) ? REDACTED : valText(v));
+  /** A value as text: with its own stack, and it stops at the limit (a list that shares its items is small in memory and 2^depth long as text): cut there with `cut`, refused without it. */
+  const valText = (value, cut = 0) => {
+    const limit = cut || MAX_TEXT, todo = [value];
+    let out = '';
+    while (todo.length) {
+      const next = todo.pop();
+      if (typeof next === 'string') out += next;
+      else if (next.k === 'list') {
+        out += '[';
+        todo.push(']');
+        for (let i = next.items.length - 1; i >= 0; i--) { todo.push(next.items[i]); if (i > 0) todo.push(', '); }
+      } else if (next.k === 'record') {
+        out += '{';
+        todo.push('}');
+        for (let i = next.fields.length - 1; i >= 0; i--) todo.push(next.fields[i][1], `${i > 0 ? ', ' : ''}${next.fields[i][0]}: `);
+      } else if (next.k === 'range') todo.push(next.to, next.inclusive ? '..=' : '..', next.from);
+      else out += leafText(spent(next, null));
+      if (out.length <= limit) continue;
+      if (cut) return out.slice(0, cut) + '...';
+      throw new Failure('memory', `This value is more than ${MAX_TEXT} characters long when it is written out; a text may be at most ${MAX_TEXT} characters`, null);
+    }
+    if (!cut) spend(Math.floor(out.length / 256), null);
+    return out;
+  };
+  const safeText = (v) => (deepSecret(v) ? REDACTED : valText(v, MAX_SHOWN_TEXT));
   const describe = (v) => (v.k === 'notes' ? 'Notes' : `${safeText(v)} (${typeName(v)})`);
 
   // ----- text: the one rule behind +, String(value) and sprintf (the twin of NoteLang.Text.cs)
   const MAX_TEXT = 1048576, MAX_FORMAT_WIDTH = 64, MAX_FORMAT_PRECISION = 20;
   /** The text of a single value: a text as it is, any other single value as the log writes it; null for a list, record, notes, error, range, date or nothing. */
-  const scalarText = (v) => (v.k === 'str' ? v.v : v.k === 'quant' && v.dim === 'length' ? decimalText(v.v, 6) + (v.v.n === 1n && v.v.d === 1n ? 'beat' : 'beats')
+  const scalarText = (v) => (v.k === 'str' ? v.v : v.k === 'quant' && v.dim === 'length' ? decimalText(spent(v, null).v, 6) + (v.v.n === 1n && v.v.d === 1n ? 'beat' : 'beats')
     : ['int', 'float', 'bool', 'quant', 'word'].includes(v.k) ? valText(v) : null);
   const madeText = (text, at) => {
     if (text.length > MAX_TEXT) throw new Failure('memory', `A text made here would be ${text.length} characters long; a text may be at most ${MAX_TEXT} characters`, at);
-    fuel += Math.floor(text.length / 256);
-    if (fuel > fuelLimit) throw new Failure('fuel', `The helper code used more than ${fuelLimit} evaluation steps (the limit of the song is limits.fuel)`, at);
+    spend(Math.floor(text.length / 256), at);
     return { k: 'str', v: text };
   };
   const article = (name) => ('AEIOU'.includes(name[0]) ? 'an ' : 'a ') + name;
@@ -582,8 +641,9 @@ export function runLang(ast, kit) {
         if (piece === null) throw new Failure('bad-argument', `sprintf: %s takes a text, a number, a Bool or a quantity, not ${v.k === 'notes' ? 'Notes' : article(typeName(v))}`, arg.origin);
       } else if (conv === 'd') {
         if (v.k !== 'int') throw new Failure('bad-argument', `sprintf: %d takes an Int, not ${describe(v)}: use %f, or Round(...) first`, arg.origin);
-        piece = String(v.v);
+        piece = String(spent(v, arg.origin).v);
       } else {
+        spent(v, arg.origin);
         const places = precision < 0 ? 6 : precision;
         if (v.k === 'int') piece = fixedText(rat(v.v), places);
         else if (v.k === 'float' && !Number.isFinite(v.v)) piece = String(v.v);
@@ -621,7 +681,8 @@ export function runLang(ast, kit) {
     }
   };
   const q = (value, unit, at, textOf = '') => ({ kind: 'quantity', value, unit, start: at.start, end: at.end, text: textOf });
-  const nodeOf = (v, at) => {
+  const nodeOf = (v, at) => plainNode(spent(v, at), at);
+  const plainNode = (v, at) => {
     switch (v.k) {
       case 'int': return q(rat(v.v), null, at, String(v.v));
       case 'float': return q(v.exact ?? ratOfDouble(v.v), null, at, String(v.v));
@@ -631,7 +692,11 @@ export function runLang(ast, kit) {
       case 'bool': return { kind: 'word', text: v.v ? 'true' : 'false', start: at.start, end: at.end };
       case 'seed': return v.node;
       case 'notes': return { kind: 'value', value: v.v, start: at.start, end: at.end };
-      case 'range': { const from = nodeOf(v.from, at), to = nodeOf(v.to, at); if (from.kind === 'quantity' && to.kind === 'quantity') return { kind: 'range', from, to, inclusive: v.inclusive, start: at.start, end: at.end }; break; }
+      case 'range': {
+        const from = plainNode(v.from, at), to = plainNode(v.to, at);
+        if (from.kind === 'quantity' && to.kind === 'quantity') return { kind: 'range', from, to, inclusive: v.inclusive, start: at.start, end: at.end };
+        break;
+      }
       default: break;
     }
     throw new Failure('type-mismatch', 'This value cannot be given to an operator here', at);
@@ -724,6 +789,7 @@ export function runLang(ast, kit) {
         const number = (x) => (isNumber(x) ? asRat(x) : x.k === 'quant' ? x.v : null);
         const from = number(v.from), to = number(v.to);
         if (!from || !to) return true;
+        spendRat(from, to, false, null);
         const left = from.n * to.d, right = to.n * from.d;
         return v.inclusive ? left <= right : left < right;
       }
@@ -734,7 +800,7 @@ export function runLang(ast, kit) {
   };
 
   const unary = (u, env) => {
-    const v = evalNode(u.operand, env);
+    const v = spent(evalNode(u.operand, env), u);
     let r;
     if (u.op === '!') r = { k: 'bool', v: !truthy(v) };
     else if (u.op === '-' && v.k === 'int') r = INT(-v.v);
@@ -755,6 +821,7 @@ export function runLang(ast, kit) {
     const compare = ['==', '!=', '<', '<=', '>', '>='].includes(op);
     const zero = () => new Failure('divide-by-zero', 'Division by zero', at);
     if (l.k === 'int' && r.k === 'int') {
+      spendWhole(op, l.v, r.v, at);
       if (compare) return cmpResult(op, l.v < r.v ? -1 : l.v > r.v ? 1 : 0);
       if (op === '+') return INT(l.v + r.v);
       if (op === '-') return INT(l.v - r.v);
@@ -772,6 +839,7 @@ export function runLang(ast, kit) {
       if (op === '%') { if (y === 0) throw zero(); return FLOAT(x % y); }
     }
     if (l.k === 'quant' && r.k === 'quant' && l.dim === r.dim) {
+      spendRat(l.v, r.v, !compare, at);
       if (compare) return cmpResult(op, ratCompare(l.v, r.v));
       if (op === '+') return { k: 'quant', v: add(l.v, r.v), dim: l.dim };
       if (op === '-') return { k: 'quant', v: sub(l.v, r.v), dim: l.dim };
@@ -780,10 +848,18 @@ export function runLang(ast, kit) {
     if (l.k === 'quant' && isNumber(r) && (op === '*' || op === '/')) {
       const k = asRat(r);
       if (op === '/' && k.n === 0n) throw zero();
+      spendRat(l.v, k, true, at);
       return { k: 'quant', v: op === '*' ? mul(l.v, k) : rat(l.v.n * k.d, l.v.d * k.n), dim: l.dim };
     }
-    if (isNumber(l) && r.k === 'quant' && op === '*') return { k: 'quant', v: mul(asRat(l), r.v), dim: r.dim };
-    if (l.k === 'str' && r.k === 'str' && compare) return cmpResult(op, l.v < r.v ? -1 : l.v > r.v ? 1 : 0);
+    if (isNumber(l) && r.k === 'quant' && op === '*') {
+      const k = asRat(l);
+      spendRat(k, r.v, true, at);
+      return { k: 'quant', v: mul(k, r.v), dim: r.dim };
+    }
+    if (l.k === 'str' && r.k === 'str' && compare) {
+      spend(Math.floor(Math.min(l.v.length, r.v.length) / 256), at);
+      return cmpResult(op, l.v < r.v ? -1 : l.v > r.v ? 1 : 0);
+    }
     const joined = joinText(op, l, r, at);
     if (joined) return joined;
     if ((op === '==' || op === '!=') && ((l.k === 'bool' && r.k === 'bool') || ((l.k === 'word' || l.k === 'str') && (r.k === 'word' || r.k === 'str')))) {
@@ -817,21 +893,26 @@ export function runLang(ast, kit) {
     if (n.kind === 'method' && n.name === 'fork') {
       let result = seedTree(n.target, env);
       for (const labelNode of n.args) {
-        const label = evalNode(labelNode, env);
+        const label = spent(evalNode(labelNode, env), labelNode);
         const ln = label.k === 'str' ? { kind: 'string', value: label.v, start: labelNode.start, end: labelNode.end } : label.k === 'int' ? q(rat(label.v), null, labelNode, String(label.v)) : null;
         if (!ln && label.k === 'float') throw new Failure('seed-error', 'A fork label is a name in quotes or a whole number, and this is a Float (a division gives one): write Floor(...), Round(...) or Int(...) around it, or use %', labelNode, `Floor(${text.slice(labelNode.start, labelNode.end)})`);
         if (!ln) throw new Failure('seed-error', 'A fork label is a name in quotes or a whole number', labelNode);
         result = { kind: 'method', target: result, name: 'fork', args: [ln], start: n.start, end: n.end };
+        result.written = seedText(result);
       }
       return result;
     }
-    const v = evalNode(n, env);
+    const v = spent(evalNode(n, env), n);
     if (v.k === 'seed') return v.node;
     if (v.k === 'int' && v.v >= 0n) return q(rat(v.v), null, n, String(v.v));
     if (v.k === 'word') return { kind: 'word', text: v.v, start: n.start, end: n.end };
     throw new Failure('seed-error', 'A seed is a whole number, stable("name"), or one of those followed by .fork("label")', n);
   };
-  const seed = (n, env) => { const node = seedTree(n, env); return { k: 'seed', node, text: seedText(node) }; };
+  const seed = (n, env) => {
+    const node = seedTree(n, env), written = seedText(node);
+    spend(Math.floor(written.length / 32), n);   // every fork writes the whole chain again, every use works its key out from the start
+    return { k: 'seed', node, text: written };
+  };
 
   // ----- calls
   const near = (name) => {
@@ -908,17 +989,22 @@ export function runLang(ast, kit) {
     if (v.k === 'int') return INT(v.v);
     if (v.k === 'float') {
       const r = v.exact ?? ratOfDouble(v.v);
+      spendRat(r, ONE, false, at);
       if (mode === 'exact') { if (!isInt(r)) throw new Failure('conversion', `${safeText(v)} is not a whole number: use Round, Floor, Ceil or Truncate`, at); return INT(r.n); }
       let whole = r.n / r.d, rest = r.n % r.d;
       if (rest < 0n) { whole -= 1n; rest += r.d; }
       return INT(mode === 'round' ? roundHalfEven(r) : mode === 'floor' ? whole : mode === 'ceil' ? (rest === 0n ? whole : whole + 1n) : (r.n < 0n && rest !== 0n ? whole + 1n : whole));
     }
-    if (v.k === 'str' && mode === 'exact' && /^[+-]?\d+$/.test(v.v)) return INT(BigInt(v.v));
+    if (v.k === 'str' && mode === 'exact' && /^[+-]?\d+$/.test(v.v)) { spendDigits(v.v, at); return INT(BigInt(v.v.replace(/^\+/, ''))); }
     throw new Failure('conversion', `${describe(v)} cannot be made a whole number`, at);
   };
   const minMax = (min, a, b, at) => {
-    if (isNumber(a) && isNumber(b)) { const less = ratCompare(asRat(a), asRat(b)) < 0; return min === less ? a : b; }
-    if (a.k === 'quant' && b.k === 'quant' && a.dim === b.dim) return min === (ratCompare(a.v, b.v) < 0) ? a : b;
+    if (isNumber(a) && isNumber(b)) {
+      const x = asRat(a), y = asRat(b);
+      spendRat(x, y, false, at);
+      return min === (ratCompare(x, y) < 0) ? a : b;
+    }
+    if (a.k === 'quant' && b.k === 'quant' && a.dim === b.dim) { spendRat(a.v, b.v, false, at); return min === (ratCompare(a.v, b.v) < 0) ? a : b; }
     throw new Failure('type-mismatch', `${min ? 'min' : 'max'} needs two numbers or two quantities of the same kind`, at);
   };
   const makeNote = (c, args) => {
@@ -956,7 +1042,14 @@ export function runLang(ast, kit) {
       case 'round': case 'floor': case 'ceil': case 'truncate': result = toInt(need(0, 'a number'), c, lower); break;
       case 'count': case 'len': { const v = need(0, 'notes, a list or a string'); if (v.k === 'notes') result = INT(v.v.events.length); else if (v.k === 'list') result = INT(v.items.length); else if (v.k === 'str') result = INT(v.v.length); else throw new Failure('type-mismatch', `${name} needs notes, a list or a string, not ${describe(v)}`, c); break; }
       case 'span': { const v = need(0, 'notes'); if (v.k !== 'notes') throw new Failure('type-mismatch', 'span needs notes', c); result = { k: 'quant', v: rat(BigInt(v.v.span), BigInt(BEAT)), dim: 'length' }; break; }
-      case 'abs': { const v = need(0, 'a number'); if (v.k === 'int') result = INT(v.v < 0n ? -v.v : v.v); else if (v.k === 'float') result = FLOAT(Math.abs(v.v), v.exact ? rat(v.exact.n < 0n ? -v.exact.n : v.exact.n, v.exact.d) : null); else if (v.k === 'quant') result = { k: 'quant', v: rat(v.v.n < 0n ? -v.v.n : v.v.n, v.v.d), dim: v.dim }; else throw new Failure('type-mismatch', `abs needs a number, not ${describe(v)}`, c); break; }
+      case 'abs': {
+        const v = spent(need(0, 'a number'), c);
+        if (v.k === 'int') result = INT(v.v < 0n ? -v.v : v.v);
+        else if (v.k === 'float') result = FLOAT(Math.abs(v.v), v.exact ? rat(v.exact.n < 0n ? -v.exact.n : v.exact.n, v.exact.d) : null);
+        else if (v.k === 'quant') result = { k: 'quant', v: rat(v.v.n < 0n ? -v.v.n : v.v.n, v.v.d), dim: v.dim };
+        else throw new Failure('type-mismatch', `abs needs a number, not ${describe(v)}`, c);
+        break;
+      }
       case 'min': case 'max': result = minMax(lower === 'min', need(0, 'two values'), need(1, 'two values'), c); break;
       case 'at': { const list = need(0, 'a list'), index = need(1, 'an index'); if (list.k !== 'list' || index.k !== 'int' || index.v < 0n || index.v >= BigInt(list.items.length)) throw new Failure('bad-argument', 'at(list, index) needs a list and an index inside it', c); result = list.items[Number(index.v)]; break; }
       case 'note': result = makeNote(c, args); break;
@@ -977,9 +1070,13 @@ export function runLang(ast, kit) {
       if (v.k !== 'list') return null;
       const items = [];
       for (const item of v.items) { const c = tryCoerce(item, type.slice(5, -1), at); if (!c) return null; items.push(withTaint(c, deepTainted(item))); }
-      return { k: 'list', items };
+      return LIST(items);
     }
-    if (type.startsWith('Range<') && type.endsWith('>')) { if (v.k !== 'range') return null; const from = tryCoerce(v.from, type.slice(6, -1), at), to = from && tryCoerce(v.to, type.slice(6, -1), at); return from && to ? { k: 'range', from, to, inclusive: v.inclusive } : null; }
+    if (type.startsWith('Range<') && type.endsWith('>')) {
+      if (v.k !== 'range') return null;
+      const from = tryCoerce(v.from, type.slice(6, -1), at), to = from && tryCoerce(v.to, type.slice(6, -1), at);
+      return from && to ? RANGE(from, to, v.inclusive) : null;
+    }
     const members = table.type(type);
     if (members) { for (const m of members) { const r = tryCoerce(v, m, at); if (r) return r; } return null; }
     switch (type) {
@@ -1007,7 +1104,9 @@ export function runLang(ast, kit) {
       case 'Gain': return v.k === 'quant' && v.dim === 'gain' ? v : null;
       case 'Percent': return v.k === 'quant' && v.dim === 'percent' ? v : v.k === 'float' ? { k: 'quant', v: v.exact ?? ratOfDouble(v.v), dim: 'percent' } : null;
       case 'Interval': return v.k === 'quant' && v.dim === 'interval' ? v : isNumber(v) ? { k: 'quant', v: asRat(v), dim: 'interval' } : null;
-      case 'RandomSource': case 'Seed': case 'StableSeed': case 'RandomStream': return v.k === 'seed' ? v : v.k === 'int' && v.v >= 0n ? { k: 'seed', node: q(rat(v.v), null, at, String(v.v)), text: String(v.v) } : null;
+      case 'RandomSource': case 'Seed': case 'StableSeed': case 'RandomStream':
+        if (v.k === 'seed') return v;
+        return v.k === 'int' && v.v >= 0n ? { k: 'seed', node: q(rat(spent(v, at).v), null, at, String(v.v)), text: String(v.v) } : null;
       case 'Values': return v.k === 'list' ? v : null;
       default: break;
     }
@@ -1145,10 +1244,10 @@ export function runLang(ast, kit) {
       case 'message': result = { k: 'str', v: error.message }; break;
       case 'code': result = { k: 'str', v: error.code ?? '' }; break;
       case 'origin': result = { k: 'str', v: error.origin }; break;
-      case 'context': result = error.context ?? { k: 'record', fields: [] }; break;
+      case 'context': result = error.context ?? RECORD([]); break;
       case 'cause': if (!error.cause) throw new Failure('unknown-field', 'This error has no cause', at); result = error.cause; break;
-      case 'suppressed': result = { k: 'list', items: (error.suppressed ?? []).map((s) => ({ k: 'record', fields: [['type', { k: 'str', v: s.type }],
-          ['message', { k: 'str', v: s.message }], ['code', { k: 'str', v: s.code ?? '' }]] })) }; break;
+      case 'suppressed': result = LIST((error.suppressed ?? []).map((s) => RECORD([['type', { k: 'str', v: s.type }],
+          ['message', { k: 'str', v: s.message }], ['code', { k: 'str', v: s.code ?? '' }]]))); break;
       case 'suppressedCount': result = INT(error.suppressedCount ?? 0); break;
       default: {
         const hit = (error.fields ?? []).find(([key]) => key === name);
@@ -1185,15 +1284,15 @@ export function runLang(ast, kit) {
       if (!given.has(f.name)) throw new Failure('bad-argument', `${name} needs the field "${f.name}" (${f.type})`, c);
       return [f.name, coerce(given.get(f.name), f.type, c, `${name}.${f.name}`)];
     });
-    return { k: 'error', type: name, chain: spec.chain, message, code, hint, context,
-        cause: cause ?? (handling.length ? handling[handling.length - 1] : null), origin: 'error', suppressed: [], suppressedCount: 0, fields, ...(tainted ? { tainted: true } : {}) };
+    return ERROR({ type: name, chain: spec.chain, message, code, hint, context,
+        cause: cause ?? (handling.length ? handling[handling.length - 1] : null), origin: 'error', suppressed: [], suppressedCount: 0, fields, ...(tainted ? { tainted: true } : {}) });
   };
   const throwStatement = (s, env) => {
     const value = evalNode(s.positional[0], env);
     let error;
     if (value.k === 'error') error = value;
-    else if (value.k === 'str') error = { k: 'error', type: 'Error', message: value.v, code: null, hint: null, context: null,
-        cause: handling.length ? handling[handling.length - 1] : null, origin: 'string', suppressed: [], suppressedCount: 0, ...(value.tainted ? { tainted: true } : {}) };
+    else if (value.k === 'str') error = ERROR({ type: 'Error', message: value.v, code: null, hint: null, context: null,
+        cause: handling.length ? handling[handling.length - 1] : null, origin: 'string', suppressed: [], suppressedCount: 0, ...(value.tainted ? { tainted: true } : {}) });
     else throw new Failure('type-mismatch', `throw needs a message or an Error, not ${describe(value)}`, s.positional[0]);
     const failure = new Failure('throw', error.message, s, error.hint);
     failure.error = error;
@@ -1404,14 +1503,14 @@ export function runLang(ast, kit) {
   function evalNode(node, env) {
     tick(node);
     switch (node.kind) {
-      case 'quantity': return fromQuantity(node);
+      case 'quantity': spendRat(node.value, ONE, false, node); return fromQuantity(node);
       case 'string': return { k: 'str', v: node.value };
       case 'bool': return { k: 'bool', v: node.value };
       case 'word': return word(node, env);
-      case 'list': return { k: 'list', items: node.items.map((i) => evalNode(i, env)), ...(control > 0 ? { tainted: true } : {}) };
-      case 'record': return { k: 'record', fields: node.fields.map((f) => [f.name, evalNode(f.value, env)]), ...(control > 0 ? { tainted: true } : {}) };
-      case 'range': return { k: 'range', from: fromQuantity(node.from), to: fromQuantity(node.to), inclusive: node.inclusive };
-      case 'rangeexpr': return { k: 'range', from: evalNode(node.from, env), to: evalNode(node.to, env), inclusive: node.inclusive };
+      case 'list': return { ...LIST(node.items.map((i) => evalNode(i, env))), ...(control > 0 ? { tainted: true } : {}) };
+      case 'record': return { ...RECORD(node.fields.map((f) => [f.name, evalNode(f.value, env)])), ...(control > 0 ? { tainted: true } : {}) };
+      case 'range': return RANGE(fromQuantity(node.from), fromQuantity(node.to), node.inclusive);
+      case 'rangeexpr': return RANGE(evalNode(node.from, env), evalNode(node.to, env), node.inclusive);
       case 'reference': {
         const found = node.escaped ? null : lookup(env, node.block);
         if (found) return field(found.value, node.port, node);

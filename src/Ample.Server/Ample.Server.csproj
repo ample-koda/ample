@@ -9,6 +9,8 @@
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Include="Ample.Assistant.Codex" />
+    <ProjectReference Include="../Ample.Assistant.Codex/Ample.Assistant.Codex.csproj" />
     <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" />
     <ProjectReference Include="../Ample.Language/Ample.Language.csproj" />
     <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" />

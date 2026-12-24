@@ -18,10 +18,11 @@ internal sealed partial class AiService
         string rel = AiContext.Norm(path ?? string.Empty);
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase)) rel = rel[8..];
         if (rel.Length == 0) rel = task.Request.Song;
-        string file = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, rel);
+        string file = TaskFiles.InProject(task, rel);
         if (!File.Exists(file)) throw new Ample.Core.Abstractions.AmpleException("AMP5458", $"There is no song '{rel}' in the proposal (check the path with ample_project).");
-        string root = Path.Combine(task.Workspace, "project");
-        (IReadOnlyList<ComponentListing> components, IReadOnlyList<Diagnostic> issues) = ComponentCatalog.List(s.Modules(root), File.ReadAllText(file), s.Spec);
+        string text = TaskFiles.ReadText(task, file) ?? throw new Ample.Core.Abstractions.AmpleException("AMP5458", $"The song '{rel}' cannot be read, or is larger than 2 MB.");
+        using TaskFiles.PrivateFolder copy = TaskFiles.Snapshot(task);
+        (IReadOnlyList<ComponentListing> components, IReadOnlyList<Diagnostic> issues) = ComponentCatalog.List(s.Modules(copy.Root), text, s.Spec);
         JsonArray list = [];
         foreach (ComponentListing c in components)
         {
@@ -81,10 +82,10 @@ internal sealed partial class AiService
         string rel = AiContext.Norm(path ?? string.Empty);
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase)) rel = rel[8..];
         if (rel.Length == 0) rel = task.Request.Song;
-        string file = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, rel);
-        string root = Path.Combine(task.Workspace, "project");
-        string songText = File.Exists(file) ? File.ReadAllText(file) : string.Empty;
-        JsonNode library = JsonSerializer.SerializeToNode(ComponentLibrary.Build(s.Modules(root), root, s.Spec, songText, refresh: false))!;
+        string file = TaskFiles.InProject(task, rel);
+        string songText = TaskFiles.ReadText(task, file) ?? string.Empty;
+        using TaskFiles.PrivateFolder copy = TaskFiles.Snapshot(task);
+        JsonNode library = JsonSerializer.SerializeToNode(ComponentLibrary.Build(s.Modules(copy.Root), copy.Root, s.Spec, songText, refresh: false))!;
         string[] words = (query ?? string.Empty).ToLowerInvariant().Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
         string wantedTag = (tag ?? string.Empty).Trim().TrimStart('#').ToLowerInvariant();
         JsonArray found = [];

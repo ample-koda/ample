@@ -473,7 +473,11 @@ public static partial class NotePipeline
 
     private sealed record WordNode(string Text, int Start, int End, bool Escaped = false) : Node(Start, End);
 
-    private sealed record MethodNode(Node Target, string Name, List<Node> Args, int Start, int End) : Node(Start, End);
+    private sealed record MethodNode(Node Target, string Name, List<Node> Args, int Start, int End) : Node(Start, End)
+    {
+        /// <summary>Gets the whole seed as text for a fork that the evaluator made, so that the next fork does not walk the chain again; null for a node of the source.</summary>
+        internal string? Written { get; init; }
+    }
 
     private sealed record PipelineNode(Node Source, List<Node> Steps, int Start, int End) : Node(Start, End);
 
@@ -1835,12 +1839,26 @@ public static partial class NotePipeline
             return streamStates;
         }
 
-        internal static string SeedText(Node n) => n switch
+        /// <summary>A seed as text. A chain of forks is walked in a loop: it can be longer than the stack is deep, and joining it link by link took the square of its length.</summary>
+        internal static string SeedText(Node n)
+        {
+            List<string> forks = [];
+            while (n is MethodNode { Written: null } m)
+            {
+                forks.Add("." + m.Name + "(" + string.Join(", ", m.Args.Select(a => a is StringNode s ? "\"" + s.Value + "\"" : a is QuantityNode q ? q.Value.ToString() : "?")) + ")");
+                n = m.Target;
+            }
+
+            forks.Add(n is MethodNode { Written: { } known } ? known : SeedStart(n));
+            forks.Reverse();
+            return string.Concat(forks);
+        }
+
+        private static string SeedStart(Node n) => n switch
         {
             QuantityNode q => q.Value.ToString(),
             CallNode { Name: "stable", Args: [StringNode s] } => "stable(\"" + s.Value + "\")",
             CallNode c => c.Name + "()",
-            MethodNode m => SeedText(m.Target) + "." + m.Name + "(" + string.Join(", ", m.Args.Select(a => a is StringNode sa ? "\"" + sa.Value + "\"" : a is QuantityNode qa ? qa.Value.ToString() : "?")) + ")",
             WordNode w => w.Text,
             _ => "?",
         };
@@ -1849,6 +1867,29 @@ public static partial class NotePipeline
         {
             key = 0;
             seedText = SeedText(node);
+            List<string> labels = [];
+            while (node is MethodNode { Name: "fork" } m)   // a loop: a chain of forks can be longer than the stack is deep
+            {
+                if (m.Args.Count != 1) { Problem(errors, "seed-error", "fork(...) takes one label, like .fork(\"chords\") or .fork(3)", node); return false; }
+                string? label = m.Args[0] switch
+                {
+                    StringNode { Value.Length: > 0 } ls => ls.Value,
+                    QuantityNode { Unit: null } ln when ln.Value.IsInt && ln.Value.N.Sign >= 0 => "#" + ln.Value.N.ToString(CultureInfo.InvariantCulture),
+                    _ => null,
+                };
+                if (label is null) { Problem(errors, "seed-error", "A fork label is a name in quotes or a whole number", m.Args[0]); return false; }
+                labels.Add(label);
+                node = m.Target;
+            }
+
+            if (!TryRootKey(node, out key)) return false;
+            for (int i = labels.Count - 1; i >= 0; i--) key = NoteRandom.Fork(key, labels[i]);
+            return true;
+        }
+
+        private bool TryRootKey(Node node, out ulong key)
+        {
+            key = 0;
             switch (node)
             {
                 case QuantityNode { Unit: null } q when q.Value.IsInt && q.Value.N.Sign >= 0 && q.Value.N <= ulong.MaxValue:
@@ -1861,21 +1902,6 @@ public static partial class NotePipeline
                 case CallNode { Name: "random-seed" }:
                     Problem(errors, "unresolved-random-seed", "randomSeed() is not a number yet: pick one (the fix writes it into the song) so that the result can be reproduced", node);
                     return false;
-                case MethodNode { Name: "fork" } m:
-                    {
-                        if (m.Args.Count != 1) { Problem(errors, "seed-error", "fork(...) takes one label, like .fork(\"chords\") or .fork(3)", node); return false; }
-                        string? label = m.Args[0] switch
-                        {
-                            StringNode { Value.Length: > 0 } ls => ls.Value,
-                            QuantityNode { Unit: null } ln when ln.Value.IsInt && ln.Value.N.Sign >= 0 => "#" + ln.Value.N.ToString(CultureInfo.InvariantCulture),
-                            _ => null,
-                        };
-                        if (label is null) { Problem(errors, "seed-error", "A fork label is a name in quotes or a whole number", m.Args[0]); return false; }
-                        if (!TryKey(m.Target, out ulong parent, out _)) return false;
-                        key = NoteRandom.Fork(parent, label);
-                        return true;
-                    }
-
                 case WordNode w when Streams().ContainsKey(w.Text):
                     Problem(errors, "stream-error", $"\"{w.Text}\" is a random-stream, not a seed: read it with {w.Text}.next()", node);
                     return false;

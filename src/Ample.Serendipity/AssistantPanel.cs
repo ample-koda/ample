@@ -341,7 +341,7 @@ public sealed class AssistantPanel : DockPanel
     private void OpenSignInPage()
     {
         // the address came from Codex: only an https address of the sign-in page of OpenAI is opened (the same rule as the backend's)
-        if (signingIn is not { } current || !CodexAssistantBackend.IsSignInAddress(current.Url)) return;
+        if (signingIn is not { } current || !CodexSignIn.IsSignInAddress(current.Url)) return;
         // security-ok: UseShellExecute opens this one address after the check above, in the browser of the person
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(current.Url) { UseShellExecute = true });
     }

@@ -3013,6 +3013,17 @@
       "stage": "runtime"
     },
     {
+      "code": "AMP5613",
+      "severity": "error",
+      "title": "A folder outside the project was not accepted",
+      "explanation": "The storage options of the project name a folder outside it for its takes, and nobody decided about it on this computer yet. A project can come from someone else, so AMPLE does not read or write there before you say so, and a clean-up or a move waits for the answer. The Studio asks when the project opens; on the command line use: ample storage folders. You can use the folder, use another one in its place, or keep everything inside the project.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
       "code": "AMP1111",
       "severity": "error",
       "title": "Note pipeline syntax",

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Ample.Core.Abstractions;
 using Ample.Storage.Takes;
 
 namespace Ample.Serendipity;
@@ -121,7 +122,7 @@ public static class StorageReport
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="minutes">The minutes.</param>
     public static void SaveKeepMinutes(string projectRoot, int minutes) =>
-        (StorageSettings.Load(projectRoot) with { KeepMinutes = Math.Clamp(minutes, 0, 100_000) }).Save(projectRoot);
+        (StorageSettings.LoadForChange(projectRoot) with { KeepMinutes = Math.Clamp(minutes, 0, 100_000) }).Save(projectRoot);
 
     /// <summary>Says why a folder cannot take the take data, or null when it can (an empty target moves the data back into the project).</summary>
     /// <param name="projectRoot">The project folder.</param>
@@ -153,6 +154,7 @@ public sealed class StorageWindow : Window
     private readonly TextBlock status = new() { Margin = new Thickness(12, 0, 12, 8), TextWrapping = TextWrapping.Wrap };
     private readonly Button compress = new() { Content = "Compress takes…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
     private readonly Button move = new() { Content = "Move take data…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0) };
+    private readonly Button folders = new() { Content = "Folders…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0) };
     private readonly ListView blocks = new() { Margin = new Thickness(12, 0, 12, 8) };
     private readonly ComboBox keepBox = new() { MinWidth = 90, Padding = new Thickness(6, 2, 6, 2) };
     private bool keepLoading;
@@ -177,6 +179,10 @@ public sealed class StorageWindow : Window
         buttons.Children.Add(clean);
         buttons.Children.Add(compress);
         buttons.Children.Add(move);
+        folders.ToolTip = "The folders outside the project that it names, and what you decided about them on this computer";
+        folders.Visibility = StorageFolders.List(session.ProjectRoot).Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        folders.Click += async (_, _) => { if (StorageFoldersWindow.Ask(this, session.ProjectRoot, pendingOnly: false)) await ReadAsync(); };
+        buttons.Children.Add(folders);
         buttons.Children.Add(stop);
         StackPanel keep = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 4) };
         keep.Children.Add(new TextBlock { Text = "Protect takes of the last", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
@@ -301,7 +307,7 @@ public sealed class StorageWindow : Window
         {
             StorageReport.SaveKeepMinutes(session.ProjectRoot, minutes);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
         {
             status.Text = "The setting could not be saved: " + ex.Message;
             return;

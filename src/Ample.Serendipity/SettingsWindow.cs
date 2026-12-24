@@ -135,6 +135,8 @@ public sealed partial class SettingsWindow : Window
             int at = options.ToList().FindIndex(o => o.Value == current);
             list.SelectedIndex = at >= 0 ? at : 0;   // a saved device that is not there now shows the default: that is what will play
             System.Windows.Automation.AutomationProperties.SetName(list, item.Title);
+            TextBlock problem = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
+            problem.SetResourceReference(TextBlock.ForegroundProperty, "Error");
             list.SelectionChanged += (_, _) =>
             {
                 if (filling || list.SelectedIndex < 0) return;
@@ -154,11 +156,14 @@ public sealed partial class SettingsWindow : Window
                     }
                 }
 
+                problem.Text = item.Problem?.Invoke() ?? string.Empty;
+                problem.Visibility = problem.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 Changed?.Invoke();
                 if (item.Category == "Shortcuts") Refresh();   // another profile: every key box shows its keys
             };
             row.Children.Add(new TextBlock { Text = item.Title });
             row.Children.Add(list);
+            row.Children.Add(problem);
         }
         else if (item.Kind == SettingKind.Folders)
         {

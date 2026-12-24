@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Ample.Audio.IO;
 using Ample.Storage.Projects;
 
 namespace Ample.Serendipity;
@@ -104,6 +105,7 @@ public sealed class ProjectSettingsWindow : Window
     private readonly Dictionary<string, Action<string>> pulseShow = new(StringComparer.Ordinal);
     private readonly ComboBox samples = new() { Width = 200 };
     private readonly ComboBox look = new() { Width = 200, ItemsSource = ProjectLooks.All };
+    private readonly ComboBox ownTools = new() { Width = 200 };
     private ProjectSettings? current;
 
     internal ProjectSettingsWindow(StudioSession session)
@@ -132,6 +134,7 @@ public sealed class ProjectSettingsWindow : Window
         root.Children.Add(lookRow);
         PulseRows(root);
         SampleRow(root);
+        AssistantRow(root);
         root.Children.Add(problem);
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         Button save = new() { Content = "Save", Padding = new Thickness(14, 4, 14, 4), IsDefault = true };
@@ -202,6 +205,37 @@ public sealed class ProjectSettingsWindow : Window
             root.Children.Add(row);
             root.Children.Add(about);
         }
+    }
+
+    // the tools of the person's own Codex in this project: a system-user setting, so it is kept on this computer and a downloaded project cannot switch it on
+    private void AssistantRow(StackPanel root)
+    {
+        root.Children.Add(new TextBlock { Text = "Assistant", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(0, 0, 0, 2) });
+        foreach (string choice in ProjectDefaults.OwnToolsChoices(AmpleHome.DefaultPath())) ownTools.Items.Add(choice);
+        ownTools.SelectedIndex = ProjectDefaults.OwnToolsIndex(AmpleHome.DefaultPath(), session.ProjectRoot);
+        System.Windows.Automation.AutomationProperties.SetName(ownTools, "Tools of my own Codex");
+        DockPanel row = new() { Margin = new Thickness(0, 4, 0, 0) };
+        DockPanel.SetDock(ownTools, Dock.Right);
+        row.Children.Add(ownTools);
+        row.Children.Add(new TextBlock
+        {
+            Text = "Tools of my own Codex",
+            Width = 330,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+            Padding = new Thickness(0, 0, 0, 2),
+        });
+        root.Children.Add(row);
+        root.Children.Add(new TextBlock
+        {
+            Text = ProjectDefaults.OwnToolsProjectNote,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 540,
+            Opacity = 0.75,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 6),
+            Padding = new Thickness(0, 0, 0, 2),
+        });
     }
 
     // how the sample files are checked when a song opens: kept on this computer, not in the project
@@ -277,6 +311,7 @@ public sealed class ProjectSettingsWindow : Window
         if (next is null) { problem.Text = error ?? "That cannot be saved."; return; }
         try
         {
+            ProjectDefaults.KeepOwnTools(AmpleHome.DefaultPath(), session.ProjectRoot, ownTools.SelectedIndex);
             await session.SaveProjectSettingsAsync(next, current);
             SampleChoice chosen = (SampleChoice)Math.Max(0, samples.SelectedIndex);
             SampleCheckStore.Remember(session.ProjectRoot, chosen);

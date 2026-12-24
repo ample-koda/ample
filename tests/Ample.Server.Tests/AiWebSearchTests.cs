@@ -108,7 +108,11 @@ public sealed class AiWebSearchTests
         string service = File.ReadAllText(Path.Combine(root, "src", "Ample.Server", "AiService.cs"));
 
         Assert.Contains("task.BraveSearchCount >= 10", search, StringComparison.Ordinal);
-        Assert.Equal(3, service.Split("task.BraveSearchCount = 0", StringSplitOptions.None).Length - 1);
+        // every place that starts a turn, and there is no other one in the server
+        int turns = service.Split("\"turn/start\"", StringSplitOptions.None).Length - 1;
+        Assert.Equal(2, turns);
+        Assert.Equal(turns, service.Split("task.BraveSearchCount = 0", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("\"turn/start\"", File.ReadAllText(Path.Combine(root, "src", "Ample.Server", "AiSessions.cs")), StringComparison.Ordinal);
     }
 
     [RepoFact("src/Ample.Cli/McpCommands.cs")]

@@ -44,7 +44,10 @@ public interface IAssistantBackend
 /// <param name="Effort">"low", "medium", "high", or null for the model's own.</param>
 /// <param name="CodexHome">A Codex home of AMPLE's own (another sign-in), or null for the Codex of the user.</param>
 /// <param name="Risk">Draft, live or bare metal (<see cref="KodaRisk"/>): live never asks, bare metal also tells the model to be quick and rough.</param>
-public sealed record AssistantOptions(string Mode = "auto", string? Model = null, string? Effort = null, string? CodexHome = null, string Risk = KodaRisk.Safe);
+/// <param name="OwnTools">Whether the tools of the person's own Codex stay on in this project (<see cref="Ample.Audio.IO.SystemUserSettings.CodexOwnTools"/>).</param>
+/// <param name="Together">Whether a request starts at once while another one uses the same Codex account.</param>
+public sealed record AssistantOptions(string Mode = "auto", string? Model = null, string? Effort = null, string? CodexHome = null, string Risk = KodaRisk.Safe,
+    bool OwnTools = false, bool Together = true);
 
 /// <summary>A sign-in that is waiting for the person: they open the page and type the code there.</summary>
 /// <param name="Url">The page where the code is typed (https).</param>

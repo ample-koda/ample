@@ -130,6 +130,11 @@ internal static class BuildCommands
 
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, stateRoot, readOnly: false, token);
             Takebank bank = Takebank.Open(Fs, Clock, stateRoot);
+            if (StorageFolders.HasPending(stateRoot))
+            {
+                output.WriteLine("This project names folders outside it for its takes. They are not used until you accept them here (ample storage folders); the takes stay in the project.");
+            }
+
             BarRange? range = null;
             string intent = preview is null ? "bake" : "preview";
             if (preview is not null && preview != "all")

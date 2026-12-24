@@ -46,6 +46,34 @@ public sealed class ProgramSearchTests : IDisposable
     }
 
     [Fact]
+    public void A_start_gets_the_full_path_or_the_exception_of_a_program_that_is_not_there()
+    {
+        string file = Path.Combine(bin, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+        Assert.Equal(file, ProgramSearch.Full("ffmpeg", bin));
+        Assert.Equal(file, ProgramSearch.Full(file, string.Empty));
+        Assert.Throws<System.ComponentModel.Win32Exception>(() => ProgramSearch.Full("ffmpeg", string.Empty));
+        Assert.Throws<System.ComponentModel.Win32Exception>(() => ProgramSearch.Full(Path.Combine(bin, "missing.exe"), bin));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("./")]
+    public void A_program_in_the_working_folder_is_never_the_one_that_starts(string prefix)
+    {
+        string name = "ample-planted-" + Guid.NewGuid().ToString("N") + ".exe";
+        string planted = Path.Combine(Environment.CurrentDirectory, name);
+        File.WriteAllText(planted, "x");
+        try
+        {
+            Assert.Throws<System.ComponentModel.Win32Exception>(() => ProgramSearch.Full(prefix + name));
+        }
+        finally
+        {
+            File.Delete(planted);
+        }
+    }
+
+    [Fact]
     public void The_setting_counts_only_when_it_is_the_full_path_of_a_file()
     {
         string file = Path.Combine(bin, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The one client of the Codex app server, for the AMPLE server and for Serendipity: finding the program, starting it without a shell, the protocol, the
+    switches that keep the person's own tools out, the sign-in with a device code and the lock per account. No project or package references: each host
+    gives its own kind of error (CodexHost) and its own folder for the locks.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ample.Assistant.Codex.Tests" />
+  </ItemGroup>
+</Project>

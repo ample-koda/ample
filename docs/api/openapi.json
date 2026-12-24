@@ -8566,6 +8566,54 @@
         }
       }
     },
+    "/api/storage/folders": {
+      "get": {
+        "tags": [
+          "storage"
+        ],
+        "summary": "The folders outside the project that its storage options name, and what the person decided about each on this computer.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "summary": "Keeps, on this computer, what the person decided about those folders: use it, use another folder, or stay inside the project.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/storage/move": {
       "post": {
         "tags": [

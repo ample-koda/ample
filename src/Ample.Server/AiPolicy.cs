@@ -8,8 +8,23 @@ namespace Ample.Server;
 /// <summary>
 /// What this server allows projects to use of Codex. These are capability switches only: they say what a project MAY choose, not what it uses. A project that is set to something
 /// the server no longer allows is shown as unavailable; nothing falls back to another identity or mode by itself.
+/// <c>AllowOwnTools</c> keeps the tool servers, apps and plugins of the Codex account in a task (off by default, finding 79). <c>SessionsTogether</c> lets tasks on one
+/// account run at the same time in place of in line; it allows a project nothing new, so both ways can be chosen over the API.
 /// </summary>
-internal sealed record AiPolicy(bool CodexEnabled, bool AllowServerAccount, bool AllowDeviceId, bool AllowInheritance, bool AllowManual, bool AllowAuto, bool AllowUnsafe, string? CodexPath, string? Model = null, string? Effort = null, bool UnsafeNoSandbox = false)
+internal sealed record AiPolicy(
+    bool CodexEnabled,
+    bool AllowServerAccount,
+    bool AllowDeviceId,
+    bool AllowInheritance,
+    bool AllowManual,
+    bool AllowAuto,
+    bool AllowUnsafe,
+    string? CodexPath,
+    string? Model = null,
+    string? Effort = null,
+    bool UnsafeNoSandbox = false,
+    bool AllowOwnTools = false,
+    bool SessionsTogether = false)
 {
     /// <summary>Gets the defaults: everything allowed.</summary>
     public static AiPolicy Default { get; } = new(true, true, true, true, true, true, true, null);
@@ -102,7 +117,9 @@ internal sealed record AiPolicy(bool CodexEnabled, bool AllowServerAccount, bool
                 Text("codexPath"),
                 Text("model"),
                 Text("effort"),
-                Flag("unsafeNoSandbox", false));
+                Flag("unsafeNoSandbox", false),
+                Flag("allowOwnTools", false),
+                Flag("sessionsTogether", false));
             if (wrong.Count == 0)
             {
                 return policy;
@@ -174,9 +191,13 @@ internal sealed record AiPolicy(bool CodexEnabled, bool AllowServerAccount, bool
     /// </summary>
     public string? Loosening(AiPolicy next)
     {
-        bool[] before = [CodexEnabled, AllowServerAccount, AllowDeviceId, AllowInheritance, AllowManual, AllowAuto, AllowUnsafe, UnsafeNoSandbox];
-        bool[] after = [next.CodexEnabled, next.AllowServerAccount, next.AllowDeviceId, next.AllowInheritance, next.AllowManual, next.AllowAuto, next.AllowUnsafe, next.UnsafeNoSandbox];
-        string[] names = ["codexEnabled", "allowServerAccount", "allowDeviceId", "allowInheritance", "allowManual", "allowAuto", "allowUnsafe", "unsafeNoSandbox"];
+        bool[] before = [CodexEnabled, AllowServerAccount, AllowDeviceId, AllowInheritance, AllowManual, AllowAuto, AllowUnsafe, UnsafeNoSandbox, AllowOwnTools];
+        bool[] after =
+        [
+            next.CodexEnabled, next.AllowServerAccount, next.AllowDeviceId, next.AllowInheritance, next.AllowManual, next.AllowAuto, next.AllowUnsafe, next.UnsafeNoSandbox,
+            next.AllowOwnTools,
+        ];
+        string[] names = ["codexEnabled", "allowServerAccount", "allowDeviceId", "allowInheritance", "allowManual", "allowAuto", "allowUnsafe", "unsafeNoSandbox", "allowOwnTools"];
         for (int i = 0; i < names.Length; i++)
         {
             if (after[i] && !before[i])
@@ -188,13 +209,42 @@ internal sealed record AiPolicy(bool CodexEnabled, bool AllowServerAccount, bool
         return string.Equals(CodexPath, next.CodexPath, StringComparison.Ordinal) ? null : "codexPath";
     }
 
-    public JsonObject ToJson() => new() { ["codexEnabled"] = CodexEnabled, ["allowServerAccount"] = AllowServerAccount, ["allowDeviceId"] = AllowDeviceId, ["allowInheritance"] = AllowInheritance, ["allowManual"] = AllowManual, ["allowAuto"] = AllowAuto, ["allowUnsafe"] = AllowUnsafe, ["codexPath"] = CodexPath, ["model"] = Model, ["effort"] = Effort, ["unsafeNoSandbox"] = UnsafeNoSandbox };
+    public JsonObject ToJson() => new()
+    {
+        ["codexEnabled"] = CodexEnabled,
+        ["allowServerAccount"] = AllowServerAccount,
+        ["allowDeviceId"] = AllowDeviceId,
+        ["allowInheritance"] = AllowInheritance,
+        ["allowManual"] = AllowManual,
+        ["allowAuto"] = AllowAuto,
+        ["allowUnsafe"] = AllowUnsafe,
+        ["codexPath"] = CodexPath,
+        ["model"] = Model,
+        ["effort"] = Effort,
+        ["unsafeNoSandbox"] = UnsafeNoSandbox,
+        ["allowOwnTools"] = AllowOwnTools,
+        ["sessionsTogether"] = SessionsTogether,
+    };
 
     /// <summary>Applies the fields of a request on top of this policy.</summary>
     public AiPolicy With(JsonElement b)
     {
         bool Flag(string name, bool current) => b.TryGetProperty(name, out JsonElement v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : current;
-        return new AiPolicy(Flag("codexEnabled", CodexEnabled), Flag("allowServerAccount", AllowServerAccount), Flag("allowDeviceId", AllowDeviceId), Flag("allowInheritance", AllowInheritance), Flag("allowManual", AllowManual), Flag("allowAuto", AllowAuto), Flag("allowUnsafe", AllowUnsafe), b.TryGetProperty("codexPath", out JsonElement p) && p.ValueKind == JsonValueKind.String ? (p.GetString() is { Length: > 0 } s ? s : null) : CodexPath, Text(b, "model", Model), Text(b, "effort", Effort), Flag("unsafeNoSandbox", UnsafeNoSandbox));
+        string? path = b.TryGetProperty("codexPath", out JsonElement p) && p.ValueKind == JsonValueKind.String ? (p.GetString() is { Length: > 0 } s ? s : null) : CodexPath;
+        return new AiPolicy(
+            Flag("codexEnabled", CodexEnabled),
+            Flag("allowServerAccount", AllowServerAccount),
+            Flag("allowDeviceId", AllowDeviceId),
+            Flag("allowInheritance", AllowInheritance),
+            Flag("allowManual", AllowManual),
+            Flag("allowAuto", AllowAuto),
+            Flag("allowUnsafe", AllowUnsafe),
+            path,
+            Text(b, "model", Model),
+            Text(b, "effort", Effort),
+            Flag("unsafeNoSandbox", UnsafeNoSandbox),
+            Flag("allowOwnTools", AllowOwnTools),
+            Flag("sessionsTogether", SessionsTogether));
     }
 
     private static string? Text(JsonElement b, string name, string? current) => b.TryGetProperty(name, out JsonElement p) && p.ValueKind == JsonValueKind.String ? (p.GetString() is { Length: > 0 } t ? t : null) : current;

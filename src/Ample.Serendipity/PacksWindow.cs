@@ -158,8 +158,7 @@ public sealed class PacksWindow : Window
         Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Choose an existing audio-packs folder" };
         if (dialog.ShowDialog(this) != true || !Directory.Exists(dialog.FolderName)) return;
         string home = AmpleHome.DefaultPath();
-        AmpleSettings now = AmpleHome.ReadSettings(home);
-        AmpleHome.WriteSettings(home, now with { PacksFolder = Path.GetFullPath(dialog.FolderName) });
+        AmpleHome.UpdateSettings(home, now => now with { PacksFolder = Path.GetFullPath(dialog.FolderName) });
         Refresh();
     }
 }

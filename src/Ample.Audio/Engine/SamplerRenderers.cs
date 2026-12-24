@@ -166,9 +166,16 @@ internal static partial class SampledInstruments
         public string Determinism => "exact";
         public string ToolprintJson => JsonSerializer.Serialize(new { engine = "ample-sf2", dsp = "integer" });
 
-        public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
+        public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Render(r, PlanOf(r, cancellationToken), cancellationToken));
+
+        /// <summary>Renders a plan: every note added up, then the level, the end fade and the limiter.</summary>
+        /// <param name="r">The request.</param>
+        /// <param name="plan">Its plan (<see cref="PlanOf"/>).</param>
+        /// <param name="cancellationToken">Stops the render, also within a note.</param>
+        /// <returns>The outputs.</returns>
+        internal static IReadOnlyList<RenderOutput> Render(RenderRequest r, Sf2Plan plan, CancellationToken cancellationToken)
         {
-            Sf2Plan plan = PlanOf(r, cancellationToken);
             bool stereo = plan.Stereo;
             int gainQ15 = plan.GainQ15;
             List<string> warnings = plan.Warnings;
@@ -193,10 +200,12 @@ internal static partial class SampledInstruments
                 long[]? referenceRight = plan.LevelAuto && stereo ? Scratch() : null;
                 foreach (Sf2Note note in plan.Notes)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     Sf2Voice voice = new(plan, note, length);
                     Sf2Frame f = default;
                     while (voice.Next(ref f))
                     {
+                        if (voice.Frame % ToneHit.StopEvery == 0) cancellationToken.ThrowIfCancellationRequested();
                         if (!f.Heard) continue;
                         int target = voice.Start + voice.Frame - 1;
                         buffer[target] += f.Left;
@@ -226,7 +235,7 @@ internal static partial class SampledInstruments
                 if (InstrumentOut.Floats(r.Block.Type, r))
                 {
                     // ample 3: the same sums, the level auto and the end fade in double, no limiter, no clip, a float take
-                    return ValueTask.FromResult(FloatOut(r, plan, length, [buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight, referenceLeft, referenceRight], warnings));
+                    return FloatOut(r, plan, length, [buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight, referenceLeft, referenceRight], warnings);
                 }
 
                 if (plan.LevelAuto)
@@ -279,12 +288,13 @@ internal static partial class SampledInstruments
                         : StereoWav.Encode(new StereoBuffer(Limited(left!), Limited(right)), r.SampleRate);
                 }
 
-                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([
+                return
+                [
                     new RenderOutput("audio", audio),
-                new RenderOutput("send", Send(sendBuffer, sendRight)),
-                new RenderOutput("chorus", Send(chorusBuffer, chorusRight)),
-                new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings))),
-            ]);
+                    new RenderOutput("send", Send(sendBuffer, sendRight)),
+                    new RenderOutput("chorus", Send(chorusBuffer, chorusRight)),
+                    new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings))),
+                ];
             }
             finally
             {
@@ -711,18 +721,18 @@ internal static partial class SampledInstruments
         if (InstrumentOut.Floats(r.Block.Type, r))
         {
             // ample 3: the hits added without a clip, a float take
-            byte[] floated = InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, made.Left, made.Right, 0, r.SampleRate);
+            byte[] floated = InstrumentOut.Hits(r.BarCount * r.SamplesPerBar, made.Left, made.Right, 0, r.SampleRate, r.Stop);
             RenderOutput floatWarnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", floated), floatWarnings, .. made.Chokes]);
         }
 
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
-        ToneHit.AddInto(buf, made.Left);
+        ToneHit.AddInto(buf, made.Left, r.Stop);
         RenderOutput warnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
         if (made.Right is { } hits)
         {
             short[] right = new short[buf.Length];
-            ToneHit.AddInto(right, hits);
+            ToneHit.AddInto(right, hits, r.Stop);
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(
                 [new RenderOutput("audio", StereoWav.Encode(new StereoBuffer(buf, right), r.SampleRate)), warnings, .. made.Chokes]);
         }
@@ -1243,7 +1253,8 @@ internal static partial class SampledInstruments
     /// </summary>
     /// <param name="buffer">The take, or null to keep the hits.</param>
     /// <param name="sum">A float-mode sum (ample 3): the hits are added without a clip, at the 16-bit scale; the take is then null.</param>
-    internal sealed class HitSink(short[]? buffer, double[]? sum = null)
+    /// <param name="stop">Stops the render: looked at before a hit and within a long one.</param>
+    internal sealed class HitSink(short[]? buffer, double[]? sum = null, CancellationToken stop = default)
     {
         /// <summary>Gets the hits kept (only without a take).</summary>
         public List<ToneHit> Hits { get; } = [];
@@ -1252,9 +1263,10 @@ internal static partial class SampledInstruments
         /// <param name="hit">The hit.</param>
         public void Add(ToneHit hit)
         {
-            if (sum is not null) ToneHit.AddInto(sum, hit);
+            stop.ThrowIfCancellationRequested();
+            if (sum is not null) ToneHit.AddInto(sum, hit, stop);
             else if (buffer is null) Hits.Add(hit);
-            else ToneHit.AddInto(buffer, hit);
+            else ToneHit.AddInto(buffer, hit, stop);
         }
     }
 
@@ -1585,12 +1597,12 @@ internal static partial class SampledInstruments
         if (InstrumentOut.Floats(r.Block.Type, r))
         {
             double[] sum = new double[r.BarCount * r.SamplesPerBar];
-            KeysInto(r, folder, new HitSink(null, sum));
+            KeysInto(r, folder, new HitSink(null, sum, r.Stop));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
         }
 
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
-        KeysInto(r, folder, new HitSink(buf));
+        KeysInto(r, folder, new HitSink(buf, stop: r.Stop));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
     }
 
@@ -1687,12 +1699,12 @@ internal static partial class SampledInstruments
         if (InstrumentOut.Floats(r.Block.Type, r))
         {
             double[] sum = new double[r.BarCount * r.SamplesPerBar];
-            BassInto(r, folder, new HitSink(null, sum));
+            BassInto(r, folder, new HitSink(null, sum, r.Stop));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
         }
 
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
-        BassInto(r, folder, new HitSink(buf));
+        BassInto(r, folder, new HitSink(buf, stop: r.Stop));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
     }
 
@@ -1789,6 +1801,7 @@ internal static partial class SampledInstruments
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(r);
+            r = r with { Stop = cancellationToken };
             string folder = Param(r, "set", string.Empty);
             if (!folder.Contains('/', StringComparison.Ordinal))
             {
@@ -1799,12 +1812,12 @@ internal static partial class SampledInstruments
             if (InstrumentOut.Floats("guitar", r))
             {
                 double[] sum = new double[r.BarCount * r.SamplesPerBar];
-                Into(r, folder, new HitSink(null, sum));
+                Into(r, folder, new HitSink(null, sum, r.Stop));
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
             }
 
             short[] buf = new short[r.BarCount * r.SamplesPerBar];
-            Into(r, folder, new HitSink(buf));
+            Into(r, folder, new HitSink(buf, stop: r.Stop));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate, cancellationToken))]);
         }
 

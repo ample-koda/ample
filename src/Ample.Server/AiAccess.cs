@@ -233,7 +233,7 @@ internal sealed partial class AiService
         return new JsonObject { ["written"] = true, ["path"] = rel, ["note"] = "The findings are in the project; tell the person where they are." };
     }
 
-    private string? ProposalOrLive(AiTask task, string rel)
+    private (string Path, bool Staged)? ProposalOrLive(AiTask task, string rel)
     {
         // the path comes from the assistant: "../x" must not reach a file next to or above the proposal (another project, the task folder, a document of the person)
         string stagedRoot = Path.GetFullPath(Path.Combine(task.Workspace, "project")) + Path.DirectorySeparatorChar;
@@ -247,13 +247,13 @@ internal sealed partial class AiService
             staged = Path.Combine(staged, name);
         }
 
-        if (staged is not null && staged != stagedRoot && File.Exists(staged) && !AiService.HasLink(stagedRoot, staged))
+        if (staged is not null && staged != stagedRoot && File.Exists(staged) && !AiService.HasLink(task.Workspace, staged) && !ProjectPath.IsPrivate(rel, anyDepth: true))
         {
-            return staged;
+            return (staged, true);
         }
 
         string live = ProjectPath.Resolve(s.Fs, s.Root, rel);
-        return File.Exists(live) ? live : null;
+        return File.Exists(live) ? (live, false) : null;
     }
 
     /// <summary>Turns a score of the project (MIDI or MusicXML) into a sequence in the proposal.</summary>
@@ -266,12 +266,15 @@ internal sealed partial class AiService
             rel = rel[8..];
         }
 
-        string? source = rel.Length == 0 ? null : ProposalOrLive(task, rel);
-        if (source is null)
+        (string Path, bool Staged)? given = rel.Length == 0 ? null : ProposalOrLive(task, rel);
+        if (given is null)
         {
             throw new AmpleException("AMP5243", $"There is no score file '{rel}' in the project. Give the path of a .mid, .musicxml or .xml file; a score from the web is fetched first with ample_fetch_url, and a fetched file (in workspace/assets/web) is put into the project with ample_copy_file (source=workspace/assets/web/<file>, destination=scores/<file>) before it is imported.");
         }
 
+        // the readers and programs below take a path: they get a file outside the working folder, and work there too
+        using TaskFiles.PrivateFolder scratch = given.Value.Staged ? TaskFiles.Copy(task, given.Value.Path) : new TaskFiles.PrivateFolder(task);
+        string source = given.Value.Staged ? scratch.File : given.Value.Path;
         string ext = Path.GetExtension(source).ToLowerInvariant();
         int perPattern = body.TryGetProperty("bars_per_pattern", out JsonElement bp) && int.TryParse(bp.ToString(), out int n) ? n : 8;
         string title = Path.GetFileNameWithoutExtension(source);
@@ -285,9 +288,9 @@ internal sealed partial class AiService
                     : ext == ".mxl"
                         ? Ample.Audio.Midi.ScoreImport.FromMusicXml(UnzipMusicXml(source), title, perPattern)
                         : ScoreOmr.RecognizableExtensions.Contains(ext)
-                            ? Ample.Audio.Midi.ScoreImport.FromMusicXml(ScoreOmr.Recognize(source, task.Workspace, s.Root), title, perPattern)
+                            ? Ample.Audio.Midi.ScoreImport.FromMusicXml(ScoreOmr.Recognize(source, scratch.Root, s.Root), title, perPattern)
                             : ScoreConvert.ConvertibleExtensions.Contains(ext)
-                                ? Ample.Audio.Midi.ScoreImport.FromMusicXml(ScoreConvert.Convert(source, task.Workspace, s.Root), title, perPattern)
+                                ? Ample.Audio.Midi.ScoreImport.FromMusicXml(ScoreConvert.Convert(source, scratch.Root, s.Root), title, perPattern)
                                 : throw new AmpleException("AMP5285", "A score is a .mid, .musicxml, .xml or .mxl file, a PDF/image that Audiveris can recognize (optical music recognition - the result can be wrong, check the note count and warnings), or a MuseScore/Guitar Pro/Capella/Overture file that MuseScore can convert. A PDF can also be read as plain text with ample_file (its text) but that is not turned into notes.");
         }
         catch (Exception ex) when (ex is Ample.Audio.Midi.SmfFormatException or System.Xml.XmlException or FormatException or InvalidDataException)
@@ -295,7 +298,8 @@ internal sealed partial class AiService
             throw new AmpleException("AMP5285", "The score could not be read: " + ex.Message);
         }
 
-        string outRel = AiContext.Norm(body.TryGetProperty("out", out JsonElement o) && o.ValueKind == JsonValueKind.String && o.GetString() is { Length: > 0 } given ? given : Path.ChangeExtension(rel, ".ampleseq"));
+        string? wantedOut = body.TryGetProperty("out", out JsonElement o) && o.ValueKind == JsonValueKind.String ? o.GetString() : null;
+        string outRel = AiContext.Norm(string.IsNullOrEmpty(wantedOut) ? Path.ChangeExtension(rel, ".ampleseq") : wantedOut);
         if (outRel.StartsWith("project/", StringComparison.OrdinalIgnoreCase))
         {
             outRel = outRel[8..];
@@ -306,12 +310,9 @@ internal sealed partial class AiService
             outRel += ".ampleseq";
         }
 
-        string root = Path.GetFullPath(Path.Combine(task.Workspace, "project")) + Path.DirectorySeparatorChar;
-        string target = Path.GetFullPath(Path.Combine(root, outRel.Replace('/', Path.DirectorySeparatorChar)));
-        if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase) || ProjectPath.IsPrivate(outRel))
-        {
-            throw new AmpleException("AMP5458", $"{outRel} is not a place in the proposal for a sequence.");
-        }
+        string target;
+        try { target = TaskFiles.InProject(task, outRel); }
+        catch (AmpleException ex) { throw new AmpleException("AMP5458", $"{outRel} is not a place in the proposal for a sequence. {ex.Message}"); }
 
         if (File.Exists(target) || File.Exists(ProjectPath.Resolve(s.Fs, s.Root, outRel)))
         {
@@ -319,8 +320,7 @@ internal sealed partial class AiService
         }
 
         bool recognized = ScoreOmr.RecognizableExtensions.Contains(ext);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.WriteAllText(target, result.SequenceText, new UTF8Encoding(false));
+        TaskFiles.WriteText(task, target, result.SequenceText, overwrite: false);
         task.LastActive = DateTimeOffset.UtcNow;
         task.Add("file", $"imported the score {rel} to {outRel}{(recognized ? " (recognized with Audiveris)" : string.Empty)}: {result.Parts} part(s), {result.Notes} note(s), {result.Bars} bar(s) at {result.Tempo.ToString("0.#", CultureInfo.InvariantCulture)} BPM.");
         return new JsonObject
@@ -354,10 +354,11 @@ internal sealed partial class AiService
         AiTask task = ContextTokens.TryGetValue(token, out AiTask? t) ? t : throw new AmpleException("AMP5458", "This task is no longer running.");
         string rel = AiContext.Norm(path);
         string? source = null;
+        bool staged = location == "work";
         if (location == "work")
         {
             if (!Path.GetExtension(rel).Equals(".pdf", StringComparison.OrdinalIgnoreCase) || rel.Split('/').Any(x => x.Length > 0 && x[0] == '.')) throw new AmpleException("AMP5458", "There is no readable task-work PDF at that path.");
-            source = Ample.Audio.Engine.EngineFiles.Resolve(task.Workspace, rel);
+            source = TaskFiles.InWork(task, rel);
             string current = Path.GetFullPath(task.Workspace);
             foreach (string part in Path.GetRelativePath(current, source).Split(Path.DirectorySeparatorChar))
             {
@@ -372,7 +373,7 @@ internal sealed partial class AiService
             rel = rel[8..];
         }
 
-        if (location == "project") source = ProposalOrLive(task, rel);
+        if (location == "project") (source, staged) = ProposalOrLive(task, rel) is { } found ? (found.Path, found.Staged) : (null, false);
         if (source is null)
         {
             throw new AmpleException("AMP5243", $"There is no file '{rel}' in the project.");
@@ -380,7 +381,7 @@ internal sealed partial class AiService
 
         try
         {
-            using UglyToad.PdfPig.PdfDocument pdf = UglyToad.PdfPig.PdfDocument.Open(File.ReadAllBytes(source));
+            using UglyToad.PdfPig.PdfDocument pdf = UglyToad.PdfPig.PdfDocument.Open(staged ? TaskFiles.ReadBytes(task, source) : File.ReadAllBytes(source));
             StringBuilder text = new();
             int pages = Math.Min(pdf.NumberOfPages, 40);
             for (int page = 1; page <= pages && text.Length < 100_000; page++)
@@ -412,19 +413,49 @@ internal sealed partial class AiService
             throw new AmpleException("AMP5458", "Codex can be asked to compact between its turns: wait until it is ready, or has finished.");
         }
 
+        // compacting uses the account like a turn does: it takes its place in line, but does not keep the person waiting for it
+        IDisposable account;
+        using (CancellationTokenSource soon = CancellationTokenSource.CreateLinkedTokenSource(task.Cancel.Token))
+        {
+            soon.CancelAfter(TimeSpan.FromSeconds(2));
+            try { account = await AccountAsync(task, soon.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { throw new AmpleException("AMP5458", "Another task uses this Codex account now: compact when it is done."); }
+        }
+
+        try
+        {
+            await CompactHeldAsync(task).ConfigureAwait(false);
+        }
+        catch
+        {
+            account.Dispose();
+            throw;
+        }
+
+        _ = Task.Run(async () =>   // fire-and-forget-ok: it only gives the account back when Codex is done
+        {
+            using (account)
+            {
+                for (int i = 0; i < 600 && task.Compacting && task.Rpc is { Exited: false }; i++) await Task.Delay(200).ConfigureAwait(false);
+            }
+        });
+        return task;
+    }
+
+    private async Task CompactHeldAsync(AiTask task)
+    {
+        await RenewAsync(task, task.Cancel.Token).ConfigureAwait(false);
         task.Compacting = true;
         task.Add("info", "Compacting the conversation of Codex (asked by the person).");
         try
         {
-            await task.Rpc.RequestAsync("thread/compact/start", new JsonObject { ["threadId"] = task.ThreadId }, TimeSpan.FromSeconds(30), task.Cancel.Token).ConfigureAwait(false);
+            await task.Rpc!.RequestAsync("thread/compact/start", new JsonObject { ["threadId"] = task.ThreadId }, TimeSpan.FromSeconds(30), task.Cancel.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or AmpleException or InvalidOperationException)
         {
             task.Compacting = false;
             throw new AmpleException("AMP5458", "Codex could not compact now: " + ex.Message);
         }
-
-        return task;
     }
 
     private static readonly string[] Efforts = ["default", "low", "medium", "high", "xhigh", "max", "ultra"];

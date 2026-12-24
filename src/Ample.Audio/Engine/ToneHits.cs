@@ -19,6 +19,9 @@ internal abstract class ToneHit(long start, int total, int pitch)
     /// <summary>Gets the sample of the take the hit starts at.</summary>
     public long Start { get; } = start;
 
+    /// <summary>The samples of one hit between two looks at the token: some tens of microseconds of work.</summary>
+    public const int StopEvery = 4096;
+
     /// <summary>Gets how many samples the hit gives.</summary>
     public int Total { get; } = total;
 
@@ -57,18 +60,21 @@ internal abstract class ToneHit(long start, int total, int pitch)
     /// <summary>Adds hits into a take one after the other, each sample clipped at its add (the way the renderers always did).</summary>
     /// <param name="buffer">The take.</param>
     /// <param name="hits">The hits in the renderer's order.</param>
-    public static void AddInto(short[] buffer, IReadOnlyList<ToneHit> hits)
+    /// <param name="stop">Stops the render: looked at before every hit and every <see cref="StopEvery"/> samples of one.</param>
+    public static void AddInto(short[] buffer, IReadOnlyList<ToneHit> hits, CancellationToken stop)
     {
-        foreach (ToneHit hit in hits) AddInto(buffer, hit);
+        foreach (ToneHit hit in hits) AddInto(buffer, hit, stop);
     }
 
     /// <summary>Adds one hit into a take, each sample clipped at its add.</summary>
     /// <param name="buffer">The take.</param>
     /// <param name="hit">The hit.</param>
-    public static void AddInto(short[] buffer, ToneHit hit)
+    /// <param name="stop">Stops the render.</param>
+    public static void AddInto(short[] buffer, ToneHit hit, CancellationToken stop)
     {
         for (int s = 0; s < hit.Total; s++)
         {
+            if (s % StopEvery == 0) stop.ThrowIfCancellationRequested();
             long at = hit.Start + s;
             if (at >= buffer.Length) break;
             int v = hit.Step();
@@ -79,18 +85,21 @@ internal abstract class ToneHit(long start, int total, int pitch)
     /// <summary>Adds hits into a float-mode sum (ample 3): the wide samples of <see cref="StepWide"/>, added without the clip of the 16-bit take.</summary>
     /// <param name="sum">The sum, one value per sample at the 16-bit scale (full scale is 32768).</param>
     /// <param name="hits">The hits in the renderer's order.</param>
-    public static void AddInto(double[] sum, IReadOnlyList<ToneHit> hits)
+    /// <param name="stop">Stops the render: looked at before every hit and every <see cref="StopEvery"/> samples of one.</param>
+    public static void AddInto(double[] sum, IReadOnlyList<ToneHit> hits, CancellationToken stop)
     {
-        foreach (ToneHit hit in hits) AddInto(sum, hit);
+        foreach (ToneHit hit in hits) AddInto(sum, hit, stop);
     }
 
     /// <summary>Adds one hit into a float-mode sum (no clip at the add).</summary>
     /// <param name="sum">The sum.</param>
     /// <param name="hit">The hit.</param>
-    public static void AddInto(double[] sum, ToneHit hit)
+    /// <param name="stop">Stops the render.</param>
+    public static void AddInto(double[] sum, ToneHit hit, CancellationToken stop)
     {
         for (int s = 0; s < hit.Total; s++)
         {
+            if (s % StopEvery == 0) stop.ThrowIfCancellationRequested();
             long at = hit.Start + s;
             if (at >= sum.Length) break;
             double v = hit.StepWide();

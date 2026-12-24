@@ -251,8 +251,12 @@ public sealed class BuildRun
 
             int failed = report.Blocks.Count(b => b.Status == "failed");
             string seconds = report.ElapsedSeconds.ToString("0.0", CultureInfo.InvariantCulture);
-            string end = $"Built in {seconds} s: {report.Hits} from the cache, {report.Misses} rendered{(failed > 0 ? $", {failed} failed" : string.Empty)}.";
-            log.AddLocked(Id, failed > 0 ? "error" : "info", end, null, null, Seconds);
+            // a build that was stopped is not a broken one: what it did not make is counted apart (Misses has those blocks in it)
+            int cancelled = report.Blocks.Count(b => b.Status == "cancelled");
+            int rendered = cancelled > 0 ? report.Blocks.Count(b => b.Status == "rendered") : report.Misses;
+            string end = $"{(cancelled > 0 ? "Stopped after" : "Built in")} {seconds} s: {report.Hits} from the cache, {rendered} rendered"
+                + $"{(failed > 0 ? $", {failed} failed" : string.Empty)}{(cancelled > 0 ? $", {cancelled} cancelled" : string.Empty)}.";
+            log.AddLocked(Id, failed > 0 ? "error" : cancelled > 0 ? "warning" : "info", end, null, null, Seconds);
             Ended = true;
         }
     }

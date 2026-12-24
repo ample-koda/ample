@@ -4,6 +4,29 @@ What reached this repository, release by release, newest first. Version
 numbers match the release tags (`ample-v<version>`). For how to migrate a song
 from an older `ample N` version, see `ample migrate` and the guide.
 
+## 0.3.2 (unreleased)
+
+A security update of 0.3.1. Update when you use the AI assistant, or build songs and open sound banks of other people.
+
+### Fixed
+
+- The file tools of the AI assistant follow no link out of the working folder of a task, also when a folder is replaced by a link while a
+  file is read or written.
+- A project can no longer give Codex settings of its own. The server and Serendipity start it in the same way.
+- The browser of the AI assistant reaches public addresses only, also after a redirect.
+- Helper programs are started from the folders of the PATH, never from the folder AMPLE was started in.
+- Big numbers and nested lists in the note language count by their size, so a small song can no longer take all the memory.
+- The compressed samples of an SF3 sound bank are checked before they are decoded, and all samples of a bank share one limit.
+- A folder outside the project that a project names for its takes is used only after you accept it on this computer. Both Studios ask when the
+  project opens; `ample storage folders` does the same. A project of your own with its takes on another drive asks once after this update.
+- Serendipity: a delay whose time is changed while a 16-bit song plays fades to the new sound in 10 ms. Before, it changed at once.
+- Storage options that another program holds for a moment (a virus scanner, a backup) no longer fall back to the defaults, where takes in another folder
+  looked lost. A change of an option while the file is held or damaged says so and changes nothing.
+- The decisions about folders outside a project are no longer lost for all other projects when their file is held just while a new one is saved.
+- Speech: on a computer that stands still for a moment, a sentence of a Flite voice no longer comes out with a wrong number in it, which changed the sound.
+- Stop ends a build while the notes of a block are added up, also in a long note. A gm block with many notes rendered on until it was done.
+- After a Stop the blocks that waited for a stopped one are cancelled and not failed, and the last line of the Build Log counts them apart.
+
 ## 0.3.1 (22 December 2026)
 
 A security update of 0.3.0. Update when you run `ample serve` where others can reach it.

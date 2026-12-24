@@ -59,6 +59,9 @@ internal sealed record AssistantTaskSnapshot(
 
     /// <summary>Messages that were kept for the next turn and not delivered yet: they survive a restart (issue 224).</summary>
     public string[] QueuedMessages { get; init; } = [];
+
+    /// <summary>Which sign-in the conversation uses (a word, never a path); empty in an older record.</summary>
+    public string Lane { get; init; } = string.Empty;
 }
 
 /// <summary>Project-local durable records for assistant sessions and the recoverable portion of their Codex tasks.</summary>
@@ -256,6 +259,7 @@ internal sealed class AssistantSessionStore
             AcceptedChanges = [.. task.AcceptedChanges],
             SongBefore = task.SongBefore,
             QueuedMessages = QueuedOf(task),
+            Lane = task.Lane,
         };
         lock (gate)
         {

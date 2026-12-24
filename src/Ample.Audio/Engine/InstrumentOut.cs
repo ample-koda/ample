@@ -83,13 +83,14 @@ internal static class InstrumentOut
     /// <param name="right">The hits of the right side, or null for mono.</param>
     /// <param name="gain">The Q15 gain of the take (32768 is 0 dB), or 0 for none.</param>
     /// <param name="rate">The sample rate.</param>
+    /// <param name="stop">Stops the render.</param>
     /// <returns>The float take.</returns>
-    internal static byte[] Hits(int length, IReadOnlyList<ToneHit> left, IReadOnlyList<ToneHit>? right, int gain, int rate)
+    internal static byte[] Hits(int length, IReadOnlyList<ToneHit> left, IReadOnlyList<ToneHit>? right, int gain, int rate, CancellationToken stop)
     {
         float[] Side(IReadOnlyList<ToneHit> hits)
         {
             double[] sum = new double[length];
-            ToneHit.AddInto(sum, hits);
+            ToneHit.AddInto(sum, hits, stop);
             float[] x = new float[length];
             for (int i = 0; i < length; i++) x[i] = Gained(sum[i], gain);
             return x;

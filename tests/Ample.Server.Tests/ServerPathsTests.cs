@@ -60,6 +60,14 @@ public sealed class ServerPathsTests
         }
     }
 
+    [WindowsTheory("the spellings of a device path")]
+    [InlineData(@"\\?\C:\Windows\takes")]
+    [InlineData(@"\\.\C:\Windows\takes")]
+    [InlineData("//?/C:/Windows/takes")]
+    [InlineData(@"\\?\C:\")]
+    public void A_folder_written_as_a_device_is_refused_so_it_cannot_hide_a_system_folder(string path) =>
+        Assert.Equal("AMP5285", Assert.Throws<AmpleException>(() => ServerPaths.Folder(path, "library folder")).DiagnosticCode);
+
     [Fact]
     public void A_home_folder_and_a_data_drive_folder_are_allowed()
     {

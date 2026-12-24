@@ -51,7 +51,7 @@ New staged songs and blocks can be read before acceptance. When editing an exist
 
 ## Server and project
 
-The **server** says what a project MAY choose (`%LOCALAPPDATA%\ample\ai-policy.json`, or the AI settings dialog > *Server capabilities*): Codex enabled, the server-user account, project Device ID identities, inheriting the system-user configuration, and each of Manual, Auto and Unsafe. All are on by default. If something is turned off, a project that uses it shows as unavailable; nothing falls back to another identity or mode. Optional fields `model`, `effort` and `codexPath` (and the environment variables `AMPLE_CODEX_MODEL`, `AMPLE_CODEX_EFFORT`) choose the Codex model and reasoning effort.
+The **server** says what a project MAY choose (`%LOCALAPPDATA%\ample\ai-policy.json`, or the AI settings dialog > *Server capabilities*): Codex enabled, the server-user account, project Device ID identities, inheriting the system-user configuration, and each of Manual, Auto and Unsafe. All of these are on by default; the two choices under *Own tools and more than one task* are not. If something is turned off, a project that uses it shows as unavailable; nothing falls back to another identity or mode. Optional fields `model`, `effort` and `codexPath` (and the environment variables `AMPLE_CODEX_MODEL`, `AMPLE_CODEX_EFFORT`) choose the Codex model and reasoning effort.
 
 The **project** chooses (`project.json`, `settings.ai`): the assistant (*No AI assistant*, *Codex - Server account*, *Codex - Project Device ID*) and the execution mode. The default of a new assistant is **Auto**. The first use needs an acknowledgement of the risks, and the first time for Unsafe another one. The settings never contain a secret.
 
@@ -70,7 +70,52 @@ A denied request is respected; modes are never raised by themselves. Lowering th
 
 - **Server account**: the Codex login of the user the server runs as (its `CODEX_HOME`). Its configuration and global `AGENTS.md` live in the same home as the login and cannot be separated from it; with inheritance switched off on the server AMPLE only switches off `AGENTS.md` files of the project (`project_doc_max_bytes=0`) and says so.
 - **Project Device ID**: its own `CODEX_HOME` (`%LOCALAPPDATA%\ample\codex-homes\<project id>`, outside the project), linked with the real device flow (`account/login/start` of the Codex app server: an address and a code). Nothing of the user's Codex is read or changed. *Link*, *Re-authenticate* and *Unlink* are in the settings. The login is never part of the song, a package or Git.
-- One Codex account is used by one task at a time (its refresh token works once). Further tasks **wait in a queue** (the wizard says how many are ahead; a queued task can be cancelled) behind a lock file per account in `%LOCALAPPDATA%amplecodex-locks`, so it holds across projects and servers.
+- **The sign-in page** is only shown when it is an https page of OpenAI (`openai.com`, `chatgpt.com` or a name under them); any other address Codex gives is refused. A code waits 15 minutes; the sign-in then ends and can be started again. It also ends when Codex itself stops.
+- On the server, one Codex account is used by one task at a time (its refresh token works once), unless you choose otherwise (below). Further tasks **wait in a queue** (the wizard says how many are ahead; a queued task can be cancelled) behind a lock file per account in `%LOCALAPPDATA%amplecodex-locks`, so it holds across projects and servers.
+
+## Own tools and more than one task
+
+**Your own Codex tools.** A task normally gets the tools of AMPLE only: the tool servers, apps, plugins, browser and computer use from your own Codex setup are off. You can keep them on:
+
+- *Serendipity*: a default for all your projects in *Settings > Defaults for my projects*, and a choice per project in *Project settings > Tools of my own Codex* (my default,
+  on or off). Both are [system-user settings](system-user-settings.md): kept on this computer, never in the project, so a project you download cannot switch it on by itself. A
+  default that is on does count for a project you download; set that project to off when you do not trust it.
+- *Web server*: `allowOwnTools` in the policy file, by the administrator of the machine. The page of a project can switch it off, not on.
+
+AMPLE cannot check what such a tool does: a tool server runs outside the sandbox of Codex and can reach files outside the copy of your project. Koda never gets these tools. The `AGENTS.md` files of a project and the memories of Codex are a separate choice (on the server `allowInheritance`; in Serendipity they are always off). AMPLE uses the login and settings of the chosen Codex home, so a sign-in of AMPLE's own has only the tools that were set up in that home.
+
+**More than one task on one Codex account.** Either the tasks wait for each other, or they run at the same time in separate sessions, each with its own copy of the project:
+
+- *Serendipity*: *Settings > Assistant > More than one Codex task*. At the same time is the default, so Koda can answer while the assistant works.
+- *Web server*: *Server capabilities > More than one Codex task* (`sessionsTogether` in the policy file). Waiting is the default.
+
+**How AMPLE knows that your own tools are off.** AMPLE asks Codex itself which tool servers and features are on in the configuration it really uses (your own file, the one of the
+machine, and those of the folders), switches them off, starts Codex again and asks again. When the conversation begins it also asks which tool servers the conversation got. When
+Codex does not give a clear answer, or something stays on, the task does not start and says why. This needs a Codex that answers these questions (checked with 0.179); an older one is
+refused with that message. A tool server of your own that is called `ample` has to get another name.
+
+**What a project may never decide.** A project can hold a `.codex` folder with settings for Codex: programs to start, network access, a wider sandbox. Codex reads that folder of a git
+repository by itself, and it writes in your own Codex configuration that it trusts the project. AMPLE does not let it: Codex looks in the work folder of the task only, nothing is
+written in your configuration, and this also holds when you keep your own tools or trusted the project before. When `allowInheritance` is on and the project (or a folder above the
+task) has a `.codex` folder, the `AGENTS.md` files of the project are left out of that task as well, because Codex cannot read the one without the other. A `.codex` folder in the work
+folder itself that counts stops the task with a message.
+
+**When you change your mind during a conversation.** A conversation can get less, never more:
+
+- Take the own tools or the full access to the computer away while Codex works: AMPLE stops Codex within about five seconds. What it made so far stays as the proposal, and your next
+  message goes on with the same conversation, without them.
+- Any other choice that became stricter (the mode, a read-only sandbox, `AGENTS.md`) counts from the next turn: Codex is started again with less, and the conversation and the
+  proposal stay.
+- When Codex, the mode or the account is not allowed at all any more, the turn that runs may end; the next message is refused with the reason, and the proposal stays.
+- Something that became allowed counts for a new task, not for a conversation that is already open.
+
+**When you choose another Codex account.** A conversation stays with the account it began with, also in the line of tasks that wait. The web server refuses the next message of the old
+conversation and says so; Serendipity goes on with the old account and says so. A new task uses the new account.
+
+**A message while a task waits.** A message you send to a finished conversation takes its place in the line like a new task ("queued"), and Codex begins only when the account is
+free. What you write in the meantime goes along in the same turn. *Stop* takes the waiting message back; the conversation and its proposal stay as they were.
+
+A task only waits for tasks that also wait. OpenAI advises [not to share one login file between jobs that run at once](https://developers.openai.com/codex/auth/ci-cd-auth): when two of them renew the login at the same moment, one can lose it and you sign in again. Your songs are not at risk in either case. Accepting a proposal checks that each file is still the one the proposal was made from and then writes it, one proposal at a time. On the server the whole proposal is refused when a file is out of date, and a failed write puts everything back. Serendipity leaves out the file that changed and says so.
 
 ## A task
 
@@ -113,11 +158,11 @@ Autocomplete (`Ctrl+Space`, the grey suggestion) stays local and never calls Cod
 
 ## Server policy cannot be widened by a project
 
-`/api/ai/policy` is reachable with the token of a project, and the token of a project is not the administrator of the machine. So over the API the policy can only be **tightened**: a capability can be switched off, never on, `unsafeNoSandbox` can be switched off but never on, and the program that is started as Codex (`codexPath`) cannot be changed at all (error AMP5459). Allowing more is done by editing the policy file `%LOCALAPPDATA%ampleai-policy.json` (or setting `AMPLE_CODEX`), which requires access to the machine. The settings page shows a switch that is off as disabled, with that explanation.
+`/api/ai/policy` is reachable with the token of a project, and the token of a project is not the administrator of the machine. So over the API the policy can only be **tightened**: a capability can be switched off, never on, `unsafeNoSandbox` and `allowOwnTools` can be switched off but never on, and the program that is started as Codex (`codexPath`) cannot be changed at all (error AMP5459). `sessionsTogether` allows a project nothing new and can be chosen both ways. Allowing more is done by editing the policy file `%LOCALAPPDATA%ampleai-policy.json` (or setting `AMPLE_CODEX`), which requires access to the machine. The settings page shows a switch that is off as disabled, with that explanation.
 
 ## When the policy file cannot be used
 
-A missing `ai-policy.json` means the defaults (everything allowed). A file that exists but cannot be used does not: after three short tries for a transient read error, a file that cannot be read, is empty or truncated, or is not a JSON object turns every assistant and mode off and `unsafeNoSandbox` off. A flag that is present but not true or false is off, the other settings of the file stay as written. The reason is written to the server log and returned as `error` by `/api/ai/policy` (diagnostic AMP5466). Fix or remove the file to restore the policy.
+A missing `ai-policy.json` means the defaults (every assistant and mode allowed, `unsafeNoSandbox` and `allowOwnTools` off, tasks wait for each other). A file that exists but cannot be used does not: after three short tries for a transient read error, a file that cannot be read, is empty or truncated, or is not a JSON object turns every assistant and mode off, and `unsafeNoSandbox`, `allowOwnTools` and `sessionsTogether` too. A flag that is present but not true or false is off, the other settings of the file stay as written. The reason is written to the server log and returned as `error` by `/api/ai/policy` (diagnostic AMP5466). Fix or remove the file to restore the policy.
 
 While the file is unusable, `POST /api/ai/policy` changes nothing (AMP5466), so the API cannot replace a broken file. The server writes the file through a temporary file that is moved over the old one, and one lock covers reading, checking and writing a request, so a reader sees either the old or the new policy.
 

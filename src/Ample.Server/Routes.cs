@@ -1480,6 +1480,10 @@ public static class Routes
         add("POST", "/api/storage/move", "storage", "Moves the take data to another folder or drive in the background, with progress (an empty path "
             + "moves it back into the project); a stopped move continues when run again.",
             true, s is null ? null : async (HttpContext c) => await StorageApi.Move(s, c, events!));
+        add("GET", "/api/storage/folders", "storage", "The folders outside the project that its storage options name, and what the person decided about each on this computer.",
+            false, s is null ? null : () => StorageApi.Folders(s));
+        add("POST", "/api/storage/folders", "storage", "Keeps, on this computer, what the person decided about those folders: use it, use another folder, or stay inside the project.",
+            true, s is null ? null : async (HttpContext c) => await StorageApi.DecideFolders(s, c));
         add("GET", "/api/storage/status", "storage", "The state and progress of the clean-up.", false, s is null ? null : () => StorageApi.GetStatus(s));
         add("POST", "/api/storage/cancel", "storage", "Stops a running clean-up between items.", true, s is null ? null : () => StorageApi.CancelClean(s));
         add("POST", "/api/storage/settings", "storage", "Changes the storage options of the project (soft limit, how many older takes stay, keep window, archive folder, intermediates).",

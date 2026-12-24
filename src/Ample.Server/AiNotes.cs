@@ -15,17 +15,14 @@ internal sealed partial class AiService
         string rel = AiContext.Norm(path ?? string.Empty);
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase)) rel = rel[8..];
         if (rel.Length == 0) rel = task.Request.Song;
-        string file = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, rel);
+        string file = TaskFiles.InProject(task, rel);
         if (!File.Exists(file)) throw new AmpleException("AMP5458", $"There is no song '{rel}' in the proposal (check the path with ample_project).");
-        string root = Path.Combine(task.Workspace, "project");
-        AmpleDocument doc = s.Modules(root).ParseExpanded(File.ReadAllText(file), s.Spec);
-        return (doc, task, rel);
+        return (ParseProposal(task, file, rel), task, rel);
     }
 
     private static Func<string, string?> ProposalFile(AiTask task) => file =>
     {
-        string full = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, file);
-        return File.Exists(full) ? File.ReadAllText(full) : null;
+        return TaskFiles.ReadText(task, TaskFiles.InProject(task, file));
     };
 
     private static string Argument(JsonElement body, string name) => body.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;

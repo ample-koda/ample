@@ -62,7 +62,17 @@ internal sealed class JsonRpcProcess : IAsyncDisposable
 
     public static JsonRpcProcess Start(string command, IReadOnlyList<string> args, string workingDirectory, IReadOnlyDictionary<string, string> environment, long maxLineBytes, IReadOnlyList<string> secrets)
     {
-        ProcessStartInfo info = new(command)
+        string program;
+        try
+        {
+            program = Ample.Core.Abstractions.ProgramSearch.Full(command);   // never the working folder: every build asks a plugin through "node" (finding 157)
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            throw new AmpleException("AMP5277", $"The plugin program '{command}' could not be started: {ex.Message}");
+        }
+
+        ProcessStartInfo info = new(program)
         {
             WorkingDirectory = workingDirectory,
             RedirectStandardInput = true,

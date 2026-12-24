@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Ample.Speech.Flite.Core;
 
@@ -272,23 +271,45 @@ internal static class Values
         return unchecked((int)value);
     }
 
-    private static readonly Regex DecimalPrefix = new(@"\A[ \t\n\v\f\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-
     /// <summary>
     /// <c>atof</c> of the C library for decimal numbers: blanks, a sign, digits with an optional point and exponent, then anything.
     /// No match gives 0. Hexadecimal, "inf" and "nan" forms are not read (a C library would): no feature of the voice holds them.
     /// </summary>
     public static double Atof(string s)
     {
-        try
+        // one pass over the text and no pattern with a time limit: on a computer that stood still for a second that gave 0, and another sound
+        int start = 0;
+        while (start < s.Length && IsCSpace(s[start])) start++;
+        int i = start;
+        if (i < s.Length && s[i] is '+' or '-') i++;
+        int whole = Digits(s, i);
+        i += whole;
+        if (i < s.Length && s[i] == '.')
         {
-            Match m = DecimalPrefix.Match(s);
-            return m.Success && double.TryParse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0.0;
+            int fraction = Digits(s, i + 1);
+            if (whole + fraction == 0) return 0.0;
+            i += 1 + fraction;
         }
-        catch (RegexMatchTimeoutException)
+        else if (whole == 0)
         {
-            return 0.0;   // no number read in time is "no match", as for atof
+            return 0.0;
         }
+
+        if (i < s.Length && s[i] is 'e' or 'E')
+        {
+            int digits = i + 1 < s.Length && s[i + 1] is '+' or '-' ? i + 2 : i + 1;
+            int exponent = Digits(s, digits);
+            if (exponent > 0) i = digits + exponent;
+        }
+
+        return double.TryParse(s.AsSpan(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0.0;
+    }
+
+    private static int Digits(string s, int from)
+    {
+        int i = from;
+        while (i < s.Length && s[i] is >= '0' and <= '9') i++;
+        return i - from;
     }
 
     /// <summary>ASCII lower case of <c>cst_downcase</c> (the C locale: only A to Z change).</summary>

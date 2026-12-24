@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Ample.Audio.IO;
 using AvalonDock.Controls;
 using AvalonDock.Layout;
 
@@ -80,9 +81,9 @@ public partial class MainWindow
             return;
         }
 
-        AssistantView.Backend = new CodexAssistantBackend(projectRoot, mine, null, () => AssistantOptionsNow(work), tools) { Grants = GrantsNow() };
+        AssistantView.Backend = new CodexAssistantBackend(projectRoot, mine, null, () => AssistantOptionsNow(work, projectRoot), tools) { Grants = GrantsNow() };
         // Koda has its own, so it can answer while the assistant works
-        KodaHelper.Backend = new CodexAssistantBackend(projectRoot, Path.Combine(mine, "koda"), null, () => KodaOptionsNow(work), tools);
+        KodaHelper.Backend = new CodexAssistantBackend(projectRoot, Path.Combine(mine, "koda"), null, () => KodaOptionsNow(work, projectRoot), tools);
     }
 
     /// <summary>What Koda looks at: the selected block, or the selected text of the source, or the file in view.</summary>
@@ -226,9 +227,9 @@ public partial class MainWindow
 
     /// <summary>What the person chose for the assistant, read for every request: an own sign-in lives in a Codex home next to the work folders.</summary>
     /// <summary>Koda's options: those of the assistant, with Koda's own Codex home when the person chose that.</summary>
-    private AssistantOptions KodaOptionsNow(string work)
+    private AssistantOptions KodaOptionsNow(string work, string project)
     {
-        AssistantOptions options = AssistantOptionsNow(work);
+        AssistantOptions options = AssistantOptionsNow(work, project) with { OwnTools = false };   // Koda is a small helper: the person's own tools stay with the assistant
         return settings.Assistant.KodaIdentity == AssistantSettings.IdentityOwn ? options with { CodexHome = Path.Combine(work, "koda-codex-home") } : options;
     }
 
@@ -246,7 +247,7 @@ public partial class MainWindow
             AssistantSignIn started = await Task.Run(() => signer.StartSignInAsync(CancellationToken.None));
             // only an https address of the sign-in page of OpenAI is opened (the rule of the assistant panel)
             if (ChoiceDialog.Ask(this, "Sign Koda in", "Open the sign-in page and type this code: " + started.Code, ["Open page", "Cancel"]) != 0
-                || !CodexAssistantBackend.IsSignInAddress(started.Url))
+                || !CodexSignIn.IsSignInAddress(started.Url))
             {
                 started.Cancel();
                 return;
@@ -278,7 +279,7 @@ public partial class MainWindow
     private void AssistantPermissionsClick(object sender, RoutedEventArgs e) =>
         new AssistantGrantsWindow(() => settings.Assistant.Grants, grant => KeepGrants([.. settings.Assistant.Grants.Where(g => g != grant)])) { Owner = this }.ShowDialog();
 
-    private AssistantOptions AssistantOptionsNow(string work)
+    private AssistantOptions AssistantOptionsNow(string work, string project)
     {
         AssistantSettings chosen = settings.Assistant;
         return new AssistantOptions(
@@ -286,7 +287,9 @@ public partial class MainWindow
             chosen.Model.Length > 0 ? chosen.Model : null,
             chosen.Effort.Length > 0 ? chosen.Effort : null,
             chosen.Identity == AssistantSettings.IdentityOwn ? Path.Combine(work, "codex-home") : null,
-            chosen.Risk);
+            chosen.Risk,
+            SystemUserSettings.Resolve(AmpleHome.DefaultPath(), SystemUserSettings.CodexOwnTools, project).IsOn,   // read for every request
+            chosen.Sessions == AssistantSettings.SessionsTogether);
     }
 
     /// <summary>The models Codex offered are kept for the list of choices in the settings.</summary>

@@ -443,6 +443,10 @@ Text keeps what it was made from. Text made from a dynamic value (the clock, a r
 
 A text may be at most 1,048,576 characters (`AMP5713`), and every text that `+`, `String` or `sprintf` makes costs one extra evaluation step for each 256 characters, so a loop that keeps doubling a text stops at the limit instead of filling the memory. Text that only goes into `log`, `debug`, `trace` or `warn` never changes the notes, the sound, the recipe or the hashes; text that is used for the music (to choose a branch, as a property) counts like any other value.
 
+**Long numbers and shared lists.** Whole numbers are exact and have no fixed size, so their cost grows with their length. A number that a calculation makes may
+be at most 262,144 bits long, about 78,900 digits (`AMP5713`), and a calculation on long numbers costs extra evaluation steps: the lengths multiplied, in bits,
+divided by 131,072. Numbers of fewer than 256 bits (77 digits) cost nothing extra. A list or record that is written out in a message is cut after 4,096 characters.
+
 ## Logging: log, debug, trace and warn
 
 A helper can say what it is doing without changing the music. `log "text"`, `debug value`, `trace value` and `warn "text"` (also written `log("text")`) observe a value; the optional named arguments are `code="NAME"`, `hint="..."` and `context={a: 1, b: x}` (a record). `debug` and `trace` show the value itself, so `debug notes |> count()` shows a number. The message is evaluated in a separate copy of the evaluator that can read the variables and parameters that already exist and the blocks that are already evaluated, but cannot change anything: the notes, the recipe, the take and the cache identity are the same with logging on, off or at another level.

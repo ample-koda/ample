@@ -29,6 +29,10 @@ function handle(m) {
       { const text = String(m.params?.input?.[0]?.text || ''); setTimeout(() => { work(text).catch((e) => { send({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'fake Codex failed: ' + e.message } } }); send({ method: 'turn/completed', params: { turn: { id: 'turn-fake', status: 'completed' } } }); }); }, text.includes('SLOW') ? 5000 : 200); }
       return undefined;
     }
+    // what AMPLE asks before it starts a conversation: which tool servers and features are on (none but its own)
+    case 'config/read': return reply({ config: {}, origins: {}, layers: [] });
+    case 'experimentalFeature/list':
+    case 'mcpServerStatus/list': return reply({ data: [], nextCursor: null });
     default: return reply({});
   }
 }

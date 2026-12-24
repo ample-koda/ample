@@ -165,7 +165,13 @@ internal static class StorageApi
 
             StorageService service = Service(s);
             IReadOnlyList<(string DataId, long Bytes)> plain = service.PlainBlobs();
-            object result = new { overview = service.Overview(), settings = service.Settings, clean = State(runner), plain = new { files = plain.Count, bytes = plain.Sum(p => p.Bytes) } };
+            object result = new
+            {
+                overview = service.Overview(),
+                settings = StorageSettings.LoadProject(s.Root),
+                clean = State(runner),
+                plain = new { files = plain.Count, bytes = plain.Sum(p => p.Bytes) },
+            };
             memo.Result = result;
             memo.At = now;
             memo.State = runner.State;
@@ -181,7 +187,13 @@ internal static class StorageApi
         Runner runner = Runners.GetOrCreateValue(s);
         StorageService service = Service(s);
         IReadOnlyList<(string DataId, long Bytes)> plain = service.PlainBlobs();
-        object result = new { overview = service.Overview(), settings = service.Settings, clean = State(runner), plain = new { files = plain.Count, bytes = plain.Sum(p => p.Bytes) } };
+        object result = new
+        {
+            overview = service.Overview(),
+            settings = StorageSettings.LoadProject(s.Root),
+            clean = State(runner),
+            plain = new { files = plain.Count, bytes = plain.Sum(p => p.Bytes) },
+        };
         lock (memo)
         {
             memo.Result = result;
@@ -459,6 +471,42 @@ internal static class StorageApi
         return Ok(StorageApi.StartMove(s, Opt(b, "path"), (name, data) => events.Publish(name, data)));
     }
 
+    /// <summary>The folders outside the project that it names, and what the person decided about each on this computer. (GET /api/storage/folders)</summary>
+    /// <param name="s">The project.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult Folders(ProjectSession s)
+    {
+        IReadOnlyList<StorageFolder> folders = StorageFolders.List(s.Root);
+        return Ok(new { pending = folders.Any(f => f.Use == StorageFolderUse.Pending), folders });
+    }
+
+    /// <summary>Keeps what the person decided about those folders, on this computer. (POST /api/storage/folders)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request: <c>choices</c>, each with <c>path</c>, <c>use</c> (accept, replace or project) and <c>target</c>.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> DecideFolders(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        if (!b.TryGetProperty("choices", out JsonElement list) || list.ValueKind != JsonValueKind.Array) throw new AmpleException("AMP5285", "The field 'choices' is required.");
+        List<StorageFolderChoice> choices = [];
+        foreach (JsonElement e in list.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) throw new AmpleException("AMP5285", "Each choice is an object with path and use.");
+            StorageFolderUse use = Str(e, "use") switch
+            {
+                "accept" => StorageFolderUse.Accept,
+                "replace" => StorageFolderUse.Replace,
+                "project" => StorageFolderUse.Project,
+                _ => throw new AmpleException("AMP5285", "The field 'use' is accept, replace or project."),
+            };
+            choices.Add(new StorageFolderChoice(Str(e, "path"), use, Opt(e, "target")));
+        }
+
+        StorageFolders.Decide(s.Root, choices);
+        StorageApi.ForgetOverview(s);
+        return Folders(s);
+    }
+
     /// <summary>The state and progress of the clean-up. (GET /api/storage/status)</summary>
     /// <param name="s">The project.</param>
     /// <returns>The answer.</returns>
@@ -482,18 +530,27 @@ internal static class StorageApi
     internal static async Task<IResult> SaveSettings(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        StorageSettings now = StorageSettings.Load(s.Root);
+        StorageSettings now = StorageSettings.LoadForChange(s.Root), used = StorageSettings.Load(s.Root);
         double Num(string n, double d) => b.TryGetProperty(n, out JsonElement v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
         string? Txt(string n, string? d) => b.TryGetProperty(n, out JsonElement v) ? (v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null) : d;
         StorageSettings next = new(
             Math.Clamp(Num("softLimitGb", now.SoftLimitGb), 0, 100_000), (int)Math.Clamp(Num("keepSuperseded", now.KeepSuperseded), 0, 50),
             (int)Math.Clamp(Num("keepMinutes", now.KeepMinutes), 0, 100_000),
             Txt("dataPath", now.DataPath), Txt("archivePath", now.ArchivePath), Txt("intermediates", now.Intermediates) == "wav" ? "wav" : "compressed",
-            !(b.TryGetProperty("silenceRuns", out JsonElement sr) && sr.ValueKind == JsonValueKind.False) && now.SilenceRuns);
+            !(b.TryGetProperty("silenceRuns", out JsonElement sr) && sr.ValueKind == JsonValueKind.False) && now.SilenceRuns)
+        {
+            MovingFrom = now.MovingFrom,   // not an option of the page: a move that did not finish still needs them
+        };
+        next = next with { DataPath = Changed(next.DataPath, now.DataPath, used.DataPath), ArchivePath = Changed(next.ArchivePath, now.ArchivePath, used.ArchivePath) };
         next.Save(s.Root);
         StorageApi.ForgetOverview(s);
         return Ok(new { settings = next });
     }
+
+    // a page sends back what it showed: the folder of the project or the one used in its place, perhaps without a space at the end. That is no change,
+    // and the text of the project stays, so what the person decided about it (or did not decide yet) stays too
+    private static string? Changed(string? next, string? before, string? used) =>
+        next is not null && before is not null && (StorageFolders.IsSame(next, before) || (used is not null && StorageFolders.IsSame(next, used))) ? before : next;
 
     private static HashSet<string>? StorageReasons(JsonElement body) =>
         body.TryGetProperty("reasons", out JsonElement r) && r.ValueKind == JsonValueKind.Array

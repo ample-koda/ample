@@ -27,8 +27,10 @@ public interface IAssistantSessions
 /// <param name="SavedUtc">When it was saved.</param>
 /// <param name="Lines">The last lines of the conversation.</param>
 /// <param name="Project">The full path of the project it belongs to (finding 68: a session of one project is never offered in another).</param>
+/// <param name="CodexHome">The Codex home its thread is kept in: empty for the usual one of the person, null in an older record.</param>
 public sealed record SavedAssistantSession(
-    string Id, string Prompt, string ThreadId, string Kind, string Summary, DateTime SavedUtc, IReadOnlyList<AssistantLine> Lines, string Project = "");
+    string Id, string Prompt, string ThreadId, string Kind, string Summary, DateTime SavedUtc, IReadOnlyList<AssistantLine> Lines, string Project = "",
+    string? CodexHome = null);
 
 /// <summary>
 /// The file of the saved conversations of a project (<c>sessions.json</c> in the assistant's work folder, outside the project): read back with every value checked,

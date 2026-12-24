@@ -25,6 +25,7 @@ The original goal was a clean, standalone tool (C#) for writing songs as text: i
 | [The language server (as built)](lsp.md) | `ample lsp` and the `/lsp` WebSocket: capabilities, transports, measured budgets, decisions and what is not done; the VS Code extension and the generated grammar. |
 | [The .ampletx package](ampletx.md) | Portable single-file snapshots of a song (Full, Derived), the manifest, only what the build needs, the read-only viewer and the import. |
 | [The AI assistant (Codex)](ai-assistant.md) | Codex proposes, AMPLE validates, you decide: server policy, project identity and mode, the proposal workspace, MCP context and skill. |
+| [System-user settings](system-user-settings.md) | Defaults for all your projects and choices per project that stay on your computer: the file, which value counts, and how to add one. |
 | AI browser tool | Visible Playwright browsing with task/project approval, screenshots, pointer hover, page media mute, aggregate diagnostics and optional page JavaScript. |
 | Saving mode | How a coding agent works when asked to conserve usage: concise narration, safe batching of reads and edits, guarded edit scripts, focused verification. |
 | [The web UI (as built)](web-ui.md) | What the web app does today (layout, palette, canvas, ports and links, groups, properties, undo, build), what is not yet there, honest differences from the sketch, how to run the browser tests. |
