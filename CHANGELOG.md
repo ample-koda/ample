@@ -4,7 +4,7 @@ What reached this repository, release by release, newest first. Version
 numbers match the release tags (`ample-v<version>`). For how to migrate a song
 from an older `ample N` version, see `ample migrate` and the guide.
 
-## 0.3.2 (unreleased)
+## 0.3.2 (24 December 2026)
 
 A security update of 0.3.1. Update when you use the AI assistant, or build songs and open sound banks of other people.
 
