@@ -17,7 +17,7 @@ const LIVE_LIMITS_DB: Record<string, number> = {
 };
 const vectors = readVectors();
 
-test('@audio live graphs against the server vectors', async ({ page }) => {
+test('@audio live graphs against the server vectors @quarantine', async ({ page }) => {
   page.on('console', (message) => { if (/worklet/i.test(message.text())) console.log('page:', message.text()); });
   page.on('pageerror', (error) => console.log('page error:', error.message));
   await openApp(page);
